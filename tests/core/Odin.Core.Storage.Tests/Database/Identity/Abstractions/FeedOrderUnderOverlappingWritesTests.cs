@@ -15,8 +15,8 @@ namespace Odin.Core.Storage.Tests.Database.Identity.Abstractions;
 /// <summary>
 /// #2220: a reader that pages the change feed by its cursor must see every committed write, however the writers'
 /// transactions overlapped. On Postgres a row's modified is its transaction's start time (NOW()), so a transaction that
-/// starts first and commits last could land behind a cursor that already moved past a later row.
-/// SQLite serializes writers, so the overlap below can't happen there: Postgres only.
+/// starts first and commits last could land behind a cursor that already moved past a later row; the identity's writer
+/// lock makes the later writer wait. SQLite's writers already wait for each other (BEGIN IMMEDIATE): Postgres only.
 /// </summary>
 public class FeedOrderUnderOverlappingWritesTests : IocTestBase
 {
@@ -38,35 +38,38 @@ public class FeedOrderUnderOverlappingWritesTests : IocTestBase
         await AddAsync(scopeX, driveId, x);
         await Task.Delay(50);
 
-        // Writer Y starts later and commits first
+        // Writer Y starts later. Without the writer lock it commits first; with it, it waits for X
         var y = SequentialGuid.CreateGuid();
-        await using (var scopeY = Services.BeginLifetimeScope())
+        var writerY = Task.Run(async () =>
         {
+            await using var scopeY = Services.BeginLifetimeScope();
             await AddAsync(scopeY, driveId, y);
-        }
+        });
+        await Task.WhenAny(writerY, Task.Delay(500));
 
-        // Past the hold-back window for Y's modified
+        // A reader pages the feed, past the hold-back window of anything written so far
         await Task.Delay((int)QueryBatch.HoldBackWindowMs + 100);
-
-        // A reader pages the feed: it sees Y, its cursor passes Y
         await using var reader = Services.BeginLifetimeScope();
         var queryBatch = reader.Resolve<QueryBatch>();
         var (first, _, cursor) = await queryBatch.QueryBatchAsync(driveId, 10, null, QueryBatchSortOrder.OldestFirst,
             QueryBatchSortField.AnyChangeDate, requiredSecurityGroup: _allIntRange);
-        Assert.That(Ids(first), Is.EqualTo(new[] { y }), "before X commits, the reader sees only Y");
 
-        // X commits; the reader goes on from its cursor
+        // X commits, Y gets through; the reader goes on from its cursor
         txX.Commit();
         await txX.DisposeAsync();
+        await writerY;
         await Task.Delay((int)QueryBatch.HoldBackWindowMs + 100);
-
         var (next, _, _) = await queryBatch.QueryBatchAsync(driveId, 10, cursor, QueryBatchSortOrder.OldestFirst,
             QueryBatchSortField.AnyChangeDate, requiredSecurityGroup: _allIntRange);
+
         var (all, _, _) = await queryBatch.QueryBatchAsync(driveId, 10, null, QueryBatchSortOrder.OldestFirst,
             QueryBatchSortField.AnyChangeDate, requiredSecurityGroup: _allIntRange);
-        var times = string.Join(", ", all.Select(r => $"{(r.fileId == x ? "X" : "Y")} modified {r.modified.milliseconds} rowId {r.rowId}"));
-        Assert.That(Ids(next), Is.EqualTo(new[] { x }), $"after X commits, the reader's next page must hold X; rows: {times}");
+        var rows = string.Join(", ", all.Select(r => $"{(r.fileId == x ? "X" : "Y")} modified {r.modified.milliseconds} rowId {r.rowId}"));
+        Assert.That(Ids(first).Concat(Ids(next)), Is.EquivalentTo(new[] { x, y }),
+            $"paging by the cursor sees every committed row once: first page [{Name(first, x)}], next [{Name(next, x)}]; rows: {rows}");
     }
+
+    private static string Name(List<DriveMainIndexRecord> page, Guid x) => string.Join(",", page.Select(r => r.fileId == x ? "X" : "Y"));
 
     private static async Task AddAsync(ILifetimeScope scope, Guid driveId, Guid fileId)
     {

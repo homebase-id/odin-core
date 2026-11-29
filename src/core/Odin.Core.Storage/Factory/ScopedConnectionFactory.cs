@@ -206,6 +206,10 @@ public class ScopedConnectionFactory<T>(
     public DatabaseType DatabaseType => _connectionFactory.DatabaseType;
     public bool HasTransaction => _transaction != null;
 
+    /// <summary>Runs first in every outermost transaction, before any statement of the caller's</summary>
+    protected virtual Task OnTransactionBegunAsync(DbConnection connection, DbTransaction transaction,
+        CancellationToken cancellationToken) => Task.CompletedTask;
+
     //
 
     public async Task<IConnectionWrapper> CreateScopedConnectionAsync(
@@ -329,12 +333,19 @@ public class ScopedConnectionFactory<T>(
                 {
                     instance.LogTrace("Beginning transaction");
                     instance._transaction = await instance._connection.BeginTransactionAsync(isolationLevel, cancellationToken);
+                    await instance.OnTransactionBegunAsync(instance._connection, instance._transaction, cancellationToken);
                     instance._transactionId = Guid.NewGuid();
                     TransactionDiagnostics[instance._transactionId] =
                         $"cn:{instance._connectionId} {DateTimeOffset.UtcNow:O} {filePath}:{lineNumber}";
                 }
                 catch (Exception e)
                 {
+                    if (instance._transaction != null)
+                    {
+                        await instance._transaction.DisposeAsync();
+                        instance._transaction = null;
+                    }
+
                     instance.LogException("BeginTransactionAsync failed", e);
                     throw new OdinDatabaseException(instance.DatabaseType, "BeginTransactionAsync failed", e);
                 }
