@@ -82,9 +82,18 @@ public class FeedSameMillisecondTests : IocTestBase
                 }
 
                 // B stamps the old file and stays open; the reader pages, its cursor passing A's row
-                var bStamp = await bStamped.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                // B failing before it stamps reports its own error, not a timeout
+                await Task.WhenAny(bStamped.Task, writerB).WaitAsync(TimeSpan.FromSeconds(10));
+                if (writerB.IsCompleted)
+                {
+                    await writerB;
+                }
+
+                var bStamp = await bStamped.Task;
                 await Task.Delay(5);
                 var (first, _, afterFirst) = await PageAsync(queryBatch, driveId, cursor);
+                Assert.That(first.Select(r => r.fileId), Does.Contain(a),
+                    $"round {round}: the first page must hold A's row, or its cursor never passed it and the round proves nothing");
 
                 bMayCommit.SetResult();
                 await writerB;
