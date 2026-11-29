@@ -75,4 +75,29 @@ public class SoftDeleteRacingUpdatesTests : V2Fixture
         Assert.That((answer.Updated, answer.VersionUpdated), Is.EqualTo((first.Content!.Results.Single().Updated, first.Content!.Results.Single().VersionUpdated)),
             "the second delete answers the first one's tombstone times");
     }
+
+    [Test]
+    public async Task ADeleteWhoseFileWasHiddenFromTheCallerSinceItWasReadIsNotFound()
+    {
+        var spec = CallerSpec.Guest(DriveSpec.Anon(), DrivePermission.Write);
+        var (caller, owner) = await SetupCallerWithOwner(spec);
+        var drive = spec.TargetDrive;
+        var file = await AppFileUploads.SeedTextFileAsync(owner, drive, "visible to the guest");
+        var beforeTheEdit = await HeaderRowAsync(owner, drive.Alias, file.FileId);
+
+        // The write the delete loses to also hides the file from the guest
+        var metadata = SampleMetadataData.CreateWithContent(100, "owner only now", AccessControlList.OwnerOnly);
+        var edit = await owner.V1.Drive.UpdateExistingMetadata(new ExternalFileIdentifier { FileId = file.FileId, TargetDrive = drive },
+            file.NewVersionTag, metadata);
+        Assert.That(edit.StatusCode, Is.EqualTo(HttpStatusCode.OK), edit.Error?.Content);
+
+        await ServeStaleHeaderRowAsync(owner, beforeTheEdit);
+        var delete = await caller.Drives.Writer.SoftDeleteBatch(drive.Alias, Batch(File(file.FileId)));
+
+        Assert.That(delete.StatusCode, Is.EqualTo(HttpStatusCode.OK), delete.Error?.Content);
+        Assert.That(delete.Content!.Results.Single().ErrorCode, Is.EqualTo(OdinClientErrorCode.FileNotFound),
+            "missing, as the batch answers a file hidden from the caller");
+        await ForgetCachedHeaderRowsAsync(owner);
+        Assert.That((await AppFileUploads.HeaderAsync(owner, drive, file.FileId)).FileState, Is.EqualTo(FileState.Active));
+    }
 }

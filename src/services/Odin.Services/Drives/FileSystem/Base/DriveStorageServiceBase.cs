@@ -911,8 +911,9 @@ namespace Odin.Services.Drives.FileSystem.Base
 
             for (var attempt = 1;; attempt++)
             {
-                var existingHeader = await ReadHeaderAsync(() => GetServerFileHeaderInternal(file, odinContext, includeExpired: true),
-                                         pastTheCache: attempt > 1)
+                // A retry's file may have been hidden from the caller by the write it lost to: missing, as the batch says
+                var existingHeader = await ReadHeaderAsync(() => GetServerFileHeaderInternal(file, odinContext, includeExpired: true,
+                                         aclDeniedAsMissing: attempt > 1), pastTheCache: attempt > 1)
                                      ?? throw new OdinClientException("Cannot delete a file that does not exist", OdinClientErrorCode.FileNotFound);
                 AssertVersionTagMatches(existingHeader, expectedVersionTag);
                 if (attempt > 1 && existingHeader.FileMetadata.FileState == FileState.Deleted)
