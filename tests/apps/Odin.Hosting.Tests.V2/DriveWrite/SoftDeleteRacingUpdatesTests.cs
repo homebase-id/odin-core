@@ -56,7 +56,8 @@ public class SoftDeleteRacingUpdatesTests : V2Fixture
         var beforeTheDelete = await HeaderRowAsync(owner, drive.Alias, file.FileId);
 
         var first = await caller.Drives.Writer.SoftDeleteBatch(drive.Alias, Batch(File(file.FileId)));
-        Assert.That(first.Content!.Results.Single().ErrorCode, Is.Null, first.Error?.Content);
+        Assert.That(first.IsSuccessStatusCode, Is.True, first.Error?.Content);
+        Assert.That(first.Content!.Results.Single().ErrorCode, Is.Null);
         var tombstone = await HeaderRowAsync(owner, drive.Alias, file.FileId);
 
         // The second delete reads the file as it was before the first, as if both had read it at once
@@ -64,7 +65,8 @@ public class SoftDeleteRacingUpdatesTests : V2Fixture
         await ServeStaleHeaderRowAsync(owner, beforeTheDelete);
         var second = await caller.Drives.Writer.SoftDeleteBatch(drive.Alias, Batch(File(file.FileId)));
 
-        Assert.That(second.Content!.Results.Single().ErrorCode, Is.Null, second.Error?.Content);
+        Assert.That(second.IsSuccessStatusCode, Is.True, second.Error?.Content);
+        Assert.That(second.Content!.Results.Single().ErrorCode, Is.Null);
         await ForgetCachedHeaderRowsAsync(owner);
         var after = await HeaderRowAsync(owner, drive.Alias, file.FileId);
         Assert.That((after.hdrVersionTag, after.modified), Is.EqualTo((tombstone.hdrVersionTag, tombstone.modified)),

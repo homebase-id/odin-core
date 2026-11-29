@@ -914,7 +914,19 @@ namespace Odin.Services.Drives.FileSystem.Base
                 AssertVersionTagMatches(existingHeader, expectedVersionTag);
                 if (attempt > 1 && existingHeader.FileMetadata.FileState == FileState.Deleted)
                 {
-                    // The write this delete lost to was a delete: the file is deleted, by that one tombstone
+                    // The write this delete lost to was a delete: the file is deleted, by that one tombstone, which keeps
+                    // what its own delete asked for (tombstoneOptions included). An inbox delete still completes its record.
+                    if (markComplete != null)
+                    {
+                        await using var tx = await db.BeginStackedTransactionAsync();
+                        if (await markComplete.ExecuteAsync() != 1)
+                        {
+                            throw new OdinSystemException("Hum, unable to mark the inbox record as completed, aborting");
+                        }
+
+                        tx.Commit();
+                    }
+
                     return WriteTimes.Of(file, existingHeader.FileMetadata, odinContext);
                 }
 
