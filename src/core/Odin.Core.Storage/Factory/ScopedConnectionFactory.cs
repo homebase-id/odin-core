@@ -333,10 +333,12 @@ public class ScopedConnectionFactory<T>(
                 {
                     instance.LogTrace("Beginning transaction");
                     instance._transaction = await instance._connection.BeginTransactionAsync(isolationLevel, cancellationToken);
-                    await instance.OnTransactionBegunAsync(instance._connection, instance._transaction, cancellationToken);
                     instance._transactionId = Guid.NewGuid();
                     TransactionDiagnostics[instance._transactionId] =
                         $"cn:{instance._connectionId} {DateTimeOffset.UtcNow:O} {filePath}:{lineNumber}";
+
+                    // After the diagnostics entry, so a transaction waiting in it (an identity's writer lock) shows there
+                    await instance.OnTransactionBegunAsync(instance._connection, instance._transaction, cancellationToken);
                 }
                 catch (Exception e)
                 {
@@ -353,6 +355,7 @@ public class ScopedConnectionFactory<T>(
                         finally
                         {
                             instance._transaction = null;
+                            TransactionDiagnostics.TryRemove(instance._transactionId, out var _);
                         }
                     }
 
@@ -629,7 +632,7 @@ public class ScopedConnectionFactory<T>(
                     instance._commit = false;
                     _disposed = true;
 
-                    TransactionDiagnostics.TryRemove(instance._transactionId, out _);
+                    TransactionDiagnostics.TryRemove(instance._transactionId, out var _);
                 }
 
                 // A throwing commit or rollback skips these, as it did when they ran inside the try.

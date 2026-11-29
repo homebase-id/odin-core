@@ -1,5 +1,6 @@
 using System;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Autofac;
@@ -24,7 +25,7 @@ public class ScopedIdentityConnectionFactory(
     /// <summary>
     /// On Postgres, one transaction per identity at a time, as SQLite's BEGIN IMMEDIATE gives: the lock is held to the
     /// commit, and SqlNow is the statement's time, after it, so a row's modified follows the order in which rows become
-    /// visible and the change feed's cursor can't pass one that commits later (#2220).
+    /// visible and the change feed's cursor doesn't pass one that commits later (#2220; within one millisecond, #2234).
     /// </summary>
     /// <remarks>
     /// <para>The transaction then commits without waiting for the WAL flush, as SQLite's synchronous=NORMAL doesn't: with
@@ -45,8 +46,17 @@ public class ScopedIdentityConnectionFactory(
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = _beginSql;
+        var waiting = Stopwatch.StartNew();
         await command.ExecuteNonQueryAsync(cancellationToken);
+
+        // Each writer waiting here holds a pooled connection, shared by every tenant on this node
+        if (waiting.ElapsedMilliseconds > SlowWriterLockMs)
+        {
+            logger.LogWarning("Waited {ms} ms for the writer lock of identity {identityId}", waiting.ElapsedMilliseconds, identityId);
+        }
     }
+
+    private const long SlowWriterLockMs = 1000;
 
     /// <summary>The identity's advisory lock key; two identities sharing one only wait for each other</summary>
     private static long WriterLockKey(Guid identityId)
