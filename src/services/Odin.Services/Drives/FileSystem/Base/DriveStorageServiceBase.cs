@@ -901,7 +901,8 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// <param name="tombstoneOptions">What the tombstone keeps beyond the default; null is the default</param>
         /// <returns>The tombstone's times; null when the delete failed. A delete without a version that loses to another
         /// delete writes nothing, raises no event, and answers that delete's tombstone, which keeps what that delete
-        /// asked for, not <paramref name="tombstoneOptions"/>.</returns>
+        /// asked for, not <paramref name="tombstoneOptions"/>. One that loses to other writes
+        /// <see cref="RacingWriteAttempts"/> times in a row is refused with versionTagMismatch after all.</returns>
         public async Task<WriteTimes> SoftDeleteLongTermFile(InternalDriveFileId file, IOdinContext odinContext,
             WriteSecondDatabaseRowBase markComplete, Guid? expectedVersionTag = null, TombstoneOptions tombstoneOptions = null)
         {
@@ -916,22 +917,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                 AssertVersionTagMatches(existingHeader, expectedVersionTag);
                 if (attempt > 1 && existingHeader.FileMetadata.FileState == FileState.Deleted)
                 {
-                    // The write this delete lost to was a delete: the file is deleted, by that one tombstone, which keeps
-                    // what its own delete asked for (tombstoneOptions included). An inbox delete still completes its record.
-                    if (markComplete != null)
-                    {
-                        // As WriteDeletedFileHeader fails it: null, so the inbox tries the record again
-                        await using var tx = await db.BeginStackedTransactionAsync();
-                        if (await markComplete.ExecuteAsync() != 1)
-                        {
-                            _logger.LogError("Unable to mark the inbox record of file {file} as completed", file);
-                            return null;
-                        }
-
-                        tx.Commit();
-                    }
-
-                    return WriteTimes.Of(file, existingHeader.FileMetadata, odinContext);
+                    return await LostToADeleteAsync(file, existingHeader, markComplete, odinContext);
                 }
 
                 try
@@ -952,6 +938,39 @@ namespace Odin.Services.Drives.FileSystem.Base
                     _logger.LogDebug("Soft delete of file {file} raced another write; reading it again", file);
                 }
             }
+        }
+
+        /// <summary>
+        /// A delete without a version that lost to another delete: the file is deleted, by that one tombstone, which keeps
+        /// what its own delete asked for (tombstoneOptions included). A Selective Share member's write rights were asked on
+        /// the first attempt, before its conditional write (<see cref="WriteFileHeaderInternal"/>), so only a member who may
+        /// write gets here. An inbox delete completes its record; a failure there answers null, as
+        /// <see cref="WriteDeletedFileHeader"/> does, so the inbox tries it again.
+        /// </summary>
+        private async Task<WriteTimes> LostToADeleteAsync(InternalDriveFileId file, ServerFileHeader tombstone,
+            WriteSecondDatabaseRowBase markComplete, IOdinContext odinContext)
+        {
+            if (markComplete != null)
+            {
+                try
+                {
+                    await using var tx = await db.BeginStackedTransactionAsync();
+                    if (await markComplete.ExecuteAsync() != 1)
+                    {
+                        _logger.LogError("Unable to mark the inbox record of file {file} as completed", file);
+                        return null;
+                    }
+
+                    tx.Commit();
+                }
+                catch (Exception e) when (e is not OdinClientException and not OdinSecurityException)
+                {
+                    _logger.LogError(e, "Unable to mark the inbox record of file {file} as completed", file);
+                    return null;
+                }
+            }
+
+            return WriteTimes.Of(file, tombstone.FileMetadata, odinContext);
         }
 
         /// <summary>A file's times after a write</summary>

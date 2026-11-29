@@ -66,10 +66,13 @@ public class SoftDeleteRacingUpdatesTests : V2Fixture
         var second = await caller.Drives.Writer.SoftDeleteBatch(drive.Alias, Batch(File(file.FileId)));
 
         Assert.That(second.IsSuccessStatusCode, Is.True, second.Error?.Content);
-        Assert.That(second.Content!.Results.Single().ErrorCode, Is.Null);
+        var answer = second.Content!.Results.Single();
+        Assert.That(answer.ErrorCode, Is.Null);
         await ForgetCachedHeaderRowsAsync(owner);
         var after = await HeaderRowAsync(owner, drive.Alias, file.FileId);
         Assert.That((after.hdrVersionTag, after.modified), Is.EqualTo((tombstone.hdrVersionTag, tombstone.modified)),
             "one tombstone: the second delete wrote none of its own");
+        Assert.That((answer.Updated, answer.VersionUpdated), Is.EqualTo((first.Content!.Results.Single().Updated, first.Content!.Results.Single().VersionUpdated)),
+            "the second delete answers the first one's tombstone times");
     }
 }
