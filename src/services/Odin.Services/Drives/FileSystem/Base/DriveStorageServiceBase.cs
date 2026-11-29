@@ -901,8 +901,9 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// <param name="tombstoneOptions">What the tombstone keeps beyond the default; null is the default</param>
         /// <returns>The tombstone's times; null when the delete failed. A delete without a version that loses to another
         /// delete writes nothing, raises no event, and answers that delete's tombstone, which keeps what that delete
-        /// asked for, not <paramref name="tombstoneOptions"/>. One that loses to other writes
-        /// <see cref="RacingWriteAttempts"/> times in a row is refused with versionTagMismatch after all.</returns>
+        /// asked for, not <paramref name="tombstoneOptions"/>. A retry answers fileNotFound when the write it lost to hid the
+        /// file from the caller, and versionTagMismatch when that write took the caller's write rights, or when it loses
+        /// <see cref="RacingWriteAttempts"/> times in a row.</returns>
         public async Task<WriteTimes> SoftDeleteLongTermFile(InternalDriveFileId file, IOdinContext odinContext,
             WriteSecondDatabaseRowBase markComplete, Guid? expectedVersionTag = null, TombstoneOptions tombstoneOptions = null)
         {
