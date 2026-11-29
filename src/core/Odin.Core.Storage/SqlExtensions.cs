@@ -60,7 +60,9 @@ public static class CommandWrapperExtensions
     { 
         return commandWrapper.DatabaseType 
             switch {
-                DatabaseType.Sqlite => "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)",
+                // Rounded: julianday counts whole milliseconds, but as a fraction of a day, and a CAST cut more than half
+                // of them one short (#2234)
+                DatabaseType.Sqlite => "CAST(ROUND((julianday('now') - 2440587.5) * 86400000) AS INTEGER)",
                 // The statement's time, not the transaction's start: after the writer lock (ScopedIdentityConnectionFactory,
                 // #2220). Stable within one statement, as SQLite's 'now' is
                 // Whole milliseconds, cut as SQLite's CAST cuts them: a fraction compared with a stored (rounded) value

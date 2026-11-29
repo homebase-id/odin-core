@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autofac;
 using Microsoft.Extensions.Logging;
+using Odin.Core.Time;
 using Odin.Core.Storage.Factory;
 
 namespace Odin.Core.Storage.Database.Identity.Connection;
@@ -20,12 +21,15 @@ public class ScopedIdentityConnectionFactory(
     : ScopedConnectionFactory<IIdentityDbConnectionFactory>(lifetimeScope, logger, connectionFactory, counters)
 {
     private readonly string _beginSql =
-        $"SELECT pg_advisory_xact_lock({WriterLockKey(identityId)}); SET LOCAL synchronous_commit TO OFF;";
+        $"SELECT pg_advisory_xact_lock({WriterLockKey(identityId)}); " +
+        "SELECT pg_sleep((1000 - EXTRACT(MICROSECONDS FROM clock_timestamp())::int % 1000) / 1e6); " +
+        "SET LOCAL synchronous_commit TO OFF;";
 
     /// <summary>
     /// On Postgres, one transaction per identity at a time, as SQLite's BEGIN IMMEDIATE gives: the lock is held to the
     /// commit, and SqlNow is the statement's time, after it, so a row's modified follows the order in which rows become
-    /// visible and the change feed's cursor doesn't pass one that commits later (#2220; within one millisecond, #2234).
+    /// visible and the change feed's cursor doesn't pass one that commits later (#2220); within one millisecond, see
+    /// <see cref="WaitUntilTheNextMillisecond"/>.
     /// </summary>
     /// <remarks>
     /// <para>The transaction then commits without waiting for the WAL flush, as SQLite's synchronous=NORMAL doesn't: with
@@ -40,6 +44,8 @@ public class ScopedIdentityConnectionFactory(
     {
         if (DatabaseType != DatabaseType.Postgres)
         {
+            // SQLite: BEGIN IMMEDIATE holds the write lock by now, and SQLite's 'now' is this process's clock
+            WaitUntilTheNextMillisecond();
             return;
         }
 
@@ -57,6 +63,24 @@ public class ScopedIdentityConnectionFactory(
     }
 
     private const long SlowWriterLockMs = 1000;
+
+    /// <summary>
+    /// With the write lock, a transaction waits until the clock leaves the millisecond it got the lock in (at most 1 ms;
+    /// on Postgres the pg_sleep after the lock, on the database's clock): the writer before it has committed by then, so
+    /// every stamp from here on is in a later millisecond than any committed row's, and a reader's cursor, built from
+    /// committed rows, can't pass a write still open. Without it, a writer stamping an older row (a lower rowId) in the
+    /// millisecond the previous one committed sorted behind a cursor already past that one (#2234). A row the +1 of rapid
+    /// updates pushed ahead of the clock isn't waited for (#2236).
+    /// </summary>
+    private static void WaitUntilTheNextMillisecond()
+    {
+        var gotTheLock = UnixTimeUtc.Now().milliseconds;
+        while (UnixTimeUtc.Now().milliseconds == gotTheLock)
+        {
+            Thread.SpinWait(20);
+        }
+    }
+
 
     /// <summary>The identity's advisory lock key; two identities sharing one only wait for each other</summary>
     private static long WriterLockKey(Guid identityId)
