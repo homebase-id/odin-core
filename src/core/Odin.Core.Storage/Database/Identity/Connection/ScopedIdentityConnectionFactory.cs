@@ -25,38 +25,78 @@ public class ScopedIdentityConnectionFactory(
     /// <summary>
     /// On Postgres, one transaction per identity at a time, as SQLite's BEGIN IMMEDIATE gives: the lock is held to the
     /// commit, and SqlNow is the statement's time, after it, so a row's modified follows the order in which rows become
-    /// visible and the change feed's cursor doesn't pass one that commits later (#2220; within one millisecond, #2234).
+    /// visible and the change feed's cursor doesn't pass one that commits later (#2220).
     /// </summary>
     /// <remarks>
     /// <para>The transaction then commits without waiting for the WAL flush, as SQLite's synchronous=NORMAL doesn't: with
     /// the lock, an identity's commits run in turn, and a flush each made its writes several times slower on an HDD. A
     /// crash of the database server, the OS or the power can lose the last commits (about 0.6 s of them), never the
     /// database's consistency, so a write already answered (a peer's inbox item included) may be gone after one.</para>
+    /// <para>With the lock, the transaction waits until the database's clock, which stamps the rows, leaves the
+    /// millisecond it got the lock in (<see cref="WaitUntilTheClockMovesOnAsync"/>, about 1 ms). The writer before
+    /// it has committed by then, so every stamp from here on is in a later millisecond than any committed row's, and a
+    /// reader's cursor, built from committed rows, can't pass a write still open. Without it, a writer stamping an older
+    /// row (a lower rowId) in the millisecond the previous one committed sorted behind a cursor already past that one
+    /// (#2234). A row the +1 of rapid updates pushed ahead of the clock isn't waited for (#2236).</para>
     /// <para>The lock is the transaction's first statement, so a REPEATABLE READ one takes its snapshot before it waits;
     /// the ones there are only read (inbox status, export), which may then read what was there before the wait.</para>
     /// </remarks>
     protected override async Task OnTransactionBegunAsync(DbConnection connection, DbTransaction transaction,
         CancellationToken cancellationToken)
     {
-        if (DatabaseType != DatabaseType.Postgres)
+        // SQLite's BEGIN IMMEDIATE has taken the write lock by now; Postgres takes the identity's here
+        if (DatabaseType == DatabaseType.Postgres)
         {
-            return;
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = _beginSql;
+            var waiting = Stopwatch.StartNew();
+            await command.ExecuteNonQueryAsync(cancellationToken);
+
+            // Each writer waiting here holds a pooled connection, shared by every tenant on this node
+            if (waiting.ElapsedMilliseconds > SlowWriterLockMs)
+            {
+                logger.LogWarning("Waited {ms} ms for the writer lock of identity {identityId}", waiting.ElapsedMilliseconds, identityId);
+            }
         }
 
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = _beginSql;
-        var waiting = Stopwatch.StartNew();
-        await command.ExecuteNonQueryAsync(cancellationToken);
-
-        // Each writer waiting here holds a pooled connection, shared by every tenant on this node
-        if (waiting.ElapsedMilliseconds > SlowWriterLockMs)
-        {
-            logger.LogWarning("Waited {ms} ms for the writer lock of identity {identityId}", waiting.ElapsedMilliseconds, identityId);
-        }
+        await WaitUntilTheClockMovesOnAsync(connection, transaction, cancellationToken);
     }
 
     private const long SlowWriterLockMs = 1000;
+
+    /// <summary>
+    /// Reads the database's now (what stamps the rows: the database server's clock on Postgres, SQLite's own on SQLite)
+    /// until it is later than when the lock was taken: about 1 ms, a few short round trips on Postgres. Timed on a
+    /// monotonic stopwatch and given up after <see cref="MaxClockWaitMs"/>, so a clock stepping back can't hold the lock;
+    /// nothing sleeps against the wall clock (pg_sleep does, and slept as long as a step back). Where the database's
+    /// clock ticks coarsely (SQLite on Windows, inferred) the wait is up to one tick. On SQLite the poll keeps its thread
+    /// busy for the wait (the provider's async calls run synchronously), as the write lock is held anyway.
+    /// </summary>
+    private async Task WaitUntilTheClockMovesOnAsync(DbConnection connection, DbTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"SELECT {CommandWrapperExtensions.SqlNow(DatabaseType)};";
+        var gotTheLock = Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken));
+        var waiting = Stopwatch.StartNew();
+        var spin = new SpinWait();
+        while (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) <= gotTheLock)
+        {
+            if (waiting.ElapsedMilliseconds >= MaxClockWaitMs)
+            {
+                // The clock stepped back or stalled: this transaction may stamp in the previous writer's millisecond
+                logger.LogWarning("The clock of identity {identityId}'s database didn't move on for {ms} ms; writing anyway",
+                    identityId, waiting.ElapsedMilliseconds);
+                return;
+            }
+
+            spin.SpinOnce(sleep1Threshold: -1); // never Sleep(1): that overshoots to 1-15 ms with the lock held
+        }
+    }
+
+    private const long MaxClockWaitMs = 50;
 
     /// <summary>The identity's advisory lock key; two identities sharing one only wait for each other</summary>
     private static long WriterLockKey(Guid identityId)
