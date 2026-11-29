@@ -74,7 +74,8 @@ public class ScopedIdentityConnectionFactory(
     /// <paramref name="now"/> (the statement's own SqlNow); only a stamp ahead of it, by no more than
     /// <see cref="MaxClockWaitMs"/>, is kept. A row already far ahead (imported from a host whose clock ran ahead, a clock
     /// stepped back, #1923's) stays ahead with every write, and waiting for it would hold the lock for nothing; leaving it
-    /// out keeps it from hiding a nearer stamp the commit can wait for.
+    /// out keeps it from hiding a nearer stamp the commit can wait for. A transaction that ran a row more than that far
+    /// ahead itself (some 50 updates of it within milliseconds; no write does today) isn't waited for either.
     /// </summary>
     internal void NoteStamp(long modified, long now)
     {
@@ -102,15 +103,19 @@ public class ScopedIdentityConnectionFactory(
         {
             await WaitForTheClockAsync(connection, transaction, atLeast: highest, CancellationToken.None);
         }
-        catch (DbException e)
+        catch (DbException e) when (e.SqlState == InFailedSqlTransaction)
         {
             // A Postgres transaction a failed statement aborted refuses the clock read; its COMMIT, next, rolls it back
-            // as it did before this wait
+            // as it did before this wait. Any other error (a timeout, a cancel) goes on: it may have aborted a healthy
+            // transaction, whose COMMIT would then roll it back without a word
             logger.LogDebug(e, "Couldn't read identity {identityId}'s database clock before COMMIT", identityId);
         }
     }
 
     private const long SlowWriterLockMs = 1000;
+
+    /// <summary>Postgres's SqlState for a statement in a transaction a failed statement aborted</summary>
+    private const string InFailedSqlTransaction = "25P02";
 
     /// <summary>
     /// Reads the database's now (what stamps the rows: the database server's clock on Postgres, SQLite's own on SQLite)
