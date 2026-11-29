@@ -896,7 +896,8 @@ namespace Odin.Services.Drives.FileSystem.Base
 
         /// <param name="expectedVersionTag">When set, the delete only goes ahead if the file is still at this
         /// version, so it cannot wipe an edit the caller has not seen (#1903). The tombstone write is itself
-        /// conditional on the tag read here, which closes the gap between this check and the write.</param>
+        /// conditional on the tag read here, which closes the gap between this check and the write. When not set, the
+        /// file is deleted at whatever version it is: a write that lands in that gap makes it read the file again.</param>
         /// <param name="tombstoneOptions">What the tombstone keeps beyond the default; null is the default</param>
         /// <returns>The tombstone's times; null when the delete failed</returns>
         public async Task<WriteTimes> SoftDeleteLongTermFile(InternalDriveFileId file, IOdinContext odinContext,
@@ -905,15 +906,30 @@ namespace Odin.Services.Drives.FileSystem.Base
             await AssertDriveIsNotArchived(file.DriveId, odinContext);
             await AssertCanWriteToDrive(file.DriveId, odinContext);
 
-            var existingHeader = await this.GetServerFileHeaderInternal(file, odinContext, includeExpired: true)
-                                 ?? throw new OdinClientException("Cannot delete a file that does not exist", OdinClientErrorCode.FileNotFound);
-            AssertVersionTagMatches(existingHeader, expectedVersionTag);
+            for (var attempt = 1;; attempt++)
+            {
+                var read = () => GetServerFileHeaderInternal(file, odinContext, includeExpired: true);
+                var existingHeader = (attempt == 1 ? await read() : await ReadPastTheCacheAsync(read))
+                                     ?? throw new OdinClientException("Cannot delete a file that does not exist", OdinClientErrorCode.FileNotFound);
+                AssertVersionTagMatches(existingHeader, expectedVersionTag);
 
-            var tombstone = await WriteDeletedFileHeader(existingHeader, odinContext, markComplete, tombstoneOptions);
-            return tombstone == null
-                ? null
-                : WriteTimes.Of(file, tombstone.FileMetadata, odinContext);
+                try
+                {
+                    var tombstone = await WriteDeletedFileHeader(existingHeader, odinContext, markComplete, tombstoneOptions);
+                    return tombstone == null
+                        ? null
+                        : WriteTimes.Of(file, tombstone.FileMetadata, odinContext);
+                }
+                catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.VersionTagMismatch &&
+                                                    !expectedVersionTag.HasValue && attempt < SoftDeleteAttempts)
+                {
+                    _logger.LogDebug("Soft delete of file {file} raced another write; reading it again", file);
+                }
+            }
         }
+
+        /// <summary>Each lost round means another write to the file landed: this bounds the writers racing at once</summary>
+        private const int SoftDeleteAttempts = 10;
 
         /// <summary>A file's times after a write</summary>
         /// <param name="Updated">Its modified time after the request's own changes, as the change feed shows it</param>
@@ -2076,21 +2092,24 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
         /// <summary>
-        /// The header for <see cref="UpdateLocalReadTime"/>.  A retry reads it in a transaction, which reads past the
-        /// cache: the write it lost to drops the cached header only after it commits, so the cache may still hold the
-        /// version that was refused.
+        /// The header for <see cref="UpdateLocalReadTime"/>; a retry reads it past the cache
         /// </summary>
         private async Task<ServerFileHeader> GetHeaderForReadTimeAsync(InternalDriveFileId file, IOdinContext odinContext,
             bool pastTheCache)
         {
-            if (!pastTheCache)
-            {
-                return await GetServerFileHeaderForWriting(file, odinContext);
-            }
+            var read = () => GetServerFileHeaderForWriting(file, odinContext);
+            return pastTheCache ? await ReadPastTheCacheAsync(read) : await read();
+        }
 
+        /// <summary>
+        /// <paramref name="read"/> in a transaction, which reads past the cache: a write that refused this one's version
+        /// drops the cached header only after it commits, so the cache may still hold the refused version
+        /// </summary>
+        private async Task<ServerFileHeader> ReadPastTheCacheAsync(Func<Task<ServerFileHeader>> read)
+        {
             // Committed: the read may convert a deposit, which is a write
             await using var tx = await db.BeginStackedTransactionAsync();
-            var header = await GetServerFileHeaderForWriting(file, odinContext);
+            var header = await read();
             tx.Commit();
             return header;
         }
