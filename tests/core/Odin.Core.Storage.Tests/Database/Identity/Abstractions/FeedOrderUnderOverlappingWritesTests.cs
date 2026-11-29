@@ -32,31 +32,50 @@ public class FeedOrderUnderOverlappingWritesTests : IocTestBase
         // Writer X starts first and stays open
         await using var scopeX = Services.BeginLifetimeScope();
         var x = SequentialGuid.CreateGuid();
-        var txX = await scopeX.Resolve<IdentityDatabase>().BeginStackedTransactionAsync();
-        await QueryBatchClockCacheTests.AddAsync(scopeX, driveId, x);
-        await Task.Delay(50);
-
-        // Writer Y starts later. Without the writer lock it commits first; with it, it waits for X
         var y = SequentialGuid.CreateGuid();
-        var writerY = Task.Run(async () =>
-        {
-            await using var scopeY = Services.BeginLifetimeScope();
-            await QueryBatchClockCacheTests.AddAsync(scopeY, driveId, y);
-        });
-        // A reader pages the feed, past the hold-back window of anything written so far
-        await Task.Delay((int)QueryBatch.HoldBackWindowMs + 500);
+        List<DriveMainIndexRecord> first, next;
         await using var reader = Services.BeginLifetimeScope();
         var queryBatch = reader.Resolve<QueryBatch>();
-        var (first, _, cursor) = await queryBatch.QueryBatchAsync(driveId, 10, null, QueryBatchSortOrder.OldestFirst,
-            QueryBatchSortField.AnyChangeDate, requiredSecurityGroup: _allIntRange);
+        var txX = await scopeX.Resolve<IdentityDatabase>().BeginStackedTransactionAsync();
+        var xOpen = true;
+        var writerY = Task.CompletedTask;
+        try
+        {
+            await QueryBatchClockCacheTests.AddAsync(scopeX, driveId, x);
+            await Task.Delay(50);
 
-        // X commits, Y gets through; the reader goes on from its cursor
-        txX.Commit();
-        await txX.DisposeAsync();
-        await writerY;
-        await Task.Delay((int)QueryBatch.HoldBackWindowMs + 100);
-        var (next, _, _) = await queryBatch.QueryBatchAsync(driveId, 10, cursor, QueryBatchSortOrder.OldestFirst,
-            QueryBatchSortField.AnyChangeDate, requiredSecurityGroup: _allIntRange);
+            // Writer Y starts later. Without the writer lock it commits first; with it, it waits for X
+            writerY = Task.Run(async () =>
+            {
+                await using var scopeY = Services.BeginLifetimeScope();
+                await QueryBatchClockCacheTests.AddAsync(scopeY, driveId, y);
+            });
+
+            // A reader pages the feed, past the hold-back window of anything written so far
+            await Task.Delay((int)QueryBatch.HoldBackWindowMs + 500);
+            QueryBatchCursor cursor;
+            (first, _, cursor) = await queryBatch.QueryBatchAsync(driveId, 10, null, QueryBatchSortOrder.OldestFirst,
+                QueryBatchSortField.AnyChangeDate, requiredSecurityGroup: _allIntRange);
+
+            // X commits, Y gets through; the reader goes on from its cursor
+            txX.Commit();
+            xOpen = false;
+            await txX.DisposeAsync();
+            await writerY;
+            await Task.Delay((int)QueryBatch.HoldBackWindowMs + 100);
+            (next, _, _) = await queryBatch.QueryBatchAsync(driveId, 10, cursor, QueryBatchSortOrder.OldestFirst,
+                QueryBatchSortField.AnyChangeDate, requiredSecurityGroup: _allIntRange);
+        }
+        finally
+        {
+            // A failure part way: X rolls back and lets Y through, so neither outlives the test
+            if (xOpen)
+            {
+                await txX.DisposeAsync();
+            }
+
+            await writerY;
+        }
 
         var (all, _, _) = await queryBatch.QueryBatchAsync(driveId, 10, null, QueryBatchSortOrder.OldestFirst,
             QueryBatchSortField.AnyChangeDate, requiredSecurityGroup: _allIntRange);

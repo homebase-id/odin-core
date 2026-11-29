@@ -4,22 +4,12 @@ using Npgsql;
 
 namespace Odin.Core.Storage.Factory.Pgsql;
 
-#nullable enable
-
-/// <param name="options">Server settings for every connection (Npgsql's Options, e.g. "-c name=value"), after the
-/// connection string's own</param>
-public abstract class AbstractPgsqlDbConnectionFactory(string connectionString, string? options = null)
+public abstract class AbstractPgsqlDbConnectionFactory(string connectionString)
 {
-    private readonly string _connectionString = WithOptions(new NpgsqlConnectionStringBuilder(connectionString)
+    private readonly string _connectionString = new NpgsqlConnectionStringBuilder(connectionString)
     {
         KeepAlive = 30,
-    }, options).ConnectionString;
-
-    private static NpgsqlConnectionStringBuilder WithOptions(NpgsqlConnectionStringBuilder builder, string? options)
-    {
-        builder.Options = $"{builder.Options} {options}".Trim();
-        return builder;
-    }
+    }.ConnectionString;
 
     //
 

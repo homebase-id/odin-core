@@ -342,8 +342,18 @@ public class ScopedConnectionFactory<T>(
                 {
                     if (instance._transaction != null)
                     {
-                        await instance._transaction.DisposeAsync();
-                        instance._transaction = null;
+                        try
+                        {
+                            await instance._transaction.DisposeAsync();
+                        }
+                        catch (Exception disposeException)
+                        {
+                            instance.LogException("Disposing the transaction BeginTransactionAsync began failed", disposeException);
+                        }
+                        finally
+                        {
+                            instance._transaction = null;
+                        }
                     }
 
                     instance.LogException("BeginTransactionAsync failed", e);

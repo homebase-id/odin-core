@@ -18,13 +18,22 @@ public class ScopedIdentityConnectionFactory(
     Guid identityId)
     : ScopedConnectionFactory<IIdentityDbConnectionFactory>(lifetimeScope, logger, connectionFactory, counters)
 {
-    private readonly string _writerLockSql = $"SELECT pg_advisory_xact_lock({WriterLockKey(identityId)});";
+    private readonly string _beginSql =
+        $"SELECT pg_advisory_xact_lock({WriterLockKey(identityId)}); SET LOCAL synchronous_commit TO OFF;";
 
     /// <summary>
     /// On Postgres, one transaction per identity at a time, as SQLite's BEGIN IMMEDIATE gives: the lock is held to the
     /// commit, and SqlNow is the statement's time, after it, so a row's modified follows the order in which rows become
     /// visible and the change feed's cursor can't pass one that commits later (#2220).
     /// </summary>
+    /// <remarks>
+    /// <para>The transaction then commits without waiting for the WAL flush, as SQLite's synchronous=NORMAL doesn't: with
+    /// the lock, an identity's commits run in turn, and a flush each made its writes several times slower on an HDD. A
+    /// crash of the database server, the OS or the power can lose the last commits (about 0.6 s of them), never the
+    /// database's consistency, so a write already answered (a peer's inbox item included) may be gone after one.</para>
+    /// <para>The lock is the transaction's first statement, so a REPEATABLE READ one takes its snapshot before it waits;
+    /// the ones there are only read (inbox status, export), which may then read what was there before the wait.</para>
+    /// </remarks>
     protected override async Task OnTransactionBegunAsync(DbConnection connection, DbTransaction transaction,
         CancellationToken cancellationToken)
     {
@@ -35,7 +44,7 @@ public class ScopedIdentityConnectionFactory(
 
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = _writerLockSql;
+        command.CommandText = _beginSql;
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
