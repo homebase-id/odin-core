@@ -45,4 +45,29 @@ public class SoftDeleteRacingUpdatesTests : V2Fixture
         var after = await AppFileUploads.HeaderAsync(owner, drive, file.FileId);
         Assert.That(after.FileState, Is.EqualTo(FileState.Deleted), $"the header reads {after.FileState} at {after.FileMetadata.VersionTag}");
     }
+
+    [Test]
+    public async Task ADeleteThatLosesToAnotherDeleteLeavesItsTombstoneAsItIs()
+    {
+        var spec = CallerSpec.Owner(DriveSpec.Anon());
+        var (caller, owner) = await SetupCallerWithOwner(spec);
+        var drive = spec.TargetDrive;
+        var file = await AppFileUploads.SeedTextFileAsync(owner, drive, "deleted twice");
+        var beforeTheDelete = await HeaderRowAsync(owner, drive.Alias, file.FileId);
+
+        var first = await caller.Drives.Writer.SoftDeleteBatch(drive.Alias, Batch(File(file.FileId)));
+        Assert.That(first.Content!.Results.Single().ErrorCode, Is.Null, first.Error?.Content);
+        var tombstone = await HeaderRowAsync(owner, drive.Alias, file.FileId);
+
+        // The second delete reads the file as it was before the first, as if both had read it at once
+        await ForgetCachedHeaderRowsAsync(owner);
+        await ServeStaleHeaderRowAsync(owner, beforeTheDelete);
+        var second = await caller.Drives.Writer.SoftDeleteBatch(drive.Alias, Batch(File(file.FileId)));
+
+        Assert.That(second.Content!.Results.Single().ErrorCode, Is.Null, second.Error?.Content);
+        await ForgetCachedHeaderRowsAsync(owner);
+        var after = await HeaderRowAsync(owner, drive.Alias, file.FileId);
+        Assert.That((after.hdrVersionTag, after.modified), Is.EqualTo((tombstone.hdrVersionTag, tombstone.modified)),
+            "one tombstone: the second delete wrote none of its own");
+    }
 }

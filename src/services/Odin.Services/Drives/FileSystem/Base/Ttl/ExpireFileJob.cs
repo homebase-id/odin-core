@@ -102,12 +102,20 @@ public class ExpireFileJob(
 
             try
             {
-                await fs.Storage.SoftDeleteLongTermFile(file, odinContext, null);
+                // At the version checked above: a delete without one would take the file at whatever version a write
+                // since left it, and the TTL checks above hold only for the one they read
+                await fs.Storage.SoftDeleteLongTermFile(file, odinContext, null, header.FileMetadata.VersionTag);
             }
             catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.FileNotFound)
             {
                 // Hard-deleted since it was read (a purge, the reap): gone, as a file missing when read is
                 return JobExecutionResult.Success();
+            }
+            catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.VersionTagMismatch)
+            {
+                // Written since it was read: check it again
+                logger.LogDebug("{job} for {file}: written since it was read; checking again", nameof(ExpireFileJob), file);
+                return JobExecutionResult.Defer(DateTimeOffset.UtcNow);
             }
 
             logger.LogInformation("{job} soft deleted expired file {file} on drive {drive} for {tenant}",

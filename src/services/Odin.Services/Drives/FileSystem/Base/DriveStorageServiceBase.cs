@@ -912,6 +912,11 @@ namespace Odin.Services.Drives.FileSystem.Base
                                          pastTheCache: attempt > 1)
                                      ?? throw new OdinClientException("Cannot delete a file that does not exist", OdinClientErrorCode.FileNotFound);
                 AssertVersionTagMatches(existingHeader, expectedVersionTag);
+                if (attempt > 1 && existingHeader.FileMetadata.FileState == FileState.Deleted)
+                {
+                    // The write this delete lost to was a delete: the file is deleted, by that one tombstone
+                    return WriteTimes.Of(file, existingHeader.FileMetadata, odinContext);
+                }
 
                 try
                 {
@@ -920,9 +925,14 @@ namespace Odin.Services.Drives.FileSystem.Base
                         ? null
                         : WriteTimes.Of(file, tombstone.FileMetadata, odinContext);
                 }
-                catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.VersionTagMismatch &&
-                                                    !expectedVersionTag.HasValue && attempt < RacingWriteAttempts)
+                catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.VersionTagMismatch && !expectedVersionTag.HasValue)
                 {
+                    if (attempt == RacingWriteAttempts)
+                    {
+                        _logger.LogWarning("Soft delete of file {file} lost to another write {attempts} times; giving up", file, attempt);
+                        throw;
+                    }
+
                     _logger.LogDebug("Soft delete of file {file} raced another write; reading it again", file);
                 }
             }
@@ -2104,7 +2114,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                 return await read();
             }
 
-            // Committed: the read may convert a deposit, which is a write
+            // Committed: a reader may convert a deposit, which is a write (GetServerFileHeaderForWriting does)
             await using var tx = await db.BeginStackedTransactionAsync();
             var header = await read();
             tx.Commit();
