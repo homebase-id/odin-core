@@ -896,23 +896,89 @@ namespace Odin.Services.Drives.FileSystem.Base
 
         /// <param name="expectedVersionTag">When set, the delete only goes ahead if the file is still at this
         /// version, so it cannot wipe an edit the caller has not seen (#1903). The tombstone write is itself
-        /// conditional on the tag read here, which closes the gap between this check and the write.</param>
+        /// conditional on the tag read here, which closes the gap between this check and the write. When not set, the
+        /// file is deleted at whatever version it is: a write that lands in that gap makes it read the file again.</param>
         /// <param name="tombstoneOptions">What the tombstone keeps beyond the default; null is the default</param>
-        /// <returns>The tombstone's times; null when the delete failed</returns>
+        /// <returns>The tombstone's times; null when the delete failed. A delete without a version that loses to another
+        /// delete writes nothing, raises no event, and answers that delete's tombstone, which keeps what that delete
+        /// asked for, not <paramref name="tombstoneOptions"/>. A retry answers fileNotFound when the write it lost to hid the
+        /// file from the caller, and versionTagMismatch when that write took the caller's write rights, or when it loses
+        /// <see cref="RacingWriteAttempts"/> times in a row.</returns>
         public async Task<WriteTimes> SoftDeleteLongTermFile(InternalDriveFileId file, IOdinContext odinContext,
             WriteSecondDatabaseRowBase markComplete, Guid? expectedVersionTag = null, TombstoneOptions tombstoneOptions = null)
         {
             await AssertDriveIsNotArchived(file.DriveId, odinContext);
             await AssertCanWriteToDrive(file.DriveId, odinContext);
 
-            var existingHeader = await this.GetServerFileHeaderInternal(file, odinContext, includeExpired: true)
-                                 ?? throw new OdinClientException("Cannot delete a file that does not exist", OdinClientErrorCode.FileNotFound);
-            AssertVersionTagMatches(existingHeader, expectedVersionTag);
+            for (var attempt = 1;; attempt++)
+            {
+                // A retry's file may have been hidden from the caller by the write it lost to: missing, as the batch says
+                var existingHeader = await ReadHeaderAsync(() => GetServerFileHeaderInternal(file, odinContext, includeExpired: true,
+                                         aclDeniedAsMissing: attempt > 1), pastTheCache: attempt > 1)
+                                     ?? throw new OdinClientException("Cannot delete a file that does not exist", OdinClientErrorCode.FileNotFound);
+                AssertVersionTagMatches(existingHeader, expectedVersionTag);
+                if (attempt > 1 && existingHeader.FileMetadata.FileState == FileState.Deleted)
+                {
+                    return await LostToADeleteAsync(file, existingHeader, markComplete, odinContext);
+                }
 
-            var tombstone = await WriteDeletedFileHeader(existingHeader, odinContext, markComplete, tombstoneOptions);
-            return tombstone == null
-                ? null
-                : WriteTimes.Of(file, tombstone.FileMetadata, odinContext);
+                try
+                {
+                    var tombstone = await WriteDeletedFileHeader(existingHeader, odinContext, markComplete, tombstoneOptions);
+                    return tombstone == null
+                        ? null
+                        : WriteTimes.Of(file, tombstone.FileMetadata, odinContext);
+                }
+                catch (OdinSecurityException) when (attempt > 1)
+                {
+                    // The write it lost to also took the caller's write rights (a Selective Share member's share):
+                    // the file changed since the caller acted, as without the retry the first round would have said
+                    throw new OdinClientException("The file changed since it was read", OdinClientErrorCode.VersionTagMismatch);
+                }
+                catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.VersionTagMismatch && !expectedVersionTag.HasValue)
+                {
+                    if (attempt == RacingWriteAttempts)
+                    {
+                        _logger.LogWarning("Soft delete of file {file} lost to another write {attempts} times; giving up", file, attempt);
+                        throw;
+                    }
+
+                    _logger.LogDebug("Soft delete of file {file} raced another write; reading it again", file);
+                }
+            }
+        }
+
+        /// <summary>
+        /// A delete without a version that lost to another delete: the file is deleted, by that one tombstone, which keeps
+        /// what its own delete asked for (tombstoneOptions included). A Selective Share member's write rights were asked on
+        /// the first attempt, before its conditional write (<see cref="WriteFileHeaderInternal"/>), so only a member who may
+        /// write gets here. An inbox delete completes its record; a failure there answers null, as
+        /// <see cref="WriteDeletedFileHeader"/> does, so the inbox tries it again.
+        /// </summary>
+        private async Task<WriteTimes> LostToADeleteAsync(InternalDriveFileId file, ServerFileHeader tombstone,
+            WriteSecondDatabaseRowBase markComplete, IOdinContext odinContext)
+        {
+            if (markComplete != null)
+            {
+                try
+                {
+                    await using var tx = await db.BeginStackedTransactionAsync();
+                    if (await markComplete.ExecuteAsync() != 1)
+                    {
+                        _logger.LogError("Unable to mark the inbox record of file {file} as completed", file);
+                        return null;
+                    }
+
+                    tx.Commit();
+                }
+                catch (Exception e) when (e is not OdinClientException and not OdinSecurityException)
+                {
+                    _logger.LogError(e, "Unable to mark the inbox record of file {file} as completed", file);
+                    return null;
+                }
+            }
+
+            return WriteTimes.Of(file, tombstone.FileMetadata, odinContext);
         }
 
         /// <summary>A file's times after a write</summary>
@@ -2019,12 +2085,10 @@ namespace Odin.Services.Drives.FileSystem.Base
                 ? (timestamp.Value < now ? timestamp.Value : now)
                 : now;
 
-            // Each lost round means another local-metadata write landed: this bounds the writers racing at once, not time
-            const int maxAttempts = 10;
             for (var attempt = 1; ; attempt++)
             {
                 // Also asserts the drive isn't archived and the caller may write to it
-                var header = await GetHeaderForReadTimeAsync(file, odinContext, pastTheCache: attempt > 1);
+                var header = await ReadHeaderAsync(() => GetServerFileHeaderForWriting(file, odinContext), pastTheCache: attempt > 1);
                 if (null == header)
                 {
                     throw new OdinClientException("Cannot update local app data for non-existent file", OdinClientErrorCode.InvalidFile);
@@ -2056,7 +2120,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                     await longTermStorageManager.SaveLocalMetadataAsync(file, mergedMetadata, newVersionTag);
                     break;
                 }
-                catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.VersionTagMismatch && attempt < maxAttempts)
+                catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.VersionTagMismatch && attempt < RacingWriteAttempts)
                 {
                     _logger.LogDebug("Local read time for file {file} raced another write; reading it again", file);
                 }
@@ -2076,21 +2140,26 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
         /// <summary>
-        /// The header for <see cref="UpdateLocalReadTime"/>.  A retry reads it in a transaction, which reads past the
-        /// cache: the write it lost to drops the cached header only after it commits, so the cache may still hold the
-        /// version that was refused.
+        /// How often a write without a version reads the file again after another write landed in between: each lost
+        /// round means another writer, so this bounds the writers racing at once, not time
         /// </summary>
-        private async Task<ServerFileHeader> GetHeaderForReadTimeAsync(InternalDriveFileId file, IOdinContext odinContext,
-            bool pastTheCache)
+        private const int RacingWriteAttempts = 10;
+
+        /// <summary>
+        /// <paramref name="read"/>, in a transaction when <paramref name="pastTheCache"/>, which reads past the cache: for
+        /// the retry of a write that lost to another, since the winner drops the cached header only after it commits, so
+        /// the cache may still hold the version that was refused
+        /// </summary>
+        private async Task<ServerFileHeader> ReadHeaderAsync(Func<Task<ServerFileHeader>> read, bool pastTheCache)
         {
             if (!pastTheCache)
             {
-                return await GetServerFileHeaderForWriting(file, odinContext);
+                return await read();
             }
 
-            // Committed: the read may convert a deposit, which is a write
+            // Committed: a reader may convert a deposit, which is a write (GetServerFileHeaderForWriting does)
             await using var tx = await db.BeginStackedTransactionAsync();
-            var header = await GetServerFileHeaderForWriting(file, odinContext);
+            var header = await read();
             tx.Commit();
             return header;
         }
