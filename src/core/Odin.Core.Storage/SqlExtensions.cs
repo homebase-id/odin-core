@@ -61,7 +61,11 @@ public static class CommandWrapperExtensions
         return commandWrapper.DatabaseType 
             switch {
                 DatabaseType.Sqlite => "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)",
-                DatabaseType.Postgres => "EXTRACT(EPOCH FROM NOW() AT TIME ZONE 'UTC') * 1000",
+                // The statement's time, not the transaction's start: after the writer lock (ScopedIdentityConnectionFactory,
+                // #2220). Stable within one statement, as SQLite's 'now' is
+                // Whole milliseconds, cut as SQLite's CAST cuts them: a fraction compared with a stored (rounded) value
+                // let the feed's cursor pass a row written later in the same millisecond
+                DatabaseType.Postgres => "FLOOR(EXTRACT(EPOCH FROM statement_timestamp() AT TIME ZONE 'UTC') * 1000)",
                 _ => throw new NotSupportedException($"Database type {commandWrapper.DatabaseType} not supported") 
             };
     }

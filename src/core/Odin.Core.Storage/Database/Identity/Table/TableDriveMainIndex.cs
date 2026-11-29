@@ -63,7 +63,11 @@ public class TableDriveMainIndex(
     internal new async Task<int> InsertAsync(DriveMainIndexRecord item)
     {
         item.identityId = odinIdentity;
-        return await base.InsertAsync(item);
+        await using var cn = await _scopedConnectionFactory.CreateScopedConnectionAsync();
+        await using var tx = await cn.BeginStackedTransactionAsync(); // the identity's writer lock (#2220)
+        var n = await base.InsertAsync(item);
+        tx.Commit();
+        return n;
     }
 
     internal async Task<int> DeleteAsync(Guid driveId, Guid fileId)
@@ -205,6 +209,7 @@ public class TableDriveMainIndex(
     internal async Task<(int, long)> UpdateReactionSummaryAsync(Guid driveId, Guid fileId, string reactionSummary)
     {
         await using var cn = await _scopedConnectionFactory.CreateScopedConnectionAsync();
+        await using var tx = await cn.BeginStackedTransactionAsync(); // the identity's writer lock (#2220)
         await using var updateCommand = cn.CreateCommand();
 
         string sqlNowStr = updateCommand.SqlNow();
@@ -219,6 +224,7 @@ public class TableDriveMainIndex(
 
         using (var rdr = await updateCommand.ExecuteReaderAsync(CommandBehavior.Default))
         {
+            tx.Commit();
             if (await rdr.ReadAsync())
             {
                 var modified = (rdr[0] == DBNull.Value) ? 0 : (Int64)rdr[0];
@@ -232,6 +238,7 @@ public class TableDriveMainIndex(
     internal async Task<(int, long)> UpdateTransferSummaryAsync(Guid driveId, Guid fileId, string transferHistory)
     {
         await using var cn = await _scopedConnectionFactory.CreateScopedConnectionAsync();
+        await using var tx = await cn.BeginStackedTransactionAsync(); // the identity's writer lock (#2220)
         await using var updateCommand = cn.CreateCommand();
 
         string sqlNowStr = updateCommand.SqlNow();
@@ -247,6 +254,7 @@ public class TableDriveMainIndex(
 
         using (var rdr = await updateCommand.ExecuteReaderAsync(CommandBehavior.Default))
         {
+            tx.Commit();
             if (await rdr.ReadAsync())
             {
                 var modified = (rdr[0] == DBNull.Value) ? 0 : (Int64)rdr[0];
@@ -600,6 +608,7 @@ public class TableDriveMainIndex(
         string hdrServerData = null)
     {
         await using var cn = await _scopedConnectionFactory.CreateScopedConnectionAsync();
+        await using var tx = await cn.BeginStackedTransactionAsync(); // the identity's writer lock (#2220)
         await using var touchCommand = cn.CreateCommand();
         var group = requiredSecurityGroup.HasValue ? ", requiredSecurityGroup = @requiredSecurityGroup, hdrServerData = @hdrServerData" : "";
         touchCommand.CommandText =
@@ -614,7 +623,9 @@ public class TableDriveMainIndex(
             touchCommand.AddParameter("@hdrServerData", DbType.String, hdrServerData);
         }
 
-        return await touchCommand.ExecuteNonQueryAsync();
+        var n = await touchCommand.ExecuteNonQueryAsync();
+        tx.Commit();
+        return n;
     }
 
     /// <summary>
@@ -624,6 +635,7 @@ public class TableDriveMainIndex(
     internal async Task<(int, long)> TestTouchAsync(Guid driveId, Guid fileId)
     {
         await using var cn = await _scopedConnectionFactory.CreateScopedConnectionAsync();
+        await using var tx = await cn.BeginStackedTransactionAsync(); // the identity's writer lock (#2220)
         await using var touchCommand = cn.CreateCommand();
 
         string sqlNowStr = touchCommand.SqlNow();
@@ -637,6 +649,7 @@ public class TableDriveMainIndex(
 
         using (var rdr = await touchCommand.ExecuteReaderAsync(CommandBehavior.Default))
         {
+            tx.Commit();
             if (await rdr.ReadAsync())
             {
                 var modified = (long)rdr[0];
