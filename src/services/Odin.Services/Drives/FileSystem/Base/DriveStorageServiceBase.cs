@@ -928,6 +928,12 @@ namespace Odin.Services.Drives.FileSystem.Base
                         ? null
                         : WriteTimes.Of(file, tombstone.FileMetadata, odinContext);
                 }
+                catch (OdinSecurityException) when (attempt > 1)
+                {
+                    // The write it lost to also took the caller's write rights (a Selective Share member's share):
+                    // the file changed since the caller acted, as without the retry the first round would have said
+                    throw new OdinClientException("The file changed since it was read", OdinClientErrorCode.VersionTagMismatch);
+                }
                 catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.VersionTagMismatch && !expectedVersionTag.HasValue)
                 {
                     if (attempt == RacingWriteAttempts)
