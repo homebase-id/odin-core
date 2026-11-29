@@ -56,9 +56,12 @@ public static class ConnectionWrapperExtensions
 
 public static class CommandWrapperExtensions
 {
-    public static string SqlNow(this ICommandWrapper commandWrapper) 
-    { 
-        return commandWrapper.DatabaseType 
+    public static string SqlNow(this ICommandWrapper commandWrapper) => SqlNow(commandWrapper.DatabaseType);
+
+    /// <summary>The database's now, in whole Unix milliseconds: what a row's created and modified are stamped with</summary>
+    public static string SqlNow(DatabaseType databaseType)
+    {
+        return databaseType
             switch {
                 // Rounded: julianday counts whole milliseconds, but as a fraction of a day, and a CAST cut more than half
                 // of them one short (#2234)
@@ -68,7 +71,7 @@ public static class CommandWrapperExtensions
                 // Whole milliseconds, truncated, as UnixTimeUtc's: a fraction compared with a stored (rounded) value
                 // let the feed's cursor pass a row written later in the same millisecond
                 DatabaseType.Postgres => "FLOOR(EXTRACT(EPOCH FROM statement_timestamp() AT TIME ZONE 'UTC') * 1000)",
-                _ => throw new NotSupportedException($"Database type {commandWrapper.DatabaseType} not supported") 
+                _ => throw new NotSupportedException($"Database type {databaseType} not supported")
             };
     }
 

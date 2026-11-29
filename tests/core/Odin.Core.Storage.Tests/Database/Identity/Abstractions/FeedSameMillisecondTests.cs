@@ -15,7 +15,8 @@ namespace Odin.Core.Storage.Tests.Database.Identity.Abstractions;
 /// #2234: writer A stamps a newer file (a high rowId) as its last statement and commits; writer B then stamps an older file
 /// (a low rowId) and stays open, a reader paging in between, so its cursor passes A's row. If B's stamp fell in A's
 /// millisecond, B's row sorted behind that cursor. B either queued for the lock behind A or began right after A's commit.
-/// Counted over many rounds, since the same millisecond is likely, not certain.
+/// Counted over many rounds, since the same millisecond is likely, not certain. On SQLite a queued B sleeps before it
+/// retries (its busy handler), so only B begun after A's commit shares A's millisecond; the queued case stays as a check.
 /// </summary>
 public class FeedSameMillisecondTests : IocTestBase
 {

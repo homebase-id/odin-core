@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using Autofac;
 using Microsoft.Extensions.Logging;
 using Odin.Core.Storage.Factory;
-using Odin.Core.Time;
 
 namespace Odin.Core.Storage.Database.Identity.Connection;
 
@@ -35,8 +34,9 @@ public class ScopedIdentityConnectionFactory(
     /// the lock, an identity's commits run in turn, and a flush each made its writes several times slower on an HDD. A
     /// crash of the database server, the OS or the power can lose the last commits (about 0.6 s of them), never the
     /// database's consistency, so a write already answered (a peer's inbox item included) may be gone after one.</para>
-    /// <para>With the lock, the transaction waits until the clock leaves the millisecond it got the lock in (at most
-    /// 1 ms; on Postgres the pg_sleep after the lock, on the database's clock, which stamps the rows): the writer before
+    /// <para>With the lock, the transaction waits until the database's clock, which stamps the rows, leaves the
+    /// millisecond it got the lock in: on Postgres the pg_sleep after the lock (it sleeps whole milliseconds, so about
+    /// 1.25 ms, now and then more), on SQLite a poll of SQLite's now (at most 1 ms). The writer before
     /// it has committed by then, so every stamp from here on is in a later millisecond than any committed row's, and a
     /// reader's cursor, built from committed rows, can't pass a write still open. Without it, a writer stamping an older
     /// row (a lower rowId) in the millisecond the previous one committed sorted behind a cursor already past that one
@@ -49,8 +49,8 @@ public class ScopedIdentityConnectionFactory(
     {
         if (DatabaseType != DatabaseType.Postgres)
         {
-            // SQLite: BEGIN IMMEDIATE holds the write lock by now, and SQLite's 'now' is this process's clock
-            WaitUntilTheNextMillisecond();
+            // SQLite: BEGIN IMMEDIATE holds the write lock by now
+            await WaitUntilSqliteNowMovesOnAsync(connection, transaction, cancellationToken);
             return;
         }
 
@@ -69,16 +69,27 @@ public class ScopedIdentityConnectionFactory(
 
     private const long SlowWriterLockMs = 1000;
 
-    /// <summary>SQLite: spins until this process's clock leaves the current millisecond (at most 1 ms)</summary>
-    private static void WaitUntilTheNextMillisecond()
+    /// <summary>
+    /// SQLite: reads SQLite's own now (what stamps the rows; its clock can tick more coarsely than .NET's, as on Windows)
+    /// until it is later than when the lock was taken: at most a millisecond here, given up after
+    /// <see cref="MaxClockWaitMs"/> if the clock stepped back
+    /// </summary>
+    private static async Task WaitUntilSqliteNowMovesOnAsync(DbConnection connection, DbTransaction transaction,
+        CancellationToken cancellationToken)
     {
-        var gotTheLock = UnixTimeUtc.Now().milliseconds;
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"SELECT {CommandWrapperExtensions.SqlNow(DatabaseType.Sqlite)};";
+        var gotTheLock = (long)(await command.ExecuteScalarAsync(cancellationToken))!;
+        var waiting = Stopwatch.StartNew();
         var spin = new SpinWait();
-        while (UnixTimeUtc.Now().milliseconds == gotTheLock)
+        while ((long)(await command.ExecuteScalarAsync(cancellationToken))! <= gotTheLock && waiting.ElapsedMilliseconds < MaxClockWaitMs)
         {
             spin.SpinOnce(sleep1Threshold: -1); // never Sleep(1): that overshoots to 1-15 ms with the lock held
         }
     }
+
+    private const long MaxClockWaitMs = 50;
 
     /// <summary>The identity's advisory lock key; two identities sharing one only wait for each other</summary>
     private static long WriterLockKey(Guid identityId)
