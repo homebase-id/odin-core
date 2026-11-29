@@ -1,14 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Linq;
 using System.Threading.Tasks;
 using Autofac;
 using NUnit.Framework;
+using Odin.Core.Identity;
 using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Storage.Database.Identity.Abstractions;
+using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Storage.Factory;
-using Odin.Core.Time;
 
 namespace Odin.Core.Storage.Tests.Database.Identity.Abstractions;
 
@@ -20,8 +22,8 @@ namespace Odin.Core.Storage.Tests.Database.Identity.Abstractions;
 /// <list type="bullet">
 /// <item>#2234: B's stamp in A's millisecond. On SQLite a queued B sleeps before it retries (its busy handler), so only B
 /// begun after A's commit shares it; the queued case stays as a check.</item>
-/// <item>#2236 (<c>bumped</c>): A inserts its file and touches it 20 times in its transaction, faster than one a
-/// millisecond, so MAX(modified + 1, now) stamps it ahead of the clock, below which B, stamping from the clock, lands.
+/// <item>#2236 (<c>bumped</c>): A inserts its file and updates it 20 times in one batch, then once more as a write
+/// does, so MAX(modified + 1, now) stamps it ahead of the clock, below which B, stamping from the clock, lands.
 /// The reader pages once the clock has passed A's stamp, which the hold-back waits for.</item>
 /// </list>
 /// </summary>
@@ -88,13 +90,12 @@ public class FeedSameMillisecondTests : IocTestBase
                 {
                     a = await QueryBatchClockCacheTests.AddAsync(scopeA, driveId);
                     var inserted = (await scopeA.Resolve<TableDriveMainIndex>().GetAsync(driveId, a)).modified.milliseconds;
-                    for (var touch = 0; touch < 19; touch++)
-                    {
-                        await scopeA.Resolve<TableDriveMainIndex>().TestTouchAsync(driveId, a);
-                    }
+                    await RunAheadAsync(scopeA, driveId, a);
 
                     (_, aStamp) = await scopeA.Resolve<TableDriveMainIndex>().TestTouchAsync(driveId, a);
-                    Assert.That(aStamp - inserted, Is.GreaterThanOrEqualTo(20), $"round {round}: each touch moves A's row on");
+                    var dbNow = await DatabaseNowAsync(scopeA, databaseType);
+                    Assert.That(aStamp, Is.GreaterThan(dbNow),
+                        $"round {round}: 21 updates ({inserted} to {aStamp}) must run A's row ahead of the database's clock ({dbNow})");
                 }
                 else
                 {
@@ -119,9 +120,9 @@ public class FeedSameMillisecondTests : IocTestBase
 
                 var bStamp = await bStamped.Task;
 
-                // Past A's stamp, which the hold-back keeps back until the clock has passed it
+                // Past A's stamp on the database's clock, as the hold-back keeps A's row back till then
                 await Task.Delay(5);
-                while (UnixTimeUtc.Now().milliseconds <= aStamp + 1)
+                while (await DatabaseNowAsync(reader, databaseType) <= aStamp + 1)
                 {
                     await Task.Delay(1);
                 }
@@ -158,6 +159,31 @@ public class FeedSameMillisecondTests : IocTestBase
         Assert.That(missed, Is.Empty, $"{databaseType}, B {(queued ? "queued for the lock" : "began after A's commit")}" +
                                       $"{(bumped ? ", A's row bumped ahead of the clock" : "")}: " +
                                       "B's update to the old file never reached the feed");
+    }
+
+    /// <summary>
+    /// 20 updates of the row's modified in one command, so the clock can't catch up between them: MAX(modified + 1, now)
+    /// runs it about 20 ahead of the clock, on a busy test machine too
+    /// </summary>
+    private static async Task RunAheadAsync(ILifetimeScope scope, Guid driveId, Guid fileId)
+    {
+        await using var cn = await scope.Resolve<ScopedIdentityConnectionFactory>().CreateScopedConnectionAsync();
+        await using var cmd = cn.CreateCommand();
+        var update = $"UPDATE driveMainIndex SET modified = {cmd.SqlMax()}(driveMainIndex.modified + 1, {cmd.SqlNow()}) " +
+                     "WHERE identityId = @identityId AND driveId = @driveId AND fileId = @fileId;";
+        cmd.CommandText = string.Concat(Enumerable.Repeat(update, 20));
+        cmd.AddParameter("@identityId", DbType.Binary, scope.Resolve<OdinIdentity>().IdentityId);
+        cmd.AddParameter("@driveId", DbType.Binary, driveId);
+        cmd.AddParameter("@fileId", DbType.Binary, fileId);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    private static async Task<long> DatabaseNowAsync(ILifetimeScope scope, DatabaseType databaseType)
+    {
+        await using var cn = await scope.Resolve<ScopedIdentityConnectionFactory>().CreateScopedConnectionAsync();
+        await using var cmd = cn.CreateCommand();
+        cmd.CommandText = $"SELECT {CommandWrapperExtensions.SqlNow(databaseType)};";
+        return Convert.ToInt64(await cmd.ExecuteScalarAsync());
     }
 
     private Task<(List<DriveMainIndexRecord>, bool, QueryBatchCursor)> PageAsync(QueryBatch queryBatch, Guid driveId,

@@ -66,16 +66,19 @@ public class ScopedIdentityConnectionFactory(
         await WaitForTheClockAsync(connection, transaction, atLeast: null, cancellationToken);
     }
 
-    /// <summary>The highest stamp this transaction put ahead of the clock (<see cref="NoteStamp"/>); null for none</summary>
+    /// <summary>The highest stamp this transaction put ahead of the clock, within reach (<see cref="NoteStamp"/>)</summary>
     private long? _highestStamp;
 
     /// <summary>
     /// A write stamped a row's modified with <paramref name="modified"/> when the database's clock read
-    /// <paramref name="now"/> (the statement's own SqlNow); only a stamp ahead of it is kept
+    /// <paramref name="now"/> (the statement's own SqlNow); only a stamp ahead of it, by no more than
+    /// <see cref="MaxClockWaitMs"/>, is kept. A row already far ahead (imported from a host whose clock ran ahead, a clock
+    /// stepped back, #1923's) stays ahead with every write, and waiting for it would hold the lock for nothing; leaving it
+    /// out keeps it from hiding a nearer stamp the commit can wait for.
     /// </summary>
     internal void NoteStamp(long modified, long now)
     {
-        if (modified > now)
+        if (modified > now && modified - now <= MaxClockWaitMs)
         {
             _highestStamp = _highestStamp is { } highest ? Math.Max(highest, modified) : modified;
         }
@@ -90,9 +93,20 @@ public class ScopedIdentityConnectionFactory(
     /// </summary>
     protected override async Task OnTransactionCommittingAsync(DbConnection connection, DbTransaction transaction)
     {
-        if (_highestStamp is { } highest)
+        if (_highestStamp is not { } highest)
+        {
+            return;
+        }
+
+        try
         {
             await WaitForTheClockAsync(connection, transaction, atLeast: highest, CancellationToken.None);
+        }
+        catch (DbException e)
+        {
+            // A Postgres transaction a failed statement aborted refuses the clock read; its COMMIT, next, rolls it back
+            // as it did before this wait
+            logger.LogDebug(e, "Couldn't read identity {identityId}'s database clock before COMMIT", identityId);
         }
     }
 
@@ -102,7 +116,8 @@ public class ScopedIdentityConnectionFactory(
     /// Reads the database's now (what stamps the rows: the database server's clock on Postgres, SQLite's own on SQLite)
     /// until it reaches <paramref name="atLeast"/> (by default the millisecond after its first read: after the lock,
     /// about 1 ms, a few short round trips on Postgres). Timed on a
-    /// monotonic stopwatch and given up after <see cref="MaxClockWaitMs"/>, so a clock stepping back can't hold the lock;
+    /// monotonic stopwatch and given up <see cref="MaxClockWaitMs"/> after the time it waits for should have come, so a
+    /// clock stepping back or stalling can't hold the lock;
     /// nothing sleeps against the wall clock (pg_sleep does, and slept as long as a step back). Where the database's
     /// clock ticks coarsely (SQLite on Windows, inferred) the wait is up to one tick. On SQLite the poll keeps its thread
     /// busy for the wait (the provider's async calls run synchronously), as the write lock is held anyway.
@@ -116,24 +131,16 @@ public class ScopedIdentityConnectionFactory(
         command.CommandText = $"SELECT {CommandWrapperExtensions.SqlNow(DatabaseType)};";
         var now = Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken));
         var until = atLeast ?? now + 1;
-        if (until - now > MaxClockWaitMs)
-        {
-            // A row already far ahead (imported from a host whose clock ran ahead, a clock stepped back, #1923's): every
-            // write to it stays ahead, and waiting the full cap with the lock held would help none of them
-            logger.LogDebug("A stamp of identity {identityId} is {ms} ms ahead of its database's clock: not waited for",
-                identityId, until - now);
-            return;
-        }
-
+        var giveUpAfter = Math.Max(0, until - now) + MaxClockWaitMs;
         var waiting = Stopwatch.StartNew();
         var spin = new SpinWait();
         while (now < until)
         {
-            if (waiting.ElapsedMilliseconds >= MaxClockWaitMs)
+            if (waiting.ElapsedMilliseconds >= giveUpAfter)
             {
-                // The clock stepped back or stalled: this transaction may stamp in the previous writer's millisecond
-                logger.LogWarning("The clock of identity {identityId}'s database didn't move on for {ms} ms; writing anyway",
-                    identityId, waiting.ElapsedMilliseconds);
+                // The clock stepped back or stalled: the feed's order may not hold for this transaction's writes
+                logger.LogWarning("The clock of identity {identityId}'s database didn't reach {until} within {ms} ms; going on",
+                    identityId, until, waiting.ElapsedMilliseconds);
                 return;
             }
 
