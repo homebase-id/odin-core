@@ -37,7 +37,8 @@ public class ScopedIdentityConnectionFactory(
     /// it has committed by then, so every stamp from here on is in a later millisecond than any committed row's, and a
     /// reader's cursor, built from committed rows, can't pass a write still open. Without it, a writer stamping an older
     /// row (a lower rowId) in the millisecond the previous one committed sorted behind a cursor already past that one
-    /// (#2234). A row the +1 of rapid updates pushed ahead of the clock isn't waited for (#2236).</para>
+    /// (#2234). A row the +1 of rapid updates pushed ahead of the clock is waited for before COMMIT
+    /// (<see cref="OnTransactionCommittingAsync"/>, #2236).</para>
     /// <para>The lock is the transaction's first statement, so a REPEATABLE READ one takes its snapshot before it waits;
     /// the ones there are only read (inbox status, export), which may then read what was there before the wait.</para>
     /// </remarks>
@@ -65,23 +66,27 @@ public class ScopedIdentityConnectionFactory(
         await WaitForTheClockAsync(connection, transaction, atLeast: null, cancellationToken);
     }
 
-    /// <summary>
-    /// The highest modified this transaction stamped (<see cref="NoteStamp"/>); null before its first. A row stamped
-    /// twice within a millisecond is one ahead of the clock (MAX(modified + 1, now)), and further.
-    /// </summary>
+    /// <summary>The highest stamp this transaction put ahead of the clock (<see cref="NoteStamp"/>); null for none</summary>
     private long? _highestStamp;
 
-    /// <summary>A write stamped a row's modified with <paramref name="modified"/> in this transaction</summary>
-    internal void NoteStamp(long modified)
+    /// <summary>
+    /// A write stamped a row's modified with <paramref name="modified"/> when the database's clock read
+    /// <paramref name="now"/> (the statement's own SqlNow); only a stamp ahead of it is kept
+    /// </summary>
+    internal void NoteStamp(long modified, long now)
     {
-        _highestStamp = Math.Max(_highestStamp ?? long.MinValue, modified);
+        if (modified > now)
+        {
+            _highestStamp = _highestStamp is { } highest ? Math.Max(highest, modified) : modified;
+        }
     }
 
     /// <summary>
     /// A transaction that stamped a row ahead of the clock commits only once the database's clock has reached that stamp,
     /// so the next writer, who gets the lock after this commit and waits for the next millisecond, stamps after it.
-    /// Otherwise the next writer's stamp could fall at or below a row a reader's cursor had passed (#2236). Waits only
-    /// when a stamp is still ahead: rare, a row stamped twice within a millisecond in one transaction.
+    /// Otherwise the next writer's stamp could fall at or below a row a reader's cursor had passed (#2236). A stamp is
+    /// ahead when MAX(modified + 1, now) took the +1: a row stamped twice within a millisecond in one transaction (a soft
+    /// delete's tombstone, then its cleared reaction summary). Other transactions don't read the clock here.
     /// </summary>
     protected override async Task OnTransactionCommittingAsync(DbConnection connection, DbTransaction transaction)
     {
@@ -95,8 +100,8 @@ public class ScopedIdentityConnectionFactory(
 
     /// <summary>
     /// Reads the database's now (what stamps the rows: the database server's clock on Postgres, SQLite's own on SQLite)
-    /// until it reaches <paramref name="atLeast"/>, or after the lock, is later than when the lock was taken (about 1 ms,
-    /// a few short round trips on Postgres). Timed on a
+    /// until it reaches <paramref name="atLeast"/> (by default the millisecond after its first read: after the lock,
+    /// about 1 ms, a few short round trips on Postgres). Timed on a
     /// monotonic stopwatch and given up after <see cref="MaxClockWaitMs"/>, so a clock stepping back can't hold the lock;
     /// nothing sleeps against the wall clock (pg_sleep does, and slept as long as a step back). Where the database's
     /// clock ticks coarsely (SQLite on Windows, inferred) the wait is up to one tick. On SQLite the poll keeps its thread
