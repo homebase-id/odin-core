@@ -70,7 +70,8 @@ public class ScopedIdentityConnectionFactory(
     /// until it is later than when the lock was taken: about 1 ms, a few short round trips on Postgres. Timed on a
     /// monotonic stopwatch and given up after <see cref="MaxClockWaitMs"/>, so a clock stepping back can't hold the lock;
     /// nothing sleeps against the wall clock (pg_sleep does, and slept as long as a step back). Where the database's
-    /// clock ticks coarsely (SQLite on Windows, inferred) the wait is up to one tick.
+    /// clock ticks coarsely (SQLite on Windows, inferred) the wait is up to one tick. On SQLite the poll keeps its thread
+    /// busy for the wait (the provider's async calls run synchronously), as the write lock is held anyway.
     /// </summary>
     private async Task WaitUntilTheClockMovesOnAsync(DbConnection connection, DbTransaction transaction,
         CancellationToken cancellationToken)
@@ -81,8 +82,16 @@ public class ScopedIdentityConnectionFactory(
         var gotTheLock = Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken));
         var waiting = Stopwatch.StartNew();
         var spin = new SpinWait();
-        while (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) <= gotTheLock && waiting.ElapsedMilliseconds < MaxClockWaitMs)
+        while (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) <= gotTheLock)
         {
+            if (waiting.ElapsedMilliseconds >= MaxClockWaitMs)
+            {
+                // The clock stepped back or stalled: this transaction may stamp in the previous writer's millisecond
+                logger.LogWarning("The clock of identity {identityId}'s database didn't move on for {ms} ms; writing anyway",
+                    identityId, waiting.ElapsedMilliseconds);
+                return;
+            }
+
             spin.SpinOnce(sleep1Threshold: -1); // never Sleep(1): that overshoots to 1-15 ms with the lock held
         }
     }

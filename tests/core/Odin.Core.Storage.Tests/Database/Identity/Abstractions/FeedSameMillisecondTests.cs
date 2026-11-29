@@ -114,7 +114,9 @@ public class FeedSameMillisecondTests : IocTestBase
                 }
 
                 bMayCommit.TrySetResult();
-                await writerB;
+
+                // Waits for B without throwing: an error B ran into here would hide the failure already on its way out
+                await writerB.ContinueWith(_ => { }, TaskScheduler.Default);
             }
         }
 
