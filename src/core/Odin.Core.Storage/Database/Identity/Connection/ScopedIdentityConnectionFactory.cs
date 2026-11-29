@@ -33,7 +33,7 @@ public class ScopedIdentityConnectionFactory(
     /// crash of the database server, the OS or the power can lose the last commits (about 0.6 s of them), never the
     /// database's consistency, so a write already answered (a peer's inbox item included) may be gone after one.</para>
     /// <para>With the lock, the transaction waits until the database's clock, which stamps the rows, leaves the
-    /// millisecond it got the lock in (<see cref="WaitUntilTheClockMovesOnAsync"/>, about 1 ms). The writer before
+    /// millisecond it got the lock in (<see cref="WaitForTheClockAsync"/>, about 1 ms). The writer before
     /// it has committed by then, so every stamp from here on is in a later millisecond than any committed row's, and a
     /// reader's cursor, built from committed rows, can't pass a write still open. Without it, a writer stamping an older
     /// row (a lower rowId) in the millisecond the previous one committed sorted behind a cursor already past that one
@@ -44,6 +44,8 @@ public class ScopedIdentityConnectionFactory(
     protected override async Task OnTransactionBegunAsync(DbConnection connection, DbTransaction transaction,
         CancellationToken cancellationToken)
     {
+        _highestStamp = null;
+
         // SQLite's BEGIN IMMEDIATE has taken the write lock by now; Postgres takes the identity's here
         if (DatabaseType == DatabaseType.Postgres)
         {
@@ -60,29 +62,58 @@ public class ScopedIdentityConnectionFactory(
             }
         }
 
-        await WaitUntilTheClockMovesOnAsync(connection, transaction, cancellationToken);
+        await WaitForTheClockAsync(connection, transaction, atLeast: null, cancellationToken);
+    }
+
+    /// <summary>
+    /// The highest modified this transaction stamped (<see cref="NoteStamp"/>); null before its first. A row stamped
+    /// twice within a millisecond is one ahead of the clock (MAX(modified + 1, now)), and further.
+    /// </summary>
+    private long? _highestStamp;
+
+    /// <summary>A write stamped a row's modified with <paramref name="modified"/> in this transaction</summary>
+    internal void NoteStamp(long modified)
+    {
+        _highestStamp = Math.Max(_highestStamp ?? long.MinValue, modified);
+    }
+
+    /// <summary>
+    /// A transaction that stamped a row ahead of the clock commits only once the database's clock has reached that stamp,
+    /// so the next writer, who gets the lock after this commit and waits for the next millisecond, stamps after it.
+    /// Otherwise the next writer's stamp could fall at or below a row a reader's cursor had passed (#2236). Waits only
+    /// when a stamp is still ahead: rare, a row stamped twice within a millisecond in one transaction.
+    /// </summary>
+    protected override async Task OnTransactionCommittingAsync(DbConnection connection, DbTransaction transaction)
+    {
+        if (_highestStamp is { } highest)
+        {
+            await WaitForTheClockAsync(connection, transaction, atLeast: highest, CancellationToken.None);
+        }
     }
 
     private const long SlowWriterLockMs = 1000;
 
     /// <summary>
     /// Reads the database's now (what stamps the rows: the database server's clock on Postgres, SQLite's own on SQLite)
-    /// until it is later than when the lock was taken: about 1 ms, a few short round trips on Postgres. Timed on a
+    /// until it reaches <paramref name="atLeast"/>, or after the lock, is later than when the lock was taken (about 1 ms,
+    /// a few short round trips on Postgres). Timed on a
     /// monotonic stopwatch and given up after <see cref="MaxClockWaitMs"/>, so a clock stepping back can't hold the lock;
     /// nothing sleeps against the wall clock (pg_sleep does, and slept as long as a step back). Where the database's
     /// clock ticks coarsely (SQLite on Windows, inferred) the wait is up to one tick. On SQLite the poll keeps its thread
     /// busy for the wait (the provider's async calls run synchronously), as the write lock is held anyway.
     /// </summary>
-    private async Task WaitUntilTheClockMovesOnAsync(DbConnection connection, DbTransaction transaction,
+    /// <param name="atLeast">The time to wait for; null for the millisecond after the first read (after the lock)</param>
+    private async Task WaitForTheClockAsync(DbConnection connection, DbTransaction transaction, long? atLeast,
         CancellationToken cancellationToken)
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"SELECT {CommandWrapperExtensions.SqlNow(DatabaseType)};";
-        var gotTheLock = Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken));
+        var now = Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken));
+        var until = atLeast ?? now + 1;
         var waiting = Stopwatch.StartNew();
         var spin = new SpinWait();
-        while (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken)) <= gotTheLock)
+        while (now < until)
         {
             if (waiting.ElapsedMilliseconds >= MaxClockWaitMs)
             {
@@ -93,6 +124,7 @@ public class ScopedIdentityConnectionFactory(
             }
 
             spin.SpinOnce(sleep1Threshold: -1); // never Sleep(1): that overshoots to 1-15 ms with the lock held
+            now = Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken));
         }
     }
 

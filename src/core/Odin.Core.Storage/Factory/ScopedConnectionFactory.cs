@@ -210,6 +210,9 @@ public class ScopedConnectionFactory<T>(
     protected virtual Task OnTransactionBegunAsync(DbConnection connection, DbTransaction transaction,
         CancellationToken cancellationToken) => Task.CompletedTask;
 
+    /// <summary>Runs last in every outermost transaction that commits, before its COMMIT</summary>
+    protected virtual Task OnTransactionCommittingAsync(DbConnection connection, DbTransaction transaction) => Task.CompletedTask;
+
     //
 
     public async Task<IConnectionWrapper> CreateScopedConnectionAsync(
@@ -613,6 +616,7 @@ public class ScopedConnectionFactory<T>(
                     if (commit)
                     {
                         instance.LogTrace("Committing transaction");
+                        await instance.OnTransactionCommittingAsync(instance._connection!, instance._transaction!);
                         await instance._transaction!.CommitAsync();
                     }
                     else
