@@ -899,7 +899,9 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// conditional on the tag read here, which closes the gap between this check and the write. When not set, the
         /// file is deleted at whatever version it is: a write that lands in that gap makes it read the file again.</param>
         /// <param name="tombstoneOptions">What the tombstone keeps beyond the default; null is the default</param>
-        /// <returns>The tombstone's times; null when the delete failed</returns>
+        /// <returns>The tombstone's times; null when the delete failed. A delete without a version that loses to another
+        /// delete writes nothing, raises no event, and answers that delete's tombstone, which keeps what that delete
+        /// asked for, not <paramref name="tombstoneOptions"/>.</returns>
         public async Task<WriteTimes> SoftDeleteLongTermFile(InternalDriveFileId file, IOdinContext odinContext,
             WriteSecondDatabaseRowBase markComplete, Guid? expectedVersionTag = null, TombstoneOptions tombstoneOptions = null)
         {
@@ -918,10 +920,12 @@ namespace Odin.Services.Drives.FileSystem.Base
                     // what its own delete asked for (tombstoneOptions included). An inbox delete still completes its record.
                     if (markComplete != null)
                     {
+                        // As WriteDeletedFileHeader fails it: null, so the inbox tries the record again
                         await using var tx = await db.BeginStackedTransactionAsync();
                         if (await markComplete.ExecuteAsync() != 1)
                         {
-                            throw new OdinSystemException("Hum, unable to mark the inbox record as completed, aborting");
+                            _logger.LogError("Unable to mark the inbox record of file {file} as completed", file);
+                            return null;
                         }
 
                         tx.Commit();
