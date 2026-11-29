@@ -8,6 +8,7 @@ using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Storage.Database.Identity.Abstractions;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Storage.Factory;
+using Odin.Core.Time;
 
 namespace Odin.Core.Storage.Tests.Database.Identity.Abstractions;
 
@@ -19,8 +20,9 @@ namespace Odin.Core.Storage.Tests.Database.Identity.Abstractions;
 /// <list type="bullet">
 /// <item>#2234: B's stamp in A's millisecond. On SQLite a queued B sleeps before it retries (its busy handler), so only B
 /// begun after A's commit shares it; the queued case stays as a check.</item>
-/// <item>#2236 (<c>bumped</c>): A inserts its file and updates it within a millisecond, so MAX(modified + 1, now) stamps it
-/// one ahead of the clock, where B, stamping from the clock, could land.</item>
+/// <item>#2236 (<c>bumped</c>): A inserts its file and touches it 20 times in its transaction, faster than one a
+/// millisecond, so MAX(modified + 1, now) stamps it ahead of the clock, below which B, stamping from the clock, lands.
+/// The reader pages once the clock has passed A's stamp, which the hold-back waits for.</item>
 /// </list>
 /// </summary>
 public class FeedSameMillisecondTests : IocTestBase
@@ -81,12 +83,24 @@ public class FeedSameMillisecondTests : IocTestBase
                 }
 
                 // A stamps its file as its last statement and commits at once; bumped, it adds the file right before
+                long aStamp;
                 if (bumped)
                 {
                     a = await QueryBatchClockCacheTests.AddAsync(scopeA, driveId);
+                    var inserted = (await scopeA.Resolve<TableDriveMainIndex>().GetAsync(driveId, a)).modified.milliseconds;
+                    for (var touch = 0; touch < 19; touch++)
+                    {
+                        await scopeA.Resolve<TableDriveMainIndex>().TestTouchAsync(driveId, a);
+                    }
+
+                    (_, aStamp) = await scopeA.Resolve<TableDriveMainIndex>().TestTouchAsync(driveId, a);
+                    Assert.That(aStamp - inserted, Is.GreaterThanOrEqualTo(20), $"round {round}: each touch moves A's row on");
+                }
+                else
+                {
+                    (_, aStamp) = await scopeA.Resolve<TableDriveMainIndex>().TestTouchAsync(driveId, a);
                 }
 
-                var (_, aStamp) = await scopeA.Resolve<TableDriveMainIndex>().TestTouchAsync(driveId, a);
                 txA.Commit();
                 aOpen = false;
                 await txA.DisposeAsync();
@@ -104,7 +118,14 @@ public class FeedSameMillisecondTests : IocTestBase
                 }
 
                 var bStamp = await bStamped.Task;
+
+                // Past A's stamp, which the hold-back keeps back until the clock has passed it
                 await Task.Delay(5);
+                while (UnixTimeUtc.Now().milliseconds <= aStamp + 1)
+                {
+                    await Task.Delay(1);
+                }
+
                 var (first, _, afterFirst) = await PageAsync(queryBatch, driveId, cursor);
                 Assert.That(first.Select(r => r.fileId), Does.Contain(a),
                     $"round {round}: the first page must hold A's row, or its cursor never passed it and the round proves nothing");

@@ -44,7 +44,8 @@ public class TableDriveMainIndex(
     // #2220) and tells the connection factory a stamp ahead of the clock (NoteStamp, #2236), which the change feed's
     // ordering rests on.
     // The generated TryInsertAsync, UpsertAsync and UpdateAsync of TableDriveMainIndexCRUD do neither: they must not be
-    // called or exposed for this table; a write they would do gets its own method here.
+    // called or exposed for this table; a write they would do gets its own method here. The one exception is the
+    // generated ImportRowAsync, used by an identity import: it copies a row's modified as it was, it doesn't stamp it.
 
     internal async Task<List<DriveMainIndexRecord>> GetAllByDriveIdAsync(Guid driveId)
     {

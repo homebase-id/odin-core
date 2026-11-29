@@ -116,6 +116,15 @@ public class ScopedIdentityConnectionFactory(
         command.CommandText = $"SELECT {CommandWrapperExtensions.SqlNow(DatabaseType)};";
         var now = Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken));
         var until = atLeast ?? now + 1;
+        if (until - now > MaxClockWaitMs)
+        {
+            // A row already far ahead (imported from a host whose clock ran ahead, a clock stepped back, #1923's): every
+            // write to it stays ahead, and waiting the full cap with the lock held would help none of them
+            logger.LogDebug("A stamp of identity {identityId} is {ms} ms ahead of its database's clock: not waited for",
+                identityId, until - now);
+            return;
+        }
+
         var waiting = Stopwatch.StartNew();
         var spin = new SpinWait();
         while (now < until)
