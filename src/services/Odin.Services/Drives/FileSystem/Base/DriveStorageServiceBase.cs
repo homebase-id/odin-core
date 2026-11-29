@@ -908,8 +908,8 @@ namespace Odin.Services.Drives.FileSystem.Base
 
             for (var attempt = 1;; attempt++)
             {
-                var read = () => GetServerFileHeaderInternal(file, odinContext, includeExpired: true);
-                var existingHeader = (attempt == 1 ? await read() : await ReadPastTheCacheAsync(read))
+                var existingHeader = await ReadHeaderAsync(() => GetServerFileHeaderInternal(file, odinContext, includeExpired: true),
+                                         pastTheCache: attempt > 1)
                                      ?? throw new OdinClientException("Cannot delete a file that does not exist", OdinClientErrorCode.FileNotFound);
                 AssertVersionTagMatches(existingHeader, expectedVersionTag);
 
@@ -921,15 +921,12 @@ namespace Odin.Services.Drives.FileSystem.Base
                         : WriteTimes.Of(file, tombstone.FileMetadata, odinContext);
                 }
                 catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.VersionTagMismatch &&
-                                                    !expectedVersionTag.HasValue && attempt < SoftDeleteAttempts)
+                                                    !expectedVersionTag.HasValue && attempt < RacingWriteAttempts)
                 {
                     _logger.LogDebug("Soft delete of file {file} raced another write; reading it again", file);
                 }
             }
         }
-
-        /// <summary>Each lost round means another write to the file landed: this bounds the writers racing at once</summary>
-        private const int SoftDeleteAttempts = 10;
 
         /// <summary>A file's times after a write</summary>
         /// <param name="Updated">Its modified time after the request's own changes, as the change feed shows it</param>
@@ -2035,12 +2032,10 @@ namespace Odin.Services.Drives.FileSystem.Base
                 ? (timestamp.Value < now ? timestamp.Value : now)
                 : now;
 
-            // Each lost round means another local-metadata write landed: this bounds the writers racing at once, not time
-            const int maxAttempts = 10;
             for (var attempt = 1; ; attempt++)
             {
                 // Also asserts the drive isn't archived and the caller may write to it
-                var header = await GetHeaderForReadTimeAsync(file, odinContext, pastTheCache: attempt > 1);
+                var header = await ReadHeaderAsync(() => GetServerFileHeaderForWriting(file, odinContext), pastTheCache: attempt > 1);
                 if (null == header)
                 {
                     throw new OdinClientException("Cannot update local app data for non-existent file", OdinClientErrorCode.InvalidFile);
@@ -2072,7 +2067,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                     await longTermStorageManager.SaveLocalMetadataAsync(file, mergedMetadata, newVersionTag);
                     break;
                 }
-                catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.VersionTagMismatch && attempt < maxAttempts)
+                catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.VersionTagMismatch && attempt < RacingWriteAttempts)
                 {
                     _logger.LogDebug("Local read time for file {file} raced another write; reading it again", file);
                 }
@@ -2092,21 +2087,23 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
         /// <summary>
-        /// The header for <see cref="UpdateLocalReadTime"/>; a retry reads it past the cache
+        /// How often a write without a version reads the file again after another write landed in between: each lost
+        /// round means another writer, so this bounds the writers racing at once, not time
         /// </summary>
-        private async Task<ServerFileHeader> GetHeaderForReadTimeAsync(InternalDriveFileId file, IOdinContext odinContext,
-            bool pastTheCache)
-        {
-            var read = () => GetServerFileHeaderForWriting(file, odinContext);
-            return pastTheCache ? await ReadPastTheCacheAsync(read) : await read();
-        }
+        private const int RacingWriteAttempts = 10;
 
         /// <summary>
-        /// <paramref name="read"/> in a transaction, which reads past the cache: a write that refused this one's version
-        /// drops the cached header only after it commits, so the cache may still hold the refused version
+        /// <paramref name="read"/>, in a transaction when <paramref name="pastTheCache"/>, which reads past the cache: for
+        /// the retry of a write that lost to another, since the winner drops the cached header only after it commits, so
+        /// the cache may still hold the version that was refused
         /// </summary>
-        private async Task<ServerFileHeader> ReadPastTheCacheAsync(Func<Task<ServerFileHeader>> read)
+        private async Task<ServerFileHeader> ReadHeaderAsync(Func<Task<ServerFileHeader>> read, bool pastTheCache)
         {
+            if (!pastTheCache)
+            {
+                return await read();
+            }
+
             // Committed: the read may convert a deposit, which is a write
             await using var tx = await db.BeginStackedTransactionAsync();
             var header = await read();
