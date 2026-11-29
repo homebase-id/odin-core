@@ -40,6 +40,13 @@ public class TableDriveMainIndex(
 
     private readonly ScopedIdentityConnectionFactory _scopedConnectionFactory = scopedConnectionFactory;
 
+    // Every write that stamps modified is here, hand-written: it runs in a transaction (the identity's writer lock,
+    // #2220) and tells the connection factory a stamp ahead of the clock (NoteStamp, #2236), which the change feed's
+    // ordering rests on.
+    // The generated TryInsertAsync, UpsertAsync and UpdateAsync of TableDriveMainIndexCRUD do neither: they must not be
+    // called or exposed for this table; a write they would do gets its own method here. The one exception is the
+    // generated ImportRowAsync, used by an identity import: it copies a row's modified as it was, it doesn't stamp it.
+
     internal async Task<List<DriveMainIndexRecord>> GetAllByDriveIdAsync(Guid driveId)
     {
         return await base.GetAllByDriveIdAsync(odinIdentity, driveId);
@@ -65,7 +72,7 @@ public class TableDriveMainIndex(
         item.identityId = odinIdentity;
         await using var cn = await _scopedConnectionFactory.CreateScopedConnectionAsync();
         await using var tx = await cn.BeginStackedTransactionAsync(); // the identity's writer lock (#2220)
-        var n = await base.InsertAsync(item);
+        var n = await base.InsertAsync(item); // stamps now, never ahead of the clock: nothing to note
         tx.Commit();
         return n;
     }
@@ -140,10 +147,10 @@ public class TableDriveMainIndex(
               $"VALUES (@identityId,@driveId,@fileId,@globalTransitId,@fileState,@requiredSecurityGroup,@fileSystemType,@userDate,@fileType,@dataType,@archivalStatus,@historyStatus,@senderId,@groupId,@uniqueId,@byteCount,@hdrEncryptedKeyHeader,@hdrVersionTag,@hdrAppData,@hdrServerData,@hdrFileMetaData,@hdrTmpDriveAlias,@hdrTmpDriveType,{sqlNowStr},{sqlNowStr},{sqlNowStr}) " +
               "ON CONFLICT (identityId,driveId,fileId) DO UPDATE " + set +
               "WHERE driveMainIndex.hdrVersionTag = @hdrVersionTag " +
-              "RETURNING created,modified,rowId,versionTagModified;"
+              $"RETURNING created,modified,rowId,versionTagModified,{sqlNowStr};"
             : "UPDATE driveMainIndex " + set +
               "WHERE identityId = @identityId AND driveId = @driveId AND fileId = @fileId AND hdrVersionTag = @hdrVersionTag " +
-              "RETURNING created,modified,rowId,versionTagModified;";
+              $"RETURNING created,modified,rowId,versionTagModified,{sqlNowStr};";
 
         upsertCommand.AddParameter("@identityId", DbType.Binary, item.identityId);
         upsertCommand.AddParameter("@driveId", DbType.Binary, item.driveId);
@@ -183,6 +190,7 @@ public class TableDriveMainIndex(
                 long modified = (long)rdr[1];
                 item.created = new UnixTimeUtc(created);
                 item.modified = new UnixTimeUtc(modified);
+                _scopedConnectionFactory.NoteStamp(modified, Convert.ToInt64(rdr[4]));
 
                 if (modified != created)
                 {
@@ -215,7 +223,7 @@ public class TableDriveMainIndex(
         string sqlNowStr = updateCommand.SqlNow();
         updateCommand.CommandText =
             $"UPDATE driveMainIndex SET modified={updateCommand.SqlMax()}(driveMainIndex.modified+1,{sqlNowStr}),hdrReactionSummary=@hdrReactionSummary " +
-            $"WHERE identityId=@identityId AND driveid=@driveId AND fileId=@fileId RETURNING driveMainIndex.modified;";
+            $"WHERE identityId=@identityId AND driveid=@driveId AND fileId=@fileId RETURNING driveMainIndex.modified,{sqlNowStr};";
 
         updateCommand.AddParameter("@identityId", DbType.Binary, odinIdentity.IdentityId);
         updateCommand.AddParameter("@driveId", DbType.Binary, driveId);
@@ -228,6 +236,7 @@ public class TableDriveMainIndex(
             if (await rdr.ReadAsync())
             {
                 var modified = (rdr[0] == DBNull.Value) ? 0 : (Int64)rdr[0];
+                _scopedConnectionFactory.NoteStamp(modified, Convert.ToInt64(rdr[1]));
                 return (1, modified);
             }
         }
@@ -245,7 +254,7 @@ public class TableDriveMainIndex(
 
         updateCommand.CommandText =
             $"UPDATE driveMainIndex SET modified={updateCommand.SqlMax()}(driveMainIndex.modified+1,{sqlNowStr}), hdrTransferHistory=@hdrTransferHistory " +
-            $"WHERE identityId=@identityId AND driveid=@driveId AND fileId=@fileId RETURNING driveMainIndex.modified;";
+            $"WHERE identityId=@identityId AND driveid=@driveId AND fileId=@fileId RETURNING driveMainIndex.modified,{sqlNowStr};";
 
         updateCommand.AddParameter("@identityId", DbType.Binary, odinIdentity.IdentityId);
         updateCommand.AddParameter("@driveId", DbType.Binary, driveId);
@@ -258,6 +267,7 @@ public class TableDriveMainIndex(
             if (await rdr.ReadAsync())
             {
                 var modified = (rdr[0] == DBNull.Value) ? 0 : (Int64)rdr[0];
+                _scopedConnectionFactory.NoteStamp(modified, Convert.ToInt64(rdr[1]));
                 return (1, modified);
             }
         }
@@ -457,6 +467,7 @@ public class TableDriveMainIndex(
              SET hdrLocalVersionTag = @newVersionTag, hdrLocalAppData = @hdrLocalAppData, modified = {updateCommand.SqlMax()}(driveMainIndex.modified+1,{sqlNowStr})
              WHERE identityId = @identityId AND driveId = @driveId AND fileId = @fileId
                    AND COALESCE(hdrLocalVersionTag, @emptyGuid) = @hdrLocalVersionTag
+             RETURNING modified, {sqlNowStr}
              """;
 
         var sparam1 = updateCommand.CreateParameter();
@@ -492,10 +503,13 @@ public class TableDriveMainIndex(
         newVersionTagParam.Value = newVersionTag.ToByteArray();
         contentParam.Value = localMetadataJson;
 
-        int rows = await updateCommand.ExecuteNonQueryAsync();
+        using (var rdr = await updateCommand.ExecuteReaderAsync(CommandBehavior.Default))
+        {
+            if (!await rdr.ReadAsync())
+                throw new OdinClientException($"Mismatching version tag {oldVersionTag}", OdinClientErrorCode.VersionTagMismatch);
 
-        if (rows < 1)
-            throw new OdinClientException($"Mismatching version tag {oldVersionTag}", OdinClientErrorCode.VersionTagMismatch);
+            _scopedConnectionFactory.NoteStamp(Convert.ToInt64(rdr[0]), Convert.ToInt64(rdr[1]));
+        }
 
         tx.Commit();
 
@@ -613,7 +627,7 @@ public class TableDriveMainIndex(
         var group = requiredSecurityGroup.HasValue ? ", requiredSecurityGroup = @requiredSecurityGroup, hdrServerData = @hdrServerData" : "";
         touchCommand.CommandText =
             $"UPDATE driveMainIndex SET modified = {touchCommand.SqlMax()}(driveMainIndex.modified+1,{touchCommand.SqlNow()}){group} " +
-            "WHERE identityId = @identityId AND driveId = @driveId AND fileId = @fileId;";
+            $"WHERE identityId = @identityId AND driveId = @driveId AND fileId = @fileId RETURNING modified,{touchCommand.SqlNow()};";
         touchCommand.AddParameter("@identityId", DbType.Binary, odinIdentity.IdentityId);
         touchCommand.AddParameter("@driveId", DbType.Binary, driveId);
         touchCommand.AddParameter("@fileId", DbType.Binary, fileId);
@@ -623,7 +637,16 @@ public class TableDriveMainIndex(
             touchCommand.AddParameter("@hdrServerData", DbType.String, hdrServerData);
         }
 
-        var n = await touchCommand.ExecuteNonQueryAsync();
+        var n = 0;
+        using (var rdr = await touchCommand.ExecuteReaderAsync(CommandBehavior.Default))
+        {
+            if (await rdr.ReadAsync())
+            {
+                _scopedConnectionFactory.NoteStamp(Convert.ToInt64(rdr[0]), Convert.ToInt64(rdr[1]));
+                n = 1;
+            }
+        }
+
         tx.Commit();
         return n;
     }
@@ -641,7 +664,7 @@ public class TableDriveMainIndex(
         string sqlNowStr = touchCommand.SqlNow();
 
         touchCommand.CommandText =
-            $"UPDATE drivemainindex SET modified={touchCommand.SqlMax()}(driveMainIndex.modified+1,{sqlNowStr}) WHERE identityId = @identityId AND driveId = @driveId AND fileid = @fileId RETURNING modified;";
+            $"UPDATE drivemainindex SET modified={touchCommand.SqlMax()}(driveMainIndex.modified+1,{sqlNowStr}) WHERE identityId = @identityId AND driveId = @driveId AND fileid = @fileId RETURNING modified,{sqlNowStr};";
 
         touchCommand.AddParameter("@identityId", DbType.Binary, odinIdentity.IdentityId);
         touchCommand.AddParameter("@driveId", DbType.Binary, driveId);
@@ -653,6 +676,7 @@ public class TableDriveMainIndex(
             if (await rdr.ReadAsync())
             {
                 var modified = (long)rdr[0];
+                _scopedConnectionFactory.NoteStamp(modified, Convert.ToInt64(rdr[1]));
                 return (1, modified);
             }
         }
