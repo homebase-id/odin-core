@@ -13,10 +13,8 @@ using Odin.Core.Time;
 namespace Odin.Core.Storage.Tests.Database.Identity.Abstractions;
 
 /// <summary>
-/// #2220: a reader that pages the change feed by its cursor must see every committed write, however the writers'
-/// transactions overlapped. On Postgres a row's modified is its transaction's start time (NOW()), so a transaction that
-/// starts first and commits last could land behind a cursor that already moved past a later row; the identity's writer
-/// lock makes the later writer wait. SQLite's writers already wait for each other (BEGIN IMMEDIATE): Postgres only.
+/// #2220: a reader that pages the change feed by its cursor sees every committed write, however the writers' transactions
+/// overlapped. Postgres only: SQLite's writers already wait for each other (BEGIN IMMEDIATE).
 /// </summary>
 public class FeedOrderUnderOverlappingWritesTests : IocTestBase
 {
@@ -35,7 +33,7 @@ public class FeedOrderUnderOverlappingWritesTests : IocTestBase
         await using var scopeX = Services.BeginLifetimeScope();
         var x = SequentialGuid.CreateGuid();
         var txX = await scopeX.Resolve<IdentityDatabase>().BeginStackedTransactionAsync();
-        await AddAsync(scopeX, driveId, x);
+        await QueryBatchClockCacheTests.AddAsync(scopeX, driveId, x);
         await Task.Delay(50);
 
         // Writer Y starts later. Without the writer lock it commits first; with it, it waits for X
@@ -43,12 +41,10 @@ public class FeedOrderUnderOverlappingWritesTests : IocTestBase
         var writerY = Task.Run(async () =>
         {
             await using var scopeY = Services.BeginLifetimeScope();
-            await AddAsync(scopeY, driveId, y);
+            await QueryBatchClockCacheTests.AddAsync(scopeY, driveId, y);
         });
-        await Task.WhenAny(writerY, Task.Delay(500));
-
         // A reader pages the feed, past the hold-back window of anything written so far
-        await Task.Delay((int)QueryBatch.HoldBackWindowMs + 100);
+        await Task.Delay((int)QueryBatch.HoldBackWindowMs + 500);
         await using var reader = Services.BeginLifetimeScope();
         var queryBatch = reader.Resolve<QueryBatch>();
         var (first, _, cursor) = await queryBatch.QueryBatchAsync(driveId, 10, null, QueryBatchSortOrder.OldestFirst,
@@ -70,13 +66,6 @@ public class FeedOrderUnderOverlappingWritesTests : IocTestBase
     }
 
     private static string Name(List<DriveMainIndexRecord> page, Guid x) => string.Join(",", page.Select(r => r.fileId == x ? "X" : "Y"));
-
-    private static async Task AddAsync(ILifetimeScope scope, Guid driveId, Guid fileId)
-    {
-        await scope.Resolve<MainIndexMeta>().TestAddEntryPassalongToUpsertAsync(driveId, fileId, Guid.NewGuid(), 1, 1,
-            "sender", null, null, 0, userDate: new UnixTimeUtc(0), requiredSecurityGroup: 1, accessControlList: null,
-            tagIdList: null, byteCount: 1, fileState: 1);
-    }
 
     private static List<Guid> Ids(List<DriveMainIndexRecord> records) => records.Select(r => r.fileId).ToList();
 }

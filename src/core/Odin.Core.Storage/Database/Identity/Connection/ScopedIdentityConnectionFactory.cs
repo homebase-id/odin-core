@@ -1,5 +1,4 @@
 using System;
-using System.Data;
 using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,11 +18,12 @@ public class ScopedIdentityConnectionFactory(
     Guid identityId)
     : ScopedConnectionFactory<IIdentityDbConnectionFactory>(lifetimeScope, logger, connectionFactory, counters)
 {
+    private readonly string _writerLockSql = $"SELECT pg_advisory_xact_lock({WriterLockKey(identityId)});";
+
     /// <summary>
     /// On Postgres, one transaction per identity at a time, as SQLite's BEGIN IMMEDIATE gives: the lock is held to the
-    /// commit, and a row's modified is the time of the statement that writes it (SqlNow), after this lock, so modified
-    /// follows the order in which the rows become visible.  Otherwise a transaction that began first and committed last
-    /// lands behind a change-feed cursor that already moved past a later row, and the feed never returns it (#2220).
+    /// commit, and SqlNow is the statement's time, after it, so a row's modified follows the order in which rows become
+    /// visible and the change feed's cursor can't pass one that commits later (#2220).
     /// </summary>
     protected override async Task OnTransactionBegunAsync(DbConnection connection, DbTransaction transaction,
         CancellationToken cancellationToken)
@@ -35,17 +35,12 @@ public class ScopedIdentityConnectionFactory(
 
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT pg_advisory_xact_lock(@key);";
-        var key = command.CreateParameter();
-        key.ParameterName = "@key";
-        key.DbType = DbType.Int64;
-        key.Value = WriterLockKey(identityId);
-        command.Parameters.Add(key);
+        command.CommandText = _writerLockSql;
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     /// <summary>The identity's advisory lock key; two identities sharing one only wait for each other</summary>
-    internal static long WriterLockKey(Guid identityId)
+    private static long WriterLockKey(Guid identityId)
     {
         var bytes = identityId.ToByteArray();
         return BitConverter.ToInt64(bytes, 0) ^ BitConverter.ToInt64(bytes, 8);
