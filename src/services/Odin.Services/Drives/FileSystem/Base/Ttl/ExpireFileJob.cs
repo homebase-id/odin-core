@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autofac;
 using Microsoft.Extensions.Logging;
+using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Core.Logging.Hostname;
 using Odin.Core.Serialization;
@@ -99,7 +100,23 @@ public class ExpireFileJob(
                 return JobExecutionResult.Defer(DateTimeOffset.FromUnixTimeMilliseconds(dueAt.Value));
             }
 
-            await fs.Storage.SoftDeleteLongTermFile(file, odinContext, null);
+            try
+            {
+                // Without a version on purpose: an expired file is deleted whatever was written since the checks above
+                // read it. Deleting a file past its TTL is safer than risking it outliving its stated life, and an update
+                // can't lengthen a TTL anyway (ApplyShortenOnlyTtl). A write that lands mid-delete makes the delete read
+                // the file again and retry (SoftDeleteLongTermFile), up to RacingWriteAttempts times.
+                if (await fs.Storage.SoftDeleteLongTermFile(file, odinContext, null) == null)
+                {
+                    // The delete failed and said so only in the log: run again rather than leave an expired file
+                    return JobExecutionResult.Fail();
+                }
+            }
+            catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.FileNotFound)
+            {
+                // Hard-deleted since it was read (a purge, the reap): gone, as a file missing when read is
+                return JobExecutionResult.Success();
+            }
 
             logger.LogInformation("{job} soft deleted expired file {file} on drive {drive} for {tenant}",
                 nameof(ExpireFileJob), Data.FileId, Data.DriveId, tenant);

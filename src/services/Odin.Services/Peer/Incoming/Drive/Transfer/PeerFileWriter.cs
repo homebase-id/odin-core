@@ -57,6 +57,13 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
             // Legacy/in-flight items (queued before the metadata moved onto the row) still have a .metadata file in
             // the staging folder, so fall back to reading it. This is the dual-read transition.
             FileMetadata metadata = metadataOverride;
+            if (metadata == null && sourceArea != StagingArea.Inbox)
+            {
+                // Only a pre-upgrade inbox item has its metadata in a file; every other caller passes it (#2223).
+                // This guard goes together with the fallback below.
+                throw new OdinSystemException($"metadataOverride is required outside StagingArea.Inbox (file {file}, source {sourceArea})");
+            }
+
             if (metadata == null)
             {
                 var metadataMs = await PerformanceCounter.MeasureExecutionTime("PeerFileWriter HandleFile ReadTempFile", async () =>
@@ -225,14 +232,14 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
             List<PayloadDescriptor> payloads = [];
             await PerformanceCounter.MeasureExecutionTime("PeerFileWriter UpdateExistingFile", async () =>
             {
-                metadata.TransitUpdated = UnixTimeUtc.Now().milliseconds;
                 //note: we also update the key header because it might have been changed by the sender
 
                 // OverwriteFile copies no payloads for metadata whose payloads are remote, and deletes the replaced ones
                 // per the stored header (#2108)
                 (success, payloads) = await fs.Storage.OverwriteFile(sourceFile, targetFile, keyHeader, metadata, serverMetadata,
                     ignorePayload: false,
-                    odinContext, markComplete, sourceArea: sourceArea, useThisVersionTag: versionTag);
+                    odinContext, markComplete, sourceArea: sourceArea, useThisVersionTag: versionTag,
+                    changedByPeer: true);
             });
 
             return (success, payloads);

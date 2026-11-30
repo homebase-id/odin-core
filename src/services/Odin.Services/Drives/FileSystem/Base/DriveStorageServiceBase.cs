@@ -319,7 +319,7 @@ namespace Odin.Services.Drives.FileSystem.Base
 
         private async Task UpdateActiveFileHeaderInternal(InternalDriveFileId targetFile, ServerFileHeader header,
             IOdinContext odinContext,
-            bool raiseEvent = false, bool ignoreFeedDistribution = false)
+            bool raiseEvent, bool changedByPeer)
         {
             if (!header.IsValid())
             {
@@ -329,14 +329,6 @@ namespace Odin.Services.Drives.FileSystem.Base
 
             await AssertDriveIsNotArchived(targetFile.DriveId, odinContext);
             await AssertCanWriteToDrive(targetFile.DriveId, odinContext);
-
-            //short circuit
-            var fileExists = await FileExists(targetFile, odinContext);
-            if (!fileExists)
-            {
-                await WriteNewFileHeader(targetFile, header, odinContext, raiseEvent);
-                return;
-            }
 
             var metadata = header.FileMetadata;
 
@@ -348,11 +340,15 @@ namespace Odin.Services.Drives.FileSystem.Base
                 throw new OdinClientException("Cannot update non-active file", OdinClientErrorCode.CannotUpdateNonActiveFile);
             }
 
-            var existingHeader = await this.GetServerFileHeaderInternal(targetFile, odinContext);
+            // Every caller passes a header it read: a file gone since was hard-deleted (a purge, the expiry job) or has
+            // expired, and writing the header as a new file would bring it back, payloads whose bytes are gone (#1963)
+            var existingHeader = await this.GetServerFileHeaderInternal(targetFile, odinContext) ??
+                                 throw new OdinClientException($"No such file {targetFile.FileId}", OdinClientErrorCode.FileNotFound);
             metadata.GlobalTransitId = existingHeader.FileMetadata.GlobalTransitId;
             metadata.FileState = existingHeader.FileMetadata.FileState;
             metadata.SenderOdinId = existingHeader.FileMetadata.SenderOdinId;
             metadata.OriginalAuthor = existingHeader.FileMetadata.OriginalAuthor;
+            SetTransitUpdated(existingHeader.FileMetadata, metadata, changedByPeer);
             ApplyShortenOnlyTtl(existingHeader.FileMetadata, metadata);
 
             // WriteFileHeaderInternal sets the Created / Updated on header.FileMetadata
@@ -362,7 +358,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             //HACKed in for Feed drive -> Should become a data subscription check
             if (raiseEvent)
             {
-                await PublishFileChangedAsync(targetFile, header, odinContext, ignoreFeedDistribution: ignoreFeedDistribution);
+                await PublishFileChangedAsync(targetFile, header, odinContext);
             }
         }
 
@@ -386,8 +382,9 @@ namespace Odin.Services.Drives.FileSystem.Base
             //TODO: need to encrypt the metadata parts
             metadata.File = targetFile; //TBH it's strange having this but we need the metadata to have the file and drive embedded
             metadata.FileState = FileState.Active;
+            metadata.TransitUpdated = 0; // a new file has not been changed over transit (FileMetadata.TransitUpdated)
 
-            await WriteFileHeaderInternal(header, odinContext, useThisVersionTag); // sets the header.FileMetadata.Created/Updated
+            await WriteFileHeaderInternal(header, odinContext, useThisVersionTag, newFile: true); // sets the header.FileMetadata.Created/Updated
 
             //HACKed in for Feed drive -> should become data subscription
             if (raiseEvent)
@@ -899,23 +896,89 @@ namespace Odin.Services.Drives.FileSystem.Base
 
         /// <param name="expectedVersionTag">When set, the delete only goes ahead if the file is still at this
         /// version, so it cannot wipe an edit the caller has not seen (#1903). The tombstone write is itself
-        /// conditional on the tag read here, which closes the gap between this check and the write.</param>
+        /// conditional on the tag read here, which closes the gap between this check and the write. When not set, the
+        /// file is deleted at whatever version it is: a write that lands in that gap makes it read the file again.</param>
         /// <param name="tombstoneOptions">What the tombstone keeps beyond the default; null is the default</param>
-        /// <returns>The tombstone's times; null when the delete failed</returns>
+        /// <returns>The tombstone's times; null when the delete failed. A delete without a version that loses to another
+        /// delete writes nothing, raises no event, and answers that delete's tombstone, which keeps what that delete
+        /// asked for, not <paramref name="tombstoneOptions"/>. A retry answers fileNotFound when the write it lost to hid the
+        /// file from the caller, and versionTagMismatch when that write took the caller's write rights, or when it loses
+        /// <see cref="RacingWriteAttempts"/> times in a row.</returns>
         public async Task<WriteTimes> SoftDeleteLongTermFile(InternalDriveFileId file, IOdinContext odinContext,
             WriteSecondDatabaseRowBase markComplete, Guid? expectedVersionTag = null, TombstoneOptions tombstoneOptions = null)
         {
             await AssertDriveIsNotArchived(file.DriveId, odinContext);
             await AssertCanWriteToDrive(file.DriveId, odinContext);
 
-            var existingHeader = await this.GetServerFileHeaderInternal(file, odinContext, includeExpired: true)
-                                 ?? throw new OdinClientException("Cannot delete a file that does not exist", OdinClientErrorCode.FileNotFound);
-            AssertVersionTagMatches(existingHeader, expectedVersionTag);
+            for (var attempt = 1;; attempt++)
+            {
+                // A retry's file may have been hidden from the caller by the write it lost to: missing, as the batch says
+                var existingHeader = await ReadHeaderAsync(() => GetServerFileHeaderInternal(file, odinContext, includeExpired: true,
+                                         aclDeniedAsMissing: attempt > 1), pastTheCache: attempt > 1)
+                                     ?? throw new OdinClientException("Cannot delete a file that does not exist", OdinClientErrorCode.FileNotFound);
+                AssertVersionTagMatches(existingHeader, expectedVersionTag);
+                if (attempt > 1 && existingHeader.FileMetadata.FileState == FileState.Deleted)
+                {
+                    return await LostToADeleteAsync(file, existingHeader, markComplete, odinContext);
+                }
 
-            var tombstone = await WriteDeletedFileHeader(existingHeader, odinContext, markComplete, tombstoneOptions);
-            return tombstone == null
-                ? null
-                : WriteTimes.Of(file, tombstone.FileMetadata, odinContext);
+                try
+                {
+                    var tombstone = await WriteDeletedFileHeader(existingHeader, odinContext, markComplete, tombstoneOptions);
+                    return tombstone == null
+                        ? null
+                        : WriteTimes.Of(file, tombstone.FileMetadata, odinContext);
+                }
+                catch (OdinSecurityException) when (attempt > 1)
+                {
+                    // The write it lost to also took the caller's write rights (a Selective Share member's share):
+                    // the file changed since the caller acted, as without the retry the first round would have said
+                    throw new OdinClientException("The file changed since it was read", OdinClientErrorCode.VersionTagMismatch);
+                }
+                catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.VersionTagMismatch && !expectedVersionTag.HasValue)
+                {
+                    if (attempt == RacingWriteAttempts)
+                    {
+                        _logger.LogWarning("Soft delete of file {file} lost to another write {attempts} times; giving up", file, attempt);
+                        throw;
+                    }
+
+                    _logger.LogDebug("Soft delete of file {file} raced another write; reading it again", file);
+                }
+            }
+        }
+
+        /// <summary>
+        /// A delete without a version that lost to another delete: the file is deleted, by that one tombstone, which keeps
+        /// what its own delete asked for (tombstoneOptions included). A Selective Share member's write rights were asked on
+        /// the first attempt, before its conditional write (<see cref="WriteFileHeaderInternal"/>), so only a member who may
+        /// write gets here. An inbox delete completes its record; a failure there answers null, as
+        /// <see cref="WriteDeletedFileHeader"/> does, so the inbox tries it again.
+        /// </summary>
+        private async Task<WriteTimes> LostToADeleteAsync(InternalDriveFileId file, ServerFileHeader tombstone,
+            WriteSecondDatabaseRowBase markComplete, IOdinContext odinContext)
+        {
+            if (markComplete != null)
+            {
+                try
+                {
+                    await using var tx = await db.BeginStackedTransactionAsync();
+                    if (await markComplete.ExecuteAsync() != 1)
+                    {
+                        _logger.LogError("Unable to mark the inbox record of file {file} as completed", file);
+                        return null;
+                    }
+
+                    tx.Commit();
+                }
+                catch (Exception e) when (e is not OdinClientException and not OdinSecurityException)
+                {
+                    _logger.LogError(e, "Unable to mark the inbox record of file {file} as completed", file);
+                    return null;
+                }
+            }
+
+            return WriteTimes.Of(file, tombstone.FileMetadata, odinContext);
         }
 
         /// <summary>A file's times after a write</summary>
@@ -1096,7 +1159,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             InternalDriveFileId originFile, InternalDriveFileId targetFile,
             KeyHeader keyHeader, FileMetadata newMetadata,
             ServerMetadata serverMetadata, bool? ignorePayload, IOdinContext odinContext, WriteSecondDatabaseRowBase markComplete,
-            StagingArea sourceArea, Guid? useThisVersionTag = null)
+            StagingArea sourceArea, Guid? useThisVersionTag = null, bool changedByPeer = false)
         {
             await AssertDriveIsNotArchived(targetFile.DriveId, odinContext);
             await AssertCanWriteToDrive(targetFile.DriveId, odinContext);
@@ -1122,7 +1185,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             ZkDriveFiles.AssertMayReplace(existingServerHeader, keyHeader, odinContext);
 
             newMetadata.TransitCreated = existingServerHeader.FileMetadata.TransitCreated;
-            newMetadata.TransitUpdated = existingServerHeader.FileMetadata.TransitUpdated;
+            SetTransitUpdated(existingServerHeader.FileMetadata, newMetadata, changedByPeer);
             newMetadata.OriginalAuthor = existingServerHeader.FileMetadata.OriginalAuthor;
             newMetadata.SenderOdinId = existingServerHeader.FileMetadata.SenderOdinId;
             newMetadata.SetCreatedModifiedWithDatabaseValue(existingServerHeader.FileMetadata.Created,
@@ -1477,11 +1540,12 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
 
+        /// <param name="changedByPeer">A peer's change: see <see cref="FileMetadata.TransitUpdated"/></param>
         public async Task UpdateActiveFileHeader(InternalDriveFileId targetFile, ServerFileHeader header, IOdinContext odinContext,
-            bool raiseEvent = false)
+            bool raiseEvent = false, bool changedByPeer = false)
         {
             await AssertDriveIsNotArchived(targetFile.DriveId, odinContext);
-            await UpdateActiveFileHeaderInternal(targetFile, header, odinContext, raiseEvent);
+            await UpdateActiveFileHeaderInternal(targetFile, header, odinContext, raiseEvent, changedByPeer);
         }
 
 
@@ -1490,7 +1554,8 @@ namespace Odin.Services.Drives.FileSystem.Base
             BatchUpdateManifest manifest,
             IOdinContext odinContext,
             WriteSecondDatabaseRowBase markComplete,
-            StagingArea sourceArea)
+            StagingArea sourceArea,
+            bool changedByPeer = false)
         {
             bool success = false;
 
@@ -1523,7 +1588,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                 {
                     // Now commit the file header to the database and the inbox record in one transaction
                     await OverwriteMetadataInternal(manifest.KeyHeader, header, manifest.FileMetadata,
-                        manifest.ServerMetadata, odinContext, manifest.NewVersionTag);
+                        manifest.ServerMetadata, odinContext, manifest.NewVersionTag, changedByPeer);
 
                     _logger.LogDebug("{method} -> markComplete {message}",
                         nameof(UpdateBatchAsync),
@@ -1859,10 +1924,9 @@ namespace Odin.Services.Drives.FileSystem.Base
             IOdinContext odinContext)
         {
             OdinValidationUtils.AssertIsTrue(file.IsValid(), "file is invalid");
-            OdinValidationUtils.AssertIsTrue(newTags.Count <= 50, "max local tags is 50");
+            OdinValidationUtils.AssertIsTrue(newTags.Count <= LocalAppMetadata.MaxTagCount,
+                $"max local tags is {LocalAppMetadata.MaxTagCount}");
 
-            await AssertDriveIsNotArchived(file.DriveId, odinContext);
-            await AssertCanWriteToDrive(file.DriveId, odinContext);
             var header = await GetServerFileHeaderForWriting(file, odinContext);
             if (null == header)
             {
@@ -1870,18 +1934,8 @@ namespace Odin.Services.Drives.FileSystem.Base
             }
 
             var newVersionTag = DriveFileUtility.CreateVersionTag();
-
-            var mergedMetadata = new LocalAppMetadata
-            {
-                Iv = header.FileMetadata.LocalAppData?.Iv,
-                VersionTag = targetVersionTag,
-                Content = header.FileMetadata.LocalAppData?.Content,
-                Tags = newTags,
-                ReadTime = header.FileMetadata.LocalAppData?.ReadTime,
-                LocalReactions = header.FileMetadata.LocalAppData?.LocalReactions,
-            };
-
-            await longTermStorageManager.SaveLocalMetadataTagsAsync(file, mergedMetadata, newVersionTag);
+            await longTermStorageManager.SaveLocalMetadataTagsAsync(file,
+                WithLocalTags(header.FileMetadata.LocalAppData, targetVersionTag, newTags), newVersionTag);
 
             var updatedHeader = await GetServerFileHeaderForWriting(file, odinContext);
             await PublishFileChangedAsync(file, updatedHeader, odinContext);
@@ -1892,6 +1946,86 @@ namespace Odin.Services.Drives.FileSystem.Base
             };
         }
 
+        /// <summary>
+        /// How often <see cref="ChangeLocalTagsAsync"/> without a local version tag reads and writes again when another
+        /// write to the file's local data gets in between: each lost attempt means another write went through, so this
+        /// many writers at once all get theirs in
+        /// </summary>
+        private const int LocalTagChangeAttempts = 5;
+
+        /// <summary>
+        /// Adds <paramref name="add"/> to the file's local tags and takes <paramref name="remove"/> out, keeping the rest of
+        /// its local data.  With <paramref name="expectedLocalVersionTag"/> the change is made only at that local version
+        /// (Guid.Empty for a file whose local data was never written), else versionTagMismatch; without it, on top of
+        /// the tags the file has, read and written again when another local write gets in between.  A change that leaves the
+        /// tags as they are writes nothing: the local version tag and modified stay.  Any file state, as
+        /// <see cref="UpdateLocalMetadataTags"/>: local tags outlive a soft delete.  A file missing or hidden from the caller
+        /// is fileNotFound, as a query would leave it out.
+        /// </summary>
+        public async Task<(Guid LocalVersionTag, UnixTimeUtc Updated)> ChangeLocalTagsAsync(InternalDriveFileId file,
+            Guid? expectedLocalVersionTag, IReadOnlyCollection<Guid> add, IReadOnlyCollection<Guid> remove, IOdinContext odinContext)
+        {
+            OdinValidationUtils.AssertIsTrue(file.IsValid(), "file is invalid");
+
+            for (var attempt = 1;; attempt++)
+            {
+                var header = await GetServerFileHeaderForWriting(file, odinContext, aclDeniedAsMissing: true)
+                             ?? throw new OdinClientException("No such file", OdinClientErrorCode.FileNotFound);
+                var local = header.FileMetadata.LocalAppData;
+                var localVersionTag = local?.VersionTag ?? Guid.Empty;
+                if (expectedLocalVersionTag.HasValue && expectedLocalVersionTag != localVersionTag)
+                {
+                    throw new OdinClientException($"Mismatching version tag {expectedLocalVersionTag}", OdinClientErrorCode.VersionTagMismatch);
+                }
+
+                List<Guid> oldTags = local?.Tags ?? [];
+                var tags = oldTags.Union(add).Except(remove).ToList();
+                if (tags.ToHashSet().SetEquals(oldTags))
+                {
+                    return (localVersionTag, UpdatedAfterOwnWrites(file, header.FileMetadata.Updated, odinContext));
+                }
+
+                OdinValidationUtils.AssertIsTrue(tags.Count <= LocalAppMetadata.MaxTagCount,
+                    $"max local tags is {LocalAppMetadata.MaxTagCount}");
+
+                var newVersionTag = DriveFileUtility.CreateVersionTag();
+                try
+                {
+                    await longTermStorageManager.SaveLocalMetadataTagsAsync(file, WithLocalTags(local, localVersionTag, tags), newVersionTag);
+                }
+                catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.VersionTagMismatch &&
+                                                    !expectedLocalVersionTag.HasValue && attempt < LocalTagChangeAttempts)
+                {
+                    // The winner's cache eviction runs after its commit (and on other nodes later still): a re-read at
+                    // once can find its old header and lose to no one
+                    await Task.Delay(TimeSpan.FromMilliseconds(10 * attempt));
+                    continue;
+                }
+
+                // Hard deleted, or hidden from the caller, since the write: answered as the first read would
+                var updatedHeader = await GetServerFileHeaderForWriting(file, odinContext, aclDeniedAsMissing: true)
+                                    ?? throw new OdinClientException("No such file", OdinClientErrorCode.FileNotFound);
+                // Local data never leaves the identity and is in no reaction preview: a feed, a channel's members or a
+                // comment's post have nothing to receive
+                await PublishFileChangedAsync(file, updatedHeader, odinContext, ignoreFeedDistribution: true,
+                    ignoreReactionPreviewCalculation: true);
+                return (newVersionTag, UpdatedAfterOwnWrites(file, updatedHeader.FileMetadata.Updated, odinContext));
+            }
+        }
+
+        /// <summary>
+        /// <paramref name="local"/> with <paramref name="tags"/> as its tags, to be written at <paramref name="versionTag"/>
+        /// </summary>
+        private static LocalAppMetadata WithLocalTags(LocalAppMetadata local, Guid versionTag, List<Guid> tags) => new()
+        {
+            Iv = local?.Iv,
+            VersionTag = versionTag,
+            Content = local?.Content,
+            Tags = tags,
+            ReadTime = local?.ReadTime,
+            LocalReactions = local?.LocalReactions,
+        };
+
         public async Task<UpdateLocalMetadataResult> UpdateLocalMetadataContent(InternalDriveFileId file, Guid targetVersionTag,
             byte[] initVector,
             string newContent,
@@ -1900,8 +2034,6 @@ namespace Odin.Services.Drives.FileSystem.Base
             OdinValidationUtils.AssertIsTrue(file.IsValid(), "file is invalid");
             // DriveFileUtility.AssertValidLocalAppContentLength(newContent); REPLACED WITH mergedMetadata.Validate();
 
-            await AssertDriveIsNotArchived(file.DriveId, odinContext);
-            await AssertCanWriteToDrive(file.DriveId, odinContext);
             var header = await GetServerFileHeaderForWriting(file, odinContext);
             if (null == header)
             {
@@ -1938,50 +2070,61 @@ namespace Odin.Services.Drives.FileSystem.Base
             };
         }
 
+        /// <remarks>
+        /// Calls for one file can race (#1724): each reads the header, one saves, and the others' saves then name a local
+        /// version that is gone.  A loser reads the header again and judges it afresh: a read time already at or past its
+        /// own means there is nothing left to do; one behind it is written again.  A lost round means another local-metadata
+        /// write landed (a read time, reactions, tags, content), so the rounds run out only under sustained contention.
+        /// </remarks>
         public async Task<bool> UpdateLocalReadTime(InternalDriveFileId file, IOdinContext odinContext, UnixTimeUtc? timestamp = null)
         {
             OdinValidationUtils.AssertIsTrue(file.IsValid(), "file is invalid");
-
-            await AssertDriveIsNotArchived(file.DriveId, odinContext);
-            await AssertCanWriteToDrive(file.DriveId, odinContext);
-            var header = await GetServerFileHeaderForWriting(file, odinContext);
-            if (null == header)
-            {
-                throw new OdinClientException("Cannot update local app data for non-existent file", OdinClientErrorCode.InvalidFile);
-            }
-
-            var existingLocalAppData = header.FileMetadata.LocalAppData;
-
-            // If no timestamp provided and ReadTime is already set, no update needed
-            if (!timestamp.HasValue && existingLocalAppData?.ReadTime != null)
-            {
-                return false;
-            }
 
             var now = UnixTimeUtc.Now();
             var effectiveReadTime = timestamp.HasValue
                 ? (timestamp.Value < now ? timestamp.Value : now)
                 : now;
 
-            if (existingLocalAppData?.ReadTime != null && existingLocalAppData.ReadTime.Value >= effectiveReadTime)
+            for (var attempt = 1; ; attempt++)
             {
-                return false;
+                // Also asserts the drive isn't archived and the caller may write to it
+                var header = await ReadHeaderAsync(() => GetServerFileHeaderForWriting(file, odinContext), pastTheCache: attempt > 1);
+                if (null == header)
+                {
+                    throw new OdinClientException("Cannot update local app data for non-existent file", OdinClientErrorCode.InvalidFile);
+                }
+
+                var existingLocalAppData = header.FileMetadata.LocalAppData;
+
+                // Already read: with no timestamp, any read time will do; with one, a time at or past it
+                if (existingLocalAppData?.ReadTime is { } readTime && (!timestamp.HasValue || readTime >= effectiveReadTime))
+                {
+                    return false;
+                }
+
+                var newVersionTag = DriveFileUtility.CreateVersionTag();
+                var mergedMetadata = new LocalAppMetadata
+                {
+                    VersionTag = existingLocalAppData?.VersionTag ?? Guid.Empty,
+                    Iv = existingLocalAppData?.Iv,
+                    Content = existingLocalAppData?.Content,
+                    Tags = existingLocalAppData?.Tags ?? [],
+                    ReadTime = effectiveReadTime,
+                    LocalReactions = existingLocalAppData?.LocalReactions,
+                };
+
+                mergedMetadata.Validate();
+
+                try
+                {
+                    await longTermStorageManager.SaveLocalMetadataAsync(file, mergedMetadata, newVersionTag);
+                    break;
+                }
+                catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.VersionTagMismatch && attempt < RacingWriteAttempts)
+                {
+                    _logger.LogDebug("Local read time for file {file} raced another write; reading it again", file);
+                }
             }
-
-            var newVersionTag = DriveFileUtility.CreateVersionTag();
-            var mergedMetadata = new LocalAppMetadata
-            {
-                VersionTag = existingLocalAppData?.VersionTag ?? Guid.Empty,
-                Iv = existingLocalAppData?.Iv,
-                Content = existingLocalAppData?.Content,
-                Tags = existingLocalAppData?.Tags ?? [],
-                ReadTime = effectiveReadTime,
-                LocalReactions = existingLocalAppData?.LocalReactions,
-            };
-
-            mergedMetadata.Validate();
-
-            await longTermStorageManager.SaveLocalMetadataAsync(file, mergedMetadata, newVersionTag);
 
             try
             {
@@ -1996,13 +2139,36 @@ namespace Odin.Services.Drives.FileSystem.Base
             return true;
         }
 
+        /// <summary>
+        /// How often a write without a version reads the file again after another write landed in between: each lost
+        /// round means another writer, so this bounds the writers racing at once, not time
+        /// </summary>
+        private const int RacingWriteAttempts = 10;
+
+        /// <summary>
+        /// <paramref name="read"/>, in a transaction when <paramref name="pastTheCache"/>, which reads past the cache: for
+        /// the retry of a write that lost to another, since the winner drops the cached header only after it commits, so
+        /// the cache may still hold the version that was refused
+        /// </summary>
+        private async Task<ServerFileHeader> ReadHeaderAsync(Func<Task<ServerFileHeader>> read, bool pastTheCache)
+        {
+            if (!pastTheCache)
+            {
+                return await read();
+            }
+
+            // Committed: a reader may convert a deposit, which is a write (GetServerFileHeaderForWriting does)
+            await using var tx = await db.BeginStackedTransactionAsync();
+            var header = await read();
+            tx.Commit();
+            return header;
+        }
+
         public async Task UpdateLocalReactionsAsync(InternalDriveFileId file, List<string> localReactions,
             IOdinContext odinContext)
         {
             OdinValidationUtils.AssertIsTrue(file.IsValid(), "file is invalid");
 
-            await AssertDriveIsNotArchived(file.DriveId, odinContext);
-            await AssertCanWriteToDrive(file.DriveId, odinContext);
             var header = await GetServerFileHeaderForWriting(file, odinContext);
             if (null == header)
             {
@@ -2135,7 +2301,10 @@ namespace Odin.Services.Drives.FileSystem.Base
             return (payloadDiskUsage, thumbnailDiskUsage);
         }
 
-        private async Task WriteFileHeaderInternal(ServerFileHeader header, IOdinContext odinContext, Guid? useThisVersionTag = null)
+        /// <param name="newFile">Only <see cref="WriteNewFileHeader"/>'s: every other write changes a stored file, and is
+        /// written only over its row as read, so a file hard-deleted meanwhile isn't recreated (#1963)</param>
+        private async Task WriteFileHeaderInternal(ServerFileHeader header, IOdinContext odinContext, Guid? useThisVersionTag = null,
+            bool newFile = false)
         {
             // Note: these validations here are just-in-case checks; however at this point many
             // other operations will have occured, so these checks also exist in the upload validation
@@ -2146,7 +2315,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             await AssertMemberMayWriteAsync(drive, header, odinContext);
 
             // SaveFileHeader updates the Created / Updated fields in the header.FileMetadata
-            await longTermStorageManager.SaveFileHeader(drive, header, useThisVersionTag);
+            await longTermStorageManager.SaveFileHeader(drive, header, useThisVersionTag, newFile);
         }
 
         /// <summary>
@@ -2829,9 +2998,18 @@ namespace Odin.Services.Drives.FileSystem.Base
             return await GetServerFileHeaderInternal(file, odinContext, includeExpired: true);
         }
 
+        /// <summary>
+        /// Moves <see cref="FileMetadata.TransitUpdated"/> to now on a peer's change, and otherwise keeps the stored one,
+        /// whatever the new metadata holds
+        /// </summary>
+        private static void SetTransitUpdated(FileMetadata stored, FileMetadata newMetadata, bool changedByPeer)
+        {
+            newMetadata.TransitUpdated = changedByPeer ? UnixTimeUtc.Now() : stored.TransitUpdated;
+        }
+
         private async Task OverwriteMetadataInternal(KeyHeader newKeyHeader, ServerFileHeader existingServerHeader, FileMetadata newMetadata,
             ServerMetadata newServerMetadata,
-            IOdinContext odinContext, Guid? useThisVersionTag = null)
+            IOdinContext odinContext, Guid? useThisVersionTag = null, bool changedByPeer = false)
         {
             if (newMetadata.IsEncrypted && !ByteArrayUtil.IsStrongKey(newKeyHeader?.Iv))
             {
@@ -2858,6 +3036,8 @@ namespace Odin.Services.Drives.FileSystem.Base
             {
                 newMetadata.TransitCreated = existingServerHeader.FileMetadata.TransitCreated;
             }
+
+            SetTransitUpdated(existingServerHeader.FileMetadata, newMetadata, changedByPeer);
 
             ApplyShortenOnlyTtl(existingServerHeader.FileMetadata, newMetadata);
 
