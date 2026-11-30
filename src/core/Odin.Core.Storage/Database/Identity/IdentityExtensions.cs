@@ -66,6 +66,7 @@ public static class IdentityExtensions
 
         // Connection
         cb.RegisterType<ScopedIdentityConnectionFactory>()
+            .WithParameter("identityId", identityId) // Its writer lock's key; OdinIdentity isn't in every scope (the migrator's)
             .InstancePerLifetimeScope(); // Important!
 
         // Transaction
