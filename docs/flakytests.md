@@ -1209,6 +1209,10 @@ the same single row as before (inferred from the diff).
 `windows/sqlite/debug` passed the same commit, and `AdminControllerTest` + `SelectiveShareTests` passed 3 of 3 locally
 on that branch (SQLite). #2224 changes only direct-write peer transfers; this test's share write is the owner's own.
 
+**Seen again:** locally, 2026-11-29, branch `same-ms-commit-wait` (#2234's fix), once in a full V2 run on SQLite (10 s, the
+same symptom). It passed 5 of 5 runs alone right after. The branch adds a wait of about 1 ms after each identity
+transaction takes its write lock; whether that makes the race more likely is not known.
+
 ## `Odin.Hosting.Tests._Universal.AppNotifications.ConnectionChangeNotificationTests`
 
 - `Disconnect_PushesConnectionChanged`

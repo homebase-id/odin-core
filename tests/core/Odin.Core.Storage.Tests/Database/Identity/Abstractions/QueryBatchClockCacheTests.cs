@@ -213,9 +213,9 @@ public class QueryBatchClockCacheTests : IocTestBase
     // Helpers
     //
 
-    private static async Task<Guid> AddAsync(ILifetimeScope scope, Guid driveId)
+    internal static async Task<Guid> AddAsync(ILifetimeScope scope, Guid driveId, Guid? newFileId = null)
     {
-        var fileId = SequentialGuid.CreateGuid();
+        var fileId = newFileId ?? SequentialGuid.CreateGuid();
         await scope.Resolve<MainIndexMeta>().TestAddEntryPassalongToUpsertAsync(driveId, fileId, Guid.NewGuid(), 1, 1,
             "sender", null, null, 0, userDate: new UnixTimeUtc(0), requiredSecurityGroup: 1, accessControlList: null,
             tagIdList: null, byteCount: 1, fileState: 1);
