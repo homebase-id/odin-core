@@ -420,8 +420,8 @@ namespace Odin.Core.Storage.Database.Identity.Abstractions
                 {
                     resultList.Add(driveMainIndex.ReadAllColumns(rdr, driveId));
 
-                    // Read with the first row, so the earliest if it were to move while reading. Postgres gives a
-                    // fractional millisecond, so compare as the SQL would.
+                    // Read with the first row, so the earliest if it were to move while reading. Whole milliseconds on
+                    // both databases (SqlNow), read as a decimal because Postgres answers a numeric.
                     if (trimAtNow && resultList.Count == 1)
                         queryNow = Convert.ToDecimal(rdr.GetValue(rdr.FieldCount - 1));
                 }

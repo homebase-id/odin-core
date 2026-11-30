@@ -101,6 +101,44 @@ public class SoftDeleteBatchPeerTests : V2Fixture
         Assert.That(await RecipientStateAsync(recipient, drive, file.Gtid), Is.EqualTo(FileState.Deleted));
     }
 
+    /// <summary>
+    /// #2227: the recipient deletes its copy, and the sender's delete then reaches its inbox reading the copy as it was
+    /// before (a stale cached header): the inbox delete loses to the local one, leaves its tombstone as it is, and
+    /// still completes its inbox record.
+    /// </summary>
+    [Test]
+    public async Task AnInboxDeleteThatLosesToALocalDeleteCompletesItsRecord()
+    {
+        var sender = await LoginAsOwner(Identities.Frodo);
+        var recipient = await LoginAsOwner(Identities.Sam);
+        var drive = await PeerFlow.CreatePeerDriveAsync(sender, recipient, DrivePermission.Write, "inbox delete loses");
+        var file = await UploadAndDistribute(sender, recipient, drive);
+        var copy = (await RecipientCopyAsync(recipient, drive, file.Gtid)).FileId;
+        var beforeTheDelete = await HeaderRowAsync(recipient, drive.Alias, copy);
+
+        var local = await recipient.Drives.Writer.SoftDeleteBatch(drive.Alias, Batch(File(copy)));
+        Assert.That(local.IsSuccessStatusCode, Is.True, local.Error?.Content);
+        Assert.That(local.Content!.Results.Single().ErrorCode, Is.Null);
+        var tombstone = await HeaderRowAsync(recipient, drive.Alias, copy);
+
+        var forEveryone = await sender.Drives.Writer.SoftDeleteBatch(drive.Alias,
+            Batch(File(file.FileId, file.VersionTag, [recipient.Identity])));
+        Assert.That(forEveryone.IsSuccessStatusCode, Is.True, forEveryone.Error?.Content);
+        var told = forEveryone.Content!.Results.Single();
+        Assert.That((told.ErrorCode, Status(told.RecipientStatus)), Is.EqualTo(((OdinClientErrorCode?)null, $"{recipient.Identity}=Enqueued")));
+
+        await ForgetCachedHeaderRowsAsync(recipient);
+        await ServeStaleHeaderRowAsync(recipient, beforeTheDelete);
+        await sender.Sync.DrainOutboxAsync();
+        var inbox = await recipient.Sync.ProcessInboxAsync(drive);
+
+        Assert.That((inbox.TotalItems, inbox.PoppedCount), Is.EqualTo((0, 0)), "the inbox delete completed its record");
+        await ForgetCachedHeaderRowsAsync(recipient);
+        var after = await HeaderRowAsync(recipient, drive.Alias, copy);
+        Assert.That((after.hdrVersionTag, after.modified), Is.EqualTo((tombstone.hdrVersionTag, tombstone.modified)),
+            "one tombstone: the inbox delete wrote none of its own");
+    }
+
     private static string Status(Dictionary<string, DeleteLinkedFileStatus> status) =>
         string.Join(",", status.Select(kv => $"{kv.Key}={kv.Value}").Order());
 
@@ -120,7 +158,10 @@ public class SoftDeleteBatchPeerTests : V2Fixture
         return (upload.FileId, upload.NewVersionTag, gtid);
     }
 
-    private static async Task<FileState> RecipientStateAsync(OwnerSession recipient, TargetDrive drive, Guid gtid)
+    private static async Task<FileState> RecipientStateAsync(OwnerSession recipient, TargetDrive drive, Guid gtid) =>
+        (await RecipientCopyAsync(recipient, drive, gtid)).FileState;
+
+    private static async Task<(Guid FileId, FileState FileState)> RecipientCopyAsync(OwnerSession recipient, TargetDrive drive, Guid gtid)
     {
         var query = await recipient.Drives.Reader.GetBatchAsync(drive.Alias, new QueryBatchRequest
         {
@@ -130,6 +171,6 @@ public class SoftDeleteBatchPeerTests : V2Fixture
         Assert.That(query.IsSuccessStatusCode, Is.True, $"recipient query failed: {query.StatusCode}");
         var refs = query.Content!.FileRefs.ToList();
         Assert.That(refs, Has.Count.EqualTo(1), $"recipient should have one copy of GTID {gtid}");
-        return refs[0].FileState;
+        return (refs[0].FileId, refs[0].FileState);
     }
 }
