@@ -30,13 +30,11 @@ public class TableConnectionsCached(TableConnections table, IIdentityTransaction
 
     //
 
-    private async Task InvalidateAsync(OdinId identity)
-    {
-        await Cache.InvalidateAsync([
+    private Task InvalidateAsync(OdinId identity) =>
+        Cache.InvalidateAsync([
             Cache.CreateRemoveByKeyAction(GetCacheKey(identity)),
             Cache.CreateRemoveByTagsAction(PagingByTags)
         ]);
-    }
 
     //
 
@@ -51,31 +49,23 @@ public class TableConnectionsCached(TableConnections table, IIdentityTransaction
 
     //
 
-    public async Task<int> InsertAsync(ConnectionsRecord item)
-    {
-        return await WriteAsync(() => table.InsertAsync(item), () => InvalidateAsync(item));
-    }
+    public Task<int> InsertAsync(ConnectionsRecord item) =>
+        WriteAsync(() => table.InsertAsync(item), () => InvalidateAsync(item));
 
     //
 
-    public async Task<int> UpsertAsync(ConnectionsRecord item)
-    {
-        return await WriteAsync(() => table.UpsertAsync(item), () => InvalidateAsync(item));
-    }
+    public Task<int> UpsertAsync(ConnectionsRecord item) =>
+        WriteAsync(() => table.UpsertAsync(item), () => InvalidateAsync(item));
 
     //
 
-    public async Task<int> UpdateAsync(ConnectionsRecord item)
-    {
-        return await WriteAsync(() => table.UpdateAsync(item), () => InvalidateAsync(item));
-    }
+    public Task<int> UpdateAsync(ConnectionsRecord item) =>
+        WriteAsync(() => table.UpdateAsync(item), () => InvalidateAsync(item));
 
     //
 
-    public async Task<int> DeleteAsync(OdinId identity)
-    {
-        return await WriteAsync(() => table.DeleteAsync(identity), () => InvalidateAsync(identity));
-    }
+    public Task<int> DeleteAsync(OdinId identity) =>
+        WriteAsync(() => table.DeleteAsync(identity), () => InvalidateAsync(identity));
 
     //
 

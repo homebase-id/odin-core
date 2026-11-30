@@ -11,6 +11,8 @@ using Odin.Core.Storage.Tests.Database.Identity.Abstractions;
 
 namespace Odin.Core.Storage.Tests.Database.Identity.Table;
 
+#nullable enable
+
 /// <summary>
 /// #2226: once a write has committed, another connection reads the new row from the database, so a cached read must
 /// not answer the old one. A write's cache removes ran only after its COMMIT returned; on SQLite a COMMIT that runs a

@@ -78,31 +78,23 @@ public class TableDrivesCached(TableDrives table, IIdentityTransactionalCacheFac
 
     //
 
-    public async Task<int> InsertAsync(DrivesRecord item)
-    {
-        return await WriteAsync(() => table.InsertAsync(item), () => Cache.InvalidateAllAsync());
-    }
+    public Task<int> InsertAsync(DrivesRecord item) =>
+        WriteAsync(() => table.InsertAsync(item), InvalidateAllAsync);
 
     //
 
-    public async Task<bool> TryInsertAsync(DrivesRecord item)
-    {
-        return await WriteAsync(() => table.TryInsertAsync(item), Cache.InvalidateAllAsync, result => result);
-    }
+    public Task<bool> TryInsertAsync(DrivesRecord item) =>
+        TryWriteAsync(() => table.TryInsertAsync(item), InvalidateAllAsync);
 
     //
 
-    public async Task<int> DeleteAsync(Guid driveId)
-    {
-        return await WriteAsync(() => table.DeleteAsync(driveId), () => Cache.InvalidateAllAsync());
-    }
+    public Task<int> DeleteAsync(Guid driveId) =>
+        WriteAsync(() => table.DeleteAsync(driveId), InvalidateAllAsync);
 
     //
 
-    public async Task<int> UpsertAsync(DrivesRecord item)
-    {
-        return await WriteAsync(() => table.UpsertAsync(item), () => Cache.InvalidateAllAsync());
-    }
+    public Task<int> UpsertAsync(DrivesRecord item) =>
+        WriteAsync(() => table.UpsertAsync(item), InvalidateAllAsync);
 
     //
 

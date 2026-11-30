@@ -33,12 +33,10 @@ public class TableInboxCached(TableInbox table, IIdentityTransactionalCacheFacto
 
     //
 
-    private async Task InvalidateBoxAsync(Guid boxId)
-    {
-        await Cache.InvalidateAsync([
+    private Task InvalidateBoxAsync(Guid boxId) =>
+        Cache.InvalidateAsync([
             Cache.CreateRemoveByKeyAction(GetCacheKey(boxId))
         ]);
-    }
 
     //
 
@@ -53,24 +51,18 @@ public class TableInboxCached(TableInbox table, IIdentityTransactionalCacheFacto
 
     //
 
-    public async Task<int> InsertAsync(InboxRecord item)
-    {
-        return await WriteAsync(() => table.InsertAsync(item), () => InvalidateBoxAsync(item.boxId));
-    }
+    public Task<int> InsertAsync(InboxRecord item) =>
+        WriteAsync(() => table.InsertAsync(item), () => InvalidateBoxAsync(item.boxId));
 
     //
 
-    public async Task<int> UpsertAsync(InboxRecord item)
-    {
-        return await WriteAsync(() => table.UpsertAsync(item), () => InvalidateBoxAsync(item.boxId));
-    }
+    public Task<int> UpsertAsync(InboxRecord item) =>
+        WriteAsync(() => table.UpsertAsync(item), () => InvalidateBoxAsync(item.boxId));
 
     //
 
-    public async Task<List<InboxRecord>> PopSpecificBoxAsync(Guid boxId, int count)
-    {
-        return await WriteAsync(() => table.PopSpecificBoxAsync(boxId, count), () => InvalidateBoxAsync(boxId));
-    }
+    public Task<List<InboxRecord>> PopSpecificBoxAsync(Guid boxId, int count) =>
+        WriteAsync(() => table.PopSpecificBoxAsync(boxId, count), () => InvalidateBoxAsync(boxId));
 
     //
 
@@ -88,45 +80,33 @@ public class TableInboxCached(TableInbox table, IIdentityTransactionalCacheFacto
 
     //
 
-    public async Task<int> DeleteBoxAsync(Guid boxId)
-    {
-        return await WriteAsync(() => table.DeleteBoxAsync(boxId), () => InvalidateBoxAsync(boxId));
-    }
+    public Task<int> DeleteBoxAsync(Guid boxId) =>
+        WriteAsync(() => table.DeleteBoxAsync(boxId), () => InvalidateBoxAsync(boxId));
 
     //
 
-    public async Task<int> PopCancelAllAsync(Guid popstamp)
-    {
-        return await WriteAsync(() => table.PopCancelAllAsync(popstamp), () => Cache.InvalidateAllAsync());
-    }
+    public Task<int> PopCancelAllAsync(Guid popstamp) =>
+        WriteAsync(() => table.PopCancelAllAsync(popstamp), InvalidateAllAsync);
 
     //
 
-    public async Task<int> PopCancelListAsync(Guid popstamp, Guid driveId, List<Guid> listFileId)
-    {
-        return await WriteAsync(() => table.PopCancelListAsync(popstamp, driveId, listFileId), () => InvalidateBoxAsync(driveId));
-    }
+    public Task<int> PopCancelListAsync(Guid popstamp, Guid driveId, List<Guid> listFileId) =>
+        WriteAsync(() => table.PopCancelListAsync(popstamp, driveId, listFileId), () => InvalidateBoxAsync(driveId));
 
     //
 
-    public async Task<int> PopCommitAllAsync(Guid popstamp)
-    {
-        return await WriteAsync(() => table.PopCommitAllAsync(popstamp), () => Cache.InvalidateAllAsync());
-    }
+    public Task<int> PopCommitAllAsync(Guid popstamp) =>
+        WriteAsync(() => table.PopCommitAllAsync(popstamp), InvalidateAllAsync);
 
     //
 
-    public async Task<int> PopCommitListAsync(Guid popstamp, Guid driveId, List<Guid> listFileId)
-    {
-        return await WriteAsync(() => table.PopCommitListAsync(popstamp, driveId, listFileId), () => InvalidateBoxAsync(driveId));
-    }
+    public Task<int> PopCommitListAsync(Guid popstamp, Guid driveId, List<Guid> listFileId) =>
+        WriteAsync(() => table.PopCommitListAsync(popstamp, driveId, listFileId), () => InvalidateBoxAsync(driveId));
 
     //
 
-    public async Task<int> PopRecoverDeadAsync(UnixTimeUtc time)
-    {
-        return await WriteAsync(() => table.PopRecoverDeadAsync(time), () => Cache.InvalidateAllAsync());
-    }
+    public Task<int> PopRecoverDeadAsync(UnixTimeUtc time) =>
+        WriteAsync(() => table.PopRecoverDeadAsync(time), InvalidateAllAsync);
 
     //
 }

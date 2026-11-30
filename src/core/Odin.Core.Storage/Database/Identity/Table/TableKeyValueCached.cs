@@ -28,12 +28,10 @@ public class TableKeyValueCached(TableKeyValue table, IIdentityTransactionalCach
 
     //
 
-    private async Task InvalidateAsync(byte[] key)
-    {
-        await Cache.InvalidateAsync([
+    private Task InvalidateAsync(byte[] key) =>
+        Cache.InvalidateAsync([
             Cache.CreateRemoveByKeyAction(GetCacheKey(key)),
         ]);
-    }
 
     //
 
@@ -45,53 +43,37 @@ public class TableKeyValueCached(TableKeyValue table, IIdentityTransactionalCach
 
     //
 
-    public async Task<int> InsertAsync(KeyValueRecord item)
-    {
-        return await WriteAsync(() => table.InsertAsync(item), () => InvalidateAsync(item.key));
-    }
+    public Task<int> InsertAsync(KeyValueRecord item) =>
+        WriteAsync(() => table.InsertAsync(item), () => InvalidateAsync(item.key));
 
     //
 
-    public async Task<bool> TryInsertAsync(KeyValueRecord item)
-    {
-        return await WriteAsync(() => table.TryInsertAsync(item), () => InvalidateAsync(item.key),
-            result => result);
-    }
+    public Task<bool> TryInsertAsync(KeyValueRecord item) =>
+        TryWriteAsync(() => table.TryInsertAsync(item), () => InvalidateAsync(item.key));
 
     //
 
-    public async Task<int> UpsertAsync(KeyValueRecord item)
-    {
-        return await WriteAsync(() => table.UpsertAsync(item), () => InvalidateAsync(item.key));
-    }
+    public Task<int> UpsertAsync(KeyValueRecord item) =>
+        WriteAsync(() => table.UpsertAsync(item), () => InvalidateAsync(item.key));
 
     //
 
     /// <summary>A compare-and-swap; see <see cref="TableKeyValue.UpdateIfUnchangedAsync"/>.</summary>
-    public async Task<bool> UpdateIfUnchangedAsync(byte[] key, byte[] expectedData, byte[] data)
-    {
-        return await WriteAsync(() => table.UpdateIfUnchangedAsync(key, expectedData, data), () => InvalidateAsync(key),
-            result => result);
-    }
+    public Task<bool> UpdateIfUnchangedAsync(byte[] key, byte[] expectedData, byte[] data) =>
+        TryWriteAsync(() => table.UpdateIfUnchangedAsync(key, expectedData, data), () => InvalidateAsync(key));
 
-    public async Task<int> UpdateAsync(KeyValueRecord item)
-    {
-        return await WriteAsync(() => table.UpdateAsync(item), () => InvalidateAsync(item.key));
-    }
+    public Task<int> UpdateAsync(KeyValueRecord item) =>
+        WriteAsync(() => table.UpdateAsync(item), () => InvalidateAsync(item.key));
 
     //
 
-    public async Task<int> DeleteAsync(byte[] key)
-    {
-        return await WriteAsync(() => table.DeleteAsync(key), () => InvalidateAsync(key));
-    }
+    public Task<int> DeleteAsync(byte[] key) =>
+        WriteAsync(() => table.DeleteAsync(key), () => InvalidateAsync(key));
 
     //
 
-    public async Task<int> UpsertManyAsync(List<KeyValueRecord> items)
-    {
-        return await WriteAsync(() => table.UpsertManyAsync(items), () => InvalidateAsync(items));
-    }
+    public Task<int> UpsertManyAsync(List<KeyValueRecord> items) =>
+        WriteAsync(() => table.UpsertManyAsync(items), () => InvalidateAsync(items));
 
     //
 

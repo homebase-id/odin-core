@@ -41,55 +41,43 @@ public class TableCircleMemberCached(TableCircleMember table, IIdentityTransacti
 
     //
 
-    private async Task InvalidateAsync(Guid circleId, Guid memberId)
-    {
-        await Cache.InvalidateAsync([
+    private Task InvalidateAsync(Guid circleId, Guid memberId) =>
+        Cache.InvalidateAsync([
             Cache.CreateRemoveByKeyAction(GetCacheKey(circleId, memberId)),
             Cache.CreateRemoveByKeyAction(GetCircleCacheKey(circleId)),
             Cache.CreateRemoveByKeyAction(GetMemberCacheKey(memberId)),
             Cache.CreateRemoveByKeyAction(CacheKeyAll)
         ]);
-    }
 
     //
 
-    public async Task<int> DeleteAsync(Guid circleId, Guid memberId)
-    {
-        return await WriteAsync(() => table.DeleteAsync(circleId, memberId), () => InvalidateAsync(circleId, memberId));
-    }
+    public Task<int> DeleteAsync(Guid circleId, Guid memberId) =>
+        WriteAsync(() => table.DeleteAsync(circleId, memberId), () => InvalidateAsync(circleId, memberId));
 
     //
 
-    public async Task<int> InsertAsync(CircleMemberRecord item)
-    {
-        return await WriteAsync(() => table.InsertAsync(item), () => InvalidateAsync(item));
-    }
+    public Task<int> InsertAsync(CircleMemberRecord item) =>
+        WriteAsync(() => table.InsertAsync(item), () => InvalidateAsync(item));
 
     //
 
-    public async Task<int> UpsertAsync(CircleMemberRecord item)
-    {
-        return await WriteAsync(() => table.UpsertAsync(item), () => InvalidateAsync(item));
-    }
+    public Task<int> UpsertAsync(CircleMemberRecord item) =>
+        WriteAsync(() => table.UpsertAsync(item), () => InvalidateAsync(item));
 
     //
 
     /// <summary>Stores members' sealed copies of the circle key (<see cref="TableCircleMember.SetSealedShareKeysAsync"/>).</summary>
-    public async Task<List<Guid>> SetSealedShareKeysAsync(Guid circleId,
-        IReadOnlyCollection<(Guid MemberId, byte[] SealedShareKey)> copies, byte[] circleShareKey)
-    {
+    public Task<List<Guid>> SetSealedShareKeysAsync(Guid circleId,
+        IReadOnlyCollection<(Guid MemberId, byte[] SealedShareKey)> copies, byte[] circleShareKey) =>
         // Many members' rows, as the other many-row writes here do
-        return await WriteAsync(() => table.SetSealedShareKeysAsync(circleId, copies, circleShareKey), () => Cache.InvalidateAllAsync());
-    }
+        WriteAsync(() => table.SetSealedShareKeysAsync(circleId, copies, circleShareKey), InvalidateAllAsync);
 
     //
 
     /// <summary>Clears every member's sealed copy in a circle (<see cref="TableCircleMember.ClearSealedShareKeysAsync"/>).</summary>
-    public async Task<int> ClearSealedShareKeysAsync(Guid circleId)
-    {
+    public Task<int> ClearSealedShareKeysAsync(Guid circleId) =>
         // Every member's rows, as the other many-row writes here do
-        return await WriteAsync(() => table.ClearSealedShareKeysAsync(circleId), () => Cache.InvalidateAllAsync());
-    }
+        WriteAsync(() => table.ClearSealedShareKeysAsync(circleId), InvalidateAllAsync);
 
     //
 
@@ -126,30 +114,24 @@ public class TableCircleMemberCached(TableCircleMember table, IIdentityTransacti
 
     //
 
-    public async Task UpsertCircleMembersAsync(List<CircleMemberRecord> circleMemberRecordList)
-    {
+    public Task UpsertCircleMembersAsync(List<CircleMemberRecord> circleMemberRecordList) =>
         // SEB:NOTE We could iterate the list here and invalidate each item individually,
         // but that would probably be slow, so for now we just invalidate all.
-        await WriteAsync(() => table.UpsertCircleMembersAsync(circleMemberRecordList), Cache.InvalidateAllAsync);
-    }
+        WriteAsync(() => table.UpsertCircleMembersAsync(circleMemberRecordList), InvalidateAllAsync);
 
     //
 
-    public async Task RemoveCircleMembersAsync(Guid circleId, List<Guid> members)
-    {
+    public Task RemoveCircleMembersAsync(Guid circleId, List<Guid> members) =>
         // SEB:NOTE We could iterate the list here and invalidate each item individually,
         // but that would probably be slow, so for now we just invalidate all.
-        await WriteAsync(() => table.RemoveCircleMembersAsync(circleId, members), Cache.InvalidateAllAsync);
-    }
+        WriteAsync(() => table.RemoveCircleMembersAsync(circleId, members), InvalidateAllAsync);
 
     //
 
-    public async Task DeleteMembersFromAllCirclesAsync(List<Guid> members)
-    {
+    public Task DeleteMembersFromAllCirclesAsync(List<Guid> members) =>
         // SEB:NOTE We could iterate the list here and invalidate each item individually,
         // but that would probably be slow, so for now we just invalidate all.
-        await WriteAsync(() => table.DeleteMembersFromAllCirclesAsync(members), Cache.InvalidateAllAsync);
-    }
+        WriteAsync(() => table.DeleteMembersFromAllCirclesAsync(members), InvalidateAllAsync);
 
     //
 

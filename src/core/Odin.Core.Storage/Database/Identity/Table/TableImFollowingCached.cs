@@ -31,17 +31,13 @@ public class TableImFollowingCached(TableImFollowing table, IIdentityTransaction
 
     //
 
-    public async Task<int> InsertAsync(ImFollowingRecord item)
-    {
-        return await WriteAsync(() => table.InsertAsync(item), () => Cache.InvalidateAllAsync());
-    }
+    public Task<int> InsertAsync(ImFollowingRecord item) =>
+        WriteAsync(() => table.InsertAsync(item), InvalidateAllAsync);
 
     //
 
-    public async Task<int> DeleteAsync(OdinId identity, Guid driveId)
-    {
-        return await WriteAsync(() => table.DeleteAsync(identity, driveId), () => Cache.InvalidateAllAsync());
-    }
+    public Task<int> DeleteAsync(OdinId identity, Guid driveId) =>
+        WriteAsync(() => table.DeleteAsync(identity, driveId), InvalidateAllAsync);
 
     //
 
@@ -56,10 +52,8 @@ public class TableImFollowingCached(TableImFollowing table, IIdentityTransaction
 
     //
 
-    public async Task<int> DeleteByIdentityAsync(OdinId identity)
-    {
-        return await WriteAsync(() => table.DeleteByIdentityAsync(identity), () => Cache.InvalidateAllAsync());
-    }
+    public Task<int> DeleteByIdentityAsync(OdinId identity) =>
+        WriteAsync(() => table.DeleteByIdentityAsync(identity), InvalidateAllAsync);
 
     //
 

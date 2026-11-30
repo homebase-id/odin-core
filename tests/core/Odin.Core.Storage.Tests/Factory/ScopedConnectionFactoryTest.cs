@@ -572,11 +572,18 @@ public class ScopedConnectionFactoryTest : IocTestBase
 
     //
 
+    private static readonly object[] ActionKinds =
+    [
+        new object[] { "pre-commit", (Action<ScopedSystemConnectionFactory, Func<Task>>)((f, a) => f.AddPreCommitAction(a)) },
+        new object[] { "post-commit", (Action<ScopedSystemConnectionFactory, Func<Task>>)((f, a) => f.AddPostCommitAction(a)) },
+        new object[] { "post-rollback", (Action<ScopedSystemConnectionFactory, Func<Task>>)((f, a) => f.AddPostRollbackAction(a)) },
+    ];
+
     [Test]
-    [TestCase(DatabaseType.Sqlite)]
-    public async Task ItShouldFailToAddPostCommitActionOutsideTransaction(DatabaseType databaseType)
+    [TestCaseSource(nameof(ActionKinds))]
+    public async Task ItShouldFailToAddAnActionOutsideTransaction(string kind, Action<ScopedSystemConnectionFactory, Func<Task>> add)
     {
-        await RegisterServicesAsync(databaseType);
+        await RegisterServicesAsync(DatabaseType.Sqlite);
         await CreateTestDatabaseAsync();
 
         await using var scope = Services.BeginLifetimeScope();
@@ -584,10 +591,8 @@ public class ScopedConnectionFactoryTest : IocTestBase
 
         await using var cn = await scopedConnectionFactory.CreateScopedConnectionAsync();
 
-        var exception = Assert.Throws<OdinDatabaseException>(
-            () => scopedConnectionFactory.AddPostCommitAction(async () => await Task.CompletedTask));
-        Assert.That(exception!.Message,
-            Does.StartWith("Must be in a transaction to add a post transaction commit action"));
+        var exception = Assert.Throws<OdinDatabaseException>(() => add(scopedConnectionFactory, () => Task.CompletedTask));
+        Assert.That(exception!.Message, Does.StartWith($"Must be in a transaction to add a {kind} action"));
 
         Services?.Resolve<ILogEventMemoryStore>().Clear(LogEventLevel.Error);
     }
@@ -677,52 +682,11 @@ public class ScopedConnectionFactoryTest : IocTestBase
         Assert.That(ran, Is.EqualTo(new[] { "pre", "post", "pre after a failure", "committed anyway" }));
 
         var logged = Services.Resolve<ILogEventMemoryStore>().GetLogEvents().GetValueOrDefault(LogEventLevel.Debug) ?? [];
-        Assert.That(logged.Select(e => e.RenderMessage()), Has.Some.Contains("Pre-commit action failed"),
+        Assert.That(logged.Select(e => e.RenderMessage()), Has.Some.Contains("pre-commit action failed"),
             "the failure is logged");
     }
 
-    [Test]
-    [TestCase(DatabaseType.Sqlite)]
-    public async Task ItShouldFailToAddPreCommitActionOutsideTransaction(DatabaseType databaseType)
-    {
-        await RegisterServicesAsync(databaseType);
-        await CreateTestDatabaseAsync();
 
-        await using var scope = Services.BeginLifetimeScope();
-        var scopedConnectionFactory = scope.Resolve<ScopedSystemConnectionFactory>();
-
-        await using var cn = await scopedConnectionFactory.CreateScopedConnectionAsync();
-
-        var exception = Assert.Throws<OdinDatabaseException>(
-            () => scopedConnectionFactory.AddPreCommitAction(async () => await Task.CompletedTask));
-        Assert.That(exception!.Message, Does.StartWith("Must be in a transaction to add a pre-commit action"));
-
-        Services?.Resolve<ILogEventMemoryStore>().Clear(LogEventLevel.Error);
-    }
-
-    //
-
-    [Test]
-    [TestCase(DatabaseType.Sqlite)]
-    public async Task ItShouldFailToAddPostRollbackActionOutsideTransaction(DatabaseType databaseType)
-    {
-        await RegisterServicesAsync(databaseType);
-        await CreateTestDatabaseAsync();
-
-        await using var scope = Services.BeginLifetimeScope();
-        var scopedConnectionFactory = scope.Resolve<ScopedSystemConnectionFactory>();
-
-        await using var cn = await scopedConnectionFactory.CreateScopedConnectionAsync();
-
-        var exception = Assert.Throws<OdinDatabaseException>(
-            () => scopedConnectionFactory.AddPostRollbackAction(async () => await Task.CompletedTask));
-        Assert.That(exception!.Message,
-            Does.StartWith("Must be in a transaction to add a post transaction rollback action"));
-
-        Services?.Resolve<ILogEventMemoryStore>().Clear(LogEventLevel.Error);
-    }
-
-    //
 
     [Test]
     [TestCase(DatabaseType.Sqlite)]

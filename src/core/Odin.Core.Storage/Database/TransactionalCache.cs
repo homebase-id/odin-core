@@ -271,7 +271,7 @@ public sealed class TransactionalCache
     
     //
 
-    public Task InvalidateAllAsync() => InvalidateAsync([async () => await _cache.RemoveByTagAsync(_rootTag)]);
+    public Task InvalidateAllAsync() => InvalidateAsync([() => _cache.RemoveByTagAsync(_rootTag).AsTask()]);
 
     //
 
@@ -284,20 +284,20 @@ public sealed class TransactionalCache
             return;
         }
 
-        Task RemoveAll() => Task.WhenAll(actionsArray.Select(a => a()));
+        Func<Task> removeAll = () => Task.WhenAll(actionsArray.Select(a => a()));
 
         if (InDatabaseTransaction)
         {
             // Before COMMIT as well as after it: other connections can see a commit before CommitAsync returns (on
             // SQLite a WAL checkpoint runs inside it), and a cached entry must not answer the old row then (#2226).
             // The removes after it are for fills that read the old row in between.
-            _scopedConnectionFactory.AddPreCommitAction(RemoveAll);
-            _scopedConnectionFactory.AddPostCommitAction(RemoveAll);
-            _scopedConnectionFactory.AddPostRollbackAction(RemoveAll);
+            _scopedConnectionFactory.AddPreCommitAction(removeAll);
+            _scopedConnectionFactory.AddPostCommitAction(removeAll);
+            _scopedConnectionFactory.AddPostRollbackAction(removeAll);
         }
         else
         {
-            await RemoveAll();
+            await removeAll();
         }
     }
 
