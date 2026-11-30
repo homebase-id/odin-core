@@ -1,7 +1,7 @@
 # Issues
 
-What to do with an issue: reading it, what to write on screen, working on it, opening its PR, and filing
-one. The PR rules in CLAUDE.md ("Simplify, then code review" and "Opening a PR") still apply in full; this
+What to do with an issue: reading it, what to write on screen, weighing the options, working on it, opening
+its PR, and filing one. The PR rules in CLAUDE.md ("Simplify, then code review" and "Opening a PR") still apply in full; this
 adds to them.
 
 ## Reading an issue
@@ -12,6 +12,31 @@ the person who hit it sees it (what goes wrong, for whom, when), not the fix.
 - If the issue holds several unrelated problems, say so, name the one you're taking, and leave the rest for
   their own PRs.
 - If, after a first look at the code, you still can't state the essence, or the issue reads two ways, ask.
+
+## Before planning: the options
+
+An issue's fix is a proposal unless it sits under "Decided" with the user's reason. Even then, check that
+the code still bears the reason out. Once the essence is on screen and you've read the code it touches,
+step back before planning:
+
+1. **What does the problem need?** Say what has to be true when it's fixed, in terms of the essence, not
+   of the issue's steps. Check the issue's claims against the code: what a state is used for, who reads
+   it, what already happens without the fix.
+2. **List the real options**, usually two to four, including the one the issue prescribes and the
+   smallest one (sometimes: do less, or nothing). For each, one line on what it costs and what it gives.
+3. **Question the fix the issue asks for.** Why that fix? If the issue gives no reason, or the code shows
+   the reason is wrong, it's only a guess. Fixed numbers like "once a day" or "retry 3 times" are often
+   guesses like that.
+
+Then:
+
+- **The prescribed fix is the best option:** say so in one line and go on.
+- **Another option is clearly better, or the prescribed one has no reason the code supports:** stop
+  before writing code. Put the options on screen, recommend one, and ask the user to confirm or change
+  the direction. If they change it, rewrite the issue (title and body) before starting, so the issue
+  says what will be built.
+- Don't stop for a matter of taste or a detail the issue leaves open: pick the conventional default
+  and mention it.
 
 ## Working on it
 
@@ -59,6 +84,14 @@ the logging that would find it, not for a guessed fix.
 ### Writing it
 
 - **Title:** specific and searchable: the symptom for a bug, the capability for a feature. No trailing period.
+- **Problem first, fix second.** Keep the problem and its evidence apart from the fix.
+- **"Decided" is earned, not assumed.** A fix goes under "Decided" only when the user insisted it is the
+  right solution, and it carries their reason in one line. Something the user mentioned in passing, an
+  idea from the discussion, or Claude's own suggestion is a "Proposal", however sure it sounds. When in
+  doubt, it's a Proposal. A decision with no reason the user stated is filed as a Proposal or an open
+  question.
+- **Open questions in the open.** Anything not yet settled gets its own "Open question" section with the
+  options, so whoever picks the issue up asks before building.
 - **Ground it, don't overclaim:** give `file:line` refs, but an unproven cause is a hypothesis, and say what
   would confirm it (CLAUDE.md, "Reporting findings").
 - **Labels:** `bug` or `enhancement`, plus `priority: high` or `needs-research` when they apply, and
@@ -107,6 +140,12 @@ A feature:
 
 ## Proposed behaviour
 <The flow as the caller sees it.>
+
+## Decided (optional)
+<Only what the user insisted on, each with their reason in one line.>
+
+## Open questions (optional)
+<Anything not settled, with the options.>
 
 ## Affected areas
 <Services, controllers, tables, V1 / V2. Call out a schema change or a new route.>
