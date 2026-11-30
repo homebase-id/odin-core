@@ -638,6 +638,72 @@ public class ScopedConnectionFactoryTest : IocTestBase
 
     [Test]
     [TestCase(DatabaseType.Sqlite)]
+    public async Task ItShouldRunPreCommitActionsBeforeTheCommitOnly(DatabaseType databaseType)
+    {
+        await RegisterServicesAsync(databaseType);
+        await CreateTestDatabaseAsync();
+
+        await using var scope = Services.BeginLifetimeScope();
+        var scopedConnectionFactory = scope.Resolve<ScopedSystemConnectionFactory>();
+
+        var ran = new List<string>();
+        Task Note(string what)
+        {
+            ran.Add(what);
+            return Task.CompletedTask;
+        }
+
+        await using var cn = await scopedConnectionFactory.CreateScopedConnectionAsync();
+        await using (var tx = await cn.BeginStackedTransactionAsync())
+        {
+            scopedConnectionFactory.AddPostCommitAction(() => Note("post"));
+            scopedConnectionFactory.AddPreCommitAction(() => Note("pre"));
+            tx.Commit();
+        }
+
+        await using (var _ = await cn.BeginStackedTransactionAsync())
+        {
+            scopedConnectionFactory.AddPreCommitAction(() => Note("never run: the transaction rolls back"));
+        }
+
+        await using (var tx = await cn.BeginStackedTransactionAsync())
+        {
+            scopedConnectionFactory.AddPreCommitAction(() => throw new InvalidOperationException("a failing pre-commit action"));
+            scopedConnectionFactory.AddPreCommitAction(() => Note("pre after a failure"));
+            scopedConnectionFactory.AddPostCommitAction(() => Note("committed anyway"));
+            tx.Commit();
+        }
+
+        Assert.That(ran, Is.EqualTo(new[] { "pre", "post", "pre after a failure", "committed anyway" }));
+
+        var logged = Services.Resolve<ILogEventMemoryStore>().GetLogEvents().GetValueOrDefault(LogEventLevel.Debug) ?? [];
+        Assert.That(logged.Select(e => e.RenderMessage()), Has.Some.Contains("Pre-commit action failed"),
+            "the failure is logged");
+    }
+
+    [Test]
+    [TestCase(DatabaseType.Sqlite)]
+    public async Task ItShouldFailToAddPreCommitActionOutsideTransaction(DatabaseType databaseType)
+    {
+        await RegisterServicesAsync(databaseType);
+        await CreateTestDatabaseAsync();
+
+        await using var scope = Services.BeginLifetimeScope();
+        var scopedConnectionFactory = scope.Resolve<ScopedSystemConnectionFactory>();
+
+        await using var cn = await scopedConnectionFactory.CreateScopedConnectionAsync();
+
+        var exception = Assert.Throws<OdinDatabaseException>(
+            () => scopedConnectionFactory.AddPreCommitAction(async () => await Task.CompletedTask));
+        Assert.That(exception!.Message, Does.StartWith("Must be in a transaction to add a pre-commit action"));
+
+        Services?.Resolve<ILogEventMemoryStore>().Clear(LogEventLevel.Error);
+    }
+
+    //
+
+    [Test]
+    [TestCase(DatabaseType.Sqlite)]
     public async Task ItShouldFailToAddPostRollbackActionOutsideTransaction(DatabaseType databaseType)
     {
         await RegisterServicesAsync(databaseType);

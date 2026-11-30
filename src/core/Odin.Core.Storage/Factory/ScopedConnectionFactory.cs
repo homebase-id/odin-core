@@ -119,6 +119,7 @@ public interface IScopedConnectionFactory
 
     DatabaseType DatabaseType { get; }
     bool HasTransaction { get; }
+    void AddPreCommitAction(Func<Task> action);
     void AddPostCommitAction(Func<Task> action);
     void AddPostRollbackAction(Func<Task> action);
 }
@@ -191,6 +192,7 @@ public class ScopedConnectionFactory<T>(
     private readonly ILogger<ScopedConnectionFactory<T>> _logger = logger;
     private readonly T _connectionFactory = connectionFactory;
     private readonly DatabaseCounters _counters = counters;
+    private readonly List<Func<Task>> _preCommitActions = [];
     private readonly List<Func<Task>> _postCommitActions = [];
     private readonly List<Func<Task>> _postRollbackActions = [];
     private int _parallelDetectionRefCount;
@@ -246,28 +248,24 @@ public class ScopedConnectionFactory<T>(
 
     //
 
+    /// <summary>
+    /// Runs just before the outermost transaction's COMMIT, and only if it commits. For work that must be done before
+    /// other connections can see the commit, which on SQLite can be well before <c>CommitAsync</c> returns (a WAL
+    /// checkpoint runs inside it). It must not touch the database. A failure is logged and the commit goes on.
+    /// </summary>
+    public void AddPreCommitAction(Func<Task> action)
+    {
+        using var _ = NoParallelism(nameof(AddPreCommitAction));
+        AssertCanAddAction("pre-commit");
+        _preCommitActions.Add(action);
+    }
+
+    //
+
     public void AddPostCommitAction(Func<Task> action)
     {
         using var _ = NoParallelism(nameof(AddPostCommitAction));
-
-        // Sanity #1
-        if (_transaction == null)
-        {
-            const string message = "Must be in a transaction to add a post transaction commit action";
-            LogError(message);
-            throw new OdinDatabaseException(DatabaseType, message);
-        }
-
-        // Sanity #2
-        if (_transactionRefCount == 0)
-        {
-            const string message =
-                "Transaction ref count is zero. " +
-                "Probably you tried to add a post transaction commit while the transaction is being disposed.";
-            LogError(message);
-            throw new OdinDatabaseException(DatabaseType, message);
-        }
-
+        AssertCanAddAction("post transaction commit");
         _postCommitActions.Add(action);
     }
 
@@ -276,11 +274,18 @@ public class ScopedConnectionFactory<T>(
     public void AddPostRollbackAction(Func<Task> action)
     {
         using var _ = NoParallelism(nameof(AddPostRollbackAction));
+        AssertCanAddAction("post transaction rollback");
+        _postRollbackActions.Add(action);
+    }
 
+    //
+
+    private void AssertCanAddAction(string kind)
+    {
         // Sanity #1
         if (_transaction == null)
         {
-            const string message = "Must be in a transaction to add a post transaction rollback action";
+            var message = $"Must be in a transaction to add a {kind} action";
             LogError(message);
             throw new OdinDatabaseException(DatabaseType, message);
         }
@@ -288,14 +293,12 @@ public class ScopedConnectionFactory<T>(
         // Sanity #2
         if (_transactionRefCount == 0)
         {
-            const string message =
+            var message =
                 "Transaction ref count is zero. " +
-                "Probably you tried to add a post transaction rollback while the transaction is being disposed.";
+                $"Probably you tried to add a {kind} action while the transaction is being disposed.";
             LogError(message);
             throw new OdinDatabaseException(DatabaseType, message);
         }
-
-        _postRollbackActions.Add(action);
     }
 
     //
@@ -617,6 +620,7 @@ public class ScopedConnectionFactory<T>(
                     {
                         instance.LogTrace("Committing transaction");
                         await instance.OnTransactionCommittingAsync(instance._connection!, instance._transaction!);
+                        await RunActionsAsync(instance._preCommitActions, "Running pre-commit action", "Pre-commit action failed");
                         await instance._transaction!.CommitAsync();
                     }
                     else
@@ -629,6 +633,7 @@ public class ScopedConnectionFactory<T>(
                 {
                     await instance._transaction!.DisposeAsync();
 
+                    instance._preCommitActions.Clear();
                     instance._postCommitActions.Clear();
                     instance._postRollbackActions.Clear();
                     instance._transaction = null!;
@@ -640,18 +645,9 @@ public class ScopedConnectionFactory<T>(
                 }
 
                 // A throwing commit or rollback skips these, as it did when they ran inside the try.
-                foreach (var action in actions)
-                {
-                    try
-                    {
-                        instance.LogTrace(commit ? "Running post-commit action" : "Running post-rollback action");
-                        await action();
-                    }
-                    catch (Exception e)
-                    {
-                        instance.LogException(commit ? "Post-commit action failed" : "Post-rollback action failed", e);
-                    }
-                }
+                await RunActionsAsync(actions,
+                    commit ? "Running post-commit action" : "Running post-rollback action",
+                    commit ? "Post-commit action failed" : "Post-rollback action failed");
 
                 instance.LogTrace("Disposed transaction");
             }
@@ -662,6 +658,23 @@ public class ScopedConnectionFactory<T>(
                 const string message = "Transaction stacking is negative. This should never happen.";
                 instance.LogError(message);
                 throw new OdinDatabaseException(instance.DatabaseType, message);
+            }
+        }
+
+        // One failing action is logged and doesn't stop the others
+        private async Task RunActionsAsync(List<Func<Task>> actions, string running, string failed)
+        {
+            foreach (var action in actions)
+            {
+                try
+                {
+                    instance.LogTrace(running);
+                    await action();
+                }
+                catch (Exception e)
+                {
+                    instance.LogException(failed, e);
+                }
             }
         }
 
