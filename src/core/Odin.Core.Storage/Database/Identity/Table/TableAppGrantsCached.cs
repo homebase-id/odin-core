@@ -47,34 +47,22 @@ public class TableAppGrantsCached(TableAppGrants table, IIdentityTransactionalCa
 
     public async Task<int> InsertAsync(AppGrantsRecord item)
     {
-        var result = await table.InsertAsync(item);
-
-        await InvalidateAsync(item);
-
-        return result;
+        return await WriteAsync(() => table.InsertAsync(item), () => InvalidateAsync(item));
     }
 
     //
 
     public async Task<bool> TryInsertAsync(AppGrantsRecord item)
     {
-        var result = await table.TryInsertAsync(item);
-        if (result)
-        {
-            await InvalidateAsync(item);
-        }
-        return result;
+        return await WriteAsync(() => table.TryInsertAsync(item), () => InvalidateAsync(item),
+            result => result);
     }
 
     //
 
     public async Task<int> UpsertAsync(AppGrantsRecord item)
     {
-        var result = await table.UpsertAsync(item);
-
-        await InvalidateAsync(item);
-
-        return result;
+        return await WriteAsync(() => table.UpsertAsync(item), () => InvalidateAsync(item));
     }
 
     //
@@ -103,10 +91,9 @@ public class TableAppGrantsCached(TableAppGrants table, IIdentityTransactionalCa
 
     public async Task DeleteByIdentityAsync(Guid odinHashId)
     {
-        await table.DeleteByIdentityAsync(odinHashId);
         // There's no easy way to invalidate all records for a specific identity,
         // so we'll have to invalidate all records instead.
-        await Cache.InvalidateAllAsync();
+        await WriteAsync(() => table.DeleteByIdentityAsync(odinHashId), Cache.InvalidateAllAsync);
     }
 
     //

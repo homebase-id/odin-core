@@ -59,22 +59,14 @@ public class TableAppNotificationsCached(TableAppNotifications table, IIdentityT
 
     public async Task<int> InsertAsync(AppNotificationsRecord item)
     {
-        var result = await table.InsertAsync(item);
-
-        await InvalidateAsync(item);
-
-        return result;
+        return await WriteAsync(() => table.InsertAsync(item), () => InvalidateAsync(item));
     }
 
     //
 
     public async Task<int> UpdateAsync(AppNotificationsRecord item)
     {
-        var result = await table.UpdateAsync(item);
-
-        await InvalidateAsync(item);
-
-        return result;
+        return await WriteAsync(() => table.UpdateAsync(item), () => InvalidateAsync(item));
     }
 
     //
@@ -100,11 +92,7 @@ public class TableAppNotificationsCached(TableAppNotifications table, IIdentityT
 
     public async Task<int> DeleteAsync(Guid notificationId)
     {
-        var result = await table.DeleteAsync(notificationId);
-
-        await InvalidateAsync(notificationId);
-
-        return result;
+        return await WriteAsync(() => table.DeleteAsync(notificationId), () => InvalidateAsync(notificationId));
     }
 
     //

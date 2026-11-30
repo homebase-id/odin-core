@@ -26,48 +26,35 @@ public class TableFollowsMeCached(TableFollowsMe table, IIdentityTransactionalCa
 
     public async Task<int> DeleteAsync(OdinId identity, Guid driveId)
     {
-        var result = await table.DeleteAsync(identity, driveId);
-        await Cache.InvalidateAllAsync();
-        return result;
+        return await WriteAsync(() => table.DeleteAsync(identity, driveId), () => Cache.InvalidateAllAsync());
     }
 
     //
 
     public async Task<int> DeleteAndInsertManyAsync(OdinId identity, List<FollowsMeRecord> items)
     {
-        var result = await table.DeleteAndInsertManyAsync(identity, items);
-        await Cache.InvalidateAllAsync();
-        return result;
+        return await WriteAsync(() => table.DeleteAndInsertManyAsync(identity, items), () => Cache.InvalidateAllAsync());
     }
 
     //
 
     public async Task<int> InsertAsync(FollowsMeRecord item)
     {
-        var result = await table.InsertAsync(item);
-        await Cache.InvalidateAllAsync();
-        return result;
+        return await WriteAsync(() => table.InsertAsync(item), () => Cache.InvalidateAllAsync());
     }
 
     //
 
     public async Task<bool> TryInsertAsync(FollowsMeRecord item)
     {
-        var result = await table.TryInsertAsync(item);
-        if (result)
-        {
-            await Cache.InvalidateAllAsync();
-        }
-        return result;
+        return await WriteAsync(() => table.TryInsertAsync(item), Cache.InvalidateAllAsync, result => result);
     }
 
     //
 
     public async Task<int> UpsertAsync(FollowsMeRecord item)
     {
-        var result = await table.UpsertAsync(item);
-        await Cache.InvalidateAllAsync();
-        return result;
+        return await WriteAsync(() => table.UpsertAsync(item), () => Cache.InvalidateAllAsync());
     }
 
     //
@@ -85,27 +72,21 @@ public class TableFollowsMeCached(TableFollowsMe table, IIdentityTransactionalCa
 
     public async Task<int> DeleteByDriveAsync(Guid driveId)
     {
-        var result = await table.DeleteByDriveAsync(driveId);
-        await Cache.InvalidateAllAsync();
-        return result;
+        return await WriteAsync(() => table.DeleteByDriveAsync(driveId), () => Cache.InvalidateAllAsync());
     }
 
     //
 
     public async Task<int> DeleteByIdentityAsync(OdinId identity)
     {
-        var result = await table.DeleteByIdentityAsync(identity);
-        await Cache.InvalidateAllAsync();
-        return result;
+        return await WriteAsync(() => table.DeleteByIdentityAsync(identity), () => Cache.InvalidateAllAsync());
     }
 
     //
 
     public async Task<int> DeleteAndAddFollowerAsync(FollowsMeRecord record)
     {
-        var result = await table.DeleteAndAddFollowerAsync(record);
-        await Cache.InvalidateAllAsync();
-        return result;
+        return await WriteAsync(() => table.DeleteAndAddFollowerAsync(record), () => Cache.InvalidateAllAsync());
     }
 
     //

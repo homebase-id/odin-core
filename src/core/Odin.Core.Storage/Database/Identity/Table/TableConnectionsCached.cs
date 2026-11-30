@@ -53,36 +53,28 @@ public class TableConnectionsCached(TableConnections table, IIdentityTransaction
 
     public async Task<int> InsertAsync(ConnectionsRecord item)
     {
-        var result = await table.InsertAsync(item);
-        await InvalidateAsync(item);
-        return result;
+        return await WriteAsync(() => table.InsertAsync(item), () => InvalidateAsync(item));
     }
 
     //
 
     public async Task<int> UpsertAsync(ConnectionsRecord item)
     {
-        var result = await table.UpsertAsync(item);
-        await InvalidateAsync(item);
-        return result;
+        return await WriteAsync(() => table.UpsertAsync(item), () => InvalidateAsync(item));
     }
 
     //
 
     public async Task<int> UpdateAsync(ConnectionsRecord item)
     {
-        var result = await table.UpdateAsync(item);
-        await InvalidateAsync(item);
-        return result;
+        return await WriteAsync(() => table.UpdateAsync(item), () => InvalidateAsync(item));
     }
 
     //
 
     public async Task<int> DeleteAsync(OdinId identity)
     {
-        var result = await table.DeleteAsync(identity);
-        await InvalidateAsync(identity);
-        return result;
+        return await WriteAsync(() => table.DeleteAsync(identity), () => InvalidateAsync(identity));
     }
 
     //

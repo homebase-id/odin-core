@@ -43,36 +43,28 @@ public class TableKeyTwoValueCached(TableKeyTwoValue table, IIdentityTransaction
 
     public async Task<int> DeleteAsync(byte[] key1)
     {
-        var result = await table.DeleteAsync(key1);
-        await Cache.InvalidateAllAsync();
-        return result;
+        return await WriteAsync(() => table.DeleteAsync(key1), () => Cache.InvalidateAllAsync());
     }
 
     //
 
     public async Task<int> InsertAsync(KeyTwoValueRecord item)
     {
-        var result = await table.InsertAsync(item);
-        await Cache.InvalidateAllAsync();
-        return result;
+        return await WriteAsync(() => table.InsertAsync(item), () => Cache.InvalidateAllAsync());
     }
 
     //
 
     public async Task<int> UpsertAsync(KeyTwoValueRecord item)
     {
-        var result = await table.UpsertAsync(item);
-        await Cache.InvalidateAllAsync();
-        return result;
+        return await WriteAsync(() => table.UpsertAsync(item), () => Cache.InvalidateAllAsync());
     }
 
     //
 
     public async Task<int> UpdateAsync(KeyTwoValueRecord item)
     {
-        var result = await table.UpdateAsync(item);
-        await Cache.InvalidateAllAsync();
-        return result;
+        return await WriteAsync(() => table.UpdateAsync(item), () => Cache.InvalidateAllAsync());
     }
 
     //

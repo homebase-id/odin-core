@@ -73,18 +73,14 @@ public class TableKeyThreeValueCached(TableKeyThreeValue table, IIdentityTransac
 
     public async Task<int> UpsertAsync(KeyThreeValueRecord item)
     {
-        var result = await table.UpsertAsync(item);
-        await Cache.InvalidateAllAsync();
-        return result;
+        return await WriteAsync(() => table.UpsertAsync(item), () => Cache.InvalidateAllAsync());
     }
 
     //
 
     public async Task<int> InsertAsync(KeyThreeValueRecord item)
     {
-        var result = await table.InsertAsync(item);
-        await Cache.InvalidateAllAsync();
-        return result;
+        return await WriteAsync(() => table.InsertAsync(item), () => Cache.InvalidateAllAsync());
     }
 
     //
@@ -92,18 +88,14 @@ public class TableKeyThreeValueCached(TableKeyThreeValue table, IIdentityTransac
 
     public async Task<int> DeleteAsync(byte[] key1)
     {
-        var result = await table.DeleteAsync(key1);
-        await Cache.InvalidateAllAsync();
-        return result;
+        return await WriteAsync(() => table.DeleteAsync(key1), () => Cache.InvalidateAllAsync());
     }
 
     //
 
     public async Task<int> UpdateAsync(KeyThreeValueRecord item)
     {
-        var result = await table.UpdateAsync(item);
-        await Cache.InvalidateAllAsync();
-        return result;
+        return await WriteAsync(() => table.UpdateAsync(item), () => Cache.InvalidateAllAsync());
     }
 
     //

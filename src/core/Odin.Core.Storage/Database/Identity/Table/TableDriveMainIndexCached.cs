@@ -142,18 +142,14 @@ public class TableDriveMainIndexCached : AbstractTableCaching
 
     public async Task<int> InsertAsync(DriveMainIndexRecord item)
     {
-        var result = await _table.InsertAsync(item);
-        await InvalidateDriveAsync(item.driveId);
-        return result;
+        return await WriteAsync(() => _table.InsertAsync(item), () => InvalidateDriveAsync(item.driveId));
     }
 
     //
 
     public async Task<int> DeleteAsync(Guid driveId, Guid fileId)
     {
-        var result = await _table.DeleteAsync(driveId, fileId);
-        await InvalidateDriveAsync(driveId);
-        return result;
+        return await WriteAsync(() => _table.DeleteAsync(driveId, fileId), () => InvalidateDriveAsync(driveId));
     }
 
     //
@@ -163,27 +159,21 @@ public class TableDriveMainIndexCached : AbstractTableCaching
         Guid? useThisNewVersionTag = null,
         bool newFile = true)
     {
-        var result = await _table.UpsertAllButReactionsAndTransferAsync(item, useThisNewVersionTag, newFile);
-        await InvalidateDriveAsync(item.driveId);
-        return result;
+        return await WriteAsync(() => _table.UpsertAllButReactionsAndTransferAsync(item, useThisNewVersionTag, newFile), () => InvalidateDriveAsync(item.driveId));
     }
 
     //
 
     public async Task<(int, long)> UpdateReactionSummaryAsync(Guid driveId, Guid fileId, string reactionSummary)
     {
-        var result = await _table.UpdateReactionSummaryAsync(driveId, fileId, reactionSummary);
-        await InvalidateDriveAsync(driveId);
-        return result;
+        return await WriteAsync(() => _table.UpdateReactionSummaryAsync(driveId, fileId, reactionSummary), () => InvalidateDriveAsync(driveId));
     }
 
     //
 
     public async Task<(int, long)> UpdateTransferSummaryAsync(Guid driveId, Guid fileId, string transferHistory)
     {
-        var result = await _table.UpdateTransferSummaryAsync(driveId, fileId, transferHistory);
-        await InvalidateDriveAsync(driveId);
-        return result;
+        return await WriteAsync(() => _table.UpdateTransferSummaryAsync(driveId, fileId, transferHistory), () => InvalidateDriveAsync(driveId));
     }
 
     //
@@ -258,17 +248,13 @@ public class TableDriveMainIndexCached : AbstractTableCaching
         Guid newVersionTag,
         string localMetadataJson)
     {
-        var result = await _table.UpdateLocalAppMetadataAsync(driveId, fileId, oldVersionTag, newVersionTag, localMetadataJson);
-        await InvalidateDriveAsync(driveId);
-        return result;
+        return await WriteAsync(() => _table.UpdateLocalAppMetadataAsync(driveId, fileId, oldVersionTag, newVersionTag, localMetadataJson), () => InvalidateDriveAsync(driveId));
     }
 
     // For defragmenter only
     public async Task<int> RawUpdateAsync(DriveMainIndexRecord item)
     {
-        var result = await _table.RawUpdateAsync(item);
-        await InvalidateDriveAsync(item.driveId);
-        return result;
+        return await WriteAsync(() => _table.RawUpdateAsync(item), () => InvalidateDriveAsync(item.driveId));
     }
 
     // For relabelling key headers when a drive goes zero knowledge (ZkDriveConversionService); not cached
@@ -282,17 +268,19 @@ public class TableDriveMainIndexCached : AbstractTableCaching
     public async Task<List<Guid>> UpdateEncryptedKeyHeadersAsync(Guid driveId,
         IReadOnlyCollection<(Guid FileId, Guid VersionTag, string EncryptedKeyHeader)> headers)
     {
-        var moved = new List<Guid>();
-        foreach (var (fileId, versionTag, encryptedKeyHeader) in headers)
+        return await WriteAsync(async () =>
         {
-            if (await _table.UpdateEncryptedKeyHeaderAsync(driveId, fileId, versionTag, encryptedKeyHeader) == 0)
+            var moved = new List<Guid>();
+            foreach (var (fileId, versionTag, encryptedKeyHeader) in headers)
             {
-                moved.Add(fileId);
+                if (await _table.UpdateEncryptedKeyHeaderAsync(driveId, fileId, versionTag, encryptedKeyHeader) == 0)
+                {
+                    moved.Add(fileId);
+                }
             }
-        }
 
-        await InvalidateDriveAsync(driveId);
-        return moved;
+            return moved;
+        }, () => InvalidateDriveAsync(driveId));
     }
 
     //
@@ -300,9 +288,7 @@ public class TableDriveMainIndexCached : AbstractTableCaching
     // For defragmenter only. Updates the byteCount column in the DB.
     public async Task<int> UpdateByteCountAsync(Guid driveId, Guid fileId, long byteCount)
     {
-        var result = await _table.UpdateByteCountAsync(driveId, fileId, byteCount);
-        await InvalidateDriveAsync(driveId);
-        return result;
+        return await WriteAsync(() => _table.UpdateByteCountAsync(driveId, fileId, byteCount), () => InvalidateDriveAsync(driveId));
     }
 
     //
