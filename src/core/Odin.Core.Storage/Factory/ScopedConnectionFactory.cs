@@ -206,6 +206,13 @@ public class ScopedConnectionFactory<T>(
     public DatabaseType DatabaseType => _connectionFactory.DatabaseType;
     public bool HasTransaction => _transaction != null;
 
+    /// <summary>Runs first in every outermost transaction, before any statement of the caller's</summary>
+    protected virtual Task OnTransactionBegunAsync(DbConnection connection, DbTransaction transaction,
+        CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>Runs last in every outermost transaction that commits, before its COMMIT</summary>
+    protected virtual Task OnTransactionCommittingAsync(DbConnection connection, DbTransaction transaction) => Task.CompletedTask;
+
     //
 
     public async Task<IConnectionWrapper> CreateScopedConnectionAsync(
@@ -332,9 +339,29 @@ public class ScopedConnectionFactory<T>(
                     instance._transactionId = Guid.NewGuid();
                     TransactionDiagnostics[instance._transactionId] =
                         $"cn:{instance._connectionId} {DateTimeOffset.UtcNow:O} {filePath}:{lineNumber}";
+
+                    // After the diagnostics entry, so a transaction waiting in it (an identity's writer lock) shows there
+                    await instance.OnTransactionBegunAsync(instance._connection, instance._transaction, cancellationToken);
                 }
                 catch (Exception e)
                 {
+                    if (instance._transaction != null)
+                    {
+                        try
+                        {
+                            await instance._transaction.DisposeAsync();
+                        }
+                        catch (Exception disposeException)
+                        {
+                            instance.LogException("Disposing the transaction BeginTransactionAsync began failed", disposeException);
+                        }
+                        finally
+                        {
+                            instance._transaction = null;
+                            TransactionDiagnostics.TryRemove(instance._transactionId, out var _);
+                        }
+                    }
+
                     instance.LogException("BeginTransactionAsync failed", e);
                     throw new OdinDatabaseException(instance.DatabaseType, "BeginTransactionAsync failed", e);
                 }
@@ -589,6 +616,7 @@ public class ScopedConnectionFactory<T>(
                     if (commit)
                     {
                         instance.LogTrace("Committing transaction");
+                        await instance.OnTransactionCommittingAsync(instance._connection!, instance._transaction!);
                         await instance._transaction!.CommitAsync();
                     }
                     else
@@ -608,7 +636,7 @@ public class ScopedConnectionFactory<T>(
                     instance._commit = false;
                     _disposed = true;
 
-                    TransactionDiagnostics.TryRemove(instance._transactionId, out _);
+                    TransactionDiagnostics.TryRemove(instance._transactionId, out var _);
                 }
 
                 // A throwing commit or rollback skips these, as it did when they ran inside the try.
