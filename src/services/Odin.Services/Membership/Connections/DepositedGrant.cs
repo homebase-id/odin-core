@@ -35,6 +35,12 @@ public class DepositedGrant
     public PermissionSet? PermissionSet { get; set; }
 
     public List<DepositedDriveGrant> DriveGrants { get; set; } = new();
+
+    /// <summary>
+    /// A circle the member already holds, re-granted after an app changed it: the deposit carries the keys the
+    /// grant could not, and converts over that grant rather than giving way to it (#2243).
+    /// </summary>
+    public bool Regrant { get; set; }
 }
 
 public class DepositedDriveGrant

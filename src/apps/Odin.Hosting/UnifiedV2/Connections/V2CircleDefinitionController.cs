@@ -17,7 +17,8 @@ namespace Odin.Hosting.UnifiedV2.Connections;
 /// <summary>
 /// The V2 twin of V1's <c>circles/definitions</c> and <c>circles/membership</c>, with their request and response shapes.
 /// V1 mounts these on the owner and on apps, so the routes admit both and the services decide, as there: reading needs
-/// ReadCircleMembership, and create and update need the master key, so an app gets as far as the service and is refused.
+/// ReadCircleMembership, create needs the master key (an app makes its own through <c>connections/circles/create</c>), and
+/// update needs it too unless the circle is the calling app's own (#2243).
 /// Moving a circle between apps was never on the app controller and is owner console only here.
 /// </summary>
 [ApiController]
