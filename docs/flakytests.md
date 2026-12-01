@@ -1196,6 +1196,11 @@ on that branch (SQLite). #2224 changes only direct-write peer transfers; this te
 same symptom). It passed 5 of 5 runs alone right after. The branch adds a wait of about 1 ms after each identity
 transaction takes its write lock; whether that makes the race more likely is not known.
 
+**Seen again:** CI, `ubuntu/postgres/release`, PR #2247 (`write-chunk-64k`, commit `58600723f`), run 46705779550,
+2026-12-01: the same symptom ("Sam: the file, with his share: no FileModified matched; seen:" empty, 10 s, from line 152).
+`ubuntu/sqlite/release` and `windows/sqlite/debug` passed the same commit. #2247 changes only how a payload stream is
+copied to disk; the share write and its socket events don't go through that copy (inferred from the diff).
+
 ## `Odin.Hosting.Tests._Universal.AppNotifications.ConnectionChangeNotificationTests`
 
 - `Disconnect_PushesConnectionChanged`
