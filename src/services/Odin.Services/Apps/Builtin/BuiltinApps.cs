@@ -242,7 +242,7 @@ public static class BuiltinApps
     /// <remarks>
     /// The distinction a client needs before offering to edit any of those: a change to a declared
     /// circle is undone by the next upgrade without saying so (one found by its address, Filesync's or Photos', has its
-    /// grants set to the tree's once, when its drive is made), while an app's runtime circle -- the
+    /// grants set to the tree's once, by v21->v22 and when its drive is made again), while an app's runtime circle -- the
     /// feed app minting one per channel, say -- is owned by an app but named by nobody and stays as
     /// the owner leaves it.  App ownership alone does not separate the two, which is the mistake
     /// this exists to stop a client making.

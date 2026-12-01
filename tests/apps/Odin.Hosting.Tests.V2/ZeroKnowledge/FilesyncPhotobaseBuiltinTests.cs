@@ -20,6 +20,7 @@ using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
+using Odin.Services.Configuration.VersionUpgrade.Version21tov22;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Circles;
@@ -75,12 +76,111 @@ public class FilesyncPhotobaseBuiltinTests : V2Fixture
         await AssertProvisionedAsync(frodo);
     }
 
+    [Test]
+    public async Task AnIdentityThatInstalledThemFirstKeepsItsDrivesCirclesAndMembers_WithTheDeclaredGrants()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var sam = await LoginAsOwner(Identities.Sam);
+        await PeerFlow.ConnectAsync(frodo, sam);
+        var (scope, ctx) = await MigrationContextAsync(frodo);
+        var driveManager = scope.Resolve<IDriveManager>();
+        var provisioner = scope.Resolve<BuiltinProvisioner>();
+        var registrations = frodo.RefitFor<IRefitOwnerAppRegistration>();
+
+        // Installed as the apps installed themselves before this: the drive made with the browser's keys, then the app
+        // registered declaring its circle, which gets an id of its own, with the drive's full permissions as installs
+        // before chat-kmp 0970fae78 declared it, Write included.  Sam is a member.
+        var installed = new Dictionary<Guid, (StorageDrive Drive, CircleDefinition Circle, RedactedAppRegistration App)>();
+        foreach (var (appId, drive, circle, circlePermission) in Apps)
+        {
+            var tree = BuiltinApps.Builtin.Single(a => a.AppId == appId);
+            var definition = tree.Drives.Single();
+            var keys = ZkBrowser.MakeDriveKeys(drive.Alias, zkMasterKey);
+            await driveManager.CreateDriveAsync(new CreateDriveRequest
+            {
+                Name = definition.Name, TargetDrive = drive, Metadata = "", AppId = appId, DriveSlug = definition.DriveSlug,
+                DriveTypeSlug = definition.DriveTypeSlug, SharingModel = DriveSharingModel.SelectiveShare, ZkKeys = keys.Request
+            }, ctx);
+            await scope.Resolve<IAppRegistrationService>().RegisterAppAsync(new AppRegistrationRequest
+            {
+                AppId = appId,
+                Name = "installed first",
+                AppSlug = tree.AppSlug,
+                PermissionSet = new PermissionSet(),
+                Drives = [Grant(drive, DrivePermission.ReadWrite | DrivePermission.React | DrivePermission.Comment)],
+                Circles =
+                [
+                    new CreateAppCircleRequest
+                    {
+                        Name = circle.Name, Slug = circle.Slug, Description = circle.Description, Emoji = circle.Emoji,
+                        DriveGrants = [Grant(drive, DrivePermission.ReadWrite | DrivePermission.React | DrivePermission.Comment)],
+                        Permissions = new PermissionSet()
+                    }
+                ]
+            }, ctx);
+
+            var appCircle = await scope.Resolve<CircleDefinitionService>().GetCircleByAppSlugAsync(appId, circle.Slug);
+            Assert.That(appCircle!.Id.Value, Is.Not.EqualTo(circle.Id.Value), "precondition: the install made its own circle");
+            await scope.Resolve<CircleNetworkService>().EnrollInCircleAsync(appCircle.Id, sam.Identity, ctx);
+
+            // The owner had blocked listing on it, which the upgrade resets to the built-in definition
+            await scope.Resolve<DriveManager>().StoreBlockEnumerationAsync((await driveManager.GetDriveAsync(drive.Alias))!.Id, true, ctx);
+
+            var app = (await registrations.GetRegisteredApp(new GetAppRequest { AppId = appId })).Content!;
+            installed[appId] = ((await driveManager.GetDriveAsync(drive.Alias))!, appCircle, app);
+        }
+
+        // Then the upgrade's reset, the owner setup call, and the browser's next password login, which finds nothing missing
+        var migration = scope.Resolve<V21ToV22VersionMigrationService>();
+        Assert.ThrowsAsync<OdinSystemException>(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None),
+            "validation must not pass while an installed drive keeps the owner's settings");
+        await migration.AdoptInstalledFilesyncAndPhotosAsync(ctx, CancellationToken.None);
+        Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
+        await provisioner.EnsureAllAsync(ctx);
+        var missing = (await ZkOwnerSteps.Client(frodo).GetMissingDrives()).Content!;
+        Assert.That(missing.Select(d => d.TargetDrive), Has.None.AnyOf(Apps.Select(a => a.Drive).ToArray()));
+
+        var circles = (await frodo.RefitFor<IRefitOwnerCircleDefinition>().GetCircleDefinitions(includeSystemCircle: true)).Content!;
+        var samsCircles = (await frodo.Connections.GetConnectionInfo(sam.Identity)).Content!.AccessGrant.CircleGrants;
+        foreach (var (appId, drive, circle, circlePermission) in Apps)
+        {
+            var (driveBefore, circleBefore, appBefore) = installed[appId];
+            var driveAfter = (await driveManager.GetDriveAsync(drive.Alias))!;
+            Assert.That(driveAfter.Data.ZkMasterKeyEncryptedStorageKey, Is.EqualTo(driveBefore.Data.ZkMasterKeyEncryptedStorageKey),
+                "the same drive key");
+            Assert.That(driveAfter.Created, Is.EqualTo(driveBefore.Created));
+            Assert.That(driveAfter.Data.BlockEnumeration, Is.False, "reset to the built-in definition, which lets members list it");
+
+            var appCircles = circles.Where(c => c.AppId == appId).ToList();
+            Assert.That(appCircles.Select(c => c.Id.Value), Is.EqualTo(new[] { circleBefore.Id.Value }),
+                "the installed circle, not a second one");
+            Assert.That(appCircles.Single().IsTreeDeclared, Is.True, "it is the app's declared circle");
+            var samsGrant = samsCircles.SingleOrDefault(c => c.CircleId == circleBefore.Id);
+            Assert.That(samsGrant, Is.Not.Null, "Sam is still a member");
+            Assert.That(appCircles.Single().DriveGrants.Select(g => (g.PermissionedDrive.Drive, g.PermissionedDrive.Permission)),
+                Is.EqualTo(new[] { (drive, circlePermission) }), "the circle grants what the app declares, no Write");
+            Assert.That(samsGrant!.DriveGrants.Select(g => (g.PermissionedDrive.Drive, g.PermissionedDrive.Permission)),
+                Is.EqualTo(new[] { (drive, circlePermission) }), "and Sam holds that");
+            Assert.That(circles.Any(c => c.Id == circle.Id), Is.False);
+
+            var appAfter = (await registrations.GetRegisteredApp(new GetAppRequest { AppId = appId })).Content!;
+            Assert.That(appAfter.Name, Is.EqualTo(appBefore.Name), "the installed registration, not replaced");
+            var declared = (appId == SystemAppConstants.FilesyncAppId
+                ? SystemAppConstants.FilesyncAppRegistrationRequest
+                : SystemAppConstants.PhotobaseAppRegistrationRequest).Drives;
+            Assert.That(appAfter.Grant.DriveGrants.Select(g => (g.PermissionedDrive.Drive, g.PermissionedDrive.Permission)),
+                Is.EquivalentTo(declared.Select(g => (g.PermissionedDrive.Drive, g.PermissionedDrive.Permission))),
+                "the app holds the grants it declares");
+        }
+    }
+
     /// <summary>
     /// An identity that installed the apps, then deleted their drives: deleting a drive strips it from the app's and the
-    /// circles' grants.  Once the browser makes the drives again the app and circle hold what they declare.
+    /// circles' grants.  The upgrade passes, and once the browser makes the drives again the app and circle hold what
+    /// they declare.
     /// </summary>
     [Test]
-    public async Task AnInstallWhoseDrivesWereDeletedIsGrantedAgainWhenTheBrowserMakesThem()
+    public async Task AnInstallWhoseDrivesWereDeletedPassesTheUpgrade_AndIsGrantedAgainWhenTheBrowserMakesThem()
     {
         var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         var (scope, ctx) = await MigrationContextAsync(frodo);
@@ -106,6 +206,10 @@ public class FilesyncPhotobaseBuiltinTests : V2Fixture
                 ]
             }, ctx);
         }
+
+        var migration = scope.Resolve<V21ToV22VersionMigrationService>();
+        await migration.AdoptInstalledFilesyncAndPhotosAsync(ctx, CancellationToken.None);
+        Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
 
         // The owner revoked Photos meanwhile: re-granting it must not lift that
         await scope.Resolve<IAppRegistrationService>().RevokeAppAsync(SystemAppConstants.PhotobaseAppId, ctx);
