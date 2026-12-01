@@ -171,8 +171,9 @@ public class S3AwsStorage : IS3Storage
             try
             {
                 long written;
+                // CreateNew, not Create: Create truncates, and ext4 then writes the whole file out on close (#2245)
                 await using (var fileStream = new FileStream(
-                                 tempFile, FileMode.Create, FileAccess.Write, FileShare.None))
+                                 tempFile, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     await stream.CopyToAsync(fileStream, cancellationToken);
                     written = fileStream.Length;
