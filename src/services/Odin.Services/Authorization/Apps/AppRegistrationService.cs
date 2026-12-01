@@ -137,11 +137,27 @@ namespace Odin.Services.Authorization.Apps
             var keyStoreKey = appReg.AppKeyStore.MasterKeyEncryptedKeyStoreKey.DecryptKeyClone(masterKey);
             var (drives, icrKey) = await GrantInputsAsync(request.PermissionSet, request.Drives, odinContext);
 
+            // A non-system drive the app owns keeps its grant when the request leaves it out: the app may have created it
+            // after install (#2248), where the console's list of the app's drives doesn't reach, and it manages the drive
+            // whatever its grant says.  Kept as stored, locked with the same key store key.  A system drive's grant is
+            // the tree's to give (an app never creates one), so it stays the request's.
+            var requested = drives.Select(d => d.PermissionedDrive.Drive.Alias.Value).ToHashSet();
+            var ownDriveGrants = new List<DriveGrant>();
+            foreach (var grant in appReg.AppKeyStore.DriveGrants?
+                         .Where(g => !requested.Contains(g.DriveId) && !BuiltinDrives.IsProtected(g.DriveId)) ?? [])
+            {
+                if (await driveManager.GetDriveAsync(grant.DriveId) is { } drive && drive.AppId == appReg.AppId)
+                {
+                    ownDriveGrants.Add(grant);
+                }
+            }
+
             // The same key store key, which the app's devices hold, kept as it is stored rather than locked again
             var lockedKeyStoreKey = appReg.AppKeyStore.MasterKeyEncryptedKeyStoreKey;
             appReg.AppKeyStore = await exchangeGrantService.CreateExchangeGrantAsync(keyStoreKey, request.PermissionSet!, drives,
                 new MasterKeyStorageKeySource(masterKey), masterKey: null, icrKey);
             appReg.AppKeyStore.MasterKeyEncryptedKeyStoreKey = lockedKeyStoreKey;
+            appReg.AppKeyStore.DriveGrants.AddRange(ownDriveGrants);
 
             await SaveAsync(appReg);
 

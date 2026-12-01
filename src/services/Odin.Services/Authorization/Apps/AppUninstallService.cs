@@ -64,7 +64,7 @@ public class AppUninstallService(
         }
 
         // Before the app's key goes: a drive it created may still have its key only on the app's grant (#2248)
-        await appDriveService.EnsureOwnerKeyCopiesAsync(odinContext);
+        await appDriveService.EnsureOwnerKeyCopiesBeforeUninstallAsync(appId, odinContext);
 
         var drives = await driveManager.GetDrivesByAppIdAsync(appId, odinContext);
         var circleIds = (await circleDefinitionService.GetCirclesAsync())

@@ -133,6 +133,15 @@ public class AppCreatedDriveTests : V2Fixture
             Drives = [new DriveGrantRequest { PermissionedDrive = new PermissionedDrive { Drive = drive, Permission = DrivePermission.ReadWrite } }]
         });
         Assert.That(await ReadContentAsync(app, drive, fileId), Is.EqualTo(content), "the re-minted grant doesn't open the drive");
+
+        // A permission change that doesn't name the drive leaves the app its own drive
+        await owner.RefitFor<IRefitOwnerAppRegistration>().UpdateAppPermissions(new UpdateAppPermissionsRequest
+        {
+            AppId = app.AppId,
+            PermissionSet = new PermissionSet(),
+            Drives = []
+        });
+        Assert.That(await ReadContentAsync(app, drive, fileId), Is.EqualTo(content), "the app lost the grant on its own drive");
     }
 
     [Test]
@@ -227,6 +236,10 @@ public class AppCreatedDriveTests : V2Fixture
         var zeroKnowledge = Request(TargetDrive.NewTargetDrive(), TestSlug.New());
         zeroKnowledge.SharingModel = DriveSharingModel.Private;
         Assert.That((await appDrives.CreateDrive(zeroKnowledge)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+
+        // A system drive the owner's browser hasn't made yet (a new identity's Vault)
+        var vault = Request(WellKnownAppDrives.VaultDrive, TestSlug.New());
+        Assert.That((await appDrives.CreateDrive(vault)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
 
         // The owner console has its own route
         Assert.That((await owner.RefitFor<IRefitAppDriveManagement>().CreateDrive(Request(TargetDrive.NewTargetDrive(), TestSlug.New()))).StatusCode,

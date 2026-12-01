@@ -115,6 +115,13 @@ public class DriveManager : IDriveManager
             throw new OdinSecurityException($"App {appId} can't create a drive for app {request.AppId}");
         }
 
+        // A system drive is made by the platform or the owner's browser (Vault, Email); an app that made one first would
+        // hold its key and every permission on it
+        if (request.TargetDrive != null && BuiltinDrives.IsProtected(request.TargetDrive.Alias))
+        {
+            throw new OdinSecurityException($"App {appId} can't create the system drive {request.TargetDrive.Alias}");
+        }
+
         var (drive, appKeyCopy) = await CreateDriveInternalAsync(request, appId, appKeyStoreKey, odinContext);
         return (drive, appKeyCopy!);
     }
