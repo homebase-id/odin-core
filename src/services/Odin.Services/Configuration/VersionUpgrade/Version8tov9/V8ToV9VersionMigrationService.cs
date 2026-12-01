@@ -78,7 +78,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
             // 2. v9 is where Emergency Location Access arrives.  It is created here from the tree, which is
             // what a v13 identity gets and carries the owning app with it.
             // Not when the owner uninstalled Location (#2138): the circle went with it.
-            if (!await IsUninstalledAsync(SystemAppConstants.LocationAppId))
+            if (!await uninstalledApps.ContainsAsync(SystemAppConstants.LocationAppId))
             {
                 await circleDefinitionService.EnsureCircleExistsAsync(BuiltinCircles.EmergencyLocationAccessCircle);
             }
@@ -98,7 +98,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
             // connected identities — only the definition itself needs to exist.
             var emergencyLocationCircleId = BuiltinCircles.EmergencyLocationAccessCircle.Id;
             var emergencyLocationCircle = await circleDefinitionService.GetCircleAsync(emergencyLocationCircleId);
-            if (emergencyLocationCircle == null && !await IsUninstalledAsync(SystemAppConstants.LocationAppId))
+            if (emergencyLocationCircle == null && !await uninstalledApps.ContainsAsync(SystemAppConstants.LocationAppId))
             {
                 throw new OdinSystemException(
                     $"Built-in circle {emergencyLocationCircleId} (Emergency Location Access) was not created");
@@ -320,7 +320,6 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
             tx.Commit();
         }
 
-        private async Task<bool> IsUninstalledAsync(Guid appId) => (await uninstalledApps.GetAsync()).Contains(appId);
 
         // The app-level system-drive grants introduced in v9, by app. All are granted ReadWrite.  None on the drive
         // of an app the owner uninstalled (#2138): it isn't there.

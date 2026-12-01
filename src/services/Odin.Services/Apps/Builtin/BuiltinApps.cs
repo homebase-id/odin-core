@@ -230,9 +230,6 @@ public static class BuiltinApps
 
     private static readonly HashSet<Guid> AppsBuiltinAfterInstall = [SystemAppConstants.FilesyncAppId, SystemAppConstants.PhotobaseAppId];
 
-    private static readonly HashSet<Guid> DeclaredCircleIds =
-        AllCircles.Select(c => c.Id.Value).ToHashSet();
-
     private static readonly HashSet<(Guid AppId, OdinSlug Slug)> DeclaredCircleAddresses =
         SeededCircles.Where(c => AppsBuiltinAfterInstall.Contains(c.AppId!.Value)).Select(c => (c.AppId!.Value, c.Slug)).ToHashSet();
 
@@ -253,9 +250,7 @@ public static class BuiltinApps
     /// Built once: the tree is static, and this is asked per circle on a page that lists them.
     /// </para>
     /// </remarks>
-    public static bool IsTreeDeclaredCircle(CircleDefinition circle) =>
-        DeclaredCircleIds.Contains(circle.Id.Value) ||
-        (circle.AppId is { } appId && circle.Slug.HasValue && DeclaredCircleAddresses.Contains((appId, circle.Slug)));
+    public static bool IsTreeDeclaredCircle(CircleDefinition circle) => TreeOwnerOfCircle(circle) != null;
 
     /// <summary>The app whose tree entry declares this circle, whatever app the stored circle now names; null for any other.</summary>
     public static Guid? TreeOwnerOfCircle(Guid circleId) => TreeCircleOwners.TryGetValue(circleId, out var appId) ? appId : null;

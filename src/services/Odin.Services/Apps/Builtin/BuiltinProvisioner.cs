@@ -315,13 +315,8 @@ public class BuiltinProvisioner(
         await EnsureDrivesAsync(DrivesMadeAtSetup.Where(d => d.AppId == appId), odinContext);
 
         var missing = new List<TargetDrive>();
-        foreach (var drive in BuiltinApps.BrowserMadeDrives.Where(d => d.AppId == appId))
+        foreach (var drive in (await AbsentBrowserMadeDrivesAsync()).Where(d => d.AppId == appId))
         {
-            if (await driveManager.GetDriveAsync(drive.TargetDrive.Alias) != null)
-            {
-                continue;
-            }
-
             // The browser couldn't make it until the purge ends, so the install waits for it, as for a server-made one
             if (await drivePurges.GetAsync(drive.TargetDrive.Alias) != null)
             {
@@ -375,8 +370,16 @@ public class BuiltinProvisioner(
     /// </summary>
     private async Task RestoreDeclaredGrantsAsync(Guid appId, List<TargetDrive> drives, IOdinContext odinContext)
     {
+        // Most apps declare nothing on these drives: no registration read for those
+        if (!Registrations.TryGetValue(appId, out var request) ||
+            !(request.Drives ?? []).Concat(request.CircleMemberPermissionGrant?.Drives ?? [])
+                .Any(g => drives.Contains(g.PermissionedDrive.Drive)))
+        {
+            return;
+        }
+
         var registration = await appRegistrationService.GetAppRegistration(appId, odinContext);
-        if (drives.Count == 0 || registration == null || !Registrations.TryGetValue(appId, out var request))
+        if (registration == null)
         {
             return;
         }
@@ -494,8 +497,7 @@ public class BuiltinProvisioner(
 
         foreach (var def in app.Circles)
         {
-            var circle = await circleDefinitionService.GetCircleAsync(def.Id) ??
-                         await circleDefinitionService.GetCircleByAppSlugAsync(appId, def.Slug);
+            var circle = await circleDefinitionService.GetDeclaredCircleAsync(def);
             if (circle == null)
             {
                 continue;

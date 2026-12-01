@@ -29,6 +29,8 @@ public class UninstalledBuiltinApps(TableKeyThreeValueCached tblKeyThreeValue)
     public async Task<IReadOnlySet<Guid>> GetAsync() =>
         (await Storage.GetByDataTypeAsync<UninstalledBuiltinApp>(tblKeyThreeValue, DataType)).Select(a => a.AppId).ToHashSet();
 
+    public async Task<bool> ContainsAsync(Guid appId) => await Storage.GetAsync<UninstalledBuiltinApp>(tblKeyThreeValue, appId) != null;
+
     public Task AddAsync(Guid appId) => Storage.UpsertAsync(tblKeyThreeValue, appId, DataType, DataType,
         new UninstalledBuiltinApp { AppId = appId, UninstalledAt = UnixTimeUtc.Now().milliseconds });
 

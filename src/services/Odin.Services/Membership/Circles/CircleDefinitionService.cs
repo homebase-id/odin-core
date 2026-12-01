@@ -268,15 +268,19 @@ namespace Odin.Services.Membership.Circles
         }
 
         /// <summary>
-        /// Creates a declared circle unless it exists: by its id, or, for an app installed before it became built-in
-        /// (Filesync, Photos), by its address within its app, which is how such an install holds it (#2136).  Either way
-        /// the existing circle is left as it is.
+        /// A declared circle as this identity holds it: by its id, or, for an app installed before it became built-in
+        /// (Filesync, Photos), by its address within its app, which is how such an install holds it (#2136).
         /// </summary>
+        public async Task<CircleDefinition> GetDeclaredCircleAsync(CircleDefinition def) =>
+            await GetCircleAsync(def.Id) ??
+            (def.AppId is { } appId && BuiltinApps.BecameBuiltinAfterInstall(appId) && def.Slug.HasValue
+                ? await GetCircleByAppSlugAsync(appId, def.Slug)
+                : null);
+
+        /// <summary>Creates a declared circle unless it exists (<see cref="GetDeclaredCircleAsync"/>), which is left as it is.</summary>
         public async Task EnsureCircleExistsAsync(CircleDefinition def)
         {
-            if (await GetCircleAsync(def.Id) != null ||
-                (def.AppId is { } appId && BuiltinApps.BecameBuiltinAfterInstall(appId) && def.Slug.HasValue &&
-                 await GetCircleByAppSlugAsync(appId, def.Slug) != null))
+            if (await GetDeclaredCircleAsync(def) != null)
             {
                 return;
             }
@@ -839,14 +843,14 @@ namespace Odin.Services.Membership.Circles
         {
             // Not one the owner uninstalled (#2138): a circle left without its app couldn't go with it.  Installing the
             // app again comes first, as for its drives.
-            if (BuiltinApps.IsPlatformApp(appId) && (await uninstalledApps.GetAsync()).Contains(appId))
-            {
-                throw new OdinClientException($"App {appId} was uninstalled; install it again first",
-                    OdinClientErrorCode.OwningAppUninstalled);
-            }
-
             if (BuiltinApps.IsPlatformApp(appId))
             {
+                if (await uninstalledApps.ContainsAsync(appId))
+                {
+                    throw new OdinClientException($"App {appId} was uninstalled; install it again first",
+                        OdinClientErrorCode.OwningAppUninstalled);
+                }
+
                 return;
             }
 

@@ -60,7 +60,7 @@ namespace Odin.Services.Authorization.Apps
 
             // An app the owner uninstalled is being installed again (#2138), at the address the tree gives it, as the
             // provisioner registers it: peers build /apps/{slug} from the tree.
-            var reinstalling = (await uninstalledApps.GetAsync()).Contains(request.AppId);
+            var reinstalling = BuiltinApps.IsUninstallable(request.AppId) && await uninstalledApps.ContainsAsync(request.AppId);
             var treeSlug = BuiltinApps.All.FirstOrDefault(a => a.AppId == request.AppId)?.AppSlug;
             var appSlug = await AssignSlugAsync(request.AppId,
                 reinstalling && treeSlug is { } slug ? slug : request.AppSlug);

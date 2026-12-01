@@ -46,7 +46,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version7tov8
 
             // Not made when the owner uninstalled Moments (#2138).
             var momentsDrive = await driveManager.GetDriveAsync(WellKnownAppDrives.MomentsDrive.Alias, false);
-            if (momentsDrive == null && !(await uninstalledApps.GetAsync()).Contains(SystemAppConstants.MomentsAppId))
+            if (momentsDrive == null && !await uninstalledApps.ContainsAsync(SystemAppConstants.MomentsAppId))
             {
                 throw new OdinSystemException("Moments drive not created");
             }
