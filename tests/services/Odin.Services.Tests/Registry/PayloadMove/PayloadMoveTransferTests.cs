@@ -46,7 +46,6 @@ public class PayloadMoveTransferTests
                 TenantDataRootPath = _root,
                 FileOperationRetryAttempts = 1,
                 FileOperationRetryDelayMs = TimeSpan.FromMilliseconds(1),
-                FileWriteChunkSizeInBytes = 4096,
             }
         };
         _target = new DiskFileStore(new FileReaderWriter(config, new Mock<ILogger<FileReaderWriter>>().Object));

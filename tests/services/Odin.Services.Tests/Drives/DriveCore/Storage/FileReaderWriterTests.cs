@@ -52,7 +52,6 @@ public class FileReaderWriterTests
     [Test, Explicit("Writes 4 GiB + 1 byte to disk")]
     public async Task WriteStreamAsync_ReportsTheTrueLengthPast4GiB()
     {
-        _config.Host.FileWriteChunkSizeInBytes = 4 * 1024 * 1024;
         var rw = new FileReaderWriter(_config, new Mock<ILogger<FileReaderWriter>>().Object);
         var filePath = Path.Combine(_testRootPath, "big.bin");
         const Int64 size = 4L * 1024 * 1024 * 1024 + 1;

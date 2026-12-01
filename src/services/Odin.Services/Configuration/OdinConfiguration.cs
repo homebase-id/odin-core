@@ -337,11 +337,6 @@ public class OdinConfiguration
         /// </summary>
         public TimeSpan FileOperationRetryDelayMs { get; init; }
 
-        /// <summary>
-        /// Specifies the number of bytes to write when writing a stream to disk in chunks. The default, 64 KB, is as
-        /// fast as larger buffers and stays under the 85,000-byte large object heap threshold.
-        /// </summary>
-        public int FileWriteChunkSizeInBytes { get; set; }
         public int PeerOperationMaxAttempts { get; init; }
         public int OutboxOperationMaxAttempts { get; init; }
 
@@ -421,8 +416,6 @@ public class OdinConfiguration
             PushNotificationSubject = config.GetOrDefault("Host:PushNotificationSubject", "mailto:info@homebase.id");
             FileOperationRetryAttempts = config.GetOrDefault("Host:FileOperationRetryAttempts", 8);
             FileOperationRetryDelayMs = TimeSpan.FromMilliseconds(config.GetOrDefault("Host:FileOperationRetryDelayMs", 100));
-
-            FileWriteChunkSizeInBytes = config.GetOrDefault("Host:FileWriteChunkSizeInBytes", 64 * 1024);
 
             PeerOperationMaxAttempts = config.GetOrDefault("Host:PeerOperationMaxAttempts", 3);
             PeerOperationDelayMs = TimeSpan.FromMilliseconds(config.GetOrDefault("Host:PeerOperationDelayMs", 300));
