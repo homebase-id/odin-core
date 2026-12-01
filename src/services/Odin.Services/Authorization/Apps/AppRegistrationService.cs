@@ -584,7 +584,8 @@ namespace Odin.Services.Authorization.Apps
 
         /// <summary>
         /// Puts a drive the app just created on its own grant (#2248), the drive's key locked by the app's key store key:
-        /// until the owner is next present, the only copy of the key.  Called in the creation's transaction.
+        /// until the owner is next present, the only copy of the key.  Called in the creation's transaction; the new drive's
+        /// notification resets the cached contexts once it commits (OwnerAuthenticationService).
         /// </summary>
         internal async Task AddCreatedDriveGrantAsync(Guid appId, DriveGrant grant)
         {
@@ -594,7 +595,6 @@ namespace Odin.Services.Authorization.Apps
             appReg.AppKeyStore.DriveGrants ??= [];
             appReg.AppKeyStore.DriveGrants.Add(grant);
             await SaveAsync(appReg);
-            await ResetAppPermissionContextCacheAsync();
         }
 
         public async Task<List<RedactedAppRegistration>> GetAppsGrantingCircleAsync(Guid circleId, IOdinContext odinContext)

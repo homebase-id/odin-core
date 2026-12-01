@@ -41,14 +41,13 @@ public class AppDriveService(
     public async Task<StorageDrive> CreateDriveAsync(CreateDriveRequest request, IOdinContext odinContext)
     {
         OdinValidationUtils.AssertNotNull(request, nameof(request));
-        odinContext.Caller.AssertCallerIsOwner();
-
         // The owner console has its own route.  An owner drive is the System app's, and a client token can be minted
-        // for System, so its token is refused here as CircleMembershipService refuses it on owner circles.
-        var appId = odinContext.Caller.OdinClientContext?.AppId?.Value;
-        if (appId == null || SystemAppConstants.IsOwnerConsole(appId))
+        // for System, so its token is refused too (CallingApp.Owns)
+        const string refusal = "Only an app creates a drive here; the owner console uses drive management";
+        var appId = CallingApp.Id(odinContext, refusal);
+        if (SystemAppConstants.IsOwnerConsole(appId))
         {
-            throw new OdinSecurityException("Only an app creates a drive here; the owner console uses drive management");
+            throw new OdinSecurityException(refusal);
         }
 
         // Not wiped: it belongs to the app's permission context, which goes on using it
@@ -57,8 +56,8 @@ public class AppDriveService(
         // One transaction: the grant holds the only copy of the drive's key until the owner is next present, so a drive
         // must never be written without it
         await using var tx = await db.BeginStackedTransactionAsync();
-        var (drive, appKeyCopy) = await driveManager.CreateDriveLockedByAppAsync(request, appId.Value, keyStoreKey, odinContext);
-        await appRegistrationService.AddCreatedDriveGrantAsync(appId.Value, new DriveGrant
+        var (drive, appKeyCopy) = await driveManager.CreateDriveLockedByAppAsync(request, appId, keyStoreKey, odinContext);
+        await appRegistrationService.AddCreatedDriveGrantAsync(appId, new DriveGrant
         {
             DriveId = drive.Id,
             KeyStoreKeyEncryptedStorageKey = appKeyCopy,

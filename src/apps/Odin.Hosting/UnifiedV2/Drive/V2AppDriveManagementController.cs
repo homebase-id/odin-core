@@ -6,6 +6,7 @@ using Odin.Hosting.Controllers.ClientToken.Shared.Drive;
 using Odin.Hosting.Controllers.OwnerToken.Drive;
 using Odin.Hosting.UnifiedV2.Authentication.Policy;
 using Odin.Services.Authorization.Apps;
+using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Util;
 using Swashbuckle.AspNetCore.Annotations;
@@ -46,28 +47,28 @@ public class V2AppDriveManagementController(
     [HttpPost("update-metadata")]
     public async Task<IActionResult> UpdateDriveMetadata([FromBody] UpdateDriveDefinitionRequest request)
     {
-        await driveManager.UpdateMetadataAsync(ValidDriveId(request?.TargetDrive), request!.Metadata, WebOdinContext);
+        await driveManager.UpdateMetadataAsync(ValidDriveId(request, request?.TargetDrive), request.Metadata, WebOdinContext);
         return Ok();
     }
 
     [HttpPost("update-attributes")]
     public async Task<IActionResult> UpdateDriveAttributes([FromBody] UpdateDriveDefinitionRequest request)
     {
-        await driveManager.UpdateAttributesAsync(ValidDriveId(request?.TargetDrive), request!.Attributes, WebOdinContext);
+        await driveManager.UpdateAttributesAsync(ValidDriveId(request, request?.TargetDrive), request.Attributes, WebOdinContext);
         return Ok();
     }
 
     [HttpPost("set-drive-read-mode")]
     public async Task<IActionResult> SetDriveReadMode([FromBody] UpdateDriveReadModeRequest request)
     {
-        await driveManager.SetDriveReadModeAsync(ValidDriveId(request?.TargetDrive), request!.AllowAnonymousReads, WebOdinContext);
+        await driveManager.SetDriveReadModeAsync(ValidDriveId(request, request?.TargetDrive), request.AllowAnonymousReads, WebOdinContext);
         return Ok();
     }
 
     [HttpPost("set-allow-subscriptions")]
     public async Task<IActionResult> SetDriveAllowSubscriptions([FromBody] UpdateDriveAllowSubscriptionsRequest request)
     {
-        await driveManager.SetDriveAllowSubscriptionsAsync(ValidDriveId(request?.TargetDrive), request!.AllowSubscriptions,
+        await driveManager.SetDriveAllowSubscriptionsAsync(ValidDriveId(request, request?.TargetDrive), request.AllowSubscriptions,
             WebOdinContext);
         return Ok();
     }
@@ -75,14 +76,14 @@ public class V2AppDriveManagementController(
     [HttpPost("set-allow-cdn")]
     public async Task<IActionResult> SetDriveAllowCdn([FromBody] UpdateDriveAllowCdnRequest request)
     {
-        await driveManager.SetDriveAllowCdnAsync(ValidDriveId(request?.TargetDrive), request!.AllowCdn, WebOdinContext);
+        await driveManager.SetDriveAllowCdnAsync(ValidDriveId(request, request?.TargetDrive), request.AllowCdn, WebOdinContext);
         return Ok();
     }
 
     [HttpPost("set-block-enumeration")]
     public async Task<IActionResult> SetDriveBlockEnumeration([FromBody] UpdateDriveBlockEnumerationRequest request)
     {
-        await driveManager.SetDriveBlockEnumerationAsync(ValidDriveId(request?.TargetDrive), request!.BlockEnumeration,
+        await driveManager.SetDriveBlockEnumerationAsync(ValidDriveId(request, request?.TargetDrive), request.BlockEnumeration,
             WebOdinContext);
         return Ok();
     }
@@ -90,7 +91,7 @@ public class V2AppDriveManagementController(
     [HttpPost("set-require-payload-hashes")]
     public async Task<IActionResult> SetDriveRequirePayloadHashes([FromBody] UpdateDriveRequirePayloadHashesRequest request)
     {
-        await driveManager.SetDriveRequirePayloadHashesAsync(ValidDriveId(request?.TargetDrive), request!.RequirePayloadHashes,
+        await driveManager.SetDriveRequirePayloadHashesAsync(ValidDriveId(request, request?.TargetDrive), request.RequirePayloadHashes,
             WebOdinContext);
         return Ok();
     }
@@ -98,7 +99,7 @@ public class V2AppDriveManagementController(
     [HttpPost("set-archive-drive")]
     public async Task<IActionResult> SetArchiveDriveFlag([FromBody] UpdateDriveArchiveFlag request)
     {
-        await driveManager.SetArchiveDriveFlagAsync(ValidDriveId(request?.TargetDrive), request!.Archived, WebOdinContext);
+        await driveManager.SetArchiveDriveFlagAsync(ValidDriveId(request, request?.TargetDrive), request.Archived, WebOdinContext);
         return Ok();
     }
 
@@ -106,7 +107,7 @@ public class V2AppDriveManagementController(
     [HttpPost("empty")]
     public async Task<IActionResult> EmptyDrive([FromBody] TargetDriveRequest request)
     {
-        await driveDeletionService.EmptyDriveAsync(ValidDriveId(request?.TargetDrive), WebOdinContext);
+        await driveDeletionService.EmptyDriveAsync(ValidDriveId(request, request?.TargetDrive), WebOdinContext);
         return Accepted();
     }
 
@@ -114,12 +115,14 @@ public class V2AppDriveManagementController(
     [HttpPost("delete")]
     public async Task<IActionResult> DeleteDrive([FromBody] TargetDriveRequest request)
     {
-        await driveDeletionService.DeleteDriveAsync(ValidDriveId(request?.TargetDrive), WebOdinContext);
+        await driveDeletionService.DeleteDriveAsync(ValidDriveId(request, request?.TargetDrive), WebOdinContext);
         return Accepted();
     }
 
-    private static Guid ValidDriveId(Odin.Services.Drives.TargetDrive targetDrive)
+    /// <summary>The drive a request names; a missing body or drive is a client error.</summary>
+    private static Guid ValidDriveId(object request, TargetDrive targetDrive)
     {
+        OdinValidationUtils.AssertNotNull(request, nameof(request));
         OdinValidationUtils.AssertIsValidTargetDriveValue(targetDrive);
         return targetDrive.Alias;
     }
