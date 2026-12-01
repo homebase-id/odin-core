@@ -572,11 +572,18 @@ public class ScopedConnectionFactoryTest : IocTestBase
 
     //
 
+    private static readonly object[] ActionKinds =
+    [
+        new object[] { "pre-commit", (Action<ScopedSystemConnectionFactory, Func<Task>>)((f, a) => f.AddPreCommitAction(a)) },
+        new object[] { "post-commit", (Action<ScopedSystemConnectionFactory, Func<Task>>)((f, a) => f.AddPostCommitAction(a)) },
+        new object[] { "post-rollback", (Action<ScopedSystemConnectionFactory, Func<Task>>)((f, a) => f.AddPostRollbackAction(a)) },
+    ];
+
     [Test]
-    [TestCase(DatabaseType.Sqlite)]
-    public async Task ItShouldFailToAddPostCommitActionOutsideTransaction(DatabaseType databaseType)
+    [TestCaseSource(nameof(ActionKinds))]
+    public async Task ItShouldFailToAddAnActionOutsideTransaction(string kind, Action<ScopedSystemConnectionFactory, Func<Task>> add)
     {
-        await RegisterServicesAsync(databaseType);
+        await RegisterServicesAsync(DatabaseType.Sqlite);
         await CreateTestDatabaseAsync();
 
         await using var scope = Services.BeginLifetimeScope();
@@ -584,10 +591,8 @@ public class ScopedConnectionFactoryTest : IocTestBase
 
         await using var cn = await scopedConnectionFactory.CreateScopedConnectionAsync();
 
-        var exception = Assert.Throws<OdinDatabaseException>(
-            () => scopedConnectionFactory.AddPostCommitAction(async () => await Task.CompletedTask));
-        Assert.That(exception!.Message,
-            Does.StartWith("Must be in a transaction to add a post transaction commit action"));
+        var exception = Assert.Throws<OdinDatabaseException>(() => add(scopedConnectionFactory, () => Task.CompletedTask));
+        Assert.That(exception!.Message, Does.StartWith($"Must be in a transaction to add a {kind} action"));
 
         Services?.Resolve<ILogEventMemoryStore>().Clear(LogEventLevel.Error);
     }
@@ -638,7 +643,7 @@ public class ScopedConnectionFactoryTest : IocTestBase
 
     [Test]
     [TestCase(DatabaseType.Sqlite)]
-    public async Task ItShouldFailToAddPostRollbackActionOutsideTransaction(DatabaseType databaseType)
+    public async Task ItShouldRunPreCommitActionsBeforeTheCommitOnly(DatabaseType databaseType)
     {
         await RegisterServicesAsync(databaseType);
         await CreateTestDatabaseAsync();
@@ -646,17 +651,127 @@ public class ScopedConnectionFactoryTest : IocTestBase
         await using var scope = Services.BeginLifetimeScope();
         var scopedConnectionFactory = scope.Resolve<ScopedSystemConnectionFactory>();
 
+        var ran = new List<string>();
+        Task Note(string what)
+        {
+            ran.Add(what);
+            return Task.CompletedTask;
+        }
+
+        // Another connection doesn't see the transaction's row while the pre-commit actions run, and does after. Opened
+        // here, so the action only queries, well within the pre-commit limit
+        await using var other = Services.BeginLifetimeScope();
+        await using var otherCn = await other.Resolve<ScopedSystemConnectionFactory>().CreateScopedConnectionAsync();
+        async Task<string> RowsSeenElsewhere()
+        {
+            await using var count = otherCn.CreateCommand();
+            count.CommandText = "SELECT COUNT(*) FROM test;";
+            return $"{await count.ExecuteScalarAsync()} rows";
+        }
+
         await using var cn = await scopedConnectionFactory.CreateScopedConnectionAsync();
+        await using (var tx = await cn.BeginStackedTransactionAsync())
+        {
+            await using var insert = cn.CreateCommand();
+            insert.CommandText = "INSERT INTO test (name) VALUES ('test');";
+            await insert.ExecuteNonQueryAsync();
+            scopedConnectionFactory.AddPostCommitAction(async () => await Note($"post: {await RowsSeenElsewhere()}"));
+            scopedConnectionFactory.AddPreCommitAction(async () => await Note($"pre: {await RowsSeenElsewhere()}"));
+            tx.Commit();
+        }
 
-        var exception = Assert.Throws<OdinDatabaseException>(
-            () => scopedConnectionFactory.AddPostRollbackAction(async () => await Task.CompletedTask));
-        Assert.That(exception!.Message,
-            Does.StartWith("Must be in a transaction to add a post transaction rollback action"));
+        await using (var _ = await cn.BeginStackedTransactionAsync())
+        {
+            scopedConnectionFactory.AddPreCommitAction(() => Note("never run: the transaction rolls back"));
+        }
 
-        Services?.Resolve<ILogEventMemoryStore>().Clear(LogEventLevel.Error);
+        Exception misuse = null;
+        await using (var tx = await cn.BeginStackedTransactionAsync())
+        {
+            scopedConnectionFactory.AddPreCommitAction(async () =>
+            {
+                misuse = await TryAsync(() => cn.BeginStackedTransactionAsync());
+                misuse ??= await TryAsync(() =>
+                {
+                    scopedConnectionFactory.AddPostCommitAction(() => Task.CompletedTask);
+                    return Task.CompletedTask;
+                });
+            });
+            tx.Commit();
+        }
+        Assert.That(misuse, Is.TypeOf<OdinDatabaseException>().And.Message.Contains("in a pre-commit action"),
+            "a pre-commit action that begins a transaction");
+        Services.Resolve<ILogEventMemoryStore>().Clear(LogEventLevel.Error);
+
+        await using (var tx = await cn.BeginStackedTransactionAsync())
+        {
+            scopedConnectionFactory.AddPreCommitAction(() => throw new InvalidOperationException("a failing pre-commit action"));
+            scopedConnectionFactory.AddPreCommitAction(() => Note("pre after a failure"));
+            scopedConnectionFactory.AddPostCommitAction(() => Note("committed anyway"));
+            tx.Commit();
+        }
+
+        Assert.That(ran, Is.EqualTo(new[] { "pre: 0 rows", "post: 1 rows", "pre after a failure", "committed anyway" }));
+
+        var logged = Services.Resolve<ILogEventMemoryStore>().GetLogEvents().GetValueOrDefault(LogEventLevel.Warning) ?? [];
+        Assert.That(logged.Select(e => e.RenderMessage()), Has.Some.Contains("action failed").And.Some.Contains("a failing pre-commit action"),
+            "the failure is logged");
     }
 
-    //
+    private static async Task<Exception> TryAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+            return null;
+        }
+        catch (Exception e)
+        {
+            return e;
+        }
+    }
+
+    [Test]
+    [TestCase(DatabaseType.Sqlite)]
+    public async Task ItShouldCommitWithoutWaitingLongForPreCommitActions(DatabaseType databaseType)
+    {
+        await RegisterServicesAsync(databaseType);
+        await CreateTestDatabaseAsync();
+
+        await using var scope = Services.BeginLifetimeScope();
+        var scopedConnectionFactory = scope.Resolve<ScopedSystemConnectionFactory>();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var committed = false;
+
+        await using var cn = await scopedConnectionFactory.CreateScopedConnectionAsync();
+        var commit = Task.Run(async () =>
+        {
+            await using (var tx = await cn.BeginStackedTransactionAsync())
+            {
+                scopedConnectionFactory.AddPreCommitAction(async () =>
+                {
+                    await release.Task;
+                    finished.SetResult();
+                });
+                scopedConnectionFactory.AddPostCommitAction(() =>
+                {
+                    committed = true;
+                    return Task.CompletedTask;
+                });
+                tx.Commit();
+            }
+        });
+
+        await commit.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.That((committed, finished.Task.IsCompleted), Is.EqualTo((true, false)),
+            "(committed, the slow pre-commit action finished)");
+
+        release.SetResult();
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(30)); // the slow pre-commit action still finishes, after the commit
+    }
+
+
 
     [Test]
     [TestCase(DatabaseType.Sqlite)]

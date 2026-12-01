@@ -1272,20 +1272,23 @@ public class ContactTests : V2Fixture
     public async Task AppData_WriteOverAStaleRead_KeepsTheOtherAppsBlob()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var (contactsA, contactsB, appA, _) = await TwoContactAppsAsync(owner);
+        var (contactsA, contactsB, appA, appB) = await TwoContactAppsAsync(owner);
         var (uid, beforeA) = await CreateContactAsync(owner, contactsA);
 
         var setA = await contactsA.SetAppDataAsync(uid, new SetContactAppDataRequest { Content = "\"A\"", VersionTag = beforeA.hdrVersionTag });
         Assert.That(setA.StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
-        // App B knows the current version; the server reads the contact as it was before app A wrote (#2093)
+        // App B knows the current version; the server reads the contact as it was before app A wrote (#2093). The
+        // write refuses the stale read, and its retry's failed write clears the stale entry (#2226), so the last
+        // retry reads the contact as it is and merges B's blob into it.
         await ServeStaleHeaderRowAsync(owner, beforeA);
         var setB = await contactsB.SetAppDataAsync(uid, new SetContactAppDataRequest { Content = "\"B\"", VersionTag = setA.Content!.VersionTag });
-        Assert.That(setB.StatusCode, Is.EqualTo(HttpStatusCode.Conflict), "a write built on the contact before app A's write");
+        Assert.That(setB.StatusCode, Is.EqualTo(HttpStatusCode.OK), "a write that read the contact before app A's write");
 
         await ForgetCachedHeaderRowsAsync(owner);
         var stored = DecryptContent(owner, (await GetByUniqueIdAsync(owner, uid))!);
-        Assert.That(stored.AppData![appA.AppId.ToString()], Is.EqualTo("\"A\""), "app A's blob stands");
+        Assert.That(stored.AppData, Does.ContainKey(appA.AppId.ToString()).WithValue("\"A\""), "app A's blob stands");
+        Assert.That(stored.AppData, Does.ContainKey(appB.AppId.ToString()).WithValue("\"B\""), "app B's blob is merged in");
     }
 
     [Test]
