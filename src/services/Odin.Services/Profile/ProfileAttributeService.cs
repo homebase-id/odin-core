@@ -445,7 +445,8 @@ public class ProfileAttributeService(
 
         // ProfilePublishService reacts to the DriveFileDeletedNotification this raises on its own (using
         // PreviousServerFileHeader for the type tag, since the delete clears it) -- no explicit call needed.
-        await fileSystem.Storage.SoftDeleteLongTermFile(existing.FileMetadata.File, writeContext, null);
+        // At the version checked above, so an edit landing since is refused rather than deleted
+        await fileSystem.Storage.SoftDeleteLongTermFile(existing.FileMetadata.File, writeContext, null, currentVersionTag);
 
         return new ProfileAttributeDeleteResult { Outcome = ProfileAttributeDeleteOutcome.Deleted };
     }

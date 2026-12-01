@@ -27,4 +27,44 @@ public abstract class AbstractTableCaching(ITransactionalCacheFactory cacheFacto
     {
         return Cache.InvalidateAllAsync();
     }
+
+    /// <summary>
+    /// A write and the cache removes it needs. Outside a transaction the write commits by itself (a statement, or a table
+    /// write's own transaction), and other connections can see it before it returns (on SQLite a WAL checkpoint can run
+    /// inside it), so the removes run before it as well as after (#2226); a fill in between still stores the old row
+    /// until the removes after it (#2241). Inside one, <see cref="TransactionalCache.InvalidateAsync"/> runs them before
+    /// COMMIT and after. A write that throws gets no removes after it.
+    /// </summary>
+    protected Task<T> WriteAsync<T>(Func<Task<T>> write, Func<Task> invalidate) => WriteAsync(write, invalidate, changed: null);
+
+    /// <inheritdoc cref="WriteAsync{T}(Func{Task{T}}, Func{Task})"/>
+    protected Task WriteAsync(Func<Task> write, Func<Task> invalidate) =>
+        WriteAsync(async () =>
+        {
+            await write();
+            return true;
+        }, invalidate, changed: null);
+
+    /// <summary>
+    /// <see cref="WriteAsync{T}(Func{Task{T}}, Func{Task})"/> for a write that answers whether it wrote: when it didn't,
+    /// there are no removes after it.
+    /// </summary>
+    protected Task<bool> TryWriteAsync(Func<Task<bool>> write, Func<Task> invalidate) =>
+        WriteAsync(write, invalidate, changed: wrote => wrote);
+
+    private async Task<T> WriteAsync<T>(Func<Task<T>> write, Func<Task> invalidate, Func<T, bool>? changed)
+    {
+        if (!Cache.InDatabaseTransaction)
+        {
+            await invalidate();
+        }
+
+        var result = await write();
+        if (changed == null || changed(result))
+        {
+            await invalidate();
+        }
+
+        return result;
+    }
 }
