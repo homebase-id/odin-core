@@ -63,8 +63,10 @@ public class AppUninstallService(
             throw new OdinClientException("Apps cannot be uninstalled until this identity's upgrade has finished");
         }
 
-        // Before the app's key goes: a drive it created may still have its key only on the app's grant (#2248)
-        await appDriveService.EnsureOwnerKeyCopiesBeforeUninstallAsync(appId, odinContext);
+        // No drive the app creates from here on would be found below (#2248), and the copies of the keys of those it
+        // made are made before the app's key goes
+        await using var noCreations = await appDriveService.LockCreationsAsync(appId);
+        await appDriveService.EnsureOwnerKeyCopiesAsync(odinContext);
 
         var drives = await driveManager.GetDrivesByAppIdAsync(appId, odinContext);
         var circleIds = (await circleDefinitionService.GetCirclesAsync())

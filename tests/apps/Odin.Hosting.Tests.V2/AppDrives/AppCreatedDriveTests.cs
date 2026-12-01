@@ -134,18 +134,20 @@ public class AppCreatedDriveTests : V2Fixture
         });
         Assert.That(await ReadContentAsync(app, drive, fileId), Is.EqualTo(content), "the re-minted grant doesn't open the drive");
 
-        // A permission change that doesn't name the drive leaves the app its own drive
+        // The owner may take the grant away, as on any drive; the drive's key is not on the grant alone
         await owner.RefitFor<IRefitOwnerAppRegistration>().UpdateAppPermissions(new UpdateAppPermissionsRequest
         {
             AppId = app.AppId,
             PermissionSet = new PermissionSet(),
             Drives = []
         });
-        Assert.That(await ReadContentAsync(app, drive, fileId), Is.EqualTo(content), "the app lost the grant on its own drive");
+        var refused = await app.Drives.Reader.GetFileHeaderAsync(drive.Alias, fileId);
+        Assert.That(refused.IsSuccessStatusCode, Is.False, "the app reads a drive it is no longer granted");
+        Assert.That(await ReadContentAsync(owner, drive, fileId), Is.EqualTo(content));
     }
 
     [Test]
-    public async Task TheCatchUpMakesTheCopyFromTheAppsGrantWhenTheMasterKeyIsThere()
+    public async Task TheCatchUpMakesTheCopyFromTheDrivesAppCopyEvenAfterTheGrantIsGone()
     {
         var owner = await LoginAsOwner();
         var app = await BareAppAsync(owner);
@@ -156,16 +158,27 @@ public class AppCreatedDriveTests : V2Fixture
         Assert.That((await app.RefitFor<IRefitAppDriveManagement>().CreateDrive(Request(drive, TestSlug.New()))).StatusCode,
             Is.EqualTo(HttpStatusCode.OK));
         Assert.That((await DriveRowAsync(owner, drive)).MasterKeyEncryptedStorageKeyJson, Is.Null, "arrange: the copy is there already");
+        const string content = "made before the owner's copy";
+        var fileId = await UploadEncryptedAsync(app, drive, content);
 
-        // Straight through the service, as uninstall runs it before the app's key goes
+        // Straight through the services, as uninstall runs the catch-up before the app's key goes.  The owner takes the
+        // app's grant away first: the drive keeps its own copy of the key, so the catch-up still finds it.
         await using (var child = scope.BeginLifetimeScope())
         {
+            await child.Resolve<AppRegistrationService>().UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
+            {
+                AppId = app.AppId,
+                PermissionSet = new PermissionSet(),
+                Drives = []
+            }, context);
+
             Assert.That(await child.Resolve<AppDriveService>().EnsureOwnerKeyCopiesAsync(context), Is.EqualTo(1));
             Assert.That(await child.Resolve<AppDriveService>().EnsureOwnerKeyCopiesAsync(context), Is.EqualTo(0),
                 "a second run made the copy again");
         }
 
         Assert.That((await DriveRowAsync(owner, drive)).MasterKeyEncryptedStorageKeyJson, Is.Not.Null);
+        Assert.That(await ReadContentAsync(owner, drive, fileId), Is.EqualTo(content));
     }
 
     [Test]
@@ -240,6 +253,10 @@ public class AppCreatedDriveTests : V2Fixture
         // A system drive the owner's browser hasn't made yet (a new identity's Vault)
         var vault = Request(WellKnownAppDrives.VaultDrive, TestSlug.New());
         Assert.That((await appDrives.CreateDrive(vault)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+
+        // A well-known app's drive, before that app is installed
+        var community = Request(WellKnownAppDrives.CommunityDrive, TestSlug.New());
+        Assert.That((await appDrives.CreateDrive(community)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
 
         // The owner console has its own route
         Assert.That((await owner.RefitFor<IRefitAppDriveManagement>().CreateDrive(Request(TargetDrive.NewTargetDrive(), TestSlug.New()))).StatusCode,
