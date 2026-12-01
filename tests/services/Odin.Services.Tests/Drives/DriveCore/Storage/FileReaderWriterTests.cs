@@ -28,7 +28,6 @@ public class FileReaderWriterTests
             {
                 FileOperationRetryAttempts = 1,
                 FileOperationRetryDelayMs = TimeSpan.FromMilliseconds(1),
-                FileWriteChunkSizeInBytes = 1024,
             }
         };
     }
