@@ -91,7 +91,7 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
     Write only on that drive, and nobody joins it without the owner's review (`GrantOn = Review`) **(V)**.
 - **System drives** belong to the System app, which is the owner console (`SystemAppId`, e.g. the transient drive) **(V)**.
 - **Default pre-installed apps:** Chat, Email, Feed, HomePage, Location (Emergency Location Access), Mail, Community,
-  Moments, Webdrop and Vault. They are only there so the user doesn't have to install them one by one.
+  Moments, Webdrop, Vault, Filesync and Photos. They are only there so the user doesn't have to install them one by one.
   - The code's seeded list (`BuiltinApps.Builtin`) doesn't match yet: Community is only "well-known" (not seeded), and
     Mail isn't on the tree at all, though its drive is created (`BuiltinApps` remarks) **(V)**.
 - **Third-party apps:** anything else the owner installs.
