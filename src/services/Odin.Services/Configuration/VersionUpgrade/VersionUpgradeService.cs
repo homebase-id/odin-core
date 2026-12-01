@@ -86,14 +86,6 @@ public class VersionUpgradeService(
     /// </remarks>
     private static readonly TimeSpan PhaseTimeout = TimeSpan.FromMinutes(20);
 
-    /// <summary>
-    /// Runs one phase of the upgrade, saying when it starts, when it ends, and how long it took.
-    /// </summary>
-    /// <remarks>
-    /// Every phase logs a start and a matching finish, so a phase that never finishes is visible as the
-    /// last unmatched start rather than as an absence.  A failure is logged with the phase name before
-    /// it is rethrown -- the outer handler records the failed version, but only the name says where.
-    /// </remarks>
     /// <summary>As <see cref="RunPhaseAsync"/>, with the work in a stacked transaction of its own.</summary>
     private Task RunPhaseInTransactionAsync(string phase, Func<CancellationToken, Task> work,
         CancellationToken cancellationToken) =>
@@ -104,6 +96,14 @@ public class VersionUpgradeService(
             tx.Commit();
         }, cancellationToken);
 
+    /// <summary>
+    /// Runs one phase of the upgrade, saying when it starts, when it ends, and how long it took.
+    /// </summary>
+    /// <remarks>
+    /// Every phase logs a start and a matching finish, so a phase that never finishes is visible as the
+    /// last unmatched start rather than as an absence.  A failure is logged with the phase name before
+    /// it is rethrown -- the outer handler records the failed version, but only the name says where.
+    /// </remarks>
     private async Task RunPhaseAsync(string phase, Func<CancellationToken, Task> work,
         CancellationToken cancellationToken)
     {
