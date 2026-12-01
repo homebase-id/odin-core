@@ -866,7 +866,7 @@ public class S3AwsStorageTests
             using (var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
             {
                 await using var fs = new FileStream(
-                    srcPath, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, FileOptions.Asynchronous);
+                    srcPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20, FileOptions.Asynchronous);
                 for (long i = 0; i < fileSize / blockSize; i++)
                 {
                     BitConverter.TryWriteBytes(block, i);
