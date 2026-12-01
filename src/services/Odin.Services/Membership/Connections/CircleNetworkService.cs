@@ -806,7 +806,8 @@ namespace Odin.Services.Membership.Connections
 
                 foreach (var icr in page.Results)
                 {
-                    foreach (var deposit in icr.PeerKeyStore?.DepositedGrants ?? [])
+                    // A re-grant's member is a member already
+                    foreach (var deposit in icr.PeerKeyStore?.DepositedGrants?.Where(d => !d.Regrant) ?? [])
                     {
                         if (!pending.TryGetValue(deposit.CircleId.Value, out var members))
                         {
@@ -1127,13 +1128,27 @@ namespace Odin.Services.Membership.Connections
         /// <summary>
         /// Updates a <see cref="CircleDefinition"/> and applies permission and drive changes to all existing circle members
         /// </summary>
+        /// <remarks>
+        /// The owner console may update any circle; an app only one it owns, within what it holds
+        /// (<see cref="CircleMembershipService.AssertCallerMayUpdateAsync"/>, #2243).  Without the master key each
+        /// member is re-granted without their Peer Key (<see cref="RegrantWithoutPeerKeyAsync"/>).
+        /// </remarks>
         public async Task UpdateCircleDefinitionAsync(CircleDefinition circleDef, IOdinContext odinContext)
         {
+            await circleMembershipService.AssertCallerMayUpdateAsync(circleDef, odinContext);
             await circleMembershipService.AssertValidDriveGrantsAsync(circleDef.DriveGrants);
             await circleDefinitionService.AssertIndividualRulesKeptAsync(circleDef);
 
+            // Asked before any member is touched: a key the app cannot source would otherwise fail the update part
+            // way through its members.
+            if (!odinContext.Caller.HasMasterKey && !await CallerCanGrantCircleAsync(circleDef, odinContext))
+            {
+                throw new OdinSecurityException(
+                    $"Circle {circleDef.Id} grants drive access the calling app cannot hand on to its members");
+            }
+
             var members = await GetCircleMembersAsync(circleDef.Id, odinContext);
-            var masterKey = odinContext.Caller.GetMasterKey();
+            var masterKey = odinContext.Caller.HasMasterKey ? odinContext.Caller.GetMasterKey() : null;
 
             // Per-member, and named: saving an ICR publishes notifications, and on an identity whose
             // peers are unreachable those can block.  Without a line per member a stall here looks like
@@ -1155,9 +1170,13 @@ namespace Odin.Services.Membership.Connections
                 var icr = await this.GetIdentityConnectionRegistrationInternalAsync(odinId);
 
                 var circleKey = circleDef.Id;
-                var hasCg = icr.PeerKeyStore.CircleGrants.Remove(circleKey, out _);
+                var hasCg = icr.PeerKeyStore.CircleGrants.Remove(circleKey, out var previousGrant);
 
-                if (icr.IsConnected() && hasCg)
+                if (icr.IsConnected() && hasCg && masterKey == null)
+                {
+                    await RegrantWithoutPeerKeyAsync(icr.PeerKeyStore, previousGrant, circleDef, odinContext);
+                }
+                else if (icr.IsConnected() && hasCg)
                 {
                     if (icr.PeerKeyStore == null)
                     {
@@ -1190,6 +1209,10 @@ namespace Odin.Services.Membership.Connections
                         await circleMembershipService.CreateCircleGrantAsync(keyStoreKey, circleDef,
                             new MasterKeyStorageKeySource(masterKey), odinContext);
                     keyStoreKey.Wipe();
+
+                    // The grant just minted is whole and current; a re-grant an app deposited earlier would only
+                    // replace it with an older definition's.
+                    icr.PeerKeyStore.DepositedGrants?.RemoveAll(d => d.CircleId == circleKey);
                 }
                 else
                 {
@@ -1214,6 +1237,88 @@ namespace Odin.Services.Membership.Connections
             });
 
             //TODO: determine how to handle invalidMembers - do we return to the UI?  do we remove from all circles?
+        }
+
+        /// <summary>
+        /// Re-grants a member a circle whose definition changed, for a caller (an app) holding neither the master key
+        /// nor the member's Peer Key, which unlocks that peer's whole store and is never handed to an app
+        /// (docs/app-circle-membership-plan.md).
+        /// </summary>
+        /// <remarks>
+        /// The grant is rebuilt drive by drive.  One with no key material (write, react, or anything on a
+        /// zero-knowledge drive) is a plaintext record and is written as is.  A keyed Read the member already held
+        /// keeps the storage key it held, under the Peer Key, with the new permission: the key is the drive's,
+        /// whatever the permission, so nothing new is handed on -- which is all widening Read to Read+React+Comment
+        /// needs.  A keyed Read the member did not hold yet needs a key only a Peer-Key holder can write, so the grant
+        /// goes without it for now and a <see cref="DepositedGrant.Regrant"/> deposit carries it, converting over this
+        /// grant the next time the Peer Key is in scope (<see cref="ConvertDepositedGrantsAsync"/>), as an app's
+        /// <c>circles/add</c> does.  A drive the circle no longer grants is simply not carried over.
+        /// </remarks>
+        private async Task RegrantWithoutPeerKeyAsync(PeerKeyStore store, CircleGrant previous, CircleDefinition circleDef,
+            IOdinContext odinContext)
+        {
+            var driveGrants = new List<DriveGrant>();
+            var needsNewKey = false;
+
+            foreach (var req in circleDef.DriveGrants ?? [])
+            {
+                var drive = await driveManager.GetDriveAsync(req.PermissionedDrive.Drive.Alias, true);
+                var permission = req.PermissionedDrive.Permission;
+
+                SymmetricKeyEncryptedAes storageKey = null;
+                if (drive.GrantCarriesStorageKey(permission))
+                {
+                    storageKey = previous.KeyStoreKeyEncryptedDriveGrants?
+                        .FirstOrDefault(g => g.DriveId == drive.Id && g.KeyStoreKeyEncryptedStorageKey != null)?
+                        .KeyStoreKeyEncryptedStorageKey.Clone();
+
+                    if (storageKey == null)
+                    {
+                        needsNewKey = true;
+                        continue;
+                    }
+                }
+
+                driveGrants.Add(new DriveGrant
+                {
+                    DriveId = drive.Id,
+                    KeyStoreKeyEncryptedStorageKey = storageKey,
+                    PermissionedDrive = new PermissionedDrive
+                    {
+                        Drive = drive.TargetDriveInfo,
+                        Permission = permission,
+                        TemporalReadWindowSeconds = req.PermissionedDrive.TemporalReadWindowSeconds
+                    }
+                });
+            }
+
+            store.CircleGrants[circleDef.Id] = new CircleGrant
+            {
+                CircleId = circleDef.Id,
+                KeyStoreKeyEncryptedDriveGrants = driveGrants,
+                PermissionSet = circleDef.Permissions
+            };
+
+            // An earlier re-grant still waiting would convert an older definition over this one.
+            store.DepositedGrants?.RemoveAll(d => d.CircleId == circleDef.Id);
+
+            if (!needsNewKey)
+            {
+                return;
+            }
+
+            if (store.WriteOnlyKeyPair == null)
+            {
+                // A store from before deposits existed, untouched by the owner since: it can't take one.  The member
+                // keeps everything but the new keyed Read, which the owner's next update of the circle mints.
+                logger.LogWarning("Circle {circleId} updated without a new Read grant for one member: the connection " +
+                                  "has no write-only key to deposit it to yet", circleDef.Id);
+                return;
+            }
+
+            var deposit = await CreateDepositedGrantAsync(store, circleDef, odinContext);
+            deposit.Regrant = true;
+            store.DepositedGrants.Add(deposit);
         }
 
         /// <summary>
@@ -3093,7 +3198,7 @@ namespace Odin.Services.Membership.Connections
 
             foreach (var deposit in store.DepositedGrants.ToList())
             {
-                if (store.CircleGrants.ContainsKey(deposit.CircleId))
+                if (store.CircleGrants.ContainsKey(deposit.CircleId) && !deposit.Regrant)
                 {
                     // granted directly in the meantime; the direct grant wins
                     store.DepositedGrants.Remove(deposit);
@@ -3114,7 +3219,8 @@ namespace Odin.Services.Membership.Connections
                 var circleGrant =
                     await circleMembershipService.CreateCircleGrantAsync(keyStoreKey, circleDefinition, storageKeySource, odinContext);
 
-                store.CircleGrants.Add(deposit.CircleId, circleGrant);
+                // Over the grant a re-grant was deposited beside (RegrantWithoutPeerKeyAsync)
+                store.CircleGrants[deposit.CircleId] = circleGrant;
                 store.DepositedGrants.Remove(deposit);
                 convertedCircleIds.Add(deposit.CircleId);
 

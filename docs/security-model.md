@@ -257,8 +257,12 @@ Location → Emergency Location Access, Contacts → Friends, …; `BuiltinApps`
   `StorageDrive.GrantCarriesStorageKey`) **(V)**. So an app *deposits* a read grant (`DepositedGrant`), and it converts to a real
   grant next time the Peer Key is in scope **(V)**.
 - **No confused deputy:** an app can't plant a circle naming a drive it can't read, which the owner's next grant would
-  otherwise make work ([archive/drive-addressing.md](archive/drive-addressing.md#circles)). Creation is bounded by what the app holds (section 2), and updating a
-  circle definition needs the master key (`CircleMembershipService.UpdateAsync`) **(V)**.
+  otherwise make work ([archive/drive-addressing.md](archive/drive-addressing.md#circles)). Creation and update are bounded by what the app holds (section 2), checked when the
+  definition is written. Updating a circle needs the master key unless the circle is the calling app's own: an app
+  updates its own circles with the same bounds as creating one, and never an owner circle or another app's
+  (`CircleMembershipService.AssertCallerMayUpdateAsync`) **(V)**. Its members are re-granted without their Peer Key:
+  keyless grants are rewritten, a Read they held keeps its wrapped storage key, and a new Read is deposited as a
+  re-grant that converts over the grant (`CircleNetworkService.RegrantWithoutPeerKeyAsync`) **(V)**.
 - Unreviewed connections are treated as `Authenticated`, not `Connected`, when content is evaluated
   (`ReviewedSecurityTier`) **(V)**.
 - **Circle share keys** (Private Share, [selective-share-plan.md](selective-share-plan.md)): an app circle's key,

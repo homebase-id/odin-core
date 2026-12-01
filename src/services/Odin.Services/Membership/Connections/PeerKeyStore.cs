@@ -160,7 +160,8 @@ public class PeerKeyStore
             IsRevoked = this.IsRevoked,
             CircleGrants = this.CircleGrants.Values.Select(cg => cg.Redacted()).ToList(),
             AppGrants = this.AppGrants.ToDictionary(k => k.Key, pair => pair.Value.Values.Select(v => v.Redacted())),
-            PendingCircleIds = this.DepositedGrants.Select(d => d.CircleId.Value).ToList(),
+            // A re-grant's circle is held already, not pending
+            PendingCircleIds = this.DepositedGrants.Where(d => !d.Regrant).Select(d => d.CircleId.Value).ToList(),
             // Ids only here; the names need lookups this type has no business doing. CircleNetworkService
             // fills them in on the way out.
             AwaitingApps = (this.PendingEnrollments ?? [])
