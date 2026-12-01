@@ -77,8 +77,25 @@ public sealed class StorageDrive(TenantPathManager tenantPathManager, StorageDri
         set => Data.IsArchived = value;
     }
 
-    /// <summary>Null on a zero-knowledge drive; see <see cref="IsZeroKnowledge"/>.</summary>
+    /// <summary>
+    /// Null on a zero-knowledge drive (see <see cref="IsZeroKnowledge"/>), and on one an app created until the owner is
+    /// next present (<see cref="AwaitsOwnerKeyCopy"/>).
+    /// </summary>
     public SymmetricKeyEncryptedAes MasterKeyEncryptedStorageKey => Data.MasterKeyEncryptedStorageKey;
+
+    /// <summary>
+    /// A Server Share drive an app created without the master key (#2248): its key is locked only with the app's key
+    /// store key (<see cref="AppKeyEncryptedStorageKey"/>) until the owner is next present and the master-key copy is
+    /// made from it (<c>AppDriveService.EnsureOwnerKeyCopiesAsync</c>).
+    /// </summary>
+    public bool AwaitsOwnerKeyCopy => !IsZeroKnowledge && MasterKeyEncryptedStorageKey == null;
+
+    /// <summary>
+    /// On a drive an app created (#2248): its key locked with the owning app's key store key, which the owner opens with
+    /// the master key.  Kept on the drive, not only on the app's grant, so no change to the grant can lose it.  Null on
+    /// every other drive.
+    /// </summary>
+    public SymmetricKeyEncryptedAes AppKeyEncryptedStorageKey => Data.AppKeyEncryptedStorageKey;
 
     public DriveSharingModel SharingModel => Data.SharingModel;
 
@@ -323,9 +340,9 @@ public sealed class StorageDriveData
     /// Part of the drive cache's keys, so an entry cached before a change is never read after it: raise it with any
     /// field added here.  2, entries before the NOT NULL migration (#1901) may carry a null AppId; 3, they have no
     /// <see cref="Created"/> (#2038); 4, they have no <see cref="BlockEnumeration"/>, so a cached WebDrop drive would
-    /// read as listable.
+    /// read as listable; 5, they have no <see cref="AppKeyEncryptedStorageKey"/>.
     /// </summary>
-    public const int CacheVersion = 4;
+    public const int CacheVersion = 5;
 
     public Guid Id { get; init; }
 
@@ -366,6 +383,9 @@ public sealed class StorageDriveData
     /// Null on a zero-knowledge drive, whose key is in <see cref="ZkMasterKeyEncryptedStorageKey"/>.
     /// </summary>
     public SymmetricKeyEncryptedAes MasterKeyEncryptedStorageKey { get; set; }
+
+    /// <summary>See <see cref="StorageDrive.AppKeyEncryptedStorageKey"/>.  In the details, not a column.</summary>
+    public SymmetricKeyEncryptedAes AppKeyEncryptedStorageKey { get; set; }
 
     /// <summary>
     /// The drive id encrypted with the storage key, to check a key is this drive's.  Replaced when

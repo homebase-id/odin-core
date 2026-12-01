@@ -42,12 +42,16 @@ public static class StorageKeySource
 /// <summary>
 /// Owner path: the drive's canonical root, unwrapped with the master key.  Never asked for a
 /// zero-knowledge drive, which has no master-key copy (<see cref="StorageDrive.GrantCarriesStorageKey"/>).
+/// A drive an app created has none until the owner's session makes it (<see cref="StorageDrive.AwaitsOwnerKeyCopy"/>),
+/// which runs before any owner request is served, so meeting one here is refused rather than read as null.
 /// </summary>
 public sealed class MasterKeyStorageKeySource(SensitiveByteArray masterKey) : IStorageKeySource
 {
     public SensitiveByteArray GetStorageKey(StorageDrive drive)
     {
-        return drive.MasterKeyEncryptedStorageKey.DecryptKeyClone(masterKey);
+        var masterKeyCopy = drive.MasterKeyEncryptedStorageKey ?? throw new OdinSystemException(
+            $"Drive {drive.TargetDriveInfo} has no master-key copy of its key yet; the app that created it holds the only copy");
+        return masterKeyCopy.DecryptKeyClone(masterKey);
     }
 }
 

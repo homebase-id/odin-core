@@ -13,7 +13,7 @@ Notes on odin-core #1879 (issues #1869, #1870) and its owner-console counterpart
 | Revoke an app | In the request; reversible | Master key |
 | Uninstall an app | In the request, except the files of its drives (background) | Third-party app; owned circles and drives deleted with it |
 
-All of these are **owner only** (master key) and **local only**: nothing is sent to peers, and copies they already received stay with them.
+All of these are **owner only** (master key) and **local only**: nothing is sent to peers, and copies they already received stay with them. The one exception: an app may also empty and delete a non-system drive it owns (#2248, `/api/v2/app-drive-management/empty` and `/delete`).
 
 ## Endpoints
 
@@ -31,7 +31,7 @@ App registrations now carry `IsBuiltIn` (the owner console and platform apps), s
 
 ## How a drive delete works
 
-1. **Guards:** master key; not a system drive (`BuiltinDrives.Protected`); archived.
+1. **Guards:** master key, or the app that owns the drive (`DriveManager.AssertCallerMayManage`); not a system drive (`BuiltinDrives.Protected`); archived.
 2. **One transaction:**
    - removes the drive from every grant that names it: circle definitions, the `CircleMember` and `AppGrants` rows (where connections and YouAuth domains hold their grants), deposits on connected and blocked identities, and each app's own and circle-member grants;
    - drops pending outbox and inbox items, followers, and the drive record;

@@ -19,8 +19,8 @@ namespace Odin.Hosting.UnifiedV2.Drive;
 
 /// <summary>
 /// The V2 twin of V1's <c>drive/mgmt</c> (<see cref="OwnerDriveManagementController"/>), with its request and response
-/// shapes. Owner console only, as V1 is: an app is the owner acting but holds no master key, and must not be able to
-/// create, reconfigure, delete or hand itself a drive.
+/// shapes. Owner console only, as V1 is: every drive, and moving one between apps.  An app creates and changes its own
+/// drives through <see cref="V2AppDriveManagementController"/> (#2248).
 /// </summary>
 [ApiController]
 [Route(UnifiedApiRouteConstants.DriveManagement)]

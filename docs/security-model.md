@@ -35,7 +35,9 @@ Deeper docs: [app-circle-membership-plan.md](app-circle-membership-plan.md) (key
   (`StorageDrive.GrantCarriesStorageKey`) **(V)**. One definition answers "is it zero knowledge": the model
   (`StorageDrive.IsZeroKnowledge` asks `DriveSharingModel.IsZeroKnowledgeDrive()`), and the key copies follow from it:
   a save refuses a zero-knowledge model with a master-key copy, a Server Share model without one, and a drive with
-  neither (`DriveManager.AssertKeyCopies`) **(V)**. Creation sets the model, and so does conversion
+  neither (`DriveManager.AssertKeyCopies`) **(V)**. The one exception is a Server Share drive an app created after
+  install, which holds its key locked with the app's key store key until the owner's next session makes the master-key copy (section 2,
+  "Later") **(V)**. Creation sets the model, and so does conversion
   (`DriveManager.ApplyZeroKnowledgeKeysAsync`) **(V)**.
 - **Recovery in the browser** ([zero-knowledge-recovery-plan.md](zero-knowledge-recovery-plan.md)): once the browser
   takes the recovery phrase over, the server holds no copy of it it can open (`RecoveryKeyRecord.TakenOver`). The
@@ -120,6 +122,30 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
 
 Later:
 - **Extend permissions** (owner console `ExtendAppPermissions`) adds drives at runtime, e.g. one per feed channel.
+- **Drives an app creates** (#2248, `POST /api/v2/app-drive-management/create`, `AppDriveService`) **(V, tested)**:
+  without the owner console. The drive is the calling app's, with a slug unique within the app; its settings follow
+  the owner console's rules; a zero-knowledge model (its only copy is the owner's browser's), a system drive's alias
+  (`BuiltinDrives.Protected`, which covers Vault and Email before the browser makes them) and another well-known
+  app's drive (`BuiltinApps.All`) are refused. The server makes the drive key and locks it with the app's key store
+  key, which the app's own request opens (`PermissionContext.GetKeyStoreKey`). That copy is kept on the drive
+  (`StorageDrive.AppKeyEncryptedStorageKey`, in its details), so no change to the app's grant can lose it, and on the
+  app's grant (`DrivePermission.All`), in the same transaction. The drive is written with no master-key copy
+  (`StorageDrive.AwaitsOwnerKeyCopy`); a save accepts that only on a drive carrying the app's copy
+  (`DriveManager.AssertKeyCopies`). One app's creations run one at a time, and none while it is uninstalled.
+  - **The owner's catch-up** (`AppDriveService.EnsureOwnerKeyCopiesAsync`): whenever an owner session's context is
+    built (`OwnerAuthenticationService`; a new drive resets that cache; a failure is logged, never refusing the
+    owner), and before an app is uninstalled, every such drive gets its master-key copy: master key → the owning
+    app's `MasterKeyEncryptedKeyStoreKey` → the drive's app copy → `MasterKeyEncryptedStorageKey`. Until then a
+    master-key path (`MasterKeyStorageKeySource`) is refused with a clear error rather than reading null, and so is
+    moving the drive to another app.
+  - The owner console's permission update replaces the app's grant as for any drive, so the console has to name the
+    drives the app created (`GET /api/v2/apps/{appSlug}/drives` lists them) to keep the app's access.
+- **Managing an app's own drives** (#2248, `/api/v2/app-drive-management/…`) **(V, tested)**: an app may change
+  every setting, the metadata and attributes of a drive it owns, archive, empty and delete it, with no master key
+  and no permission key: owning the drive is its authority, as for its circles. Never a system drive
+  (`BuiltinDrives.Protected`), its own included, nor an owner-console drive (`DriveManager.AssertCallerMayManage`,
+  also checked by `DriveDeletionService`). The owner console may change any drive. Moving a drive to another app and
+  zero-knowledge conversion stay the owner console's.
 - **Owned circles at runtime:** an app may create circles, but only granting permission keys and drive access it holds
   itself. On a drive it doesn't own it may grant Read only, and only with the storage key
   (`CircleMembershipService` → `AssertAppMayGrantDrivesAsync`) **(V)**. An app's grant on a zero-knowledge drive

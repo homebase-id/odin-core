@@ -87,11 +87,12 @@ public class CircleMembershipService(
     
     /// <summary>
     /// Removes a drive from every circle definition, circle-member grant (identity or YouAuth domain) and app grant.
-    /// These rows are where connections hold their circle and app grants, so this covers them too.
+    /// These rows are where connections hold their circle and app grants, so this covers them too.  For the owner console,
+    /// or the app that owns the drive deleting it (DriveDeletionService checks which first, #2248).
     /// </summary>
     public async Task RemoveDriveFromAllGrantsAsync(Guid driveId, IOdinContext odinContext)
     {
-        odinContext.Caller.AssertHasMasterKey();
+        odinContext.Caller.AssertCallerIsOwner();
 
         await using var tx = await db.BeginStackedTransactionAsync();
 
@@ -695,21 +696,13 @@ public class CircleMembershipService(
         return circle;
     }
 
-    private static Guid CallingAppId(GuidId circleId, string action, IOdinContext odinContext)
-    {
-        odinContext.Caller.AssertCallerIsOwner();
-
-        return odinContext.Caller.OdinClientContext?.AppId?.Value
-               ?? throw new OdinSecurityException($"Caller cannot {action} circle {circleId}; it is not an app");
-    }
+    private static Guid CallingAppId(GuidId circleId, string action, IOdinContext odinContext) =>
+        CallingApp.Id(odinContext, $"Caller cannot {action} circle {circleId}; it is not an app");
 
     internal static void AssertCircleIsTheApps(GuidId circleId, Guid? circleAppId, Guid callerAppId, string action)
     {
-        // Both tests are about the circle; the caller is already known to be an app (no master key).
-        // A circle the owner owns is never an app's.  That is not implied by the AppId comparison:
-        // owner-owned circles are tagged SystemAppId, and System is a registered app a client token can
-        // be minted for, so its token would match every owner-owned circle.
-        if (SystemAppConstants.IsOwnerConsole(circleAppId) || circleAppId != callerAppId)
+        // The caller is already known to be an app (no master key); an owner circle is never an app's (CallingApp.Owns)
+        if (!CallingApp.Owns(circleAppId, callerAppId))
         {
             throw new OdinSecurityException(
                 $"App {callerAppId} cannot {action} circle {circleId}; it belongs to {circleAppId?.ToString() ?? "the owner"}");

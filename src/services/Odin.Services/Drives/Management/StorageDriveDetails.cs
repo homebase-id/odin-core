@@ -58,4 +58,7 @@ public class StorageDriveDetails
     
     public bool IsArchived { get; set; }
 
+    /// <summary>On a drive an app created: its key, locked with the app's key store key (#2248).  Null otherwise.</summary>
+    public SymmetricKeyEncryptedAes AppKeyEncryptedStorageKey { get; set; }
+
 }

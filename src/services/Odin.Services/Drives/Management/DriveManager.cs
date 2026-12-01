@@ -88,6 +88,53 @@ public class DriveManager : IDriveManager
 
     public async Task<StorageDrive> CreateDriveAsync(CreateDriveRequest request, IOdinContext odinContext)
     {
+        // The owner console's, zero-knowledge drives included (an app creates through CreateDriveLockedByAppAsync)
+        odinContext.Caller.AssertHasMasterKey();
+        var (drive, _) = await CreateDriveInternalAsync(request, request.AppId ?? SystemAppConstants.OwnerConsoleAppId,
+            appKeyStoreKey: null, odinContext);
+        return drive;
+    }
+
+    /// <summary>
+    /// Creates a drive for the calling app, with no master key (#2248): its key is locked with the app's key store key,
+    /// which the app's own request opens, and the returned copy goes on the app's grant.  The drive has no master-key
+    /// copy until the owner is next present (<c>AppDriveService.EnsureOwnerKeyCopiesAsync</c>).
+    /// </summary>
+    /// <remarks>
+    /// Never zero knowledge: that drive's only copy is the owner's browser's, which an app can't make.
+    /// </remarks>
+    internal async Task<(StorageDrive Drive, SymmetricKeyEncryptedAes AppKeyCopy)> CreateDriveLockedByAppAsync(
+        CreateDriveRequest request, Guid appId, SensitiveByteArray appKeyStoreKey, IOdinContext odinContext)
+    {
+        if (request.SharingModel.IsZeroKnowledgeDrive())
+        {
+            throw new OdinClientException("An app can't create a zero-knowledge drive yet; the owner console creates it",
+                OdinClientErrorCode.ArgumentError);
+        }
+
+        if (request.AppId.HasValue && request.AppId != appId)
+        {
+            throw new OdinSecurityException($"App {appId} can't create a drive for app {request.AppId}");
+        }
+
+        // A system drive is made by the platform or the owner's browser (Vault, Email), and a well-known app's drive by
+        // its install; an app that made one first would hold its key and every permission on it
+        var alias = request.TargetDrive?.Alias.Value;
+        if (alias != null && (BuiltinDrives.IsProtected(alias.Value) || BuiltinApps.All.Any(app =>
+                app.AppId != appId && app.Drives.Any(d => d.TargetDrive?.Alias.Value == alias))))
+        {
+            throw new OdinSecurityException($"App {appId} can't create drive {alias}: it is a system drive or another app's");
+        }
+
+        var (drive, appKeyCopy) = await CreateDriveInternalAsync(request, appId, appKeyStoreKey, odinContext);
+        return (drive, appKeyCopy!);
+    }
+
+    /// <param name="appKeyStoreKey">Null for the owner console, whose copy is locked with the master key; otherwise the
+    /// app's key store key, and the copy it locks is stored on the drive and returned for the app's grant</param>
+    private async Task<(StorageDrive Drive, SymmetricKeyEncryptedAes? AppKeyCopy)> CreateDriveInternalAsync(
+        CreateDriveRequest request, Guid appId, SensitiveByteArray? appKeyStoreKey, IOdinContext odinContext)
+    {
         if (string.IsNullOrEmpty(request.Name))
         {
             throw new OdinClientException("Name cannot be empty");
@@ -135,10 +182,9 @@ public class DriveManager : IDriveManager
         var driveSlug = OdinSlug.Required(request.DriveSlug, nameof(request.DriveSlug));
         var driveTypeSlug = OdinSlug.Required(request.DriveTypeSlug, nameof(request.DriveTypeSlug));
 
-        // Every drive has an owner. A request that names no app is the owner acting as themselves -- the
+        // Every drive has an owner, appId. A request that names no app is the owner acting as themselves -- the
         // wallet drive, an ad-hoc drive from the console -- and those belong to the owner-console app.
         // Nothing is stored ownerless; see SystemAppConstants.OwnerConsoleAppId for why that matters.
-        var appId = request.AppId ?? SystemAppConstants.OwnerConsoleAppId;
 
         // The app is taken on trust here: stored, never resolved, and NOT required to be registered.
         // Registration cannot come first.  ExchangeGrantService resolves every drive a registration
@@ -168,10 +214,11 @@ public class DriveManager : IDriveManager
                 OdinClientErrorCode.IdAlreadyExists);
         }
 
-        var mk = odinContext.Caller.GetMasterKey();
         var id = request.TargetDrive.Alias.Value;
-
-        var keys = zeroKnowledge ? BrowserMadeKeys(request.ZkKeys) : ServerMadeKeys(id, mk);
+        var keys = zeroKnowledge
+            ? BrowserMadeKeys(request.ZkKeys)
+            : ServerMadeKeys(id, appKeyStoreKey ?? odinContext.Caller.GetMasterKey());
+        var masterKeyCopy = appKeyStoreKey == null ? keys.LockedCopy : null;
 
         var driveData = new StorageDriveDetails()
         {
@@ -183,7 +230,8 @@ public class DriveManager : IDriveManager
             RequirePayloadHashes = request.RequirePayloadHashes,
             BlockEnumeration = request.BlockEnumeration,
             OwnerOnly = request.OwnerOnly,
-            Attributes = request.Attributes
+            Attributes = request.Attributes,
+            AppKeyEncryptedStorageKey = appKeyStoreKey == null ? null : keys.LockedCopy
         };
 
         var record = new DrivesRecord
@@ -191,7 +239,7 @@ public class DriveManager : IDriveManager
             DriveId = id,
             DriveName = request.Name,
             DriveType = request.TargetDrive.Type.Value,
-            MasterKeyEncryptedStorageKeyJson = keys.MasterKeyCopy == null ? null : OdinSystemSerializer.Serialize(keys.MasterKeyCopy),
+            MasterKeyEncryptedStorageKeyJson = masterKeyCopy == null ? null : OdinSystemSerializer.Serialize(masterKeyCopy),
             EncryptedIdIv64 = keys.EncryptedIdIv.ToBase64(),
             EncryptedIdValue64 = keys.EncryptedIdValue.ToBase64(),
             detailsJson = OdinSystemSerializer.Serialize(driveData),
@@ -210,7 +258,7 @@ public class DriveManager : IDriveManager
         };
 
         AssertKeyCopies(id, request.SharingModel, record.MasterKeyEncryptedStorageKeyJson != null,
-            record.ZkMasterKeyEncryptedStorageKey != null);
+            record.ZkMasterKeyEncryptedStorageKey != null, driveData.AppKeyEncryptedStorageKey != null);
 
         try
         {
@@ -236,7 +284,7 @@ public class DriveManager : IDriveManager
             OdinContext = odinContext,
         });
 
-        return storageDrive;
+        return (storageDrive, appKeyStoreKey == null ? null : keys.LockedCopy);
     }
 
     public async Task SetDriveReadModeAsync(Guid driveId, bool allowAnonymous, IOdinContext odinContext)
@@ -337,21 +385,55 @@ public class DriveManager : IDriveManager
     }
 
     /// <summary>
-    /// The drive a setter changes, for a caller holding the master key: refused when it doesn't exist, and when
-    /// <paramref name="refuseSystemDrive"/> and it is a system drive.
+    /// The drive a setter changes, for the owner console or the app that owns it (<see cref="AssertCallerMayManage"/>):
+    /// refused when it doesn't exist, and when <paramref name="refuseSystemDrive"/> and it is a system drive.
     /// </summary>
     private async Task<StorageDrive> DriveToChangeAsync(Guid driveId, bool refuseSystemDrive, IOdinContext odinContext)
     {
-        odinContext.Caller.AssertHasMasterKey();
-
         var storageDrive = await GetDriveAsync(driveId) ??
                            throw new OdinClientException($"Invalid drive id {driveId}", OdinClientErrorCode.InvalidDrive);
+        AssertCallerMayManage(storageDrive.Id, storageDrive.AppId, odinContext);
 
         if (refuseSystemDrive && BuiltinDrives.Protected.Any(d => d == storageDrive.TargetDriveInfo))
         {
             throw new OdinSecurityException("Cannot change system drive");
         }
 
+        return storageDrive;
+    }
+
+    /// <summary>
+    /// Who may change a drive's settings, metadata and attributes, archive it, empty it or delete it (#2248): the owner
+    /// console (master key) any drive; otherwise the owner acting through an app, and only on a non-system drive that app
+    /// owns.  As <c>CircleMembershipService.AssertCircleIsTheApps</c> rules for circles.
+    /// </summary>
+    /// <remarks>
+    /// No permission key: owning the drive is the whole of an app's authority over it (<see cref="CallingApp"/>), and none
+    /// of these changes uses the master key for cryptography.  A system drive keeps what its built-in definition says, so
+    /// an app may change none, its own included.  Moving a drive to another app and zero-knowledge conversion stay the owner
+    /// console's.
+    /// </remarks>
+    internal static void AssertCallerMayManage(Guid driveId, Guid driveAppId, IOdinContext odinContext)
+    {
+        if (odinContext.Caller.HasMasterKey)
+        {
+            return;
+        }
+
+        var callerAppId = CallingApp.Id(odinContext, $"Caller cannot change drive {driveId}; it is not an app");
+        if (!CallingApp.Owns(driveAppId, callerAppId) || BuiltinDrives.IsProtected(driveId))
+        {
+            throw new OdinSecurityException(
+                $"App {callerAppId} cannot change drive {driveId}; an app changes only a non-system drive it owns");
+        }
+    }
+
+    /// <summary>As <see cref="DriveToChangeAsync"/>, read past the cache, for the setters that store without telling anyone.</summary>
+    private async Task<StorageDriveData> DriveDataToChangeAsync(Guid driveId, IOdinContext odinContext)
+    {
+        var storageDrive = await GetDriveInternal(driveId) ??
+                           throw new OdinClientException($"Invalid drive id {driveId}", OdinClientErrorCode.InvalidDrive);
+        AssertCallerMayManage(storageDrive.Id, storageDrive.AppId, odinContext);
         return storageDrive;
     }
 
@@ -370,14 +452,14 @@ public class DriveManager : IDriveManager
 
     public async Task SetArchiveDriveFlagAsync(Guid driveId, bool value, IOdinContext odinContext)
     {
-        odinContext.Caller.AssertHasMasterKey();
-
         var storageDrive = await GetDriveAsync(driveId);
 
         if (storageDrive == null)
         {
             throw new OdinClientException($"Invalid drive id {driveId}", OdinClientErrorCode.InvalidDrive);
         }
+
+        AssertCallerMayManage(storageDrive.Id, storageDrive.AppId, odinContext);
 
         if (BuiltinDrives.Protected.Any(d => d == storageDrive.TargetDriveInfo))
         {
@@ -493,6 +575,29 @@ public class DriveManager : IDriveManager
     }
 
     /// <summary>
+    /// Writes the master-key copy of a drive's key, for a Server Share drive an app created without one (#2248);
+    /// false when the drive has one, or is zero knowledge.  <paramref name="storageKey"/> is checked against the drive
+    /// before it is locked.  The app's copy stays: a change written from a read before this one puts the drive back to
+    /// waiting, and the next catch-up makes the copy again, rather than leaving it with no copy the server opens.
+    /// </summary>
+    internal async Task<bool> SetMasterKeyCopyAsync(Guid driveId, SensitiveByteArray storageKey, IOdinContext odinContext)
+    {
+        var masterKey = odinContext.Caller.GetMasterKey();
+
+        var storageDrive = await GetDriveInternal(driveId) ??
+                           throw new OdinClientException($"Invalid drive id {driveId}", OdinClientErrorCode.InvalidDrive);
+        if (storageDrive.MasterKeyEncryptedStorageKey != null || storageDrive.SharingModel.IsZeroKnowledgeDrive())
+        {
+            return false;
+        }
+
+        ToStorageDrive(storageDrive).AssertValidStorageKey(storageKey);
+        storageDrive.MasterKeyEncryptedStorageKey = new SymmetricKeyEncryptedAes(masterKey, storageKey);
+        await _tableDrives.UpsertAsync(ToRecord(storageDrive));
+        return true;
+    }
+
+    /// <summary>
     /// Gives a drive new keys made in the browser and drops the master-key copy, making it zero
     /// knowledge.  Callers check first that no file uses the old key (ZeroKnowledgeKeyService).
     /// </summary>
@@ -579,13 +684,7 @@ public class DriveManager : IDriveManager
 
     public async Task UpdateMetadataAsync(Guid driveId, string metadata, IOdinContext odinContext)
     {
-        odinContext.Caller.AssertHasMasterKey();
-
-        var storageDrive = await GetDriveInternal(driveId);
-        if (storageDrive == null)
-        {
-            throw new OdinClientException($"Invalid drive id {driveId}", OdinClientErrorCode.InvalidDrive);
-        }
+        var storageDrive = await DriveDataToChangeAsync(driveId, odinContext);
 
         storageDrive.Metadata = metadata;
         await _tableDrives.UpsertAsync(ToRecord(storageDrive));
@@ -738,6 +837,13 @@ public class DriveManager : IDriveManager
                 OdinClientErrorCode.CannotSetOwningAppOnSystemDrive);
         }
 
+        // Its only copy of the key is locked with its app's key store key, which the catch-up finds by the owning app
+        // (#2248).  The owner's session makes the master-key copy before this can be asked, so this is a race only.
+        if (storageDrive.AwaitsOwnerKeyCopy)
+        {
+            throw new OdinClientException($"Drive {driveId} is waiting for its owner's copy of its key; try again");
+        }
+
         // Required, not optional. Deriving one here would pick the new address on the caller's
         // behalf at the one moment the old one stops working.
         OdinSlug.Required(driveSlug, nameof(driveSlug));
@@ -760,6 +866,10 @@ public class DriveManager : IDriveManager
         storageDrive.AppId = appId;
         storageDrive.DriveSlug = driveSlug;
         storageDrive.DriveTypeSlug = driveTypeSlug;
+
+        // Locked with the previous app's key store key, which the catch-up would never open again; the drive has its
+        // master-key copy (refused above otherwise)
+        storageDrive.Data.AppKeyEncryptedStorageKey = null;
 
         var affected = await _tableDrives.UpsertAsync(ToRecord(storageDrive.Data));
         if (affected != 1)
@@ -785,13 +895,7 @@ public class DriveManager : IDriveManager
 
     public async Task UpdateAttributesAsync(Guid driveId, Dictionary<string, string> attributes, IOdinContext odinContext)
     {
-        odinContext.Caller.AssertHasMasterKey();
-
-        var storageDrive = await GetDriveInternal(driveId);
-        if (storageDrive == null)
-        {
-            throw new OdinClientException($"Invalid drive id {driveId}", OdinClientErrorCode.InvalidDrive);
-        }
+        var storageDrive = await DriveDataToChangeAsync(driveId, odinContext);
 
         DriveSettings.AssertChangeFits(storageDrive.SharingModel, attributes: attributes);
         storageDrive.Attributes = attributes;
@@ -930,19 +1034,23 @@ public class DriveManager : IDriveManager
 
     /// <summary>A new drive's keys: the server's own, or the ones the owner's browser made for a zero-knowledge drive.</summary>
     private readonly record struct NewDriveKeys(
-        SymmetricKeyEncryptedAes? MasterKeyCopy,
+        SymmetricKeyEncryptedAes? LockedCopy,
         SensitiveByteArray? StorageKey,
         EccFullKeyData WriteOnlyKeyPair,
         byte[] EncryptedIdIv,
         byte[] EncryptedIdValue);
 
-    private static NewDriveKeys ServerMadeKeys(Guid id, SensitiveByteArray mk)
+    /// <summary>
+    /// A new random storage key, locked with <paramref name="lockingKey"/>: the master key (the owner's copy), or an app's
+    /// key store key (the copy on the app's grant, for a drive the app creates).
+    /// </summary>
+    private static NewDriveKeys ServerMadeKeys(Guid id, SensitiveByteArray lockingKey)
     {
-        var driveKey = new SymmetricKeyEncryptedAes(mk);
-        var storageKey = driveKey.DecryptKeyClone(mk);
+        var driveKey = new SymmetricKeyEncryptedAes(lockingKey);
+        var storageKey = driveKey.DecryptKeyClone(lockingKey);
 
         // Minted here because this is the one moment the storage key is guaranteed to be in hand: it is
-        // derived from the master key two lines up.  Later paths can only reach it through a grant that
+        // made two lines up.  Later paths can only reach it through a grant that
         // carries it, and the caller who most needs the public half -- a stranger fetching it over peer
         // to deposit -- holds no grant at all, so it cannot be minted on demand for them.
         var writeOnlyKeyPair = DriveWriteOnlyKey.CreateKeyPair(storageKey);
@@ -959,7 +1067,8 @@ public class DriveManager : IDriveManager
         keys.EncryptedIdValue64.FromBase64());
 
     /// <summary>The rule every drive row is written under, by a save and by creation alike.</summary>
-    private static void AssertKeyCopies(Guid driveId, DriveSharingModel sharingModel, bool hasMasterKeyCopy, bool hasZkCopy)
+    private static void AssertKeyCopies(Guid driveId, DriveSharingModel sharingModel, bool hasMasterKeyCopy,
+        bool hasZkCopy, bool hasAppKeyCopy)
     {
         // A zero-knowledge drive's only copy is the browser's
         if (sharingModel.IsZeroKnowledgeDrive() && !hasZkCopy)
@@ -970,7 +1079,10 @@ public class DriveManager : IDriveManager
         // The model is what says a drive is zero knowledge, so its copies follow: a zero-knowledge drive whose key the
         // server can still open would only pose as one, and a Server Share drive the server holds no key to would fail
         // whatever the server does for it
-        if (sharingModel.IsZeroKnowledgeDrive() == hasMasterKeyCopy)
+        // Except a Server Share drive an app created (#2248), which holds its key locked by the app's key store key until
+        // the owner is next present and makes the master-key copy from it (AppDriveService.EnsureOwnerKeyCopiesAsync)
+        var awaitsOwnerCopy = !sharingModel.IsZeroKnowledgeDrive() && !hasMasterKeyCopy && hasAppKeyCopy;
+        if (sharingModel.IsZeroKnowledgeDrive() == hasMasterKeyCopy && !awaitsOwnerCopy)
         {
             throw new OdinSystemException(hasMasterKeyCopy
                 ? $"Drive {driveId} is {sharingModel} but the server holds its key"
@@ -981,7 +1093,7 @@ public class DriveManager : IDriveManager
     private static DrivesRecord ToRecord(StorageDriveData storageDrive)
     {
         AssertKeyCopies(storageDrive.Id, storageDrive.SharingModel, storageDrive.MasterKeyEncryptedStorageKey != null,
-            storageDrive.ZkMasterKeyEncryptedStorageKey != null);
+            storageDrive.ZkMasterKeyEncryptedStorageKey != null, storageDrive.AppKeyEncryptedStorageKey != null);
 
         var details = new StorageDriveDetails
         {
@@ -995,7 +1107,8 @@ public class DriveManager : IDriveManager
             RequirePayloadHashes = storageDrive.RequirePayloadHashes,
             BlockEnumeration = storageDrive.BlockEnumeration,
             Attributes = storageDrive.Attributes,
-            IsArchived = storageDrive.IsArchived
+            IsArchived = storageDrive.IsArchived,
+            AppKeyEncryptedStorageKey = storageDrive.AppKeyEncryptedStorageKey
         };
 
         var record = new DrivesRecord
@@ -1122,6 +1235,7 @@ public class DriveManager : IDriveManager
             BlockEnumeration = driveDetails.BlockEnumeration,
             Attributes = driveDetails.Attributes,
             IsArchived = driveDetails.IsArchived,
+            AppKeyEncryptedStorageKey = driveDetails.AppKeyEncryptedStorageKey,
 
             AppId = record.AppId,
             WriteOnlyKeyPair = DriveWriteOnlyKey.Deserialize(record.WriteOnlyKeyPair),

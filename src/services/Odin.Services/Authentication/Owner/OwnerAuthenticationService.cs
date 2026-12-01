@@ -18,6 +18,7 @@ using Odin.Core.Storage.Database.Identity.Wrappers;
 using Odin.Core.Time;
 using Odin.Services.Authorization;
 using Odin.Services.Authorization.Acl;
+using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
@@ -56,7 +57,8 @@ namespace Odin.Services.Authentication.Owner
         OdinContextCache cache,
         ICallerLogContext callerLogContext,
         ITenantProvider tenantProvider,
-        ClientRegistrationStorage clientRegistrationStorage)
+        ClientRegistrationStorage clientRegistrationStorage,
+        AppDriveService appDriveService)
         : INotificationHandler<DriveDefinitionAddedNotification>
     {
         private const string FirstRunContextKey = "c05d8c71-e75f-4998-ad74-7e94d8752b56";
@@ -206,6 +208,19 @@ namespace Odin.Services.Authentication.Owner
                 };
 
                 dotYouContext.SetAuthContext(OwnerAuthConstants.SchemeName);
+
+                // The master key is here: a drive an app created gets its owner's copy before the owner's grants are
+                // built from those copies (#2248).  A new drive resets this cache (Handle below), so the next owner
+                // request after an app creates one comes through here.  Never a reason to refuse the owner: a drive
+                // still waiting is reachable through its app, and the next session tries again.
+                try
+                {
+                    await appDriveService.EnsureOwnerKeyCopiesAsync(dotYouContext);
+                }
+                catch (Exception e)
+                {
+                    logger.LogError(e, "Could not make the owner's copies of the keys of drives apps created");
+                }
 
                 var permissionContext = await GetPermissionContextAsync(masterKey, clientSharedSecret, dotYouContext);
                 dotYouContext.SetPermissionContext(permissionContext);
