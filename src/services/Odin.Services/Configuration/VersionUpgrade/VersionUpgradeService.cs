@@ -94,6 +94,16 @@ public class VersionUpgradeService(
     /// last unmatched start rather than as an absence.  A failure is logged with the phase name before
     /// it is rethrown -- the outer handler records the failed version, but only the name says where.
     /// </remarks>
+    /// <summary>As <see cref="RunPhaseAsync"/>, with the work in a stacked transaction of its own.</summary>
+    private Task RunPhaseInTransactionAsync(string phase, Func<CancellationToken, Task> work,
+        CancellationToken cancellationToken) =>
+        RunPhaseAsync(phase, async ct =>
+        {
+            await using var tx = await db.BeginStackedTransactionAsync(cancellationToken: ct);
+            await work(ct);
+            tx.Commit();
+        }, cancellationToken);
+
     private async Task RunPhaseAsync(string phase, Func<CancellationToken, Task> work,
         CancellationToken cancellationToken)
     {
@@ -805,40 +815,16 @@ public class VersionUpgradeService(
                 logger.LogInformation(LogTag + " Upgrading from v{currentVersion}", currentVersion);
 
                 // Five independent phases, each its own transaction so a retry resumes past what committed
-                await RunPhaseAsync("v21->v22 store-webdrop-block-enumeration", async ct =>
-                {
-                    await using var webDropTx = await db.BeginStackedTransactionAsync(cancellationToken: ct);
-                    await v22.StoreWebDropBlockEnumerationAsync(odinContext, ct);
-                    webDropTx.Commit();
-                }, cancellationToken);
-
-                await RunPhaseAsync("v21->v22 adopt-installed-filesync-photos", async ct =>
-                {
-                    await using var adoptTx = await db.BeginStackedTransactionAsync(cancellationToken: ct);
-                    await v22.AdoptInstalledFilesyncAndPhotosAsync(odinContext, ct);
-                    adoptTx.Commit();
-                }, cancellationToken);
-
-                await RunPhaseAsync("v21->v22 contact-drive-read-only", async ct =>
-                {
-                    await using var appsTx = await db.BeginStackedTransactionAsync(cancellationToken: ct);
-                    await v22.LockContactDriveToReadAsync(odinContext, ct);
-                    appsTx.Commit();
-                }, cancellationToken);
-
-                await RunPhaseAsync("v21->v22 grant-feed-circle-read-on-channel-drives", async ct =>
-                {
-                    await using var feedTx = await db.BeginStackedTransactionAsync(cancellationToken: ct);
-                    await v22.GrantFeedCircleReadOnChannelDrivesAsync(odinContext, ct);
-                    feedTx.Commit();
-                }, cancellationToken);
-
-                await RunPhaseAsync("v21->v22 enable-cdn-on-public-channel-drives", async ct =>
-                {
-                    await using var cdnTx = await db.BeginStackedTransactionAsync(cancellationToken: ct);
-                    await v22.EnableCdnOnPublicChannelDrivesAsync(odinContext, ct);
-                    cdnTx.Commit();
-                }, cancellationToken);
+                await RunPhaseInTransactionAsync("v21->v22 store-webdrop-block-enumeration",
+                    ct => v22.StoreWebDropBlockEnumerationAsync(odinContext, ct), cancellationToken);
+                await RunPhaseInTransactionAsync("v21->v22 adopt-installed-filesync-photos",
+                    ct => v22.AdoptInstalledFilesyncAndPhotosAsync(odinContext, ct), cancellationToken);
+                await RunPhaseInTransactionAsync("v21->v22 contact-drive-read-only",
+                    ct => v22.LockContactDriveToReadAsync(odinContext, ct), cancellationToken);
+                await RunPhaseInTransactionAsync("v21->v22 grant-feed-circle-read-on-channel-drives",
+                    ct => v22.GrantFeedCircleReadOnChannelDrivesAsync(odinContext, ct), cancellationToken);
+                await RunPhaseInTransactionAsync("v21->v22 enable-cdn-on-public-channel-drives",
+                    ct => v22.EnableCdnOnPublicChannelDrivesAsync(odinContext, ct), cancellationToken);
 
                 await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
 

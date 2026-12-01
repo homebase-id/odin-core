@@ -92,7 +92,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         {
             odinContext.Caller.AssertHasMasterKey();
 
-            foreach (var (drive, _) in await InstalledDrivesAsync())
+            foreach (var drive in await InstalledDrivesNotAsDefinedAsync())
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 logger.LogInformation("Resetting the drive {driveId} to its built-in definition", drive.Id);
@@ -100,28 +100,32 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             }
 
             // And the app's and its circles' grants on it, which the install may have made otherwise
-            foreach (var appId in FilesyncAndPhotos)
+            var uninstalled = await uninstalledApps.GetAsync();
+            foreach (var (appId, _) in FilesyncAndPhotos.Where(a => !uninstalled.Contains(a.AppId)))
             {
-                if (!await uninstalledApps.ContainsAsync(appId))
-                {
-                    await builtinProvisioner.ReconcileInstalledGrantsAsync(appId, odinContext);
-                }
+                await builtinProvisioner.ReconcileInstalledGrantsAsync(appId, odinContext);
             }
         }
 
-        private static readonly Guid[] FilesyncAndPhotos = [SystemAppConstants.FilesyncAppId, SystemAppConstants.PhotobaseAppId];
+        private static readonly (Guid AppId, TargetDrive Drive)[] FilesyncAndPhotos =
+        [
+            (SystemAppConstants.FilesyncAppId, WellKnownAppDrives.FilesyncDrive),
+            (SystemAppConstants.PhotobaseAppId, WellKnownAppDrives.PhotobaseDrive)
+        ];
 
-        // The Filesync and Photos drives this identity has: the owner's browser makes them on a new identity, so before
-        // this version only an install did.  None of an app the owner uninstalled, whose drive went with it.
-        private async Task<List<(StorageDrive Drive, CreateDriveRequest Definition)>> InstalledDrivesAsync()
+        // The Filesync and Photos drives this identity has that differ from their built-in definition: the owner's
+        // browser makes them as defined on a new identity, so before this version only an install made one.  None of an
+        // app the owner uninstalled, whose drive went with it.
+        private async Task<List<StorageDrive>> InstalledDrivesNotAsDefinedAsync()
         {
-            var installed = new List<(StorageDrive, CreateDriveRequest)>();
-            foreach (var target in new[] { WellKnownAppDrives.FilesyncDrive, WellKnownAppDrives.PhotobaseDrive })
+            var installed = new List<StorageDrive>();
+            foreach (var (_, target) in FilesyncAndPhotos)
             {
                 var drive = await driveManager.GetDriveAsync(target.Alias);
-                if (drive != null && drive.TargetDriveInfo == target)
+                if (drive != null && drive.TargetDriveInfo == target &&
+                    !BuiltinDrives.MatchesDefinition(drive, BuiltinDrives.DefinitionOf(target)))
                 {
-                    installed.Add((drive, BuiltinDrives.DefinitionOf(target)));
+                    installed.Add(drive);
                 }
             }
 
@@ -260,15 +264,12 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         {
             odinContext.Caller.AssertHasMasterKey();
 
-            var drives = await PublicChannelDrivesWithoutCdnAsync(odinContext);
-            foreach (var drive in drives)
+            foreach (var drive in await PublicChannelDrivesWithoutCdnAsync(odinContext))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                logger.LogInformation("Turning the CDN on for the public channel drive {driveId}", drive.Id);
                 await driveManager.SetDriveAllowCdnAsync(drive.Id, true, odinContext);
-                logger.LogDebug("v21->v22: the CDN may now read channel drive {drive}", drive.Name);
             }
-
-            logger.LogInformation("v21->v22: turned the CDN on for {count} public channel drive(s)", drives.Count);
         }
 
         private async Task<List<StorageDrive>> PublicChannelDrivesWithoutCdnAsync(IOdinContext odinContext)
@@ -295,11 +296,11 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
                     $"WebDrop drive(s) {string.Join(", ", listable.Select(d => d.Id))} still store BlockEnumeration off");
             }
 
-            var unreset = (await InstalledDrivesAsync()).Where(d => !BuiltinDrives.MatchesDefinition(d.Drive, d.Definition)).ToList();
+            var unreset = await InstalledDrivesNotAsDefinedAsync();
             if (unreset.Count > 0)
             {
                 throw new OdinSystemException(
-                    $"Drive(s) {string.Join(", ", unreset.Select(d => d.Drive.Id))} don't match their built-in definition");
+                    $"Drive(s) {string.Join(", ", unreset.Select(d => d.Id))} don't match their built-in definition");
             }
 
             foreach (var app in await ContactAppsAsync(odinContext))
@@ -321,8 +322,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             if (withoutCdn.Count != 0)
             {
                 throw new OdinSystemException(
-                    $"v21->v22 left {withoutCdn.Count} public channel drive(s) without the CDN: " +
-                    string.Join(", ", withoutCdn.Select(d => d.Name)));
+                    $"Public channel drive(s) {string.Join(", ", withoutCdn.Select(d => d.Id))} still have the CDN off");
             }
         }
     }
