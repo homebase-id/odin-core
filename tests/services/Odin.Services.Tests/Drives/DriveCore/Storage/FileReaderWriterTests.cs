@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -96,6 +97,14 @@ public class FileReaderWriterTests
             Array.Clear(buffer, offset, n);
             Position += n;
             return n;
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var n = (int)Math.Min(buffer.Length, length - Position);
+            buffer.Span[..n].Clear();
+            Position += n;
+            return ValueTask.FromResult(n);
         }
 
         public override void Flush() { }
