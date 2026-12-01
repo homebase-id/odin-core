@@ -321,6 +321,33 @@ public class BuiltinAppUninstallTests : V2Fixture
         Assert.That(await owner.Admin.IsAppRegistered(SystemAppConstants.MomentsAppId), Is.True);
     }
 
+    /// <summary>
+    /// Community isn't provisioned, but owns a drive: installing it again makes that drive, which can't be made by hand
+    /// while it is uninstalled, so the install can be granted it.
+    /// </summary>
+    [Test]
+    public async Task AKnownUnprovisionedAppIsInstalledAgainWithItsDrive()
+    {
+        var owner = await LoginAsOwner();
+        var app = BuiltinApps.Wellknown.Single(a => a.AppId == SystemAppConstants.CommunityAppId);
+        var drive = app.Drives.Single();
+        await owner.Admin.CreateDrive(drive.TargetDrive, drive.Name, allowAnonymousReads: false, appId: app.AppId,
+            driveSlug: drive.DriveSlug, driveTypeSlug: drive.DriveTypeSlug);
+        await owner.Admin.RegisterApp(app.AppId, new PermissionSetGrantRequest());
+        Assert.That(await owner.Admin.Uninstall(app.AppId, deleteOwnedCirclesAndDrives: true), Is.EqualTo(HttpStatusCode.OK));
+        await RunPurgeAsync(owner);
+
+        var onItsDrive = new DriveGrantRequest
+        {
+            PermissionedDrive = new PermissionedDrive { Drive = drive.TargetDrive, Permission = DrivePermission.ReadWrite }
+        };
+        await owner.Admin.RegisterApp(app.AppId, new PermissionSetGrantRequest { Drives = [onItsDrive] });
+
+        var (scope, ctx) = await MigrationContextAsync(owner);
+        var registration = await scope.Resolve<IAppRegistrationService>().GetAppRegistration(app.AppId, ctx);
+        Assert.That(registration!.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(drive.TargetDrive));
+    }
+
     [TestCase("community")]
     [TestCase("social-sync")]
     public async Task AKnownAppThatIsNotProvisionedIsUninstalledWithItsCircles(string slug)

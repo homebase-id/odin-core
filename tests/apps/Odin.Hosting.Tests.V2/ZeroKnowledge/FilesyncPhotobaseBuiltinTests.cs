@@ -107,6 +107,9 @@ public class FilesyncPhotobaseBuiltinTests : V2Fixture
             }, ctx);
         }
 
+        // The owner revoked Photos meanwhile: re-granting it must not lift that
+        await scope.Resolve<IAppRegistrationService>().RevokeAppAsync(SystemAppConstants.PhotobaseAppId, ctx);
+
         await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
 
         var circles = (await frodo.RefitFor<IRefitOwnerCircleDefinition>().GetCircleDefinitions(includeSystemCircle: true)).Content!;
@@ -120,7 +123,48 @@ public class FilesyncPhotobaseBuiltinTests : V2Fixture
             Assert.That(app.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(drive),
                 "the app is granted its drive again");
             Assert.That(app.Grant.PermissionSet.Keys, Does.Contain(PermissionKeys.ReadCircleMembership), "and keeps its keys");
+            Assert.That(app.IsRevoked, Is.EqualTo(appId == SystemAppConstants.PhotobaseAppId), "a revoked app stays revoked");
         }
+    }
+
+    /// <summary>
+    /// Installed again after an uninstall, an app may declare its tree circle with a grant on the drive the browser hasn't
+    /// made yet: that circle waits for the drive, as on a new identity, and there is then one of it (#2138).
+    /// </summary>
+    [TestCaseSource(nameof(AppIds))]
+    public async Task AReinstallDeclaringItsCircleOnItsNotYetMadeDriveSucceeds_AndTheCircleFollowsTheDrive(Guid appId)
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+        Assert.That(await frodo.Admin.Uninstall(appId, deleteOwnedCirclesAndDrives: true), Is.EqualTo(HttpStatusCode.OK));
+        await RunPurgeAsync(frodo);
+
+        var (_, drive, circle, circlePermission) = Apps.Single(a => a.AppId == appId);
+        var (scope, ctx) = await MigrationContextAsync(frodo);
+        await scope.Resolve<IAppRegistrationService>().RegisterAppAsync(new AppRegistrationRequest
+        {
+            AppId = appId,
+            Name = "installed again",
+            AppSlug = BuiltinApps.Builtin.Single(a => a.AppId == appId).AppSlug,
+            PermissionSet = new PermissionSet(),
+            Drives = [Grant(drive, DrivePermission.ReadWrite)],
+            Circles =
+            [
+                new CreateAppCircleRequest
+                {
+                    Name = circle.Name, Slug = circle.Slug, Description = circle.Description, Emoji = circle.Emoji,
+                    DriveGrants = [Grant(drive, circlePermission)], Permissions = new PermissionSet()
+                }
+            ]
+        }, ctx);
+
+        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+
+        var circles = (await frodo.RefitFor<IRefitOwnerCircleDefinition>().GetCircleDefinitions(includeSystemCircle: true)).Content!;
+        var appCircle = circles.Single(c => c.AppId == appId);
+        Assert.That(appCircle.Id.Value, Is.EqualTo(circle.Id.Value), "the tree's circle, made with the drive");
+        Assert.That(appCircle.DriveGrants.Select(g => (g.PermissionedDrive.Drive, g.PermissionedDrive.Permission)),
+            Is.EqualTo(new[] { (drive, circlePermission) }));
     }
 
     /// <summary>

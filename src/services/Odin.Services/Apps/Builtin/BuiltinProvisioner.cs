@@ -312,7 +312,11 @@ public class BuiltinProvisioner(
     public async Task<List<TargetDrive>> PrepareReinstallAsync(Guid appId, IOdinContext odinContext)
     {
         await uninstalledApps.RemoveAsync(appId);
-        await EnsureDrivesAsync(DrivesMadeAtSetup.Where(d => d.AppId == appId), odinContext);
+        // Every server-made drive it owns, a known but unprovisioned app's (Community's) included: none can be made by
+        // hand while it is uninstalled
+        await EnsureDrivesAsync(BuiltinApps.AllDrives.Concat(CarryOverDrives)
+            .Where(d => d.AppId == appId && !d.SharingModel.IsZeroKnowledgeDrive())
+            .DistinctBy(d => d.TargetDrive.Alias.Value), odinContext);
 
         var missing = new List<TargetDrive>();
         foreach (var drive in (await AbsentBrowserMadeDrivesAsync()).Where(d => d.AppId == appId))
@@ -536,6 +540,12 @@ public class BuiltinProvisioner(
                     .Select(d => new DriveGrantRequest { PermissionedDrive = d })
                     .Concat(declared).ToList()
             }, odinContext);
+
+            // Rebuilding the grant lifts a revocation; the owner's stays
+            if (registration.IsRevoked)
+            {
+                await appRegistrationService.RevokeAppAsync(appId, odinContext);
+            }
         }
     }
 

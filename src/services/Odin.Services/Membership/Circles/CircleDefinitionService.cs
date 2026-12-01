@@ -268,14 +268,13 @@ namespace Odin.Services.Membership.Circles
         }
 
         /// <summary>
-        /// A declared circle as this identity holds it: by its id, or, for an app installed before it became built-in
-        /// (Filesync, Photos), by its address within its app, which is how such an install holds it (#2136).
+        /// A declared circle as this identity holds it: by its id, or by its address within its app, which is how an
+        /// install made it under an id of its own -- Filesync's or Photos' from before they were built-in (#2136), or one an
+        /// app declared at the tree's slug when it was installed (#2138).  A second row at that address can't be stored.
         /// </summary>
         public async Task<CircleDefinition> GetDeclaredCircleAsync(CircleDefinition def) =>
             await GetCircleAsync(def.Id) ??
-            (def.AppId is { } appId && BuiltinApps.BecameBuiltinAfterInstall(appId) && def.Slug.HasValue
-                ? await GetCircleByAppSlugAsync(appId, def.Slug)
-                : null);
+            (def.AppId is { } appId && def.Slug.HasValue ? await GetCircleByAppSlugAsync(appId, def.Slug) : null);
 
         /// <summary>Creates a declared circle unless it exists (<see cref="GetDeclaredCircleAsync"/>), which is left as it is.</summary>
         public async Task EnsureCircleExistsAsync(CircleDefinition def)

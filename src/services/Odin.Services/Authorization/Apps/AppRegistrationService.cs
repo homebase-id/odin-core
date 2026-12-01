@@ -99,7 +99,12 @@ namespace Odin.Services.Authorization.Apps
 
                 // Before anything is written: the install screen is shown once, so a declared circle refused after
                 // the save would never be offered again (#1939).
-                var declaredCircles = request.Circles ?? [];
+                // But the app's own tree circles while its browser-made drive is still to come: the provisioner makes
+                // them with the drive, which their grants need (BuiltinProvisioner.EnsureAppOfBrowserMadeDriveAsync)
+                var heldBack = notYetMade.Count == 0
+                    ? []
+                    : BuiltinApps.All.FirstOrDefault(a => a.AppId == request.AppId)?.Circles.Select(c => c.Slug).ToHashSet() ?? [];
+                var declaredCircles = (request.Circles ?? []).Where(c => !heldBack.Contains(c.Slug)).ToList();
                 await circleDefinitionService.AssertDeclaredCirclesAsync(declaredCircles, request.AppId, drives,
                     request.PermissionSet!);
                 await AssertCirclesExistAsync(request.AuthorizedCircles);
