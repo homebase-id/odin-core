@@ -63,19 +63,22 @@ public class CreateAppCircleRequest
     /// (<paramref name="readsConnections"/>): the app may list its own circle's members, so through it the app would
     /// learn every new connection, which that key is for.
     /// </summary>
-    public void AssertKind(bool readsConnections)
+    public void AssertKind(bool readsConnections) => AssertKind(Designation, GrantOn, readsConnections);
+
+    /// <summary>The same rule for a circle an app already owns, when an update changes its kind.</summary>
+    public static void AssertKind(CircleDesignation designation, CircleGrantOn grantOn, bool readsConnections)
     {
-        if (Designation is not (CircleDesignation.Personal or CircleDesignation.Individual))
+        if (designation is not (CircleDesignation.Personal or CircleDesignation.Individual))
         {
-            throw new OdinClientException($"An app's circle is Personal or Individual, not {Designation}", OdinClientErrorCode.ArgumentError);
+            throw new OdinClientException($"An app's circle is Personal or Individual, not {designation}", OdinClientErrorCode.ArgumentError);
         }
 
-        if (GrantOn is not (CircleGrantOn.None or CircleGrantOn.Connect))
+        if (grantOn is not (CircleGrantOn.None or CircleGrantOn.Connect))
         {
-            throw new OdinClientException($"An app's circle enrols by hand or on connect, not {GrantOn}", OdinClientErrorCode.ArgumentError);
+            throw new OdinClientException($"An app's circle enrols by hand or on connect, not {grantOn}", OdinClientErrorCode.ArgumentError);
         }
 
-        if (GrantOn == CircleGrantOn.Connect && !readsConnections)
+        if (grantOn == CircleGrantOn.Connect && !readsConnections)
         {
             throw new OdinSecurityException("An app's circle every connection joins lists them all, so the app needs ReadConnections");
         }

@@ -581,24 +581,15 @@ public class CircleMembershipService(
             return;
         }
 
-        await GetCircleCallerMayManageAsync(update.Id, "update", odinContext);
-        var appId = CallingAppId(update.Id, "update", odinContext);
-
-        var existing = await circleDefinitionService.GetCircleAsync(update.Id);
-        if (existing.Designation != update.Designation || existing.GrantOn != update.GrantOn)
+        // The circle names the calling app once this returns
+        var existing = await GetCircleCallerMayManageAsync(update.Id, "update", odinContext);
+        if ((CircleDesignation)existing.Designation != update.Designation || (CircleGrantOn)existing.GrantOn != update.GrantOn)
         {
-            new CreateAppCircleRequest { Designation = update.Designation, GrantOn = update.GrantOn }
-                .AssertKind(odinContext.PermissionsContext.HasPermission(PermissionKeys.ReadConnections));
+            CreateAppCircleRequest.AssertKind(update.Designation, update.GrantOn,
+                odinContext.PermissionsContext.HasPermission(PermissionKeys.ReadConnections));
         }
 
-        await AssertAppMayGrantAsync(appId, update.Permissions, update.DriveGrants, odinContext);
-    }
-
-    public async Task UpdateAsync(CircleDefinition circleDef, IOdinContext odinContext)
-    {
-        await AssertCallerMayUpdateAsync(circleDef, odinContext);
-
-        await circleDefinitionService.UpdateAsync(circleDef);
+        await AssertAppMayGrantAsync(existing.AppId!.Value, update.Permissions, update.DriveGrants, odinContext);
     }
 
     /// <summary>

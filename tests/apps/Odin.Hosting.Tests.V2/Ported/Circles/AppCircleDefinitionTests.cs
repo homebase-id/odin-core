@@ -562,7 +562,7 @@ public class AppCircleDefinitionTests : V2Fixture
         var response = await app.RefitFor<IConnectionNetworkHttpClientApiV2>().CreateCircle(new CreateAppCircleRequest
         {
             Name = "refused", GrantOn = grantOn,
-            DriveGrants = [new DriveGrantRequest { PermissionedDrive = new PermissionedDrive { Drive = drive, Permission = permission } }]
+            DriveGrants = [AppCircles.On(drive, permission)]
         });
         Assert.That(response.StatusCode, Is.EqualTo(refusal), response.Error?.Content);
     }
@@ -698,7 +698,7 @@ public class AppCircleDefinitionTests : V2Fixture
         Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
 
         var grant = await SamsGrantOnAsync(owner, circleId, drive);
-        Assert.That(grant!.PermissionedDrive.Permission, Is.EqualTo(widened));
+        Assert.That(grant.PermissionedDrive.Permission, Is.EqualTo(widened));
         Assert.That(grant.IsKeyedRead, Is.True, "the member keeps the storage key it held");
         Assert.That((await SamsStoreAsync(owner)).DepositedGrants.Any(d => d.CircleId == circleId), Is.False,
             "nothing new to key, so nothing to deposit");
@@ -732,53 +732,69 @@ public class AppCircleDefinitionTests : V2Fixture
         await GrantAsync(owner, otherCircle.Id.Value, Identities.Sam);
 
         var grant = await SamsGrantOnAsync(owner, circleId, drive);
-        Assert.That(grant!.PermissionedDrive.Permission, Is.EqualTo(DrivePermission.Read | DrivePermission.Write));
+        Assert.That(grant.PermissionedDrive.Permission, Is.EqualTo(DrivePermission.Read | DrivePermission.Write));
         Assert.That(grant.IsKeyedRead, Is.True, "the re-grant converted over the grant, with the key");
         Assert.That((await SamsStoreAsync(owner)).DepositedGrants.Any(d => d.CircleId == circleId), Is.False);
     }
 
-    /// <summary>
-    /// The update is bounded as creation is: no permission key the app doesn't hold, no access it doesn't hold, and
-    /// only its own circle.  Each refusal leaves the definition and the member's grant as they were.
-    /// </summary>
-    [TestCase("key", TestName = "AppFailsToUpdateItsOwnCircleWithAKeyItDoesNotHold")]
-    [TestCase("drive", TestName = "AppFailsToUpdateItsOwnCircleOntoADriveItDoesNotOwn")]
-    [TestCase("otherApp", TestName = "AppFailsToUpdateAnotherAppsCircle")]
-    public async Task AppFailsToUpdateACircleBeyondWhatItHolds(string reach)
+    // The update is bounded as creation is: no permission key the app doesn't hold, no access it doesn't hold, and
+    // only its own circle.  Each refusal leaves the definition and the member's grant as they were.
+
+    [Test]
+    public async Task AppFailsToUpdateItsOwnCircleWithAKeyItDoesNotHold()
     {
         var owner = await LoginAsOwner();
         var (app, drive) = await AppOwningADriveAsync(owner, DrivePermission.All);
-        var (other, otherDrive) = await AppOwningADriveAsync(owner, DrivePermission.All);
-        var circleId = await AppCreatesCircleAsync(reach == "otherApp" ? other : app,
-            reach == "otherApp" ? otherDrive : drive, DrivePermission.Read);
+        var def = await CircleWithSamAsync(owner, app, drive);
+        def.Permissions = new PermissionSet(PermissionKeys.ReadWhoIFollow);
+
+        await AssertUpdateRefusedAsync(owner, app, def, drive);
+    }
+
+    [Test]
+    public async Task AppFailsToUpdateItsOwnCircleOntoADriveItDoesNotOwn()
+    {
+        var owner = await LoginAsOwner();
+        var (app, drive) = await AppOwningADriveAsync(owner, DrivePermission.All);
+        var def = await CircleWithSamAsync(owner, app, drive);
+        var ownersDrive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(ownersDrive, "the owner's", allowAnonymousReads: false);
+        def.DriveGrants = def.DriveGrants.Append(AppCircles.WriteOn(ownersDrive)).ToList();
+
+        await AssertUpdateRefusedAsync(owner, app, def, drive);
+    }
+
+    [Test]
+    public async Task AppFailsToUpdateAnotherAppsCircle()
+    {
+        var owner = await LoginAsOwner();
+        var (app, _) = await AppOwningADriveAsync(owner, DrivePermission.All);
+        var (other, othersDrive) = await AppOwningADriveAsync(owner, DrivePermission.All);
+        var def = await CircleWithSamAsync(owner, other, othersDrive);
+        def.DriveGrants.Single().PermissionedDrive.Permission = DrivePermission.Read | DrivePermission.Comment;
+
+        await AssertUpdateRefusedAsync(owner, app, def, othersDrive);
+    }
+
+    /// <summary>A circle <paramref name="app"/> made granting Read on <paramref name="drive"/>, with Sam in it.</summary>
+    private static async Task<CircleDefinition> CircleWithSamAsync(OwnerSession owner, AppSession app, TargetDrive drive)
+    {
+        var circleId = await AppCreatesCircleAsync(app, drive, DrivePermission.Read);
         await GrantAsync(owner, circleId, Identities.Sam);
+        return await owner.Admin.GetCircleDefinition(circleId);
+    }
 
-        var def = await owner.Admin.GetCircleDefinition(circleId);
-        var before = def.DriveGrants.Single().PermissionedDrive.Permission;
-        switch (reach)
-        {
-            case "key":
-                def.Permissions = new PermissionSet(PermissionKeys.ReadWhoIFollow);
-                break;
-            case "drive":
-                var ownersDrive = TargetDrive.NewTargetDrive();
-                await owner.Admin.CreateDrive(ownersDrive, "the owner's", allowAnonymousReads: false);
-                def.DriveGrants = def.DriveGrants.Append(AppCircles.WriteOn(ownersDrive)).ToList();
-                break;
-            default:
-                def.DriveGrants.Single().PermissionedDrive.Permission = DrivePermission.Read | DrivePermission.Comment;
-                break;
-        }
-
+    /// <summary><paramref name="app"/>'s update is refused, and the circle and Sam's Read grant are as they were.</summary>
+    private async Task AssertUpdateRefusedAsync(OwnerSession owner, AppSession app, CircleDefinition def, TargetDrive drive)
+    {
+        var circleId = def.Id.Value;
         var update = await app.RefitFor<IAppCircleDefinitionClient>().UpdateCircleDefinition(def);
         Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), update.Error?.Content);
 
         var after = await owner.Admin.GetCircleDefinition(circleId);
-        Assert.That(after.DriveGrants.Count(), Is.EqualTo(1));
-        Assert.That(after.DriveGrants.Single().PermissionedDrive.Permission, Is.EqualTo(before));
+        Assert.That(after.DriveGrants.Single().PermissionedDrive.Permission, Is.EqualTo(DrivePermission.Read));
         Assert.That(after.Permissions?.Keys ?? [], Is.Empty);
-        var grant = await SamsGrantOnAsync(owner, circleId, reach == "otherApp" ? otherDrive : drive);
-        Assert.That(grant!.PermissionedDrive.Permission, Is.EqualTo(before));
+        Assert.That((await SamsGrantOnAsync(owner, circleId, drive)).PermissionedDrive.Permission, Is.EqualTo(DrivePermission.Read));
     }
 
     private static async Task<Guid> AppCreatesCircleAsync(AppSession app, TargetDrive drive, DrivePermission permission)
@@ -786,7 +802,7 @@ public class AppCircleDefinitionTests : V2Fixture
         var create = await app.RefitFor<IConnectionNetworkHttpClientApiV2>().CreateCircle(new CreateAppCircleRequest
         {
             Name = $"{Guid.NewGuid():N} the app's",
-            DriveGrants = [new DriveGrantRequest { PermissionedDrive = new PermissionedDrive { Drive = drive, Permission = permission } }]
+            DriveGrants = [AppCircles.On(drive, permission)]
         });
         Assert.That(create.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"arrange: the app's create failed: {create.Error?.Content}");
         return create.Content;
@@ -796,7 +812,7 @@ public class AppCircleDefinitionTests : V2Fixture
         DrivePermission permission)
     {
         var def = await owner.Admin.GetCircleDefinition(circleId);
-        def.DriveGrants = [new DriveGrantRequest { PermissionedDrive = new PermissionedDrive { Drive = drive, Permission = permission } }];
+        def.DriveGrants = [AppCircles.On(drive, permission)];
         return def;
     }
 
@@ -817,10 +833,8 @@ public class AppCircleDefinitionTests : V2Fixture
 
     private async Task<bool> SamIsInCircleAsync(OwnerSession owner, Guid circleId)
     {
-        var icr = await Host.GetTenantScope(owner.Identity.DomainName)
-            .Resolve<CircleNetworkStorage>().GetAsync(new OdinId(Identities.Sam));
-        return icr!.PeerKeyStore.CircleGrants.ContainsKey(circleId) ||
-               icr.PeerKeyStore.DepositedGrants.Any(d => d.CircleId == circleId);
+        var store = await SamsStoreAsync(owner);
+        return store.CircleGrants.ContainsKey(circleId) || store.DepositedGrants.Any(d => d.CircleId == circleId);
     }
 
     [Test]
