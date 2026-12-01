@@ -151,17 +151,18 @@ public class DriveDeletionService(
         });
     }
 
+    /// <summary>The owner console, or the app that owns the drive (#2248, <see cref="DriveManager.AssertCallerMayManage"/>).</summary>
     private async Task<StorageDrive> AssertDeletableAsync(Guid driveId, IOdinContext odinContext)
     {
-        odinContext.Caller.AssertHasMasterKey();
-
         if (BuiltinDrives.IsProtected(driveId))
         {
             throw new OdinClientException("Cannot delete a system drive or its content");
         }
 
-        // Archiving first is the owner's first "are you sure"; it also stops apps writing to the drive.
         var drive = (await driveManager.GetDriveAsync(driveId, failIfInvalid: true))!;
+        DriveManager.AssertCallerMayManage(drive.Id, drive.AppId, odinContext);
+
+        // Archiving first is the owner's first "are you sure"; it also stops apps writing to the drive.
         if (!drive.IsArchived)
         {
             throw new OdinClientException("Archive the drive before emptying or deleting it");

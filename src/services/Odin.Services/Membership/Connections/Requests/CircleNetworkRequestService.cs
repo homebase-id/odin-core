@@ -1466,27 +1466,38 @@ namespace Odin.Services.Membership.Connections.Requests
             }
         }
 
-        /// <summary>Takes a deleted drive out of the grants every sent, not-yet-accepted request offers.</summary>
-        public Task RemoveDriveFromSentRequestsAsync(Guid driveId, IOdinContext odinContext) =>
-            UpdateAllSentRequestsAsync(store => store.RemoveDrive(driveId), odinContext);
+        /// <summary>
+        /// Takes a deleted drive out of the grants every sent, not-yet-accepted request offers: for the owner console, or
+        /// the app that owns the drive deleting it (DriveDeletionService checks which first, #2248).
+        /// </summary>
+        public Task RemoveDriveFromSentRequestsAsync(Guid driveId, IOdinContext odinContext)
+        {
+            odinContext.Caller.AssertCallerIsOwner();
+            return UpdateAllSentRequestsAsync(store => store.RemoveDrive(driveId));
+        }
 
         /// <summary>Takes a drive's storage key off every sent request's grants, keeping the permission (a drive gone zero knowledge).</summary>
-        public Task RemoveStorageKeyFromSentRequestsAsync(Guid driveId, IOdinContext odinContext) =>
-            UpdateAllSentRequestsAsync(store => store.RemoveStorageKey(driveId), odinContext);
+        public Task RemoveStorageKeyFromSentRequestsAsync(Guid driveId, IOdinContext odinContext)
+        {
+            odinContext.Caller.AssertHasMasterKey();
+            return UpdateAllSentRequestsAsync(store => store.RemoveStorageKey(driveId));
+        }
 
         /// <summary>Takes an uninstalled app, and the circles it owned, out of every sent, not-yet-accepted request.</summary>
         public Task RemoveAppFromSentRequestsAsync(Guid appId, IReadOnlyCollection<Guid> ownedCircleIds,
-            IOdinContext odinContext) =>
-            UpdateAllSentRequestsAsync(store => store.RemoveAppAndCircles(appId, ownedCircleIds), odinContext);
+            IOdinContext odinContext)
+        {
+            odinContext.Caller.AssertHasMasterKey();
+            return UpdateAllSentRequestsAsync(store => store.RemoveAppAndCircles(appId, ownedCircleIds));
+        }
 
         /// <remarks>
         /// A sent request carries its own copy of the grants it offers, and accepting it turns that copy into the
         /// connection unchanged -- so a removal that reaches only connections would come back with the acceptance.
+        /// Its callers check who may.
         /// </remarks>
-        private async Task UpdateAllSentRequestsAsync(Func<PeerKeyStore, bool> update, IOdinContext odinContext)
+        private async Task UpdateAllSentRequestsAsync(Func<PeerKeyStore, bool> update)
         {
-            odinContext.Caller.AssertHasMasterKey();
-
             var requests = await _sentRequestValueStorage.GetByCategoryAsync<ConnectionRequest>(tblKeyThreeValue, SentRequestsDataType);
             foreach (var request in requests)
             {
