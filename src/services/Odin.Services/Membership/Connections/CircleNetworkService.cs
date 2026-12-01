@@ -1138,6 +1138,9 @@ namespace Odin.Services.Membership.Connections
             await circleMembershipService.AssertValidDriveGrantsAsync(circleDef.DriveGrants);
             await circleDefinitionService.AssertIndividualRulesKeptAsync(circleDef);
 
+            // Everything the definition's own write checks, asked before any member is re-granted for it
+            await circleDefinitionService.AssertMayUpdateAsync(circleDef);
+
             var masterKey = odinContext.Caller.HasMasterKey ? odinContext.Caller.GetMasterKey() : null;
 
             // Asked before any member is touched: a key the app cannot source would otherwise fail the update part
@@ -1178,28 +1181,31 @@ namespace Odin.Services.Membership.Connections
                     circleDef.Name, memberIndex, members.Count, odinId);
 
                 var icr = await this.GetIdentityConnectionRegistrationInternalAsync(odinId);
+                if (icr?.PeerKeyStore == null)
+                {
+                    // A membership row that outlived its connection: nothing to re-grant, and failing here would leave
+                    // the members before it re-granted and the definition unchanged.
+                    logger.LogError("UpdateCircleDefinition '{circle}': member {odinId} has no connection to re-grant",
+                        circleDef.Name, odinId);
+                    continue;
+                }
 
                 var circleKey = circleDef.Id;
                 var hasCg = icr.PeerKeyStore.CircleGrants.Remove(circleKey, out var previousGrant);
 
                 if (icr.IsConnected() && hasCg)
                 {
-                    // Either branch writes a grant for the definition as it is now; a re-grant an app deposited
-                    // earlier would only convert an older definition over it.
-                    icr.PeerKeyStore.DepositedGrants?.RemoveAll(d => d.CircleId == circleKey);
-
                     if (masterKey == null)
                     {
-                        await RegrantWithoutPeerKeyAsync(icr.PeerKeyStore, previousGrant, circleDef, grantedDrives, odinContext);
+                        await RegrantWithoutPeerKeyAsync(icr, previousGrant, circleDef, grantedDrives, odinContext);
                     }
                     else
                     {
-                        if (icr.PeerKeyStore == null)
+                        if (await UpgradeTokenEncryptionIfNeededAsync(icr, odinContext))
                         {
-                            logger.LogError("icr for {odinID} has null access grant", odinId);
+                            // It wrote the stored record, not this copy, which saving would put back
+                            icr = await this.GetIdentityConnectionRegistrationInternalAsync(odinId);
                         }
-
-                        await UpgradeTokenEncryptionIfNeededAsync(icr, odinContext);
 
                         if (await UpgradeMasterKeyStoreKeyEncryptionIfNeededInternalAsync(icr, odinContext))
                         {
@@ -1218,6 +1224,10 @@ namespace Odin.Services.Membership.Connections
                             logger.LogError("ICR for {identity} still Requires MasterKey Encryption Upgrade - skipping", icr.OdinId);
                             continue;
                         }
+
+                        // On the copy being saved, after any refetch: the grant minted here is whole and current, and a
+                        // re-grant an app deposited earlier would only convert an older definition over it.
+                        icr.PeerKeyStore.DepositedGrants?.RemoveAll(d => d.CircleId == circleKey);
 
                         // Re-create the circle grant so
                         var keyStoreKey = icr.PeerKeyStore.MasterKeyEncryptedPeerKey.DecryptKeyClone(masterKey);
@@ -1241,6 +1251,10 @@ namespace Odin.Services.Membership.Connections
                 circleDef.Name, memberIndex, swCircle.ElapsedMilliseconds);
 
             await circleDefinitionService.UpdateAsync(circleDef);
+
+            // Peer contexts are cached by token; without this a member keeps the grants from before the update until
+            // their cached context expires.
+            await odinContextCache.ResetAsync();
 
             await mediator.Publish(new CircleDefinitionChangedNotification
             {
@@ -1267,9 +1281,14 @@ namespace Odin.Services.Membership.Connections
         /// grant the next time the Peer Key is in scope (<see cref="ConvertDepositedGrantsAsync"/>), as an app's
         /// <c>circles/add</c> does.  A drive the circle no longer grants is simply not carried over.
         /// </remarks>
-        private async Task RegrantWithoutPeerKeyAsync(PeerKeyStore store, CircleGrant previous, CircleDefinition circleDef,
-            List<(PermissionedDrive Granted, StorageDrive Drive)> grantedDrives, IOdinContext odinContext)
+        private async Task RegrantWithoutPeerKeyAsync(IdentityConnectionRegistration icr, CircleGrant previous,
+            CircleDefinition circleDef, List<(PermissionedDrive Granted, StorageDrive Drive)> grantedDrives, IOdinContext odinContext)
         {
+            var store = icr.PeerKeyStore;
+
+            // An earlier re-grant still waiting would convert an older definition over this one
+            store.DepositedGrants?.RemoveAll(d => d.CircleId == circleDef.Id);
+
             var driveGrants = new List<DriveGrant>();
             var needsNewKey = false;
 
@@ -1284,11 +1303,9 @@ namespace Odin.Services.Membership.Connections
                         .FirstOrDefault(g => g.DriveId == drive.Id && g.KeyStoreKeyEncryptedStorageKey != null)?
                         .KeyStoreKeyEncryptedStorageKey.Clone();
 
-                    if (storageKey == null)
-                    {
-                        needsNewKey = true;
-                        continue;
-                    }
+                    // Without a key for now, as a keyless source mints it, so whatever else the member holds on the
+                    // drive (Write, say) carries on until the deposit converts
+                    needsNewKey |= storageKey == null;
                 }
 
                 driveGrants.Add(new DriveGrant
@@ -1320,8 +1337,8 @@ namespace Odin.Services.Membership.Connections
             {
                 // A store from before deposits existed, untouched by the owner since: it can't take one.  The member
                 // keeps everything but the new keyed Read, which the owner's next update of the circle mints.
-                logger.LogWarning("Circle {circleId} updated without a new Read grant for one member: the connection " +
-                                  "has no write-only key to deposit it to yet", circleDef.Id);
+                logger.LogWarning("Circle {circleId} updated without the storage key of a new Read grant for {odinId}: " +
+                                  "the connection has no write-only key to deposit it to yet", circleDef.Id, icr.OdinId);
                 return;
             }
 
@@ -3193,7 +3210,8 @@ namespace Odin.Services.Membership.Connections
         /// Rewrites pending deposited grants as normal Peer-Key-encrypted circle grants; call
         /// whenever the store's key store key is in scope. Re-mints from the current circle
         /// definition (drops deposits for deleted circles; a direct grant made in the meantime
-        /// wins). Mutates the store — the caller saves the ICR. Returns the converted circle ids.
+        /// wins). Mutates the store — the caller saves the ICR. Returns the circles newly granted, which leaves out
+        /// a <see cref="DepositedGrant.Regrant"/>: its circle was held already.
         /// </summary>
         private async Task<List<Guid>> ConvertDepositedGrantsAsync(PeerKeyStore store, SensitiveByteArray keyStoreKey,
             IOdinContext odinContext)
@@ -3231,7 +3249,13 @@ namespace Odin.Services.Membership.Connections
                 // Over the grant a re-grant was deposited beside (RegrantWithoutPeerKeyAsync)
                 store.CircleGrants[deposit.CircleId] = circleGrant;
                 store.DepositedGrants.Remove(deposit);
-                convertedCircleIds.Add(deposit.CircleId);
+
+                // A re-grant's circle was held already: no new membership to announce, and its app grants were made
+                // with it, so re-minting them here, keyless on the peer path, would only lose their keys.
+                if (!deposit.Regrant)
+                {
+                    convertedCircleIds.Add(deposit.CircleId);
+                }
 
                 logger.LogDebug("Converted deposited grant for circle {circleId} (deposited by app {appId})",
                     deposit.CircleId, deposit.DepositingAppId);
@@ -3788,8 +3812,9 @@ namespace Odin.Services.Membership.Connections
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
+                // A re-grant's member holds the circle already, so queuing it would be refused and the deposit lost
                 var stale = identity.PeerKeyStore?.DepositedGrants?
-                    .Where(d => circleIds.Contains(d.CircleId.Value)).ToList() ?? [];
+                    .Where(d => circleIds.Contains(d.CircleId.Value) && !d.Regrant).ToList() ?? [];
                 if (stale.Count == 0)
                 {
                     continue;
@@ -3880,8 +3905,9 @@ namespace Odin.Services.Membership.Connections
                 var keyStoreKey = identity.PeerKeyStore.MasterKeyEncryptedPeerKey.DecryptKeyClone(masterKey);
                 try
                 {
+                    var depositsBefore = identity.PeerKeyStore.DepositedGrants.Count;
                     var convertedCircleIds = await ConvertDepositedGrantsAsync(identity.PeerKeyStore, keyStoreKey, odinContext);
-                    if (convertedCircleIds.Count == 0)
+                    if (identity.PeerKeyStore.DepositedGrants.Count == depositsBefore)
                     {
                         continue;
                     }

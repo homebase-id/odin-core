@@ -725,6 +725,9 @@ public class AppCircleDefinitionTests : V2Fixture
 
         var store = await SamsStoreAsync(owner);
         Assert.That(store.CircleGrants.ContainsKey(circleId), Is.True, "the member stays in the circle");
+        var meanwhile = store.CircleGrants[circleId].KeyStoreKeyEncryptedDriveGrants.Single(g => g.PermissionedDrive.Drive == drive);
+        Assert.That(meanwhile.PermissionedDrive.Permission.HasFlag(DrivePermission.Write), Is.True,
+            "the Write the member held carries on until the deposit converts");
         Assert.That(store.DepositedGrants.Single(d => d.CircleId == circleId).Regrant, Is.True);
         Assert.That(await MemberCountAsync(owner, circleId), Is.EqualTo(1));
 

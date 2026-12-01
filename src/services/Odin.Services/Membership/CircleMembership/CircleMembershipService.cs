@@ -571,7 +571,8 @@ public class CircleMembershipService(
     /// Bounded when the definition is written, as at creation, for the confused-deputy reason
     /// (docs/security-model.md, "No confused deputy"): the owner's next grant mints whatever the definition says with
     /// the master key in scope.  A kind the app could not create is refused only as a change; a circle the owner
-    /// adopted into the app (<c>CircleNetworkService.SetCircleOwningAppAsync</c>) keeps the kind it came with.
+    /// adopted into the app (<c>CircleNetworkService.SetCircleOwningAppAsync</c>) keeps the kind it came with, each
+    /// half checked only when it changes.
     /// </remarks>
     public async Task AssertCallerMayUpdateAsync(CircleDefinition update, IOdinContext odinContext)
     {
@@ -583,9 +584,14 @@ public class CircleMembershipService(
 
         // The circle names the calling app once this returns
         var existing = await GetCircleCallerMayManageAsync(update.Id, "update", odinContext);
-        if ((CircleDesignation)existing.Designation != update.Designation || (CircleGrantOn)existing.GrantOn != update.GrantOn)
+        if ((CircleDesignation)existing.Designation != update.Designation)
         {
-            CreateAppCircleRequest.AssertKind(update.Designation, update.GrantOn,
+            CreateAppCircleRequest.AssertDesignation(update.Designation);
+        }
+
+        if ((CircleGrantOn)existing.GrantOn != update.GrantOn)
+        {
+            CreateAppCircleRequest.AssertGrantOn(update.GrantOn,
                 odinContext.PermissionsContext.HasPermission(PermissionKeys.ReadConnections));
         }
 
