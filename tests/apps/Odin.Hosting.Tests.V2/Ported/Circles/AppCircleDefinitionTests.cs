@@ -779,6 +779,49 @@ public class AppCircleDefinitionTests : V2Fixture
         await AssertUpdateRefusedAsync(owner, app, def, othersDrive);
     }
 
+    /// <summary>
+    /// An update the definition's own checks refuse (here: granting nothing at all) is refused before any member is
+    /// re-granted for it, so Sam keeps the grant he had.
+    /// </summary>
+    [Test]
+    public async Task AppUpdateRefusedByTheDefinitionsChecksLeavesMembersAlone()
+    {
+        var owner = await LoginAsOwner();
+        var (app, drive) = await AppOwningADriveAsync(owner, DrivePermission.All);
+        var def = await CircleWithSamAsync(owner, app, drive);
+        def.DriveGrants = [];
+
+        var update = await app.RefitFor<IAppCircleDefinitionClient>().UpdateCircleDefinition(def);
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), update.Error?.Content);
+
+        var grant = await SamsGrantOnAsync(owner, def.Id.Value, drive);
+        Assert.That(grant, Is.Not.Null, "Sam's grant must not have been re-granted for the refused definition");
+        Assert.That(grant.IsKeyedRead, Is.True);
+    }
+
+    /// <summary>
+    /// A circle the owner adopted into the app keeps an enrolment an app couldn't create (Review), and changing only
+    /// its designation doesn't re-ask about that enrolment.
+    /// </summary>
+    [Test]
+    public async Task AppChangesOnlyTheDesignationOfAnAdoptedReviewCircle()
+    {
+        var owner = await LoginAsOwner();
+        var (app, drive) = await AppOwningADriveAsync(owner, DrivePermission.All);
+        var circleId = Guid.NewGuid();
+        await owner.Admin.CreateCircle(circleId, $"{circleId:N} adopted", new PermissionSetGrantRequest { Drives = [AppCircles.WriteOn(drive)] },
+            app.AppId, CircleGrantOn.Review, CircleDesignation.Audience);
+
+        var def = await owner.Admin.GetCircleDefinition(circleId);
+        def.Designation = CircleDesignation.Personal;
+        var update = await app.RefitFor<IAppCircleDefinitionClient>().UpdateCircleDefinition(def);
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+
+        var after = await owner.Admin.GetCircleDefinition(circleId);
+        Assert.That(after.Designation, Is.EqualTo(CircleDesignation.Personal));
+        Assert.That(after.GrantOn, Is.EqualTo(CircleGrantOn.Review));
+    }
+
     /// <summary>A circle <paramref name="app"/> made granting Read on <paramref name="drive"/>, with Sam in it.</summary>
     private static async Task<CircleDefinition> CircleWithSamAsync(OwnerSession owner, AppSession app, TargetDrive drive)
     {
