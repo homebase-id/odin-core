@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core;
@@ -136,9 +135,10 @@ public class AppDriveService(
                         drive.AppId);
                 }
             }
-            catch (Exception e) when (e is OdinSecurityException or CryptographicException)
+            catch (Exception e)
             {
-                // A key that doesn't open what it should: left for a look, not for the owner's session to fail on
+                // A key that doesn't open what it should, or a drive deleted meanwhile: left for a look, and for the
+                // next session, not for the owner's session or an uninstall to fail on
                 logger.LogError(e, "Could not make the master-key copy of drive {driveId}", drive.Id);
             }
         }

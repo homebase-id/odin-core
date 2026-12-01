@@ -88,6 +88,8 @@ public class DriveManager : IDriveManager
 
     public async Task<StorageDrive> CreateDriveAsync(CreateDriveRequest request, IOdinContext odinContext)
     {
+        // The owner console's, zero-knowledge drives included (an app creates through CreateDriveLockedByAppAsync)
+        odinContext.Caller.AssertHasMasterKey();
         var (drive, _) = await CreateDriveInternalAsync(request, request.AppId ?? SystemAppConstants.OwnerConsoleAppId,
             appKeyStoreKey: null, odinContext);
         return drive;
@@ -129,7 +131,7 @@ public class DriveManager : IDriveManager
     }
 
     /// <param name="appKeyStoreKey">Null for the owner console, whose copy is locked with the master key; otherwise the
-    /// app's key store key, and the copy it locks is returned for the app's grant, not stored on the drive</param>
+    /// app's key store key, and the copy it locks is stored on the drive and returned for the app's grant</param>
     private async Task<(StorageDrive Drive, SymmetricKeyEncryptedAes? AppKeyCopy)> CreateDriveInternalAsync(
         CreateDriveRequest request, Guid appId, SensitiveByteArray? appKeyStoreKey, IOdinContext odinContext)
     {
@@ -864,6 +866,10 @@ public class DriveManager : IDriveManager
         storageDrive.AppId = appId;
         storageDrive.DriveSlug = driveSlug;
         storageDrive.DriveTypeSlug = driveTypeSlug;
+
+        // Locked with the previous app's key store key, which the catch-up would never open again; the drive has its
+        // master-key copy (refused above otherwise)
+        storageDrive.Data.AppKeyEncryptedStorageKey = null;
 
         var affected = await _tableDrives.UpsertAsync(ToRecord(storageDrive.Data));
         if (affected != 1)
