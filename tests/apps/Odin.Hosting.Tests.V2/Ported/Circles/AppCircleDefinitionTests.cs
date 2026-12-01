@@ -740,6 +740,31 @@ public class AppCircleDefinitionTests : V2Fixture
         Assert.That((await SamsStoreAsync(owner)).DepositedGrants.Any(d => d.CircleId == circleId), Is.False);
     }
 
+    /// <summary>
+    /// Sam's add is still a deposit waiting to convert when the app widens the circle: the deposit is made again for the
+    /// definition as it is now, so it converts to that rather than to the one it was made for.
+    /// </summary>
+    [Test]
+    public async Task AppUpdateRedepositsAMemberStillPending()
+    {
+        var owner = await LoginAsOwner();
+        var (app, drive) = await AppOwningADriveAsync(owner, DrivePermission.All);
+        var circleId = await AppCreatesCircleAsync(app, drive, DrivePermission.Read);
+        await AppCircles.AddMemberAsync(app, circleId, Identities.Sam);
+        Assert.That((await SamsStoreAsync(owner)).DepositedGrants.Any(d => d.CircleId == circleId), Is.True,
+            "arrange: a Read circle's add is a deposit");
+
+        var widened = DrivePermission.Read | DrivePermission.Write;
+        var update = await app.RefitFor<IAppCircleDefinitionClient>().UpdateCircleDefinition(await WithGrantAsync(owner, circleId, drive, widened));
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+
+        var deposit = (await SamsStoreAsync(owner)).DepositedGrants.Single(d => d.CircleId == circleId);
+        Assert.That(deposit.Regrant, Is.False, "Sam isn't a member yet");
+        var driveGrant = deposit.DriveGrants.Single();
+        Assert.That(driveGrant.PermissionedDrive.Permission, Is.EqualTo(widened));
+        Assert.That(driveGrant.SealedStorageKey, Is.Not.Null);
+    }
+
     // The update is bounded as creation is: no permission key the app doesn't hold, no access it doesn't hold, and
     // only its own circle.  Each refusal leaves the definition and the member's grant as they were.
 

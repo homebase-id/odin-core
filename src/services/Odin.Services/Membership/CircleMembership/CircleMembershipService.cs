@@ -597,11 +597,19 @@ public class CircleMembershipService(
                 throw new OdinSecurityException($"An app cannot change the kind of circle {update.Id}; the app tree declares it");
             }
 
-            var readsConnections = odinContext.PermissionsContext.HasPermission(PermissionKeys.ReadConnections);
-            CreateAppCircleRequest.AssertDesignation(existing.Designation);
-            CreateAppCircleRequest.AssertDesignation(update.Designation);
-            CreateAppCircleRequest.AssertGrantOn(existing.GrantOn, readsConnections: true);
-            CreateAppCircleRequest.AssertGrantOn(update.GrantOn, readsConnections);
+            // Each half only when it changes: an unchanged Connect needs no ReadConnections to keep
+            if (existing.Designation != update.Designation)
+            {
+                CreateAppCircleRequest.AssertDesignation(existing.Designation);
+                CreateAppCircleRequest.AssertDesignation(update.Designation);
+            }
+
+            if (existing.GrantOn != update.GrantOn)
+            {
+                CreateAppCircleRequest.AssertGrantOn(existing.GrantOn, readsConnections: true);
+                CreateAppCircleRequest.AssertGrantOn(update.GrantOn,
+                    odinContext.PermissionsContext.HasPermission(PermissionKeys.ReadConnections));
+            }
         }
 
         await AssertAppMayGrantAsync(existing.AppId!.Value, update.Permissions, update.DriveGrants, odinContext);

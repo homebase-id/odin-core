@@ -1158,114 +1158,136 @@ namespace Odin.Services.Membership.Connections
                 }
             }
 
-            // Written before any member is re-granted: refused, it has changed nothing, and a re-grant converting while
-            // the loop below runs (ConvertDepositedGrantsAsync) mints from the stored definition, so it has to be this one.
-            await circleDefinitionService.UpdateAsync(circleDef);
-
-            var members = (await GetCircleMembersAsync(circleDef.Id, odinContext)).ToList();
-
-            // Per-member, and named: saving an ICR publishes notifications, and on an identity whose
-            // peers are unreachable those can block.  Without a line per member a stall here looks like
-            // the whole call hanging, when what matters is whether it is stuck on one member or slowly
-            // grinding through many.
-            logger.LogDebug("UpdateCircleDefinition '{circle}': re-granting {count} member(s)",
-                circleDef.Name, members.Count);
-
-            var swCircle = System.Diagnostics.Stopwatch.StartNew();
-            var memberIndex = 0;
-
-            // List<OdinId> invalidMembers = new List<OdinId>();
-            foreach (var odinId in members)
+            // One update of a circle at a time: each re-grants from its own definition, so two at once could leave
+            // members on one and the stored definition on the other
+            await using (await nodeLock.LockAsync(CircleLockKey(odinContext, circleDef.Id)))
             {
-                memberIndex++;
-                logger.LogDebug("UpdateCircleDefinition '{circle}': member {index}/{count} {odinId}",
-                    circleDef.Name, memberIndex, members.Count, odinId);
+                // Written before any member is re-granted: refused, it has changed nothing, and a re-grant converting while
+                // the loop below runs (ConvertDepositedGrantsAsync) mints from the stored definition, so it has to be this one.
+                await circleDefinitionService.UpdateAsync(circleDef);
 
-                // Read, change and save under the lock a peer call converting this member's deposits takes, or
-                // whichever saves second overwrites the other's change
-                await using (await nodeLock.LockAsync(ConnectionLockKey(odinContext, odinId)))
+                try
                 {
-                    var icr = await this.GetIdentityConnectionRegistrationInternalAsync(odinId);
-                    if (icr?.PeerKeyStore == null)
+                    var members = (await GetCircleMembersAsync(circleDef.Id, odinContext)).ToList();
+
+                    // Per-member, and named: saving an ICR publishes notifications, and on an identity whose
+                    // peers are unreachable those can block.  Without a line per member a stall here looks like
+                    // the whole call hanging, when what matters is whether it is stuck on one member or slowly
+                    // grinding through many.
+                    logger.LogDebug("UpdateCircleDefinition '{circle}': re-granting {count} member(s)",
+                        circleDef.Name, members.Count);
+
+                    var swCircle = System.Diagnostics.Stopwatch.StartNew();
+                    var memberIndex = 0;
+
+                    // List<OdinId> invalidMembers = new List<OdinId>();
+                    foreach (var odinId in members)
                     {
-                        // A membership row that outlived its connection: nothing to re-grant, and failing here would leave
-                        // the members before it re-granted and the definition unchanged.
-                        logger.LogError("UpdateCircleDefinition '{circle}': member {odinId} has no connection to re-grant",
-                            circleDef.Name, odinId);
-                        continue;
-                    }
+                        memberIndex++;
+                        logger.LogDebug("UpdateCircleDefinition '{circle}': member {index}/{count} {odinId}",
+                            circleDef.Name, memberIndex, members.Count, odinId);
 
-                    var circleKey = circleDef.Id;
-                    var hasCg = icr.PeerKeyStore.CircleGrants.Remove(circleKey, out var previousGrant);
-
-                    if (icr.IsConnected() && hasCg)
-                    {
-                        if (masterKey == null)
+                        // Read, change and save under the lock a peer call converting this member's deposits takes, or
+                        // whichever saves second overwrites the other's change.  An app's update only: the owner's runs in
+                        // the migrations too, inside a transaction a peer call holding this lock could be waiting on.
+                        await using (masterKey == null ? await nodeLock.LockAsync(ConnectionLockKey(odinContext, odinId)) : null)
                         {
-                            await RegrantWithoutPeerKeyAsync(icr, previousGrant, circleDef, grantedDrives, odinContext);
-                        }
-                        else
-                        {
-                            if (await UpgradeTokenEncryptionIfNeededAsync(icr, odinContext))
+                            var icr = await this.GetIdentityConnectionRegistrationInternalAsync(odinId);
+                            if (icr?.PeerKeyStore == null)
                             {
-                                // It wrote the stored record, not this copy, which saving would put back
-                                icr = await this.GetIdentityConnectionRegistrationInternalAsync(odinId);
-                            }
-
-                            if (await UpgradeMasterKeyStoreKeyEncryptionIfNeededInternalAsync(icr, odinContext))
-                            {
-                                // refetch the record since the above method just writes to db
-                                icr = await this.GetIdentityConnectionRegistrationInternalAsync(odinId);
-
-                                if (icr.PeerKeyStore.RequiresMasterKeyEncryptionUpgrade())
-                                {
-                                    logger.LogError("After Refetch ICR for {identity} STILL Requires MasterKey Encryption Upgrade; " +
-                                                    "something is wrong for sure", icr.OdinId);
-                                }
-                            }
-
-                            if (icr.PeerKeyStore.RequiresMasterKeyEncryptionUpgrade())
-                            {
-                                logger.LogError("ICR for {identity} still Requires MasterKey Encryption Upgrade - skipping", icr.OdinId);
+                                // A membership row that outlived its connection: nothing to re-grant, and failing here would leave
+                                // the members before it re-granted and the definition unchanged.
+                                logger.LogError("UpdateCircleDefinition '{circle}': member {odinId} has no connection to re-grant",
+                                    circleDef.Name, odinId);
                                 continue;
                             }
 
-                            // On the copy being saved, after any refetch: the grant minted here is whole and current, and a
-                            // re-grant an app deposited earlier would only convert an older definition over it.
-                            icr.PeerKeyStore.DepositedGrants?.RemoveAll(d => d.CircleId == circleKey);
+                            var circleKey = circleDef.Id;
+                            var hasCg = icr.PeerKeyStore.CircleGrants.Remove(circleKey, out var previousGrant);
 
-                            // Re-create the circle grant so
-                            var keyStoreKey = icr.PeerKeyStore.MasterKeyEncryptedPeerKey.DecryptKeyClone(masterKey);
-                            icr.PeerKeyStore.CircleGrants[circleKey] =
-                                await circleMembershipService.CreateCircleGrantAsync(keyStoreKey, circleDef,
-                                    new MasterKeyStorageKeySource(masterKey), odinContext);
-                            keyStoreKey.Wipe();
+                            if (icr.IsConnected() && hasCg)
+                            {
+                                if (masterKey == null)
+                                {
+                                    await RegrantWithoutPeerKeyAsync(icr, previousGrant, circleDef, grantedDrives, odinContext);
+                                }
+                                else
+                                {
+                                    if (await UpgradeTokenEncryptionIfNeededAsync(icr, odinContext))
+                                    {
+                                        // It wrote the stored record, not this copy, which saving would put back
+                                        icr = await this.GetIdentityConnectionRegistrationInternalAsync(odinId);
+                                    }
+
+                                    if (await UpgradeMasterKeyStoreKeyEncryptionIfNeededInternalAsync(icr, odinContext))
+                                    {
+                                        // refetch the record since the above method just writes to db
+                                        icr = await this.GetIdentityConnectionRegistrationInternalAsync(odinId);
+
+                                        if (icr.PeerKeyStore.RequiresMasterKeyEncryptionUpgrade())
+                                        {
+                                            logger.LogError("After Refetch ICR for {identity} STILL Requires MasterKey Encryption Upgrade; " +
+                                                            "something is wrong for sure", icr.OdinId);
+                                        }
+                                    }
+
+                                    if (icr.PeerKeyStore.RequiresMasterKeyEncryptionUpgrade())
+                                    {
+                                        logger.LogError("ICR for {identity} still Requires MasterKey Encryption Upgrade - skipping", icr.OdinId);
+                                        continue;
+                                    }
+
+                                    // On the copy being saved, after any refetch: the grant minted here is whole and current, and a
+                                    // re-grant an app deposited earlier would only convert an older definition over it.
+                                    icr.PeerKeyStore.DepositedGrants?.RemoveAll(d => d.CircleId == circleKey);
+
+                                    // Re-create the circle grant so
+                                    var keyStoreKey = icr.PeerKeyStore.MasterKeyEncryptedPeerKey.DecryptKeyClone(masterKey);
+                                    icr.PeerKeyStore.CircleGrants[circleKey] =
+                                        await circleMembershipService.CreateCircleGrantAsync(keyStoreKey, circleDef,
+                                            new MasterKeyStorageKeySource(masterKey), odinContext);
+                                    keyStoreKey.Wipe();
+                                }
+                            }
+                            else
+                            {
+                                //It should not occur that a circle has a member
+                                //who is not connected but let's capture i
+                                // invalidMembers.Add(odinId);
+                            }
+
+                            await this.SaveIcrAsync(icr, odinContext);
                         }
                     }
-                    else
+
+                    logger.LogDebug("UpdateCircleDefinition '{circle}': {count} member(s) re-granted in {elapsed}ms",
+                        circleDef.Name, memberIndex, swCircle.ElapsedMilliseconds);
+
+                    if (masterKey == null)
                     {
-                        //It should not occur that a circle has a member
-                        //who is not connected but let's capture i
-                        // invalidMembers.Add(odinId);
+                        await RedepositPendingMembersAsync(circleDef, odinContext);
+                    }
+                }
+                finally
+                {
+                    // Once the definition is written, whatever members were re-granted.  Peer contexts are cached by
+                    // token, so without the reset a member keeps the grants from before the update until theirs
+                    // expires; after the commit, since a migration runs this inside its transaction and a context
+                    // rebuilt before then would cache the old grants.
+                    await using (var tx = await db.BeginStackedTransactionAsync())
+                    {
+                        tx.AddPostCommitAction(() => odinContextCache.ResetAsync());
+                        tx.Commit();
                     }
 
-                    await this.SaveIcrAsync(icr, odinContext);
+                    await mediator.Publish(new CircleDefinitionChangedNotification
+                    {
+                        OdinContext = odinContext,
+                        CircleId = circleDef.Id.Value,
+                        Change = CircleDefinitionChangeType.Updated,
+                    });
                 }
             }
-
-            logger.LogDebug("UpdateCircleDefinition '{circle}': {count} member(s) re-granted in {elapsed}ms",
-                circleDef.Name, memberIndex, swCircle.ElapsedMilliseconds);
-
-            // Peer contexts are cached by token; without this a member keeps the grants from before the update until
-            // their cached context expires.
-            await odinContextCache.ResetAsync();
-
-            await mediator.Publish(new CircleDefinitionChangedNotification
-            {
-                OdinContext = odinContext,
-                CircleId = circleDef.Id.Value,
-                Change = CircleDefinitionChangeType.Updated,
-            });
 
             //TODO: determine how to handle invalidMembers - do we return to the UI?  do we remove from all circles?
         }
@@ -1348,7 +1370,45 @@ namespace Odin.Services.Membership.Connections
 
             var deposit = await CreateDepositedGrantAsync(store, circleDef, odinContext);
             deposit.Regrant = true;
-            store.DepositedGrants.Add(deposit);
+            (store.DepositedGrants ??= []).Add(deposit);
+        }
+
+        /// <summary>
+        /// Re-deposits, for the definition as it is now, the circle for every connection whose add is still a deposit
+        /// waiting to convert.  They aren't members yet, so the update's member loop doesn't reach them, and their
+        /// deposit carries only the keys of the drives the circle granted when it was made: converted after an update
+        /// that added a keyed Read, it would mint that Read without a key.
+        /// </summary>
+        private async Task RedepositPendingMembersAsync(CircleDefinition circleDef, IOdinContext odinContext)
+        {
+            var pending = new List<OdinId>();
+            string cursor = null;
+            do
+            {
+                var page = await GetConnectionsInternalAsync(int.MaxValue, cursor, ConnectionStatus.Connected, odinContext);
+                cursor = page.Cursor;
+                pending.AddRange(page.Results
+                    .Where(icr => icr.PeerKeyStore?.PendingDeposits.Any(d => d.CircleId == circleDef.Id) ?? false)
+                    .Select(icr => icr.OdinId));
+            } while (!string.IsNullOrEmpty(cursor));
+
+            foreach (var odinId in pending)
+            {
+                await using (await nodeLock.LockAsync(ConnectionLockKey(odinContext, odinId)))
+                {
+                    // Read again under the lock: a peer call may have converted it meanwhile
+                    var icr = await GetIdentityConnectionRegistrationInternalAsync(odinId);
+                    var store = icr?.PeerKeyStore;
+                    if (store?.WriteOnlyKeyPair == null || !store.PendingDeposits.Any(d => d.CircleId == circleDef.Id))
+                    {
+                        continue;
+                    }
+
+                    store.DepositedGrants.RemoveAll(d => d.CircleId == circleDef.Id);
+                    store.DepositedGrants.Add(await CreateDepositedGrantAsync(store, circleDef, odinContext));
+                    await SaveIcrAsync(icr, odinContext);
+                }
+            }
         }
 
         /// <summary>
@@ -3639,6 +3699,9 @@ namespace Odin.Services.Membership.Connections
 
             return registration;
         }
+
+        private static NodeLockKey CircleLockKey(IOdinContext odinContext, GuidId circleId) =>
+            NodeLockKey.Create($"{nameof(CircleNetworkService)}:circle:{odinContext?.Tenant}:{circleId}");
 
         /// <summary>
         /// The lock for reading, changing and saving one connection's grants where a peer call can convert its deposits
