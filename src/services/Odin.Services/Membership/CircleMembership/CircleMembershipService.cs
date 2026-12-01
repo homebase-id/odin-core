@@ -570,9 +570,14 @@ public class CircleMembershipService(
     /// <remarks>
     /// Bounded when the definition is written, as at creation, for the confused-deputy reason
     /// (docs/security-model.md, "No confused deputy"): the owner's next grant mints whatever the definition says with
-    /// the master key in scope.  A kind the app could not create is refused only as a change; a circle the owner
-    /// adopted into the app (<c>CircleNetworkService.SetCircleOwningAppAsync</c>) keeps the kind it came with, each
-    /// half checked only when it changes.
+    /// the master key in scope.  The whole definition is bounded, not only what changes: the app re-grants every
+    /// member out of what it holds, so a circle the owner adopted into the app
+    /// (<c>CircleNetworkService.SetCircleOwningAppAsync</c>) granting more than the app holds stays the owner's to
+    /// change, even to rename.
+    /// <para>
+    /// Its kind changes only between kinds an app can create, so an adopted circle keeps one the owner chose (Recovery
+    /// enrols at the review so nobody unvetted joins it), and a circle the app tree declares keeps the tree's.
+    /// </para>
     /// </remarks>
     public async Task AssertCallerMayUpdateAsync(CircleDefinition update, IOdinContext odinContext)
     {
@@ -583,16 +588,20 @@ public class CircleMembershipService(
         }
 
         // The circle names the calling app once this returns
-        var existing = await GetCircleCallerMayManageAsync(update.Id, "update", odinContext);
-        if ((CircleDesignation)existing.Designation != update.Designation)
-        {
-            CreateAppCircleRequest.AssertDesignation(update.Designation);
-        }
+        var existing = CircleDefinitionService.FromRecord(await GetCircleCallerMayManageAsync(update.Id, "update", odinContext));
 
-        if ((CircleGrantOn)existing.GrantOn != update.GrantOn)
+        if (existing.Designation != update.Designation || existing.GrantOn != update.GrantOn)
         {
-            CreateAppCircleRequest.AssertGrantOn(update.GrantOn,
-                odinContext.PermissionsContext.HasPermission(PermissionKeys.ReadConnections));
+            if (existing.IsTreeDeclared)
+            {
+                throw new OdinSecurityException($"An app cannot change the kind of circle {update.Id}; the app tree declares it");
+            }
+
+            var readsConnections = odinContext.PermissionsContext.HasPermission(PermissionKeys.ReadConnections);
+            CreateAppCircleRequest.AssertDesignation(existing.Designation);
+            CreateAppCircleRequest.AssertDesignation(update.Designation);
+            CreateAppCircleRequest.AssertGrantOn(existing.GrantOn, readsConnections: true);
+            CreateAppCircleRequest.AssertGrantOn(update.GrantOn, readsConnections);
         }
 
         await AssertAppMayGrantAsync(existing.AppId!.Value, update.Permissions, update.DriveGrants, odinContext);

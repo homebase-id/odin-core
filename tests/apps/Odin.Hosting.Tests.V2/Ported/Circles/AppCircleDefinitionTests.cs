@@ -754,14 +754,27 @@ public class AppCircleDefinitionTests : V2Fixture
         await AssertUpdateRefusedAsync(owner, app, def, drive);
     }
 
+    /// <summary>The app holds Write on the owner's drive, so only the rule about drives it doesn't own can refuse.</summary>
     [Test]
     public async Task AppFailsToUpdateItsOwnCircleOntoADriveItDoesNotOwn()
     {
         var owner = await LoginAsOwner();
-        var (app, drive) = await AppOwningADriveAsync(owner, DrivePermission.All);
-        var def = await CircleWithSamAsync(owner, app, drive);
+        var appId = Guid.NewGuid();
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "the app's own", allowAnonymousReads: false);
         var ownersDrive = TargetDrive.NewTargetDrive();
         await owner.Admin.CreateDrive(ownersDrive, "the owner's", allowAnonymousReads: false);
+        var app = await AppSession.SetupAsync(owner, new PermissionSetGrantRequest
+        {
+            Drives = [AppCircles.On(drive, DrivePermission.All), AppCircles.WriteOn(ownersDrive)]
+        }, knownAppId: appId);
+        var handOver = await owner.RefitFor<IRefitDriveManagement>().SetDriveOwningApp(new SetDriveOwningAppRequest
+        {
+            TargetDrive = drive, AppId = appId, DriveSlug = TestSlug.New(), DriveTypeSlug = TestSlug.DriveType
+        });
+        Assert.That(handOver.IsSuccessStatusCode, Is.True, "arrange: handing the drive to the app failed");
+
+        var def = await CircleWithSamAsync(owner, app, drive);
         def.DriveGrants = def.DriveGrants.Append(AppCircles.WriteOn(ownersDrive)).ToList();
 
         await AssertUpdateRefusedAsync(owner, app, def, drive);
@@ -800,25 +813,35 @@ public class AppCircleDefinitionTests : V2Fixture
     }
 
     /// <summary>
-    /// A circle the owner adopted into the app keeps an enrolment an app couldn't create (Review), and changing only
-    /// its designation doesn't re-ask about that enrolment.
+    /// A circle the owner adopted into the app keeps the kind the owner gave it: the app may rename it, but not move it
+    /// to a designation or an enrolment of its own (Review is how Recovery keeps the unvetted out).
     /// </summary>
     [Test]
-    public async Task AppChangesOnlyTheDesignationOfAnAdoptedReviewCircle()
+    public async Task AppKeepsTheKindOfAnAdoptedReviewCircle()
     {
         var owner = await LoginAsOwner();
-        var (app, drive) = await AppOwningADriveAsync(owner, DrivePermission.All);
+        var (app, drive) = await AppOwningADriveAsync(owner, DrivePermission.All, PermissionKeys.ReadConnections);
         var circleId = Guid.NewGuid();
         await owner.Admin.CreateCircle(circleId, $"{circleId:N} adopted", new PermissionSetGrantRequest { Drives = [AppCircles.WriteOn(drive)] },
             app.AppId, CircleGrantOn.Review, CircleDesignation.Audience);
+        var client = app.RefitFor<IAppCircleDefinitionClient>();
 
-        var def = await owner.Admin.GetCircleDefinition(circleId);
-        def.Designation = CircleDesignation.Personal;
-        var update = await app.RefitFor<IAppCircleDefinitionClient>().UpdateCircleDefinition(def);
-        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+        var renamed = await owner.Admin.GetCircleDefinition(circleId);
+        renamed.Name = "renamed by the app";
+        var rename = await client.UpdateCircleDefinition(renamed);
+        Assert.That(rename.StatusCode, Is.EqualTo(HttpStatusCode.OK), rename.Error?.Content);
+
+        var toPersonal = await owner.Admin.GetCircleDefinition(circleId);
+        toPersonal.Designation = CircleDesignation.Personal;
+        Assert.That((await client.UpdateCircleDefinition(toPersonal)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+
+        var toConnect = await owner.Admin.GetCircleDefinition(circleId);
+        toConnect.GrantOn = CircleGrantOn.Connect;
+        Assert.That((await client.UpdateCircleDefinition(toConnect)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
 
         var after = await owner.Admin.GetCircleDefinition(circleId);
-        Assert.That(after.Designation, Is.EqualTo(CircleDesignation.Personal));
+        Assert.That(after.Name, Is.EqualTo("renamed by the app"));
+        Assert.That(after.Designation, Is.EqualTo(CircleDesignation.Audience));
         Assert.That(after.GrantOn, Is.EqualTo(CircleGrantOn.Review));
     }
 

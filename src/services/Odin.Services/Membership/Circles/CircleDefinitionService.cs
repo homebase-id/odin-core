@@ -290,21 +290,6 @@ namespace Odin.Services.Membership.Circles
 
         public async Task UpdateAsync(CircleDefinition newCircleDefinition, bool skipValidation = false)
         {
-            var updated = await ApplyUpdateAsync(newCircleDefinition, skipValidation);
-            await db.CircleCached.UpsertAsync(ToRecord(updated));
-        }
-
-        /// <summary>
-        /// Throws unless <see cref="UpdateAsync"/> would accept <paramref name="newCircleDefinition"/>: every check it
-        /// makes, without the write.  For a caller that acts on an update before writing it, as
-        /// <c>CircleNetworkService.UpdateCircleDefinitionAsync</c> re-grants every member first: asked after, a refused
-        /// update would leave the members re-granted for a definition that was never written.
-        /// </summary>
-        public Task AssertMayUpdateAsync(CircleDefinition newCircleDefinition) => ApplyUpdateAsync(newCircleDefinition, false);
-
-        /// <summary>The stored circle with <paramref name="newCircleDefinition"/>'s changes applied and checked, unwritten.</summary>
-        private async Task<CircleDefinition> ApplyUpdateAsync(CircleDefinition newCircleDefinition, bool skipValidation)
-        {
             if (!skipValidation)
             {
                 await AssertValidAsync(newCircleDefinition.Designation, newCircleDefinition.Permissions,
@@ -339,7 +324,8 @@ namespace Odin.Services.Membership.Circles
             // Re-checked on every write, not just the first: the invariant has to hold whenever GrantOn
             // changes, and an update is the way a circle becomes ambient.
             await AssertGrantRulesAsync(existingCircle);
-            return existingCircle;
+
+            await db.CircleCached.UpsertAsync(ToRecord(existingCircle));
         }
 
         /// <summary>
