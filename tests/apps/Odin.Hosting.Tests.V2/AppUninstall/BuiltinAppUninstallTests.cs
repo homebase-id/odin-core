@@ -51,6 +51,8 @@ public class BuiltinAppUninstallTests : V2Fixture
         SystemAppConstants.VaultAppId,
         SystemAppConstants.ListsAppId,
         SystemAppConstants.MailAppId,
+        SystemAppConstants.FilesyncAppId,
+        SystemAppConstants.PhotobaseAppId,
     ];
 
     private static readonly Guid[] CoreApps =
@@ -400,13 +402,13 @@ public class BuiltinAppUninstallTests : V2Fixture
 
     /// <summary>
     /// Registers what a provisioned app has on an identity whose owner uses it: Lists and Mail are registered by
-    /// their own install, and Email's and Vault's drives are made by the owner's browser.
+    /// their own install, and Email's, Vault's, Filesync's and Photos' drives are made by the owner's browser.
     /// </summary>
     private async Task InstallAsTheOwnerHasItAsync(OwnerSession owner, Guid appId)
     {
         if (BuiltinApps.BrowserMadeDrives.Any(d => d.AppId == appId))
         {
-            await GiveTheDrivesAnOlderIdentityHasAsync(owner);
+            await GiveTheDrivesAnOlderIdentityHasAsync(owner, appId);
         }
 
         await owner.Admin.EnsureAppRegistered(appId);

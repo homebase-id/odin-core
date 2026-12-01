@@ -267,9 +267,16 @@ namespace Odin.Services.Membership.Circles
             return true;
         }
 
+        /// <summary>
+        /// Creates a declared circle unless it exists: by its id, or, for an app installed before it became built-in
+        /// (Filesync, Photos), by its address within its app, which is how such an install holds it (#2136).  Either way
+        /// the existing circle is left as it is.
+        /// </summary>
         public async Task EnsureCircleExistsAsync(CircleDefinition def)
         {
-            if (await GetCircleAsync(def.Id) != null)
+            if (await GetCircleAsync(def.Id) != null ||
+                (def.AppId is { } appId && BuiltinApps.BecameBuiltinAfterInstall(appId) && def.Slug.HasValue &&
+                 await GetCircleByAppSlugAsync(appId, def.Slug) != null))
             {
                 return;
             }
@@ -452,8 +459,8 @@ namespace Odin.Services.Membership.Circles
             // By the tree, not only the stored owner, which the owner may move: a core circle moved onto an optional app
             // must not go with it
             var goesWithItsApp = uninstallingAppId is { } appId && circle.AppId == appId && BuiltinApps.IsUninstallable(appId) &&
-                                 BuiltinApps.TreeOwnerOfCircle(id) == appId;
-            if (BuiltinApps.IsTreeDeclaredCircle(id) && !goesWithItsApp)
+                                 BuiltinApps.TreeOwnerOfCircle(circle) == appId;
+            if (BuiltinApps.IsTreeDeclaredCircle(circle) && !goesWithItsApp)
             {
                 throw new OdinClientException($"Circle {id} is a built-in circle and cannot be deleted",
                     OdinClientErrorCode.CannotDeleteBuiltInCircle);
@@ -1033,7 +1040,7 @@ namespace Odin.Services.Membership.Circles
             definition.Emoji = record.Emoji;
 
             // Derived from the catalogue, not the row: the tree changes with the build.
-            definition.IsTreeDeclared = BuiltinApps.IsTreeDeclaredCircle(definition.Id.Value);
+            definition.IsTreeDeclared = BuiltinApps.IsTreeDeclaredCircle(definition);
 
             return definition;
         }
