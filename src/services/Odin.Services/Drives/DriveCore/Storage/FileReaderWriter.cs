@@ -16,34 +16,6 @@ public sealed class FileReaderWriter(
 {
     //
 
-    public async Task WriteStringAsync(string filePath, string data)
-    {
-        try
-        {
-            await TryRetry.Create()
-                .WithAttempts(odinConfiguration.Host.FileOperationRetryAttempts)
-                .WithDelay(odinConfiguration.Host.FileOperationRetryDelayMs)
-                .ExecuteAsync(async () =>
-                {
-                    try
-                    {
-                        await File.WriteAllTextAsync(filePath, data);
-                    }
-                    catch (Exception e)
-                    {
-                        logger.LogDebug(e, "WriteString (TryRetry) {message}", e.Message);
-                        throw;
-                    }
-                });
-        }
-        catch (TryRetryException e)
-        {
-            throw e.InnerException!;
-        }
-    }
-
-    //
-
     public async Task WriteAllBytesAsync(string filePath, byte[] bytes, CancellationToken cancellationToken = default)
     {
         try
@@ -55,7 +27,8 @@ public sealed class FileReaderWriter(
                 {
                     try
                     {
-                        await File.WriteAllBytesAsync(filePath, bytes, cancellationToken);
+                        await using var output = CreateReplacing(filePath);
+                        await output.WriteAsync(bytes, cancellationToken);
                     }
                     catch (Exception e)
                     {
@@ -303,12 +276,25 @@ public sealed class FileReaderWriter(
 
     //
 
+    /// <summary>
+    /// Opens <paramref name="filePath"/> for writing as a new file, replacing any file there. Not
+    /// <see cref="FileMode.Create"/>: .NET truncates the file it opens, even a new one, and ext4 (auto_da_alloc)
+    /// then writes the whole file to disk before close() returns, seconds for a big payload on an HDD (#2245).
+    /// </summary>
+    private static FileStream CreateReplacing(string filePath)
+    {
+        File.Delete(filePath);
+        return new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+    }
+
+    //
+
     private async Task<Int64> WriteStreamInternalAsync(string filePath, Stream stream)
     {
         var chunkSize = odinConfiguration.Host.FileWriteChunkSizeInBytes;
         var buffer = new byte[chunkSize];
 
-        await using var output = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
+        await using var output = CreateReplacing(filePath);
         int bytesRead;
         do
         {

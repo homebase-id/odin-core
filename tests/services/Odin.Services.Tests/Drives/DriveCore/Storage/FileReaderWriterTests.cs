@@ -62,6 +62,29 @@ public class FileReaderWriterTests
         Assert.That(new FileInfo(filePath).Length, Is.EqualTo(size));
     }
 
+    /// <summary>
+    /// The writers delete the old file and create a new one instead of truncating it (#2245): a write over a longer
+    /// file still leaves exactly the new bytes.
+    /// </summary>
+    [Test]
+    public async Task Writes_ReplaceALongerFile()
+    {
+        _config.Host.FileWriteChunkSizeInBytes = 1024;
+        var rw = new FileReaderWriter(_config, new Mock<ILogger<FileReaderWriter>>().Object);
+        var streamPath = Path.Combine(_testRootPath, "stream.bin");
+        var bytesPath = Path.Combine(_testRootPath, "bytes.bin");
+        await File.WriteAllBytesAsync(streamPath, new byte[5000]);
+        await File.WriteAllBytesAsync(bytesPath, new byte[5000]);
+        byte[] input = [1, 2, 3];
+
+        var written = await rw.WriteStreamAsync(streamPath, new MemoryStream(input));
+        await rw.WriteAllBytesAsync(bytesPath, input);
+
+        Assert.That(written, Is.EqualTo(input.Length));
+        Assert.That(await File.ReadAllBytesAsync(streamPath), Is.EqualTo(input), "WriteStreamAsync");
+        Assert.That(await File.ReadAllBytesAsync(bytesPath), Is.EqualTo(input), "WriteAllBytesAsync");
+    }
+
     /// <summary>A readable, forward-only stream with a known <c>Length</c> of <c>length</c> zero bytes that allocates nothing.</summary>
     private sealed class ZeroStream(Int64 length) : Stream
     {
