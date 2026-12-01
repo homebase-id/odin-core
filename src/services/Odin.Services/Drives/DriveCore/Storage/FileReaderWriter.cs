@@ -27,7 +27,8 @@ public sealed class FileReaderWriter(
                 {
                     try
                     {
-                        await using var output = CreateReplacing(filePath);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        await using var output = OpenForWriting(filePath);
                         await output.WriteAsync(bytes, cancellationToken);
                     }
                     catch (Exception e)
@@ -230,13 +231,27 @@ public sealed class FileReaderWriter(
     //
 
     /// <summary>
-    /// Opens a new file at <paramref name="filePath"/>, replacing any file there. Not <see cref="FileMode.Create"/>:
-    /// that truncates, and ext4 (auto_da_alloc) then writes the whole file to disk before close() returns (#2245).
+    /// Opens <paramref name="filePath"/> for writing, emptying a file that has content. Not <see cref="FileMode.Create"/>:
+    /// that truncates even a new file, and ext4 (auto_da_alloc) then writes the whole file to disk before close()
+    /// returns (#2245). OpenOrCreate takes the same exclusive lock and truncates nothing.
     /// </summary>
-    private static FileStream CreateReplacing(string filePath)
+    private static FileStream OpenForWriting(string filePath)
     {
-        File.Delete(filePath);
-        return new FileStream(filePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        var output = new FileStream(filePath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        try
+        {
+            if (output.Length > 0)
+            {
+                output.SetLength(0);
+            }
+
+            return output;
+        }
+        catch
+        {
+            output.Dispose();
+            throw;
+        }
     }
 
     //
@@ -246,7 +261,7 @@ public sealed class FileReaderWriter(
         var chunkSize = odinConfiguration.Host.FileWriteChunkSizeInBytes;
         var buffer = new byte[chunkSize];
 
-        await using var output = CreateReplacing(filePath);
+        await using var output = OpenForWriting(filePath);
         int bytesRead;
         do
         {
