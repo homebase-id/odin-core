@@ -207,8 +207,6 @@ handshakes measured 5.8–6.7 ms on loopback.
 
 Text-message scenario never hits these; they are the payload-path findings from the code trace:
 
-- `Host:FileWriteChunkSizeInBytes` defaults to **1024** (`OdinConfiguration.cs`) and is the buffer
-  of the staging write loop in `FileReaderWriter.WriteStreamInternalAsync`. Config-only fix.
 - `CommitNewFile` copies payloads and thumbnails to long-term storage **sequentially and inside
   the request** (`DriveStorageServiceBase.CopyPayloadsAndThumbnailsToLongTermStorage` →
   `S3FileStore.CopyFromAsync` → `TransferUtility.UploadAsync`). The client's "Finalizing" spinner
