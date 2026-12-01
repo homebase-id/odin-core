@@ -29,10 +29,11 @@ public abstract class AbstractTableCaching(ITransactionalCacheFactory cacheFacto
     }
 
     /// <summary>
-    /// A write and the cache removes it needs. Outside a transaction the write commits by itself, and other connections
-    /// can see it before it returns (on SQLite a WAL checkpoint can run inside it), so the removes run before it as well
-    /// as after (#2226). Inside one, <see cref="TransactionalCache.InvalidateAsync"/> runs them before COMMIT and after.
-    /// The removes after it also run when the write throws, as part of a write of many rows may have committed.
+    /// A write and the cache removes it needs, in a transaction: stacked in the caller's, or one of its own. So
+    /// <see cref="TransactionalCache.InvalidateAsync"/> runs the removes before COMMIT as well as after it: other
+    /// connections can see a commit before it returns (#2226). A write outside a transaction would commit by itself, its
+    /// statement visible before any remove could run; and a table write that opens its own transaction would commit it
+    /// before the removes were even registered. A write that throws rolls back, and leaves the cache as it was.
     /// </summary>
     protected Task<T> WriteAsync<T>(Func<Task<T>> write, Func<Task> invalidate) => WriteAsync(write, invalidate, changed: null);
 
@@ -51,26 +52,15 @@ public abstract class AbstractTableCaching(ITransactionalCacheFactory cacheFacto
     protected Task<bool> TryWriteAsync(Func<Task<bool>> write, Func<Task> invalidate) =>
         WriteAsync(write, invalidate, changed: wrote => wrote);
 
-    private async Task<T> WriteAsync<T>(Func<Task<T>> write, Func<Task> invalidate, Func<T, bool>? changed)
-    {
-        if (!Cache.InDatabaseTransaction)
-        {
-            await invalidate();
-        }
-
-        var invalidateAfter = true;
-        try
+    private Task<T> WriteAsync<T>(Func<Task<T>> write, Func<Task> invalidate, Func<T, bool>? changed) =>
+        Cache.InTransactionAsync(async () =>
         {
             var result = await write();
-            invalidateAfter = changed == null || changed(result);
-            return result;
-        }
-        finally
-        {
-            if (invalidateAfter)
+            if (changed == null || changed(result))
             {
                 await invalidate();
             }
-        }
-    }
+
+            return result;
+        });
 }

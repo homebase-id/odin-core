@@ -5,6 +5,7 @@ using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Storage.Database;
 using Odin.Core.Storage.Database.Identity;
+using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Storage.Factory;
 using Odin.Core.Storage.Tests.Database.Identity.Abstractions;
@@ -17,7 +18,7 @@ namespace Odin.Core.Storage.Tests.Database.Identity.Table;
 /// #2226: once a write has committed, another connection reads the new row from the database, so a cached read must
 /// not answer the old one. A write's cache removes ran only after its COMMIT returned; on SQLite a COMMIT that runs a
 /// WAL checkpoint returns well after other connections see it, and in that time header reads answered the old version.
-/// The same holds for a write outside a transaction, which commits by itself before it returns.
+/// A write outside a transaction gets the same: the cached table opens one for it.
 /// </summary>
 public class CachedRowAfterCommitTests : IocTestBase
 {
@@ -90,30 +91,56 @@ public class CachedRowAfterCommitTests : IocTestBase
     public async Task ACachedReadOnceAWriteOutsideATransactionHasCommittedGetsTheNewRow(DatabaseType databaseType,
         bool redisEnabled)
     {
+        // The write isn't in a transaction, so the cached table opens one; a post-commit action registered before its
+        // removes holds it between its COMMIT and them
         await RegisterServicesAsync(databaseType, redisEnabled: redisEnabled);
-        await using var scope = Services.BeginLifetimeScope();
-        var table = scope.Resolve<TableKeyValue>();
-        var cached = new KeyValueWrites(table, scope.Resolve<IIdentityTransactionalCacheFactory>());
         var key = Guid.NewGuid().ToByteArray();
 
-        await table.UpsertAsync(new KeyValueRecord { key = key, data = [1] });
+        await using var reader = Services.BeginLifetimeScope();
+        var readerTable = reader.Resolve<TableKeyValue>();
+        await readerTable.UpsertAsync(new KeyValueRecord { key = key, data = [1] });
+        var cached = new KeyValueWrites(readerTable, reader.Resolve<IIdentityTransactionalCacheFactory>());
         Assert.That((await cached.GetAsync(key))!.data, Is.EqualTo(new byte[] { 1 }), "the row before the write, now cached");
 
-        // The statement commits by itself; the read stands in for another connection's before the write returns
-        var seen = await cached.WriteAsync(async () =>
+        var committed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var writerScope = Services.BeginLifetimeScope();
+        var writerTable = writerScope.Resolve<TableKeyValue>();
+        var writes = new KeyValueWrites(writerTable, writerScope.Resolve<IIdentityTransactionalCacheFactory>());
+        var writer = Task.Run(() => writes.WriteAsync(async () =>
         {
-            await table.UpsertAsync(new KeyValueRecord { key = key, data = [2] });
+            writerScope.Resolve<ScopedIdentityConnectionFactory>().AddPostCommitAction(async () =>
+            {
+                committed.SetResult();
+                await release.Task;
+            });
+            return await writerTable.UpsertAsync(new KeyValueRecord { key = key, data = [2] });
+        }, key));
+
+        try
+        {
+            await Task.WhenAny(committed.Task, writer).Unwrap().WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.That(committed.Task.IsCompleted, Is.True, "the writer reached its post-commit actions");
+
+            await using var other = Services.BeginLifetimeScope();
+            var otherTable = other.Resolve<TableKeyValue>();
+            Assert.That((await otherTable.GetAsync(key)).data, Is.EqualTo(new byte[] { 2 }), "the committed row, from the database");
+
             if (redisEnabled)
             {
                 WipeL1(); // the entry then comes from Redis, which another node would read
             }
-            return await cached.GetAsync(key);
-        }, key);
-
-        Assert.That(seen!.data, Is.EqualTo(new byte[] { 2 }), "a cached read once the write has committed, before it returns");
+            var seen = await new KeyValueWrites(otherTable, other.Resolve<IIdentityTransactionalCacheFactory>()).GetAsync(key);
+            Assert.That(seen!.data, Is.EqualTo(new byte[] { 2 }), "a cached read once the write has committed");
+        }
+        finally
+        {
+            release.TrySetResult();
+            await writer;
+        }
     }
 
-    /// <summary>A cached table whose write can read in between</summary>
+    /// <summary>A cached table whose write the test makes</summary>
     private sealed class KeyValueWrites(TableKeyValue table, IIdentityTransactionalCacheFactory cacheFactory)
         : AbstractTableCaching(cacheFactory, nameof(KeyValueWrites), nameof(KeyValueWrites))
     {

@@ -271,6 +271,20 @@ public sealed class TransactionalCache
     
     //
 
+    /// <summary>
+    /// Runs work in a transaction of this scope's connection: stacked in the one there is, or the outermost one
+    /// </summary>
+    public async Task<T> InTransactionAsync<T>(Func<Task<T>> work)
+    {
+        await using var cn = await _scopedConnectionFactory.CreateScopedConnectionAsync();
+        await using var tx = await cn.BeginStackedTransactionAsync();
+        var result = await work();
+        tx.Commit();
+        return result;
+    }
+
+    //
+
     public Task InvalidateAllAsync() => InvalidateAsync([() => _cache.RemoveByTagAsync(_rootTag).AsTask()]);
 
     //
@@ -289,8 +303,9 @@ public sealed class TransactionalCache
         if (InDatabaseTransaction)
         {
             // Before COMMIT as well as after it: other connections can see a commit before CommitAsync returns (on
-            // SQLite a WAL checkpoint runs inside it), and a cached entry must not answer the old row then (#2226).
-            // The removes after it are for fills that read the old row in between.
+            // SQLite a WAL checkpoint runs inside it), and an entry cached before the write must not answer the old
+            // row then (#2226). A fill that reads the old row between the removes and the COMMIT is still stored,
+            // and answers until the removes after it run.
             _scopedConnectionFactory.AddPreCommitAction(removeAll);
             _scopedConnectionFactory.AddPostCommitAction(removeAll);
             _scopedConnectionFactory.AddPostRollbackAction(removeAll);

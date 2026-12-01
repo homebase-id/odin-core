@@ -193,6 +193,7 @@ public class ScopedConnectionFactory<T>(
     private readonly ILogger<ScopedConnectionFactory<T>> _logger = logger;
     private readonly T _connectionFactory = connectionFactory;
     private readonly DatabaseCounters _counters = counters;
+    private static readonly TimeSpan PreCommitActionsLimit = TimeSpan.FromMilliseconds(500);
     private readonly List<Func<Task>> _preCommitActions = [];
     private readonly List<Func<Task>> _postCommitActions = [];
     private readonly List<Func<Task>> _postRollbackActions = [];
@@ -253,7 +254,7 @@ public class ScopedConnectionFactory<T>(
     /// Runs just before the outermost transaction's COMMIT, and only if it commits. For work that must be done before
     /// other connections can see the commit, which on SQLite can be well before <c>CommitAsync</c> returns (a WAL
     /// checkpoint runs inside it). It must not touch the database. The actions run together, as the write lock is
-    /// held while they do. A failure is logged and the commit goes on.
+    /// held while they do, and the commit waits for them at most 500 ms. A failure is logged and the commit goes on.
     /// </summary>
     public void AddPreCommitAction(Func<Task> action)
     {
@@ -622,7 +623,7 @@ public class ScopedConnectionFactory<T>(
                     {
                         instance.LogTrace("Committing transaction");
                         await instance.OnTransactionCommittingAsync(instance._connection!, instance._transaction!);
-                        await Task.WhenAll(instance._preCommitActions.Select(a => RunActionAsync(a, "pre-commit")));
+                        await RunPreCommitActionsAsync();
                         await instance._transaction!.CommitAsync();
                     }
                     else
@@ -661,6 +662,27 @@ public class ScopedConnectionFactory<T>(
                 const string message = "Transaction stacking is negative. This should never happen.";
                 instance.LogError(message);
                 throw new OdinDatabaseException(instance.DatabaseType, message);
+            }
+        }
+
+        // Together, and for at most PreCommitActionsLimit, as the write lock is held while they run: ones still running
+        // then finish after the commit
+        private async Task RunPreCommitActionsAsync()
+        {
+            if (instance._preCommitActions.Count == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                await Task.WhenAll(instance._preCommitActions.Select(a => RunActionAsync(a, "pre-commit")))
+                    .WaitAsync(PreCommitActionsLimit);
+            }
+            catch (TimeoutException)
+            {
+                instance._logger.LogWarning("Pre-commit actions took more than {limit} ms; committing without them",
+                    PreCommitActionsLimit.TotalMilliseconds);
             }
         }
 
