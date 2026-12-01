@@ -26,7 +26,6 @@ public class DiskFileStoreTests : PayloadReaderWriterBaseTestFixture
                 TenantDataRootPath = Path.Combine(TestRootPath, "tenants"),
                 FileOperationRetryAttempts = 1,
                 FileOperationRetryDelayMs = TimeSpan.FromMilliseconds(1),
-                FileWriteChunkSizeInBytes = 4096,
             }
         };
         _fileReaderWriter = new FileReaderWriter(config, new Mock<ILogger<FileReaderWriter>>().Object);

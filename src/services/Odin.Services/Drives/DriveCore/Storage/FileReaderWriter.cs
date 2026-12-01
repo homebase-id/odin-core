@@ -259,17 +259,8 @@ public sealed class FileReaderWriter(
 
     private async Task<Int64> WriteStreamInternalAsync(string filePath, Stream stream)
     {
-        var chunkSize = odinConfiguration.Host.FileWriteChunkSizeInBytes;
-        var buffer = new byte[chunkSize];
-
         await using var output = OpenForWriting(filePath);
-        int bytesRead;
-        do
-        {
-            bytesRead = await stream.ReadAsync(buffer);
-            await output.WriteAsync(buffer.AsMemory(0, bytesRead));
-        } while (bytesRead > 0);
-
+        await stream.CopyToAsync(output);
         return output.Length;
     }
 
