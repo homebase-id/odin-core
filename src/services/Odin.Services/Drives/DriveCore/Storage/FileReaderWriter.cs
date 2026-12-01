@@ -83,53 +83,6 @@ public sealed class FileReaderWriter(
         return bytesWritten;
     }
 
-    //
-    
-    public void MoveFile(string sourceFilePath, string destinationFilePath)
-    {
-        AssertFileExists(sourceFilePath);
-
-        try
-        {
-            TryRetry.Create()
-                .WithAttempts(odinConfiguration.Host.FileOperationRetryAttempts)
-                .WithDelay(odinConfiguration.Host.FileOperationRetryDelayMs)
-                .Execute(() =>
-                {
-                    try
-                    {
-                        File.Move(sourceFilePath, destinationFilePath, true);
-                    }
-                    catch (Exception e)
-                    {
-                        logger.LogDebug(e, "MoveFile (TryRetry) {message}", e.Message);
-                        throw;
-                    }
-                });
-        }
-        catch (TryRetryException e)
-        {
-            throw e.InnerException!;
-        }
-
-        if (!File.Exists(destinationFilePath))
-        {
-            throw new OdinSystemException(
-                $"Error during file move operation.  FileMove reported success but destination file does not exist. [source file: {sourceFilePath}] [destination: {destinationFilePath}]");
-        }
-
-        if (File.Exists(sourceFilePath))
-        {
-            DeleteFile(sourceFilePath);
-
-            if (File.Exists(sourceFilePath))
-            {
-                throw new OdinSystemException(
-                    $"Error during file move operation.  FileMove reported success but source file is still on disk [source file: {sourceFilePath}] [destination: {destinationFilePath}]");
-            }
-        }
-    }
-
     /// <summary>
     /// Valid only when copying a payload or a thumbnail that uses our special design for Uids
     /// </summary>
@@ -277,9 +230,8 @@ public sealed class FileReaderWriter(
     //
 
     /// <summary>
-    /// Opens <paramref name="filePath"/> for writing as a new file, replacing any file there. Not
-    /// <see cref="FileMode.Create"/>: .NET truncates the file it opens, even a new one, and ext4 (auto_da_alloc)
-    /// then writes the whole file to disk before close() returns, seconds for a big payload on an HDD (#2245).
+    /// Opens a new file at <paramref name="filePath"/>, replacing any file there. Not <see cref="FileMode.Create"/>:
+    /// that truncates, and ext4 (auto_da_alloc) then writes the whole file to disk before close() returns (#2245).
     /// </summary>
     private static FileStream CreateReplacing(string filePath)
     {

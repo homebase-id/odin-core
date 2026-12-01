@@ -27,6 +27,7 @@ public class FileReaderWriterTests
             {
                 FileOperationRetryAttempts = 1,
                 FileOperationRetryDelayMs = TimeSpan.FromMilliseconds(1),
+                FileWriteChunkSizeInBytes = 1024,
             }
         };
     }
@@ -62,14 +63,10 @@ public class FileReaderWriterTests
         Assert.That(new FileInfo(filePath).Length, Is.EqualTo(size));
     }
 
-    /// <summary>
-    /// The writers delete the old file and create a new one instead of truncating it (#2245): a write over a longer
-    /// file still leaves exactly the new bytes.
-    /// </summary>
+    /// <summary>A write over a longer file leaves exactly the new bytes (#2245).</summary>
     [Test]
     public async Task Writes_ReplaceALongerFile()
     {
-        _config.Host.FileWriteChunkSizeInBytes = 1024;
         var rw = new FileReaderWriter(_config, new Mock<ILogger<FileReaderWriter>>().Object);
         var streamPath = Path.Combine(_testRootPath, "stream.bin");
         var bytesPath = Path.Combine(_testRootPath, "bytes.bin");

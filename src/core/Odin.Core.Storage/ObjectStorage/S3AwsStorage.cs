@@ -171,8 +171,7 @@ public class S3AwsStorage : IS3Storage
             try
             {
                 long written;
-                // CreateNew, not Create: .NET truncates a file opened with Create, and ext4 then writes the whole
-                // file to disk before close() returns (#2245). The name is new, so there is nothing to replace.
+                // CreateNew, not Create: Create truncates, and ext4 then writes the whole file out on close (#2245)
                 await using (var fileStream = new FileStream(
                                  tempFile, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
