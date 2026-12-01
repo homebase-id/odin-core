@@ -322,8 +322,8 @@ public class BuiltinAppUninstallTests : V2Fixture
     }
 
     /// <summary>
-    /// Community isn't provisioned, but owns a drive: installing it again makes that drive, which can't be made by hand
-    /// while it is uninstalled, so the install can be granted it.
+    /// Community isn't provisioned, but owns a drive and a circle: installing it again makes them, as neither can be made
+    /// by hand while it is uninstalled, so the install can be granted them.
     /// </summary>
     [Test]
     public async Task AKnownUnprovisionedAppIsInstalledAgainWithItsDrive()
@@ -346,6 +346,8 @@ public class BuiltinAppUninstallTests : V2Fixture
         var (scope, ctx) = await MigrationContextAsync(owner);
         var registration = await scope.Resolve<IAppRegistrationService>().GetAppRegistration(app.AppId, ctx);
         Assert.That(registration!.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(drive.TargetDrive));
+        Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleAsync(BuiltinCircles.CommunityCircle.Id), Is.Not.Null,
+            "its circle comes back with its drive");
     }
 
     [TestCase("community")]

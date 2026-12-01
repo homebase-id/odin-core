@@ -334,7 +334,7 @@ public class BuiltinProvisioner(
 
         if (missing.Count == 0)
         {
-            foreach (var def in BuiltinApps.SeededCircles.Where(c => c.AppId == appId))
+            foreach (var def in BuiltinApps.AllCircles.Where(c => c.AppId == appId))
             {
                 await circleDefinitionService.EnsureCircleExistsAsync(def);
             }
