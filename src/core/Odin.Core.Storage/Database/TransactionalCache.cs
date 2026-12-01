@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Odin.Core.Exceptions;
@@ -270,23 +269,6 @@ public sealed class TransactionalCache
         return () => _cache.RemoveByTagAsync(explicitTags).AsTask();
     }
     
-    //
-
-    /// <summary>
-    /// Runs work in a transaction of this scope's connection: stacked in the one there is, or the outermost one
-    /// </summary>
-    public async Task<T> InTransactionAsync<T>(
-        Func<Task<T>> work,
-        [CallerFilePath] string? filePath = null,
-        [CallerLineNumber] int lineNumber = 0)
-    {
-        await using var cn = await _scopedConnectionFactory.CreateScopedConnectionAsync(filePath, lineNumber);
-        await using var tx = await cn.BeginStackedTransactionAsync(filePath: filePath, lineNumber: lineNumber);
-        var result = await work();
-        tx.Commit();
-        return result;
-    }
-
     //
 
     public Task InvalidateAllAsync() => InvalidateAsync([() => _cache.RemoveByTagAsync(_rootTag).AsTask()]);

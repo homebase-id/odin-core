@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 namespace Odin.Core.Storage.Database;
@@ -30,10 +29,11 @@ public abstract class AbstractTableCaching(ITransactionalCacheFactory cacheFacto
     }
 
     /// <summary>
-    /// A single-statement write and the cache removes it needs. Outside a transaction the statement commits by itself, and
-    /// other connections can see it before it returns (on SQLite a WAL checkpoint can run inside it), so the removes run
-    /// before it as well as after (#2226). Inside one, <see cref="TransactionalCache.InvalidateAsync"/> runs them before
-    /// COMMIT and after. A write that throws changed nothing, and gets no removes after it.
+    /// A write and the cache removes it needs. Outside a transaction the write commits by itself (a statement, or a table
+    /// write's own transaction), and other connections can see it before it returns (on SQLite a WAL checkpoint can run
+    /// inside it), so the removes run before it as well as after (#2226); a fill in between still stores the old row
+    /// until the removes after it (#2241). Inside one, <see cref="TransactionalCache.InvalidateAsync"/> runs them before
+    /// COMMIT and after. A write that throws gets no removes after it.
     /// </summary>
     protected Task<T> WriteAsync<T>(Func<Task<T>> write, Func<Task> invalidate) => WriteAsync(write, invalidate, changed: null);
 
@@ -67,36 +67,4 @@ public abstract class AbstractTableCaching(ITransactionalCacheFactory cacheFacto
 
         return result;
     }
-
-    /// <summary>
-    /// A table write that opens its own transaction, and the cache removes it needs. Removes before it would come before
-    /// its BEGIN, which on Postgres waits for the identity's write lock, and the write commits before it returns: so it
-    /// runs stacked in a transaction opened here, which it joins, and <see cref="TransactionalCache.InvalidateAsync"/>
-    /// runs the removes right before that COMMIT and after it (#2226). That costs nothing the write didn't already pay.
-    /// A write that throws registers no removes: in the transaction opened here it rolls back; stacked in a caller's,
-    /// the caller's transaction decides.
-    /// </summary>
-    protected Task<T> WriteInTransactionAsync<T>(
-        Func<Task<T>> write,
-        Func<Task> invalidate,
-        [CallerFilePath] string? filePath = null,
-        [CallerLineNumber] int lineNumber = 0) =>
-        Cache.InTransactionAsync(async () =>
-        {
-            var result = await write();
-            await invalidate();
-            return result;
-        }, filePath, lineNumber);
-
-    /// <inheritdoc cref="WriteInTransactionAsync{T}"/>
-    protected Task WriteInTransactionAsync(
-        Func<Task> write,
-        Func<Task> invalidate,
-        [CallerFilePath] string? filePath = null,
-        [CallerLineNumber] int lineNumber = 0) =>
-        WriteInTransactionAsync(async () =>
-        {
-            await write();
-            return true;
-        }, invalidate, filePath, lineNumber);
 }

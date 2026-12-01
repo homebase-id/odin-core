@@ -90,6 +90,34 @@ namespace Odin.Core.Storage.Tests.Database.Identity.Table
         #if RUN_POSTGRES_TESTS
         [TestCase(DatabaseType.Postgres)]
         #endif
+        // Through the cached table, which clears its cache around the write (#2226): a batch with a non-member still
+        // stores nothing
+        public async Task TheCachedTableStoresNoCopyFromABatchWithANonMember(DatabaseType databaseType)
+        {
+            await RegisterServicesAsync(databaseType);
+            await using var scope = Services.BeginLifetimeScope();
+            var tblCircleMember = scope.Resolve<TableCircleMember>();
+            var cached = scope.Resolve<TableCircleMemberCached>();
+
+            var c1 = Guid.NewGuid();
+            var m1 = Guid.NewGuid();
+            var key = await CircleWithKeyAsync(scope, c1);
+            await tblCircleMember.UpsertCircleMembersAsync([new CircleMemberRecord { circleId = c1, memberId = m1, data = [1] }]);
+
+            var nonMember = Guid.NewGuid();
+            Assert.That(await cached.SetSealedShareKeysAsync(c1, [(m1, [2, 5, 5]), (nonMember, [2, 7])], key),
+                Is.EqualTo(new[] { nonMember }), "the non-member");
+            Assert.That((await tblCircleMember.GetAsync(c1, m1)).sealedShareKey, Is.Null, "a batch with a non-member stored the rest");
+
+            Assert.That(await cached.SetSealedShareKeysAsync(c1, [(m1, [2, 5, 5])], key), Is.Empty);
+            Assert.That((await tblCircleMember.GetAsync(c1, m1)).sealedShareKey, Is.EqualTo(new byte[] { 2, 5, 5 }));
+        }
+
+        [Test]
+        [TestCase(DatabaseType.Sqlite)]
+        #if RUN_POSTGRES_TESTS
+        [TestCase(DatabaseType.Postgres)]
+        #endif
         // A copy is stored only while the circle holds the key it was sealed from: not after a reset, not after another key
         public async Task ACopyOfAKeyTheCircleNoLongerHoldsIsRefused(DatabaseType databaseType)
         {

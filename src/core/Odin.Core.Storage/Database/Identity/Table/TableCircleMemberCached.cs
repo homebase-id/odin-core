@@ -70,7 +70,7 @@ public class TableCircleMemberCached(TableCircleMember table, IIdentityTransacti
     public Task<List<Guid>> SetSealedShareKeysAsync(Guid circleId,
         IReadOnlyCollection<(Guid MemberId, byte[] SealedShareKey)> copies, byte[] circleShareKey) =>
         // Many members' rows, as the other many-row writes here do
-        WriteInTransactionAsync(() => table.SetSealedShareKeysAsync(circleId, copies, circleShareKey), InvalidateAllAsync);
+        WriteAsync(() => table.SetSealedShareKeysAsync(circleId, copies, circleShareKey), InvalidateAllAsync);
 
     //
 
@@ -117,21 +117,21 @@ public class TableCircleMemberCached(TableCircleMember table, IIdentityTransacti
     public Task UpsertCircleMembersAsync(List<CircleMemberRecord> circleMemberRecordList) =>
         // SEB:NOTE We could iterate the list here and invalidate each item individually,
         // but that would probably be slow, so for now we just invalidate all.
-        WriteInTransactionAsync(() => table.UpsertCircleMembersAsync(circleMemberRecordList), InvalidateAllAsync);
+        WriteAsync(() => table.UpsertCircleMembersAsync(circleMemberRecordList), InvalidateAllAsync);
 
     //
 
     public Task RemoveCircleMembersAsync(Guid circleId, List<Guid> members) =>
         // SEB:NOTE We could iterate the list here and invalidate each item individually,
         // but that would probably be slow, so for now we just invalidate all.
-        WriteInTransactionAsync(() => table.RemoveCircleMembersAsync(circleId, members), InvalidateAllAsync);
+        WriteAsync(() => table.RemoveCircleMembersAsync(circleId, members), InvalidateAllAsync);
 
     //
 
     public Task DeleteMembersFromAllCirclesAsync(List<Guid> members) =>
         // SEB:NOTE We could iterate the list here and invalidate each item individually,
         // but that would probably be slow, so for now we just invalidate all.
-        WriteInTransactionAsync(() => table.DeleteMembersFromAllCirclesAsync(members), InvalidateAllAsync);
+        WriteAsync(() => table.DeleteMembersFromAllCirclesAsync(members), InvalidateAllAsync);
 
     //
 

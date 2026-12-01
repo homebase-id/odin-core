@@ -709,7 +709,7 @@ public class ScopedConnectionFactoryTest : IocTestBase
         await using var scope = Services.BeginLifetimeScope();
         var scopedConnectionFactory = scope.Resolve<ScopedSystemConnectionFactory>();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var finished = false;
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var committed = false;
 
         await using var cn = await scopedConnectionFactory.CreateScopedConnectionAsync();
@@ -720,7 +720,7 @@ public class ScopedConnectionFactoryTest : IocTestBase
                 scopedConnectionFactory.AddPreCommitAction(async () =>
                 {
                     await release.Task;
-                    finished = true;
+                    finished.SetResult();
                 });
                 scopedConnectionFactory.AddPostCommitAction(() =>
                 {
@@ -732,11 +732,11 @@ public class ScopedConnectionFactoryTest : IocTestBase
         });
 
         await commit.WaitAsync(TimeSpan.FromSeconds(30));
-        Assert.That((committed, finished), Is.EqualTo((true, false)), "(committed, the slow pre-commit action finished)");
+        Assert.That((committed, finished.Task.IsCompleted), Is.EqualTo((true, false)),
+            "(committed, the slow pre-commit action finished)");
 
         release.SetResult();
-        await Task.Delay(100);
-        Assert.That(finished, Is.True, "the slow pre-commit action still finishes, after the commit");
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(30)); // the slow pre-commit action still finishes, after the commit
     }
 
 

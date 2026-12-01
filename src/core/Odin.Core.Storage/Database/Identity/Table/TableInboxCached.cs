@@ -62,7 +62,7 @@ public class TableInboxCached(TableInbox table, IIdentityTransactionalCacheFacto
     //
 
     public Task<List<InboxRecord>> PopSpecificBoxAsync(Guid boxId, int count) =>
-        WriteInTransactionAsync(() => table.PopSpecificBoxAsync(boxId, count), () => InvalidateBoxAsync(boxId));
+        WriteAsync(() => table.PopSpecificBoxAsync(boxId, count), () => InvalidateBoxAsync(boxId));
 
     //
 
@@ -91,7 +91,7 @@ public class TableInboxCached(TableInbox table, IIdentityTransactionalCacheFacto
     //
 
     public Task<int> PopCancelListAsync(Guid popstamp, Guid driveId, List<Guid> listFileId) =>
-        WriteInTransactionAsync(() => table.PopCancelListAsync(popstamp, driveId, listFileId), () => InvalidateBoxAsync(driveId));
+        WriteAsync(() => table.PopCancelListAsync(popstamp, driveId, listFileId), () => InvalidateBoxAsync(driveId));
 
     //
 
@@ -101,7 +101,7 @@ public class TableInboxCached(TableInbox table, IIdentityTransactionalCacheFacto
     //
 
     public Task<int> PopCommitListAsync(Guid popstamp, Guid driveId, List<Guid> listFileId) =>
-        WriteInTransactionAsync(() => table.PopCommitListAsync(popstamp, driveId, listFileId), () => InvalidateBoxAsync(driveId));
+        WriteAsync(() => table.PopCommitListAsync(popstamp, driveId, listFileId), () => InvalidateBoxAsync(driveId));
 
     //
 
