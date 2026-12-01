@@ -278,6 +278,7 @@ public static class TenantServices
         cb.RegisterType<DriveDeletionService>().InstancePerLifetimeScope();
         cb.RegisterType<DrivePurgeRegistry>().InstancePerLifetimeScope();
         cb.RegisterType<AppUninstallService>().InstancePerLifetimeScope();
+        cb.RegisterType<AppDriveService>().InstancePerLifetimeScope();
 
         // Upload: ALWAYS disk (uploads are never on S3).
         cb.Register(c => new UploadFileStore(new DiskFileStore(c.Resolve<FileReaderWriter>())))

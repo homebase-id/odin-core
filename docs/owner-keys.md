@@ -86,7 +86,8 @@ its 16-byte tag **(V)**. The shorthand doesn't tell them apart; the tables say w
 | `PwHash` | `pbkdf2(pw, SaltPassword)` | `PasswordData.HashPassword` **(V)** | it checks it; can't reverse it | password set or changed |
 | `EncMK` | `aes(MK-KEK, MK)` | `PasswordData.KekEncryptedMasterKey` **(V)** | only with a live session's MK-KEK | password set or changed |
 | session split | `MK-KEK` = cookie half ⊕ server half | `OwnerConsoleClientRegistration.TokenEncryptedKek` **(V)** | only with the cookie | login |
-| `EncDrvK` | `aes(MK, DrvK)` | `StorageDrive.MasterKeyEncryptedStorageKey` **(V)** | yes, with MK | drive created (Server Share drives) |
+| `EncDrvK` | `aes(MK, DrvK)` | `StorageDrive.MasterKeyEncryptedStorageKey` **(V)** | yes, with MK | drive created (Server Share drives) by the owner console; for a drive an app created, the owner's next session, from `EncDrvK_ksk` (`AppDriveService.EnsureOwnerKeyCopiesAsync`) **(V)** |
+| `EncDrvK_ksk` | `aes(KSK, DrvK)`, where `KSK` is the key store key of a grant | `DriveGrant.KeyStoreKeyEncryptedStorageKey` **(V)** | with `KSK`: the grantee's token opens it, and the owner's `MK` opens an app's (`KeyStore.MasterKeyEncryptedKeyStoreKey`) | grant made; for a drive an app creates (#2248), at creation, the only copy until the owner's next session |
 | `EncZKMK` | `aes(ZKMK-KEK, ZKMK)` | `ZkKeyRecord.ZkKekEncryptedZkMasterKey` **(V)** | no | first login; re-locked at password change |
 | `ZKMK` in the browser | `aes(SessK, ZKMK)` | localStorage `ZKMK` **(V)** | no (no localStorage); the browser alone has no `SessK` | every password login |
 | `EncDrvK_zk` | `aes(ZKMK, DrvK)` | `StorageDrive.ZkMasterKeyEncryptedStorageKey` **(V)** | no | drive created zero knowledge (a new identity's Vault and Email, an app's Private or Private Share drive) or converted (Shard Recovery; an older identity's Vault, Email and Filesync, `ZkDriveConversionService.ConvertibleDrives`) |

@@ -77,8 +77,17 @@ public sealed class StorageDrive(TenantPathManager tenantPathManager, StorageDri
         set => Data.IsArchived = value;
     }
 
-    /// <summary>Null on a zero-knowledge drive; see <see cref="IsZeroKnowledge"/>.</summary>
+    /// <summary>
+    /// Null on a zero-knowledge drive (see <see cref="IsZeroKnowledge"/>), and on one an app created until the owner is
+    /// next present (<see cref="AwaitsOwnerKeyCopy"/>).
+    /// </summary>
     public SymmetricKeyEncryptedAes MasterKeyEncryptedStorageKey => Data.MasterKeyEncryptedStorageKey;
+
+    /// <summary>
+    /// A Server Share drive an app created without the master key (#2248): its key is only on the app's grant until the
+    /// owner is next present and the master-key copy is made from it (<c>AppDriveService.EnsureOwnerKeyCopiesAsync</c>).
+    /// </summary>
+    public bool AwaitsOwnerKeyCopy => !IsZeroKnowledge && MasterKeyEncryptedStorageKey == null;
 
     public DriveSharingModel SharingModel => Data.SharingModel;
 

@@ -1,0 +1,126 @@
+using System;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Mvc;
+using Odin.Hosting.Controllers.Base;
+using Odin.Hosting.Controllers.ClientToken.Shared.Drive;
+using Odin.Hosting.Controllers.OwnerToken.Drive;
+using Odin.Hosting.UnifiedV2.Authentication.Policy;
+using Odin.Services.Authorization.Apps;
+using Odin.Services.Drives.Management;
+using Odin.Services.Util;
+using Swashbuckle.AspNetCore.Annotations;
+
+namespace Odin.Hosting.UnifiedV2.Drive;
+
+/// <summary>
+/// An app's own drives, without the owner console (#2248): it creates one, and changes one it owns -- settings,
+/// metadata, attributes, archive, empty and delete.  Request shapes as the owner console's drive management
+/// (<see cref="V2DriveManagementController"/>), which stays the owner console's.
+/// </summary>
+/// <remarks>
+/// The rule is the services': the owner console may change any drive, an app only a non-system drive it owns
+/// (<see cref="DriveManager.AssertCallerMayManage"/>).  Moving a drive to another app and zero-knowledge drives stay the
+/// owner console's.  A drive an app creates has no master-key copy of its key until the owner's next session
+/// (<see cref="AppDriveService"/>).
+/// </remarks>
+[ApiController]
+[Route(UnifiedApiRouteConstants.AppDriveManagement)]
+[UnifiedV2Authorize(UnifiedPolicies.OwnerOrApp)]
+[ApiExplorerSettings(GroupName = "v2")]
+public class V2AppDriveManagementController(
+    AppDriveService appDriveService,
+    DriveManager driveManager,
+    DriveDeletionService driveDeletionService) : OdinControllerBase
+{
+    /// <summary>
+    /// Creates a drive owned by the calling app, granted to it with every permission.  The drive slug is unique within
+    /// the app.  A zero-knowledge sharing model is refused.
+    /// </summary>
+    [HttpPost("create")]
+    [SwaggerOperation(Tags = [SwaggerInfo.NewStuff])]
+    public async Task<ClientDriveData> CreateDrive([FromBody] CreateDriveRequest request)
+    {
+        return ClientDriveData.From(await appDriveService.CreateDriveAsync(request, WebOdinContext));
+    }
+
+    [HttpPost("update-metadata")]
+    public async Task<IActionResult> UpdateDriveMetadata([FromBody] UpdateDriveDefinitionRequest request)
+    {
+        await driveManager.UpdateMetadataAsync(ValidDriveId(request?.TargetDrive), request!.Metadata, WebOdinContext);
+        return Ok();
+    }
+
+    [HttpPost("update-attributes")]
+    public async Task<IActionResult> UpdateDriveAttributes([FromBody] UpdateDriveDefinitionRequest request)
+    {
+        await driveManager.UpdateAttributesAsync(ValidDriveId(request?.TargetDrive), request!.Attributes, WebOdinContext);
+        return Ok();
+    }
+
+    [HttpPost("set-drive-read-mode")]
+    public async Task<IActionResult> SetDriveReadMode([FromBody] UpdateDriveReadModeRequest request)
+    {
+        await driveManager.SetDriveReadModeAsync(ValidDriveId(request?.TargetDrive), request!.AllowAnonymousReads, WebOdinContext);
+        return Ok();
+    }
+
+    [HttpPost("set-allow-subscriptions")]
+    public async Task<IActionResult> SetDriveAllowSubscriptions([FromBody] UpdateDriveAllowSubscriptionsRequest request)
+    {
+        await driveManager.SetDriveAllowSubscriptionsAsync(ValidDriveId(request?.TargetDrive), request!.AllowSubscriptions,
+            WebOdinContext);
+        return Ok();
+    }
+
+    [HttpPost("set-allow-cdn")]
+    public async Task<IActionResult> SetDriveAllowCdn([FromBody] UpdateDriveAllowCdnRequest request)
+    {
+        await driveManager.SetDriveAllowCdnAsync(ValidDriveId(request?.TargetDrive), request!.AllowCdn, WebOdinContext);
+        return Ok();
+    }
+
+    [HttpPost("set-block-enumeration")]
+    public async Task<IActionResult> SetDriveBlockEnumeration([FromBody] UpdateDriveBlockEnumerationRequest request)
+    {
+        await driveManager.SetDriveBlockEnumerationAsync(ValidDriveId(request?.TargetDrive), request!.BlockEnumeration,
+            WebOdinContext);
+        return Ok();
+    }
+
+    [HttpPost("set-require-payload-hashes")]
+    public async Task<IActionResult> SetDriveRequirePayloadHashes([FromBody] UpdateDriveRequirePayloadHashesRequest request)
+    {
+        await driveManager.SetDriveRequirePayloadHashesAsync(ValidDriveId(request?.TargetDrive), request!.RequirePayloadHashes,
+            WebOdinContext);
+        return Ok();
+    }
+
+    [HttpPost("set-archive-drive")]
+    public async Task<IActionResult> SetArchiveDriveFlag([FromBody] UpdateDriveArchiveFlag request)
+    {
+        await driveManager.SetArchiveDriveFlagAsync(ValidDriveId(request?.TargetDrive), request!.Archived, WebOdinContext);
+        return Ok();
+    }
+
+    /// <summary>Accepted, not done: the files go in the background.  The drive must be archived first.</summary>
+    [HttpPost("empty")]
+    public async Task<IActionResult> EmptyDrive([FromBody] TargetDriveRequest request)
+    {
+        await driveDeletionService.EmptyDriveAsync(ValidDriveId(request?.TargetDrive), WebOdinContext);
+        return Accepted();
+    }
+
+    /// <summary>Accepted, not done: the drive is gone at once, its files go in the background.  The drive must be archived first.</summary>
+    [HttpPost("delete")]
+    public async Task<IActionResult> DeleteDrive([FromBody] TargetDriveRequest request)
+    {
+        await driveDeletionService.DeleteDriveAsync(ValidDriveId(request?.TargetDrive), WebOdinContext);
+        return Accepted();
+    }
+
+    private static Guid ValidDriveId(Odin.Services.Drives.TargetDrive targetDrive)
+    {
+        OdinValidationUtils.AssertIsValidTargetDriveValue(targetDrive);
+        return targetDrive.Alias;
+    }
+}

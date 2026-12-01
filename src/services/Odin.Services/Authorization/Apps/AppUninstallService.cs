@@ -37,7 +37,8 @@ public class AppUninstallService(
     ClientRegistrationStorage clientRegistrationStorage,
     PushNotificationService pushNotificationService,
     LegacyDefinitionStore legacyStore,
-    IdentityDatabase db)
+    IdentityDatabase db,
+    AppDriveService appDriveService)
 {
     /// <summary>The owner console and the platform's own apps: never uninstalled, only revoked.</summary>
     public static bool IsBuiltIn(Guid appId) => SystemAppConstants.IsOwnerConsole(appId) || BuiltinApps.IsPlatformApp(appId);
@@ -61,6 +62,9 @@ public class AppUninstallService(
         {
             throw new OdinClientException("Apps cannot be uninstalled until this identity's upgrade has finished");
         }
+
+        // Before the app's key goes: a drive it created may still have its key only on the app's grant (#2248)
+        await appDriveService.EnsureOwnerKeyCopiesAsync(odinContext);
 
         var drives = await driveManager.GetDrivesByAppIdAsync(appId, odinContext);
         var circleIds = (await circleDefinitionService.GetCirclesAsync())

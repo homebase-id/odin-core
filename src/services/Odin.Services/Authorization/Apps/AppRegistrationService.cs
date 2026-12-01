@@ -576,8 +576,26 @@ namespace Odin.Services.Authorization.Apps
         }
 
         /// <summary>A drive's key changed: every app's copy locks the old one, and the backfill makes new ones.</summary>
-        public Task RemoveZkDriveCopiesAsync(Guid driveId, IOdinContext odinContext) =>
-            UpdateAllAppsAsync(appReg => appReg.ZkAppKeyEncryptedStorageKeys?.Remove(driveId) == true, odinContext);
+        public Task RemoveZkDriveCopiesAsync(Guid driveId, IOdinContext odinContext)
+        {
+            odinContext.Caller.AssertHasMasterKey();
+            return UpdateAllAppsAsync(appReg => appReg.ZkAppKeyEncryptedStorageKeys?.Remove(driveId) == true);
+        }
+
+        /// <summary>
+        /// Puts a drive the app just created on its own grant (#2248), the drive's key locked by the app's key store key:
+        /// until the owner is next present, the only copy of the key.  Called in the creation's transaction.
+        /// </summary>
+        internal async Task AddCreatedDriveGrantAsync(Guid appId, DriveGrant grant)
+        {
+            var appReg = await GetAppRegistrationInternalAsync(appId)
+                         ?? throw new OdinClientException("Invalid AppId", OdinClientErrorCode.AppNotRegistered);
+
+            appReg.AppKeyStore.DriveGrants ??= [];
+            appReg.AppKeyStore.DriveGrants.Add(grant);
+            await SaveAsync(appReg);
+            await ResetAppPermissionContextCacheAsync();
+        }
 
         public async Task<List<RedactedAppRegistration>> GetAppsGrantingCircleAsync(Guid circleId, IOdinContext odinContext)
         {
@@ -743,11 +761,20 @@ namespace Odin.Services.Authorization.Apps
             await ResetAppPermissionContextCacheAsync();
         }
 
-        public Task RemoveCirclesFromAllAppsAsync(IReadOnlyCollection<Guid> circleIds, IOdinContext odinContext) =>
-            UpdateAllAppsAsync(appReg => appReg.AuthorizedCircles?.RemoveAll(circleIds.Contains) > 0, odinContext);
+        public Task RemoveCirclesFromAllAppsAsync(IReadOnlyCollection<Guid> circleIds, IOdinContext odinContext)
+        {
+            odinContext.Caller.AssertHasMasterKey();
+            return UpdateAllAppsAsync(appReg => appReg.AuthorizedCircles?.RemoveAll(circleIds.Contains) > 0);
+        }
 
-        public Task RemoveDriveFromAllAppsAsync(Guid driveId, IOdinContext odinContext) =>
-            UpdateAllAppsAsync(appReg =>
+        /// <summary>
+        /// Takes a deleted drive out of every app's grants: for the owner console, or the app that owns the drive deleting
+        /// it (DriveDeletionService checks which first, #2248).  Bookkeeping; no key is needed.
+        /// </summary>
+        public Task RemoveDriveFromAllAppsAsync(Guid driveId, IOdinContext odinContext)
+        {
+            odinContext.Caller.AssertCallerIsOwner();
+            return UpdateAllAppsAsync(appReg =>
             {
                 var removed = appReg.AppKeyStore?.DriveGrants?.RemoveAll(g => g.DriveId == driveId) > 0;
 
@@ -759,13 +786,12 @@ namespace Odin.Services.Authorization.Apps
                 }
 
                 return removed;
-            }, odinContext);
+            });
+        }
 
-        /// <summary>Applies <paramref name="update"/> to every registration, saving each one it changed.</summary>
-        private async Task UpdateAllAppsAsync(Func<AppRegistration, bool> update, IOdinContext odinContext)
+        /// <summary>Applies <paramref name="update"/> to every registration, saving each one it changed.  Its callers check who may.</summary>
+        private async Task UpdateAllAppsAsync(Func<AppRegistration, bool> update)
         {
-            odinContext.Caller.AssertHasMasterKey();
-
             foreach (var appReg in await GetAllAppRegistrationsInternalAsync())
             {
                 if (update(appReg))
@@ -788,7 +814,7 @@ namespace Odin.Services.Authorization.Apps
             return (await GetAllAppRegistrationsInternalAsync()).Select(app => app.Redacted()).ToList();
         }
 
-        private async Task<List<AppRegistration>> GetAllAppRegistrationsInternalAsync()
+        internal async Task<List<AppRegistration>> GetAllAppRegistrationsInternalAsync()
         {
             var apps = (await db.AppRegistrations.GetAllAsync()).Select(FromRecord).ToList();
 

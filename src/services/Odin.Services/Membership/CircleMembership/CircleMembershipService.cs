@@ -87,11 +87,12 @@ public class CircleMembershipService(
     
     /// <summary>
     /// Removes a drive from every circle definition, circle-member grant (identity or YouAuth domain) and app grant.
-    /// These rows are where connections hold their circle and app grants, so this covers them too.
+    /// These rows are where connections hold their circle and app grants, so this covers them too.  For the owner console,
+    /// or the app that owns the drive deleting it (DriveDeletionService checks which first, #2248).
     /// </summary>
     public async Task RemoveDriveFromAllGrantsAsync(Guid driveId, IOdinContext odinContext)
     {
-        odinContext.Caller.AssertHasMasterKey();
+        odinContext.Caller.AssertCallerIsOwner();
 
         await using var tx = await db.BeginStackedTransactionAsync();
 
