@@ -22,7 +22,9 @@ namespace Odin.Hosting.Tests.V2.DriveWrite;
 
 /// <summary>
 /// #2226: once a soft delete has answered, a header read returns the tombstone (deleted, a new version tag), not the file
-/// as it was: a client that re-reads the header to retry an update must see that the file is gone.
+/// as it was: a client that re-reads the header to retry an update must see that the file is gone. Regression guards:
+/// they pass on main too, as they read only after the delete has answered, by when its removes have run.
+/// CachedRowAfterCommitTests holds the window #2226 was in.
 /// </summary>
 [TestFixture]
 public class SoftDeleteHeaderReadTests : V2Fixture

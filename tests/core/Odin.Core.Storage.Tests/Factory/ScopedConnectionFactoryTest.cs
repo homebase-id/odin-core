@@ -658,11 +658,12 @@ public class ScopedConnectionFactoryTest : IocTestBase
             return Task.CompletedTask;
         }
 
-        // Another connection doesn't see the transaction's row while the pre-commit actions run, and does after
+        // Another connection doesn't see the transaction's row while the pre-commit actions run, and does after. Opened
+        // here, so the action only queries, well within the pre-commit limit
+        await using var other = Services.BeginLifetimeScope();
+        await using var otherCn = await other.Resolve<ScopedSystemConnectionFactory>().CreateScopedConnectionAsync();
         async Task<string> RowsSeenElsewhere()
         {
-            await using var other = Services.BeginLifetimeScope();
-            await using var otherCn = await other.Resolve<ScopedSystemConnectionFactory>().CreateScopedConnectionAsync();
             await using var count = otherCn.CreateCommand();
             count.CommandText = "SELECT COUNT(*) FROM test;";
             return $"{await count.ExecuteScalarAsync()} rows";
@@ -684,6 +685,24 @@ public class ScopedConnectionFactoryTest : IocTestBase
             scopedConnectionFactory.AddPreCommitAction(() => Note("never run: the transaction rolls back"));
         }
 
+        Exception misuse = null;
+        await using (var tx = await cn.BeginStackedTransactionAsync())
+        {
+            scopedConnectionFactory.AddPreCommitAction(async () =>
+            {
+                misuse = await TryAsync(() => cn.BeginStackedTransactionAsync());
+                misuse ??= await TryAsync(() =>
+                {
+                    scopedConnectionFactory.AddPostCommitAction(() => Task.CompletedTask);
+                    return Task.CompletedTask;
+                });
+            });
+            tx.Commit();
+        }
+        Assert.That(misuse, Is.TypeOf<OdinDatabaseException>().And.Message.Contains("in a pre-commit action"),
+            "a pre-commit action that begins a transaction");
+        Services.Resolve<ILogEventMemoryStore>().Clear(LogEventLevel.Error);
+
         await using (var tx = await cn.BeginStackedTransactionAsync())
         {
             scopedConnectionFactory.AddPreCommitAction(() => throw new InvalidOperationException("a failing pre-commit action"));
@@ -697,6 +716,19 @@ public class ScopedConnectionFactoryTest : IocTestBase
         var logged = Services.Resolve<ILogEventMemoryStore>().GetLogEvents().GetValueOrDefault(LogEventLevel.Warning) ?? [];
         Assert.That(logged.Select(e => e.RenderMessage()), Has.Some.Contains("action failed").And.Some.Contains("a failing pre-commit action"),
             "the failure is logged");
+    }
+
+    private static async Task<Exception> TryAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+            return null;
+        }
+        catch (Exception e)
+        {
+            return e;
+        }
     }
 
     [Test]
