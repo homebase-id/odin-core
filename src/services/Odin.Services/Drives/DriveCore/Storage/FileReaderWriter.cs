@@ -233,7 +233,8 @@ public sealed class FileReaderWriter(
     /// <summary>
     /// Opens <paramref name="filePath"/> for writing, emptying a file that has content. Not <see cref="FileMode.Create"/>:
     /// that truncates even a new file, and ext4 (auto_da_alloc) then writes the whole file to disk before close()
-    /// returns (#2245). OpenOrCreate takes the same exclusive lock and truncates nothing.
+    /// returns (#2245). OpenOrCreate takes the same exclusive lock without truncating; only a file that has content
+    /// is emptied, and its close still pays that flush.
     /// </summary>
     private static FileStream OpenForWriting(string filePath)
     {
