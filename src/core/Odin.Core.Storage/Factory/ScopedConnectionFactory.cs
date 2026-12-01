@@ -681,12 +681,13 @@ public class ScopedConnectionFactory<T>(
             }
             catch (TimeoutException)
             {
-                instance._logger.LogWarning("Pre-commit actions took more than {limit} ms; committing without them",
-                    PreCommitActionsLimit.TotalMilliseconds);
+                instance._logger.LogWarning(
+                    "Pre-commit actions took more than {limit} ms; committing while they finish", PreCommitActionsLimit.TotalMilliseconds);
             }
         }
 
-        // A failing action is logged, and doesn't stop the others
+        // A failing action is logged as a Warning (a cache remove that failed leaves a stale entry), and doesn't stop the
+        // others
         private async Task RunActionAsync(Func<Task> action, string kind)
         {
             try
@@ -696,7 +697,7 @@ public class ScopedConnectionFactory<T>(
             }
             catch (Exception e)
             {
-                instance.LogException($"{kind} action failed", e);
+                instance._logger.LogWarning(e, "{kind} action failed: {message}", kind, e.Message);
             }
         }
 

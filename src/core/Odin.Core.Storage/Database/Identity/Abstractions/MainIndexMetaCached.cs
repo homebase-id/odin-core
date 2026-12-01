@@ -30,7 +30,7 @@ public class MainIndexMetaCached : AbstractTableCaching
 
     public Task<int> DeleteEntryAsync(Guid driveId, Guid fileId, Guid? expectedVersionTag = null) =>
         // Also when nothing was deleted: the caller may have acted on a stale cached header, which this evicts
-        WriteAsync(() => _meta.DeleteEntryAsync(driveId, fileId, expectedVersionTag),
+        WriteInTransactionAsync(() => _meta.DeleteEntryAsync(driveId, fileId, expectedVersionTag),
             () => InvalidateDriveAsync(driveId));
 
     public Task<List<Guid>> GetDriveFileIdsAsync(Guid driveId, int limit, long? createdAtOrBefore) =>
@@ -40,15 +40,15 @@ public class MainIndexMetaCached : AbstractTableCaching
         _meta.CountDriveFilesAsync(driveId, createdAtOrBefore);
 
     public Task<long> DeleteFilesAsync(Guid driveId, IReadOnlyList<Guid> fileIds) =>
-        WriteAsync(() => _meta.DeleteFilesAsync(driveId, fileIds), () => InvalidateDriveAsync(driveId));
+        WriteInTransactionAsync(() => _meta.DeleteFilesAsync(driveId, fileIds), () => InvalidateDriveAsync(driveId));
 
     public Task<long> DeleteDriveContentAsync(Guid driveId) =>
-        WriteAsync(() => _meta.DeleteDriveContentAsync(driveId), () => InvalidateDriveAsync(driveId));
+        WriteInTransactionAsync(() => _meta.DeleteDriveContentAsync(driveId), () => InvalidateDriveAsync(driveId));
 
     //
 
     public Task UpdateLocalTagsAsync(Guid driveId, Guid fileId, List<Guid> tags) =>
-        WriteAsync(() => _meta.UpdateLocalTagsAsync(driveId, fileId, tags), () => InvalidateDriveAsync(driveId));
+        WriteInTransactionAsync(() => _meta.UpdateLocalTagsAsync(driveId, fileId, tags), () => InvalidateDriveAsync(driveId));
 
     //
 
@@ -61,7 +61,7 @@ public class MainIndexMetaCached : AbstractTableCaching
     /// Returns the first file that doesn't exist, writing nothing after it; null when all were written.
     /// </summary>
     public Task<Guid?> WriteSharesAsync(Guid driveId, IEnumerable<FileShares> files) =>
-        WriteAsync<Guid?>(async () =>
+        WriteInTransactionAsync<Guid?>(async () =>
         {
             foreach (var file in files)
             {
@@ -80,7 +80,7 @@ public class MainIndexMetaCached : AbstractTableCaching
         Guid? useThisNewVersionTag = null,
         bool reconcileAcl = true,
         bool newFile = true) =>
-        WriteAsync(() => _meta.BaseUpsertEntryZapZapAsync(driveMainIndexRecord, accessControlList, tagIdList,
+        WriteInTransactionAsync(() => _meta.BaseUpsertEntryZapZapAsync(driveMainIndexRecord, accessControlList, tagIdList,
                 useThisNewVersionTag, reconcileAcl, newFile),
             () => InvalidateDriveAsync(driveMainIndexRecord.driveId));
 }

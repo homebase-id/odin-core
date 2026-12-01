@@ -53,7 +53,7 @@ public class TableImFollowingCached(TableImFollowing table, IIdentityTransaction
     //
 
     public Task<int> DeleteByIdentityAsync(OdinId identity) =>
-        WriteAsync(() => table.DeleteByIdentityAsync(identity), InvalidateAllAsync);
+        WriteInTransactionAsync(() => table.DeleteByIdentityAsync(identity), InvalidateAllAsync);
 
     //
 

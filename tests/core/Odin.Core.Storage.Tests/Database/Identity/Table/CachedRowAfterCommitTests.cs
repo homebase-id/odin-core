@@ -18,7 +18,8 @@ namespace Odin.Core.Storage.Tests.Database.Identity.Table;
 /// #2226: once a write has committed, another connection reads the new row from the database, so a cached read must
 /// not answer the old one. A write's cache removes ran only after its COMMIT returned; on SQLite a COMMIT that runs a
 /// WAL checkpoint returns well after other connections see it, and in that time header reads answered the old version.
-/// A write outside a transaction gets the same: the cached table opens one for it.
+/// Writes outside a transaction get the same: a statement clears the cache before and after it, and a write that opens
+/// its own transaction is joined to one the cached table opens.
 /// </summary>
 public class CachedRowAfterCommitTests : IocTestBase
 {
@@ -88,11 +89,45 @@ public class CachedRowAfterCommitTests : IocTestBase
 #if RUN_POSTGRES_TESTS
     [TestCase(DatabaseType.Postgres, false)]
 #endif
-    public async Task ACachedReadOnceAWriteOutsideATransactionHasCommittedGetsTheNewRow(DatabaseType databaseType,
+    public async Task ACachedReadOnceAStatementOutsideATransactionHasCommittedGetsTheNewRow(DatabaseType databaseType,
         bool redisEnabled)
     {
-        // The write isn't in a transaction, so the cached table opens one; a post-commit action registered before its
-        // removes holds it between its COMMIT and them
+        // The statement commits by itself; the write reads through the cache before it returns
+        await RegisterServicesAsync(databaseType, redisEnabled: redisEnabled);
+        await using var scope = Services.BeginLifetimeScope();
+        var table = scope.Resolve<TableKeyValue>();
+        var cached = new KeyValueWrites(table, scope.Resolve<IIdentityTransactionalCacheFactory>());
+        var key = Guid.NewGuid().ToByteArray();
+
+        await table.UpsertAsync(new KeyValueRecord { key = key, data = [1] });
+        Assert.That((await cached.GetAsync(key))!.data, Is.EqualTo(new byte[] { 1 }), "the row before the write, now cached");
+
+        var seen = await cached.WriteStatementAsync(async () =>
+        {
+            await table.UpsertAsync(new KeyValueRecord { key = key, data = [2] });
+            if (redisEnabled)
+            {
+                WipeL1(); // the entry then comes from Redis, which another node would read
+            }
+            return await cached.GetAsync(key);
+        }, key);
+
+        Assert.That(seen!.data, Is.EqualTo(new byte[] { 2 }), "a cached read once the statement has committed, before it returns");
+    }
+
+    [Test]
+    [TestCase(DatabaseType.Sqlite, false)]
+#if RUN_REDIS_TESTS
+    [TestCase(DatabaseType.Sqlite, true)]
+#endif
+#if RUN_POSTGRES_TESTS
+    [TestCase(DatabaseType.Postgres, false)]
+#endif
+    public async Task ACachedReadOnceAWriteWithItsOwnTransactionHasCommittedGetsTheNewRow(DatabaseType databaseType,
+        bool redisEnabled)
+    {
+        // The write opens its own transaction, joined to one the cached table opens; a post-commit action registered
+        // before the removes holds it between its COMMIT and them
         await RegisterServicesAsync(databaseType, redisEnabled: redisEnabled);
         var key = Guid.NewGuid().ToByteArray();
 
@@ -107,7 +142,7 @@ public class CachedRowAfterCommitTests : IocTestBase
         await using var writerScope = Services.BeginLifetimeScope();
         var writerTable = writerScope.Resolve<TableKeyValue>();
         var writes = new KeyValueWrites(writerTable, writerScope.Resolve<IIdentityTransactionalCacheFactory>());
-        var writer = Task.Run(() => writes.WriteAsync(async () =>
+        var writer = Task.Run(() => writes.WriteWithTransactionAsync(async () =>
         {
             writerScope.Resolve<ScopedIdentityConnectionFactory>().AddPostCommitAction(async () =>
             {
@@ -147,7 +182,11 @@ public class CachedRowAfterCommitTests : IocTestBase
         public Task<KeyValueRecord?> GetAsync(byte[] key) =>
             Cache.GetOrSetAsync<KeyValueRecord?>(key.ToHexString(), async _ => await table.GetAsync(key), DefaultTtl);
 
-        public Task<T> WriteAsync<T>(Func<Task<T>> write, byte[] key) =>
-            WriteAsync(write, () => Cache.InvalidateAsync([Cache.CreateRemoveByKeyAction(key.ToHexString())]));
+        public Task<T> WriteStatementAsync<T>(Func<Task<T>> write, byte[] key) => WriteAsync(write, () => Invalidate(key));
+
+        public Task<T> WriteWithTransactionAsync<T>(Func<Task<T>> write, byte[] key) =>
+            WriteInTransactionAsync(write, () => Invalidate(key));
+
+        private Task Invalidate(byte[] key) => Cache.InvalidateAsync([Cache.CreateRemoveByKeyAction(key.ToHexString())]);
     }
 }

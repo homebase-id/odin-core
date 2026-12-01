@@ -73,7 +73,7 @@ public class TableKeyValueCached(TableKeyValue table, IIdentityTransactionalCach
     //
 
     public Task<int> UpsertManyAsync(List<KeyValueRecord> items) =>
-        WriteAsync(() => table.UpsertManyAsync(items), () => InvalidateAsync(items));
+        WriteInTransactionAsync(() => table.UpsertManyAsync(items), () => InvalidateAsync(items));
 
     //
 

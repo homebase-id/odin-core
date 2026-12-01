@@ -30,7 +30,7 @@ public class TableFollowsMeCached(TableFollowsMe table, IIdentityTransactionalCa
     //
 
     public Task<int> DeleteAndInsertManyAsync(OdinId identity, List<FollowsMeRecord> items) =>
-        WriteAsync(() => table.DeleteAndInsertManyAsync(identity, items), InvalidateAllAsync);
+        WriteInTransactionAsync(() => table.DeleteAndInsertManyAsync(identity, items), InvalidateAllAsync);
 
     //
 
@@ -66,12 +66,12 @@ public class TableFollowsMeCached(TableFollowsMe table, IIdentityTransactionalCa
     //
 
     public Task<int> DeleteByIdentityAsync(OdinId identity) =>
-        WriteAsync(() => table.DeleteByIdentityAsync(identity), InvalidateAllAsync);
+        WriteInTransactionAsync(() => table.DeleteByIdentityAsync(identity), InvalidateAllAsync);
 
     //
 
     public Task<int> DeleteAndAddFollowerAsync(FollowsMeRecord record) =>
-        WriteAsync(() => table.DeleteAndAddFollowerAsync(record), InvalidateAllAsync);
+        WriteInTransactionAsync(() => table.DeleteAndAddFollowerAsync(record), InvalidateAllAsync);
 
     //
 

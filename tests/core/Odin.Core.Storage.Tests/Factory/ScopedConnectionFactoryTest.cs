@@ -658,11 +658,24 @@ public class ScopedConnectionFactoryTest : IocTestBase
             return Task.CompletedTask;
         }
 
+        // Another connection doesn't see the transaction's row while the pre-commit actions run, and does after
+        async Task<string> RowsSeenElsewhere()
+        {
+            await using var other = Services.BeginLifetimeScope();
+            await using var otherCn = await other.Resolve<ScopedSystemConnectionFactory>().CreateScopedConnectionAsync();
+            await using var count = otherCn.CreateCommand();
+            count.CommandText = "SELECT COUNT(*) FROM test;";
+            return $"{await count.ExecuteScalarAsync()} rows";
+        }
+
         await using var cn = await scopedConnectionFactory.CreateScopedConnectionAsync();
         await using (var tx = await cn.BeginStackedTransactionAsync())
         {
-            scopedConnectionFactory.AddPostCommitAction(() => Note("post"));
-            scopedConnectionFactory.AddPreCommitAction(() => Note("pre"));
+            await using var insert = cn.CreateCommand();
+            insert.CommandText = "INSERT INTO test (name) VALUES ('test');";
+            await insert.ExecuteNonQueryAsync();
+            scopedConnectionFactory.AddPostCommitAction(async () => await Note($"post: {await RowsSeenElsewhere()}"));
+            scopedConnectionFactory.AddPreCommitAction(async () => await Note($"pre: {await RowsSeenElsewhere()}"));
             tx.Commit();
         }
 
@@ -679,11 +692,51 @@ public class ScopedConnectionFactoryTest : IocTestBase
             tx.Commit();
         }
 
-        Assert.That(ran, Is.EqualTo(new[] { "pre", "post", "pre after a failure", "committed anyway" }));
+        Assert.That(ran, Is.EqualTo(new[] { "pre: 0 rows", "post: 1 rows", "pre after a failure", "committed anyway" }));
 
-        var logged = Services.Resolve<ILogEventMemoryStore>().GetLogEvents().GetValueOrDefault(LogEventLevel.Debug) ?? [];
-        Assert.That(logged.Select(e => e.RenderMessage()), Has.Some.Contains("pre-commit action failed"),
+        var logged = Services.Resolve<ILogEventMemoryStore>().GetLogEvents().GetValueOrDefault(LogEventLevel.Warning) ?? [];
+        Assert.That(logged.Select(e => e.RenderMessage()), Has.Some.Contains("action failed").And.Some.Contains("a failing pre-commit action"),
             "the failure is logged");
+    }
+
+    [Test]
+    [TestCase(DatabaseType.Sqlite)]
+    public async Task ItShouldCommitWithoutWaitingLongForPreCommitActions(DatabaseType databaseType)
+    {
+        await RegisterServicesAsync(databaseType);
+        await CreateTestDatabaseAsync();
+
+        await using var scope = Services.BeginLifetimeScope();
+        var scopedConnectionFactory = scope.Resolve<ScopedSystemConnectionFactory>();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = false;
+        var committed = false;
+
+        await using var cn = await scopedConnectionFactory.CreateScopedConnectionAsync();
+        var commit = Task.Run(async () =>
+        {
+            await using (var tx = await cn.BeginStackedTransactionAsync())
+            {
+                scopedConnectionFactory.AddPreCommitAction(async () =>
+                {
+                    await release.Task;
+                    finished = true;
+                });
+                scopedConnectionFactory.AddPostCommitAction(() =>
+                {
+                    committed = true;
+                    return Task.CompletedTask;
+                });
+                tx.Commit();
+            }
+        });
+
+        await commit.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.That((committed, finished), Is.EqualTo((true, false)), "(committed, the slow pre-commit action finished)");
+
+        release.SetResult();
+        await Task.Delay(100);
+        Assert.That(finished, Is.True, "the slow pre-commit action still finishes, after the commit");
     }
 
 

@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 namespace Odin.Core.Storage.Database;
@@ -29,11 +30,10 @@ public abstract class AbstractTableCaching(ITransactionalCacheFactory cacheFacto
     }
 
     /// <summary>
-    /// A write and the cache removes it needs, in a transaction: stacked in the caller's, or one of its own. So
-    /// <see cref="TransactionalCache.InvalidateAsync"/> runs the removes before COMMIT as well as after it: other
-    /// connections can see a commit before it returns (#2226). A write outside a transaction would commit by itself, its
-    /// statement visible before any remove could run; and a table write that opens its own transaction would commit it
-    /// before the removes were even registered. A write that throws rolls back, and leaves the cache as it was.
+    /// A single-statement write and the cache removes it needs. Outside a transaction the statement commits by itself, and
+    /// other connections can see it before it returns (on SQLite a WAL checkpoint can run inside it), so the removes run
+    /// before it as well as after (#2226). Inside one, <see cref="TransactionalCache.InvalidateAsync"/> runs them before
+    /// COMMIT and after. A write that throws changed nothing, and gets no removes after it.
     /// </summary>
     protected Task<T> WriteAsync<T>(Func<Task<T>> write, Func<Task> invalidate) => WriteAsync(write, invalidate, changed: null);
 
@@ -43,24 +43,60 @@ public abstract class AbstractTableCaching(ITransactionalCacheFactory cacheFacto
         {
             await write();
             return true;
-        }, invalidate);
+        }, invalidate, changed: null);
 
     /// <summary>
     /// <see cref="WriteAsync{T}(Func{Task{T}}, Func{Task})"/> for a write that answers whether it wrote: when it didn't,
-    /// the removes after it are skipped.
+    /// there are no removes after it.
     /// </summary>
     protected Task<bool> TryWriteAsync(Func<Task<bool>> write, Func<Task> invalidate) =>
         WriteAsync(write, invalidate, changed: wrote => wrote);
 
-    private Task<T> WriteAsync<T>(Func<Task<T>> write, Func<Task> invalidate, Func<T, bool>? changed) =>
+    private async Task<T> WriteAsync<T>(Func<Task<T>> write, Func<Task> invalidate, Func<T, bool>? changed)
+    {
+        if (!Cache.InDatabaseTransaction)
+        {
+            await invalidate();
+        }
+
+        var result = await write();
+        if (changed == null || changed(result))
+        {
+            await invalidate();
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// A table write that opens its own transaction, and the cache removes it needs. Removes before it would come before
+    /// its BEGIN, which on Postgres waits for the identity's write lock, and the write commits before it returns: so it
+    /// runs stacked in a transaction opened here, which it joins, and <see cref="TransactionalCache.InvalidateAsync"/>
+    /// runs the removes right before that COMMIT and after it (#2226). That costs nothing the write didn't already pay.
+    /// A write that throws registers no removes: in the transaction opened here it rolls back; stacked in a caller's,
+    /// the caller's transaction decides.
+    /// </summary>
+    protected Task<T> WriteInTransactionAsync<T>(
+        Func<Task<T>> write,
+        Func<Task> invalidate,
+        [CallerFilePath] string? filePath = null,
+        [CallerLineNumber] int lineNumber = 0) =>
         Cache.InTransactionAsync(async () =>
         {
             var result = await write();
-            if (changed == null || changed(result))
-            {
-                await invalidate();
-            }
-
+            await invalidate();
             return result;
-        });
+        }, filePath, lineNumber);
+
+    /// <inheritdoc cref="WriteInTransactionAsync{T}"/>
+    protected Task WriteInTransactionAsync(
+        Func<Task> write,
+        Func<Task> invalidate,
+        [CallerFilePath] string? filePath = null,
+        [CallerLineNumber] int lineNumber = 0) =>
+        WriteInTransactionAsync(async () =>
+        {
+            await write();
+            return true;
+        }, invalidate, filePath, lineNumber);
 }

@@ -141,7 +141,7 @@ public class TableDriveMainIndexCached : AbstractTableCaching
     //
 
     public Task<int> InsertAsync(DriveMainIndexRecord item) =>
-        WriteAsync(() => _table.InsertAsync(item), () => InvalidateDriveAsync(item.driveId));
+        WriteInTransactionAsync(() => _table.InsertAsync(item), () => InvalidateDriveAsync(item.driveId));
 
     //
 
@@ -154,19 +154,19 @@ public class TableDriveMainIndexCached : AbstractTableCaching
         DriveMainIndexRecord item,
         Guid? useThisNewVersionTag = null,
         bool newFile = true) =>
-        WriteAsync(() => _table.UpsertAllButReactionsAndTransferAsync(item, useThisNewVersionTag, newFile),
+        WriteInTransactionAsync(() => _table.UpsertAllButReactionsAndTransferAsync(item, useThisNewVersionTag, newFile),
             () => InvalidateDriveAsync(item.driveId));
 
     //
 
     public Task<(int, long)> UpdateReactionSummaryAsync(Guid driveId, Guid fileId, string reactionSummary) =>
-        WriteAsync(() => _table.UpdateReactionSummaryAsync(driveId, fileId, reactionSummary),
+        WriteInTransactionAsync(() => _table.UpdateReactionSummaryAsync(driveId, fileId, reactionSummary),
             () => InvalidateDriveAsync(driveId));
 
     //
 
     public Task<(int, long)> UpdateTransferSummaryAsync(Guid driveId, Guid fileId, string transferHistory) =>
-        WriteAsync(() => _table.UpdateTransferSummaryAsync(driveId, fileId, transferHistory),
+        WriteInTransactionAsync(() => _table.UpdateTransferSummaryAsync(driveId, fileId, transferHistory),
             () => InvalidateDriveAsync(driveId));
 
     //
@@ -240,7 +240,7 @@ public class TableDriveMainIndexCached : AbstractTableCaching
         Guid oldVersionTag,
         Guid newVersionTag,
         string localMetadataJson) =>
-        WriteAsync(() => _table.UpdateLocalAppMetadataAsync(driveId, fileId, oldVersionTag, newVersionTag, localMetadataJson),
+        WriteInTransactionAsync(() => _table.UpdateLocalAppMetadataAsync(driveId, fileId, oldVersionTag, newVersionTag, localMetadataJson),
             () => InvalidateDriveAsync(driveId));
 
     // For defragmenter only

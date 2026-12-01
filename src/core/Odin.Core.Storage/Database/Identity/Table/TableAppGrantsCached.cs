@@ -85,7 +85,7 @@ public class TableAppGrantsCached(TableAppGrants table, IIdentityTransactionalCa
     public Task DeleteByIdentityAsync(Guid odinHashId) =>
         // There's no easy way to invalidate all records for a specific identity,
         // so we'll have to invalidate all records instead.
-        WriteAsync(() => table.DeleteByIdentityAsync(odinHashId), InvalidateAllAsync);
+        WriteInTransactionAsync(() => table.DeleteByIdentityAsync(odinHashId), InvalidateAllAsync);
 
     //
 
