@@ -142,7 +142,8 @@ public class TenantQuotaGuard(
                 ? sum.SumBytes
                 : await addedBytes.GetAsync(identity.IdentityId) switch
                 {
-                    null => sum.SumBytes, // the count can't be read: the sum alone
+                    // The count can't be read: the sum alone, while it's as young as one kept without its count
+                    null => UnixTimeUtc.Now() - sum.SummedAt < UncountedUsageTtl ? sum.SumBytes : null,
                     var now when now >= before => sum.SumBytes + now - before,
                     _ => (long?)null // the count went back (Redis lost it): only a new sum can say
                 };

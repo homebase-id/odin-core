@@ -45,17 +45,22 @@ public sealed class InMemoryAddedBytesCounter : IAddedBytesCounter
 /// <summary>
 /// One count in Redis for every node. An add is sent without waiting for Redis to answer (a header write would
 /// otherwise wait a round trip after its commit), so one that fails is lost, which the identity's next sum makes up
-/// for. A Redis error or timeout makes a read unknown.
+/// for. A Redis error or timeout makes a read unknown. A count no write has added to for <see cref="KeyTtl"/> (a
+/// deleted or moved identity's) expires; a quota guard that then finds it lower than its base sums again.
 /// </summary>
 public sealed class RedisAddedBytesCounter(IConnectionMultiplexer redis) : IAddedBytesCounter
 {
+    private static readonly TimeSpan KeyTtl = TimeSpan.FromDays(30);
+
     private static RedisKey Key(Guid identityId) => "odin:added-bytes:" + identityId;
 
     public ValueTask AddAsync(Guid identityId, long bytes)
     {
         try
         {
-            redis.GetDatabase().StringIncrement(Key(identityId), bytes, CommandFlags.FireAndForget);
+            var db = redis.GetDatabase();
+            db.StringIncrement(Key(identityId), bytes, CommandFlags.FireAndForget);
+            db.KeyExpire(Key(identityId), KeyTtl, CommandFlags.FireAndForget);
         }
         catch (Exception e) when (e is RedisException or TimeoutException)
         {
