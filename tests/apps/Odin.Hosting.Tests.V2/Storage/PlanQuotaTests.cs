@@ -135,6 +135,23 @@ public class PlanWithoutAHostingProviderTests : V2Fixture
         Assert.That(plan.Storage.IsOverQuota, Is.False);
         Assert.That(plan.HostingProvider, Is.Null);
     }
+
+    // The usage is the last sum plus what writes added since (TenantQuotaGuard, #2253): it counts an upload at once,
+    // without summing again
+    [Test]
+    public async Task TheUsageCountsAnUploadAtOnce()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var drive = await PlanQuotaTests.CreateDriveAsync(owner);
+        var before = (await owner.RefitFor<IPlanClient>().GetPlan()).Content!.Storage.UsedBytes;
+
+        var upload = await PlanQuotaTests.UploadPayloadAsync(owner, drive);
+        Assert.That(upload.IsSuccessStatusCode, Is.True, upload.Error?.Content);
+        var header = (await owner.Drives.Reader.GetFileHeaderAsync(drive.Alias, upload.Content!.File.FileId)).Content!;
+
+        var after = (await owner.RefitFor<IPlanClient>().GetPlan()).Content!.Storage.UsedBytes;
+        Assert.That(after - before, Is.EqualTo(header.FileByteCount), $"usage {before} -> {after}");
+    }
 }
 
 /// <summary>

@@ -210,17 +210,10 @@ public class TableDriveMainIndexCached : AbstractTableCaching
     //
 
     /// <summary>
-    /// The same total as <see cref="GetTotalSizeAllDrivesAsync"/>, up to <paramref name="maxAge"/> old: writes do not
-    /// drop it, so a busy identity does not pay for the sum on every upload. For the storage quota, which is a soft
-    /// limit anyway.
+    /// The same total as <see cref="GetTotalSizeAllDrivesAsync"/>, read from the database: for the quota guard, which
+    /// keeps its own (#2253), so it doesn't fill this cache with a total that a write in progress is about to change
     /// </summary>
-    public async Task<long> GetTotalSizeAllDrivesForQuotaAsync(TimeSpan maxAge)
-    {
-        return await Cache.GetOrSetAsync(
-            _cacheKeys.GetQuotaTotalSizeAllDrivesCacheKey(),
-            _ => _table.GetTotalSizeAllDrivesAsync(),
-            maxAge);
-    }
+    public Task<long> GetTotalSizeAllDrivesUncachedAsync() => _table.GetTotalSizeAllDrivesAsync();
 
     //
 

@@ -59,11 +59,15 @@ It refuses with 507 and a one-hour Retry-After; peers keep the item in their out
 storage is recorded as `RecipientIdentityOutOfStorage`, waiting, not failed). It is called only where payload or
 thumbnail bytes are added (the upload, update and attachment writers, the peer equivalents, the profile photo,
 contact images and the contacts' app blob), so headers, metadata, reactions, read receipts and deletes keep
-working, and deleting files brings an identity back under its quota within a minute.
+working, and deleting files brings an identity back under its quota within ten minutes.
 
 It is a soft limit: an upload's size is not known until it has been streamed, so the check is "is this identity
-already full", not "would this fit". The usage it reads is `SUM(byteCount)` over the identity's index rows,
-cached for up to a minute: an upload or two can go over, and freed space can take a minute to count.
+already full", not "would this fit": an upload or two can go over. The usage it reads is the identity's last
+`SUM(byteCount)` over its index rows plus the sizes its header writes have written since, counted in Redis
+(`IAddedBytesCounter`), so an upload doesn't wait for the sum. That over-counts (an overwrite adds its file's whole
+size, a delete takes nothing off), so it sums again when it has no sum (a cold start, the cache flushed, or a week on)
+and when the usage says out of quota and the sum is ten minutes old: a refusal lasts at most ten minutes past the
+point a sum would have let the write in, and space freed counts by that sum.
 
 **The largest payload** bounds how far: one payload past the host's `Host:MaxPayloadBytes` (50 GB unless set) is
 refused with 400 `MaxContentLengthExceeded` as it streams in, from the owner, an app or a peer
