@@ -65,13 +65,16 @@ public class TenantQuotaGuard(
     IAddedBytesCounter addedBytes,
     ITenantLevel2Cache<TenantQuotaGuard> cache)
 {
-    private const string UsageKey = "usage";
+    /// <summary>Where the <see cref="UsageSum"/> is kept in the tenant's cache; public for tests that set it</summary>
+    public const string UsageKey = "usage";
     private static readonly TimeSpan UsageTtl = TimeSpan.FromDays(7);
+    private static readonly TimeSpan UncountedUsageTtl = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan SumAgainAfter = TimeSpan.FromMinutes(10);
 
     /// <param name="SumBytes">The identity's <c>SUM(byteCount)</c></param>
-    /// <param name="AddedBeforeSum">The <see cref="IAddedBytesCounter"/> count read just before the sum</param>
-    public sealed record UsageSum(long SumBytes, long AddedBeforeSum, UnixTimeUtc SummedAt);
+    /// <param name="AddedBeforeSum">The <see cref="IAddedBytesCounter"/> count read just before the sum; null when it
+    /// couldn't be read, and then the sum is kept only <see cref="UncountedUsageTtl"/>, as the writes after it aren't added</param>
+    public sealed record UsageSum(long SumBytes, long? AddedBeforeSum, UnixTimeUtc SummedAt);
 
     /// <summary>
     /// <paramref name="payload"/>, refused with a 400 (<see cref="OdinClientErrorCode.MaxContentLengthExceeded"/>) as
@@ -94,7 +97,7 @@ public class TenantQuotaGuard(
         var quota = Quota(registration);
 
         // Read usage only when it can matter: not when the status already decides
-        var used = registration?.Status == TenantStatus.OutOfQuota ? 0 : await UsedBytesAsync(quota);
+        var used = registration?.Status == TenantStatus.OutOfQuota ? 0 : await UsedBytesAsync(sumAgainFrom: quota);
         if (IsOverQuota(registration, used, quota))
         {
             throw new OdinRetryLaterException(
@@ -108,7 +111,10 @@ public class TenantQuotaGuard(
     {
         var registration = Registration();
         var quota = Quota(registration);
-        var used = await UsedBytesAsync(quota);
+
+        // Shown to the owner and the hosting provider, so freed space must show: a sum SumAgainAfter old is taken
+        // again under the quota too
+        var used = await UsedBytesAsync(sumAgainFrom: 0);
         return new IdentityPlan(
             registration?.PlanId,
             registration?.EnablePublicWebPresence ?? false,
@@ -125,20 +131,23 @@ public class TenantQuotaGuard(
     private long Quota(IdentityRegistration? registration) =>
         configuration.HostingProvider.QuotaFor(registration?.QuotaBytes);
 
-    private async Task<long> UsedBytesAsync(long quota)
+    /// <param name="sumAgainFrom">The usage from which a sum <see cref="SumAgainAfter"/> old is taken again</param>
+    private async Task<long> UsedBytesAsync(long sumAgainFrom)
     {
         var cached = await cache.TryGetAsync<UsageSum>(UsageKey);
         if (cached.HasValue)
         {
             var sum = cached.Value;
-            var used = await addedBytes.GetAsync(identity.IdentityId) switch
-            {
-                null => sum.SumBytes, // the count can't be read: the sum alone
-                var now when now >= sum.AddedBeforeSum => sum.SumBytes + now - sum.AddedBeforeSum,
-                _ => (long?)null // the count went back (Redis lost it): only a new sum can say
-            };
+            var used = sum.AddedBeforeSum is not { } before
+                ? sum.SumBytes
+                : await addedBytes.GetAsync(identity.IdentityId) switch
+                {
+                    null => sum.SumBytes, // the count can't be read: the sum alone
+                    var now when now >= before => sum.SumBytes + now - before,
+                    _ => (long?)null // the count went back (Redis lost it): only a new sum can say
+                };
 
-            if (used is { } u && (u < quota || UnixTimeUtc.Now() - sum.SummedAt < SumAgainAfter))
+            if (used is { } u && (u < sumAgainFrom || UnixTimeUtc.Now() - sum.SummedAt < SumAgainAfter))
             {
                 return u;
             }
@@ -153,11 +162,8 @@ public class TenantQuotaGuard(
         var before = await addedBytes.GetAsync(identity.IdentityId);
         var sumBytes = await driveMainIndex.GetTotalSizeAllDrivesUncachedAsync();
 
-        // Kept only with its count, or the writes after it would never be added
-        if (before is { } count)
-        {
-            await cache.SetAsync(UsageKey, new UsageSum(sumBytes, count, UnixTimeUtc.Now()), UsageTtl);
-        }
+        await cache.SetAsync(UsageKey, new UsageSum(sumBytes, before, UnixTimeUtc.Now()),
+            before.HasValue ? UsageTtl : UncountedUsageTtl);
 
         return sumBytes;
     }

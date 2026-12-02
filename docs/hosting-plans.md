@@ -66,8 +66,10 @@ already full", not "would this fit": an upload or two can go over. The usage it 
 `SUM(byteCount)` over its index rows plus the sizes its header writes have written since, counted in Redis
 (`IAddedBytesCounter`), so an upload doesn't wait for the sum. That over-counts (an overwrite adds its file's whole
 size, a delete takes nothing off), so it sums again when it has no sum (a cold start, the cache flushed, or a week on)
-and when the usage says out of quota and the sum is ten minutes old: a refusal lasts at most ten minutes past the
-point a sum would have let the write in, and space freed counts by that sum.
+and when the usage says out of quota and the sum is ten minutes old. An owner or app refused only because of the
+over-count gets in again within ten minutes; a peer waits out its one-hour Retry-After. The plan endpoints (section
+4) sum again whenever their sum is ten minutes old, so freed space shows there within ten minutes. Without Redis
+answering, a sum is kept for a minute.
 
 **The largest payload** bounds how far: one payload past the host's `Host:MaxPayloadBytes` (50 GB unless set) is
 refused with 400 `MaxContentLengthExceeded` as it streams in, from the owner, an app or a peer

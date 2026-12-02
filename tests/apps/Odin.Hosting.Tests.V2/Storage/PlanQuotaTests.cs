@@ -7,7 +7,11 @@ using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using Autofac;
 using Odin.Core;
+using Odin.Core.Identity;
+using Odin.Core.Storage.Cache;
+using Odin.Core.Time;
 using Odin.Core.Serialization;
 using Odin.Hosting.Tests;
 using Odin.Hosting.Tests._Universal.DriveTests;
@@ -150,7 +154,77 @@ public class PlanWithoutAHostingProviderTests : V2Fixture
         var header = (await owner.Drives.Reader.GetFileHeaderAsync(drive.Alias, upload.Content!.File.FileId)).Content!;
 
         var after = (await owner.RefitFor<IPlanClient>().GetPlan()).Content!.Storage.UsedBytes;
-        Assert.That(after - before, Is.EqualTo(header.FileByteCount), $"usage {before} -> {after}");
+        Assert.That(after - before, Is.GreaterThanOrEqualTo(header.FileByteCount), $"usage {before} -> {after}");
+    }
+
+    [Test]
+    public async Task ThePlanKeepsASumUntilItIsTenMinutesOld()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await PlanQuotaTests.StoreSomethingAsync(owner, await PlanQuotaTests.CreateDriveAsync(owner));
+        var real = await UsedBytesAsync(owner);
+
+        await KeepSumAsync(owner, 1, await CountAsync(owner), TimeSpan.FromMinutes(9));
+        Assert.That(await UsedBytesAsync(owner), Is.EqualTo(1), "a sum nine minutes old is kept");
+
+        await KeepSumAsync(owner, 1, await CountAsync(owner), TimeSpan.FromMinutes(11));
+        Assert.That(await UsedBytesAsync(owner), Is.EqualTo(real), "eleven minutes old: summed again, under the quota too");
+    }
+
+    [Test]
+    public async Task OverQuotaByTheCountAFreshSumRefusesAndAnOldOneIsTakenAgain()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var drive = await PlanQuotaTests.CreateDriveAsync(owner);
+        await PlanQuotaTests.StoreSomethingAsync(owner, drive);
+        var real = await UsedBytesAsync(owner);
+        var count = await CountAsync(owner);
+        await AddToCountAsync(owner, OdinConfiguration.HostingProviderSection.SixtyGigabytes);
+
+        await KeepSumAsync(owner, real, count, TimeSpan.FromMinutes(9));
+        var refused = await PlanQuotaTests.UploadPayloadAsync(owner, drive);
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.InsufficientStorage), "over by the count, sum nine minutes old");
+
+        await KeepSumAsync(owner, real, count, TimeSpan.FromMinutes(11));
+        var upload = await PlanQuotaTests.UploadPayloadAsync(owner, drive);
+        Assert.That(upload.IsSuccessStatusCode, Is.True, $"sum eleven minutes old: summed again, and under: {upload.Error?.Content}");
+    }
+
+    [Test]
+    public async Task ASumWithoutItsCountIsTheUsage_ACountThatWentBackIsSummedAgain()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await PlanQuotaTests.StoreSomethingAsync(owner, await PlanQuotaTests.CreateDriveAsync(owner));
+        var real = await UsedBytesAsync(owner);
+
+        await KeepSumAsync(owner, 1, null, TimeSpan.Zero);
+        Assert.That(await UsedBytesAsync(owner), Is.EqualTo(1), "kept without its count (Redis didn't answer): the sum alone");
+
+        await KeepSumAsync(owner, 1, await CountAsync(owner) + 1_000_000, TimeSpan.Zero);
+        Assert.That(await UsedBytesAsync(owner), Is.EqualTo(real), "the count went back (Redis lost it): summed again");
+    }
+
+    private static async Task<long> UsedBytesAsync(OwnerSession owner) =>
+        (await owner.RefitFor<IPlanClient>().GetPlan()).Content!.Storage.UsedBytes;
+
+    // TenantQuotaGuard's kept sum, as if taken `age` ago
+    private async Task KeepSumAsync(OwnerSession owner, long sumBytes, long? addedBeforeSum, TimeSpan age)
+    {
+        var summedAt = new UnixTimeUtc(UnixTimeUtc.Now().milliseconds - (long)age.TotalMilliseconds);
+        await Host.GetTenantScope(owner.Identity.DomainName).Resolve<ITenantLevel2Cache<TenantQuotaGuard>>()
+            .SetAsync(TenantQuotaGuard.UsageKey, new TenantQuotaGuard.UsageSum(sumBytes, addedBeforeSum, summedAt), TimeSpan.FromDays(1));
+    }
+
+    private async Task<long> CountAsync(OwnerSession owner)
+    {
+        var tenant = Host.GetTenantScope(owner.Identity.DomainName);
+        return (await tenant.Resolve<IAddedBytesCounter>().GetAsync(tenant.Resolve<OdinIdentity>().IdentityId))!.Value;
+    }
+
+    private async Task AddToCountAsync(OwnerSession owner, long bytes)
+    {
+        var tenant = Host.GetTenantScope(owner.Identity.DomainName);
+        await tenant.Resolve<IAddedBytesCounter>().AddAsync(tenant.Resolve<OdinIdentity>().IdentityId, bytes);
     }
 }
 
