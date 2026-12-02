@@ -269,9 +269,7 @@ namespace Odin.Core.Storage.Database.Identity.Abstractions
             var n = 0;
             n = await driveMainIndex.UpsertAllButReactionsAndTransferAsync(driveMainIndexRecord, useThisNewVersionTag, newFile);
 
-            // For the storage quota (IAddedBytesCounter), counted once the outermost transaction commits.  Every write
-            // adds the file's whole size, an overwrite too: the quota over-counts, and sums again when that puts the
-            // identity over it
+            // For the storage quota (IAddedBytesCounter), counted once the outermost transaction commits
             var added = driveMainIndexRecord.byteCount;
             scopedConnectionFactory.AddPostCommitAction(() => addedBytes.AddAsync(odinIdentity.IdentityId, added).AsTask());
 

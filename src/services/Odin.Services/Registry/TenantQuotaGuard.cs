@@ -70,8 +70,8 @@ public class TenantQuotaGuard(
     private static readonly TimeSpan SumAgainAfter = TimeSpan.FromMinutes(10);
 
     /// <param name="SumBytes">The identity's <c>SUM(byteCount)</c></param>
-    /// <param name="AddedBeforeSum">The <see cref="IAddedBytesCounter"/> count read just before the sum; null when it couldn't be</param>
-    public sealed record UsageSum(long SumBytes, long? AddedBeforeSum, long SummedAtMs);
+    /// <param name="AddedBeforeSum">The <see cref="IAddedBytesCounter"/> count read just before the sum</param>
+    public sealed record UsageSum(long SumBytes, long AddedBeforeSum, UnixTimeUtc SummedAt);
 
     /// <summary>
     /// <paramref name="payload"/>, refused with a 400 (<see cref="OdinClientErrorCode.MaxContentLengthExceeded"/>) as
@@ -128,42 +128,38 @@ public class TenantQuotaGuard(
     private async Task<long> UsedBytesAsync(long quota)
     {
         var cached = await cache.TryGetAsync<UsageSum>(UsageKey);
-        var sum = cached.HasValue ? cached.Value : await SumAsync();
-        var used = await UsedSinceAsync(sum);
-        if (cached.HasValue && (used is null ||
-                                (used >= quota && UnixTimeUtc.Now().milliseconds - sum.SummedAtMs >= SumAgainAfter.TotalMilliseconds)))
+        if (cached.HasValue)
         {
-            sum = await SumAsync();
-            used = await UsedSinceAsync(sum);
+            var sum = cached.Value;
+            var used = await addedBytes.GetAsync(identity.IdentityId) switch
+            {
+                null => sum.SumBytes, // the count can't be read: the sum alone
+                var now when now >= sum.AddedBeforeSum => sum.SumBytes + now - sum.AddedBeforeSum,
+                _ => (long?)null // the count went back (Redis lost it): only a new sum can say
+            };
+
+            if (used is { } u && (u < quota || UnixTimeUtc.Now() - sum.SummedAt < SumAgainAfter))
+            {
+                return u;
+            }
         }
 
-        return used ?? sum.SumBytes;
+        return await SumAsync();
     }
 
-    // Null when the count went back (Redis lost it): only a new sum can say
-    private async Task<long?> UsedSinceAsync(UsageSum sum)
-    {
-        if (sum.AddedBeforeSum is not { } before || await addedBytes.GetAsync(identity.IdentityId) is not { } now)
-        {
-            return sum.SumBytes;
-        }
-
-        return now >= before ? sum.SumBytes + now - before : null;
-    }
-
-    private async Task<UsageSum> SumAsync()
+    private async Task<long> SumAsync()
     {
         // The count before the sum: a write that commits between them is counted twice, never missed
         var before = await addedBytes.GetAsync(identity.IdentityId);
-        var sum = new UsageSum(await driveMainIndex.GetTotalSizeAllDrivesUncachedAsync(), before, UnixTimeUtc.Now().milliseconds);
+        var sumBytes = await driveMainIndex.GetTotalSizeAllDrivesUncachedAsync();
 
         // Kept only with its count, or the writes after it would never be added
-        if (before.HasValue)
+        if (before is { } count)
         {
-            await cache.SetAsync(UsageKey, sum, UsageTtl);
+            await cache.SetAsync(UsageKey, new UsageSum(sumBytes, count, UnixTimeUtc.Now()), UsageTtl);
         }
 
-        return sum;
+        return sumBytes;
     }
 
     // The same in-memory lookup the multi-tenant middleware uses, so a status set on another node takes
