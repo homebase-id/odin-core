@@ -53,8 +53,9 @@ public record HostingProviderInfo(string DisplayName, string? UpgradeUrl);
 /// The usage is the identity's last <c>SUM(byteCount)</c> plus the sizes its header writes have written since
 /// (<see cref="IAddedBytesCounter"/>), so an upload doesn't wait for the sum (#2253). That over-counts: an
 /// overwrite adds its file's whole size, and a delete takes nothing off. So it sums only when it has no sum (a
-/// cold start, the cache flushed, or a week on), and when the usage says out of quota and its sum is
-/// <see cref="SumAgainAfter"/> old: a sum decides before anyone is refused for long.
+/// cold start without Redis, the cache flushed, or a week on), when the usage says out of quota and its sum is
+/// <see cref="SumAgainAfter"/> old, so a sum decides before anyone is refused for long, and for the plan
+/// (<see cref="GetPlanAsync"/>) whenever its sum is that old, so freed space shows.
 /// </remarks>
 public class TenantQuotaGuard(
     IIdentityRegistry identityRegistry,
