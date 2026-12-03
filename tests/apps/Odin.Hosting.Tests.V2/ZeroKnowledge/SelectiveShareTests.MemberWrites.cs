@@ -188,6 +188,8 @@ public partial class SelectiveShareTests
         };
         var (sent, deleted, expected) = change;
 
+        Assert.That(await StoredKeyHeaderSealedForMemberAsync(s, gtid), Is.False, "locked by an owner device: Sam keeps the file key");
+        Assert.That(before.StoredKeyHeaderSealed, Is.Null, "the owner gets the stored key header itself");
         var newIv = await MemberEditsAsync(s, gtid, before.FileMetadata.VersionTag, fileKey, content, sent, deleted, KeepFileKey);
 
         var after = await s.HeaderAsync(fileId);
@@ -216,6 +218,7 @@ public partial class SelectiveShareTests
             fileKey: fileKey, globalTransitId: gtid);
         var before = await s.HeaderByUniqueIdAsync(uniqueId);
 
+        Assert.That(await StoredKeyHeaderSealedForMemberAsync(s, gtid), Is.True, "still sealed: Sam seals it again");
         var replaced = EncryptedPayload(SamplePayloadDefinitions.GetPayloadDefinition1(), fileKey, "Sam's payload, edited");
         var newIv = await MemberEditsAsync(s, gtid, before.FileMetadata.VersionTag, fileKey, "Sam's file, edited", [replaced], [],
             SealAgain(s, fileKey), uniqueId);
@@ -274,6 +277,15 @@ public partial class SelectiveShareTests
             }, metadata, payloads, keyHeaderFor(newKey.Iv));
         Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
         return (newKey.Iv, update.Content!.NewVersionTag);
+    }
+
+    /// <summary>What Sam's read of the file over peer says of its stored key header, which his share's key header hides</summary>
+    private static async Task<bool?> StoredKeyHeaderSealedForMemberAsync(Arranged s, Guid gtid)
+    {
+        var read = await s.Sam.Drives.Peer.GetFileHeaderByGtidAsync(s.Frodo.Identity, s.Drive.Alias, gtid);
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), read.Error?.Content);
+        Assert.That(read.Content!.SharedSecretEncryptedKeyHeader.Type, Is.EqualTo(EncryptionType.Share), "their share's key");
+        return read.Content.StoredKeyHeaderSealed;
     }
 
     private static Task AssertMemberOpensAsync(Arranged s, Guid gtid, byte[] circleKey, string content,
