@@ -84,20 +84,22 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
 ### Three kinds
 
 - **System apps** have special APIs:
-  - **Contacts** owns the contact and profile drives and their circle (Friends) (`BuiltinApps.Builtin`) **(V)**.
+  - **Contacts** owns the contact and profile drives and their circle (Friends) (`CoreApps`) **(V)**.
     A Homebase with just Contacts and the system drives is viable.
   - **Recovery** is the app side of Shamir password recovery. It owns the shard drive (`ShardRecoveryDrive`), which the
     Shamir services use (`ShardRequestApprovalCollector`). Its circle, Recovery, holds the people who keep a shard: it grants
     Write only on that drive, and nobody joins it without the owner's review (`GrantOn = Review`) **(V)**.
 - **System drives** belong to the System app, which is the owner console (`SystemAppId`, e.g. the transient drive) **(V)**.
-- **Default pre-installed apps:** Chat, Email, Feed, HomePage, Location (Emergency Location Access), Mail, Community,
-  Moments, Webdrop, Vault, Filesync and Photos. They are only there so the user doesn't have to install them one by one.
-  - The code's seeded list (`BuiltinApps.Builtin`) doesn't match yet: Community is only "well-known" (not seeded), and
-    Mail isn't on the tree at all, though its drive is created (`BuiltinApps` remarks) **(V)**.
+- **Core apps** (`CoreApps`): Chat, Contacts, Feed, HomePage, Recovery and System, with the owner console. Every
+  identity has them, and the owner can never uninstall one, only revoke it (`AppUninstallService.IsCore`) **(V)**.
+- **Pre-installed apps** (`PreinstalledApps`): Email, Location (Emergency Location Access), Moments, Webdrop, Vault,
+  Filesync and Photos, plus Lists and Mail, which have no entry but own a drive every identity is given. They are only
+  there so the user doesn't have to install them one by one: the owner may uninstall each, with its system drives and
+  declared circles, which nothing else may delete, and an upgrade doesn't bring it back (#2138) **(V)**. The list is
+  self-contained, to move to configuration later.
+- **Known apps** (`KnownApps`): Community and Social Sync. The platform knows their drives and circles, which arrive
+  when the owner installs the app; the owner may uninstall them as a pre-installed one **(V)**.
 - **Third-party apps:** anything else the owner installs.
-- `AppUninstallService.IsBuiltIn` (the owner console and the core apps: Chat, Contacts, Feed, HomePage, Recovery,
-  System) can't be uninstalled. Every other known app can, provisioned or not, with its system drives and built-in
-  circles, which nothing else may delete; an upgrade doesn't bring it back (#2138) **(V)**.
 
 ### How a client installs an app (YouAuth, `youauth-unified-authorization.md`) **(V)**
 
@@ -268,7 +270,7 @@ Not built from that design: validating the type pair at drive creation (#2007); 
 
 ## 4. Circles
 
-Circles are a consequence of apps: each pre-installed app brings its circle (Chat → Chat, Feed → Feed,
+Circles are a consequence of apps: each core or pre-installed app brings its circle (Chat → Chat, Feed → Feed,
 Location → Emergency Location Access, Contacts → Friends, …; `BuiltinApps`) **(V)**.
 
 - A circle is a set of identities plus what membership grants: `DriveGrants` and `Permissions` (`CircleDefinition.cs`) **(V)**.

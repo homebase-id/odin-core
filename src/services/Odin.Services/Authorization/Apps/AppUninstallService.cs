@@ -38,16 +38,15 @@ public class AppUninstallService(
     ClientRegistrationStorage clientRegistrationStorage,
     PushNotificationService pushNotificationService,
     LegacyDefinitionStore legacyStore,
-    UninstalledBuiltinApps uninstalledApps,
+    UninstalledApps uninstalledApps,
     IdentityDatabase db,
     AppDriveService appDriveService)
 {
     /// <summary>
-    /// The owner console and the core of the platform: never uninstalled, only revoked.  An optional known app is
-    /// not, even when the platform provisions it (<see cref="BuiltinApps.IsUninstallable"/>).
+    /// The owner console and the core apps: never uninstalled, only revoked (<see cref="CoreApps"/>).  A pre-installed
+    /// app is not core, and the owner may uninstall it.
     /// </summary>
-    public static bool IsBuiltIn(Guid appId) => SystemAppConstants.IsOwnerConsole(appId) ||
-                                               (BuiltinApps.IsPlatformApp(appId) && !BuiltinApps.IsUninstallable(appId));
+    public static bool IsCore(Guid appId) => CoreApps.Contains(appId);
 
     public async Task UninstallAsync(Guid appId, bool deleteOwnedCirclesAndDrives, IOdinContext odinContext)
     {
@@ -58,9 +57,9 @@ public class AppUninstallService(
             throw new OdinClientException("Invalid App Id", OdinClientErrorCode.AppNotRegistered);
         }
 
-        if (IsBuiltIn(appId))
+        if (IsCore(appId))
         {
-            throw new OdinClientException("A built-in app cannot be uninstalled");
+            throw new OdinClientException("A core app cannot be uninstalled");
         }
 
         // Pre-v13 a registration also lives in a blob row the version move would bring back.
@@ -96,7 +95,7 @@ public class AppUninstallService(
         // Before the deletes: a known app stays uninstalled -- across upgrades, which leave a provisioned one's drives
         // alone from here, and against a drive or circle made for it before it is installed again.  A failure past
         // here leaves it registered and half removed, and uninstalling it again finishes it.
-        if (BuiltinApps.IsUninstallable(appId))
+        if (BuiltinApps.IsPreinstalledOrKnown(appId))
         {
             await uninstalledApps.AddAsync(appId);
         }

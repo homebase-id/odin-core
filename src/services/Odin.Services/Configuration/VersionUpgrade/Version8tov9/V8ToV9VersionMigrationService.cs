@@ -54,7 +54,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
         CircleNetworkService circleNetworkService,
         CircleDefinitionService circleDefinitionService,
         AppRegistrationService appRegistrationService,
-        UninstalledBuiltinApps uninstalledApps,
+        UninstalledApps uninstalledApps,
         IdentityDatabase db)
     {
         public async Task UpgradeAsync(IOdinContext odinContext, CancellationToken cancellationToken)

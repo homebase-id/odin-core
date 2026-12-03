@@ -40,7 +40,7 @@ namespace Odin.Services.Membership.Circles
         IdentityDatabase db,
         LegacyDefinitionStore legacyStore,
         OdinContextCache odinContextCache,
-        UninstalledBuiltinApps uninstalledApps)
+        UninstalledApps uninstalledApps)
     {
 
         public async Task<CircleDefinition> CreateAsync(CreateCircleRequest request)
@@ -55,7 +55,7 @@ namespace Odin.Services.Membership.Circles
         // unowned row is the one every identity ended up with.
 
         /// <summary>
-        /// Provisions the circles owned by the built-in apps.  A circle whose app is not built-in is not
+        /// Provisions the circles owned by the provisioned apps.  A circle whose app is not provisioned is not
         /// created here -- it arrives with the app.
         /// </summary>
         /// <remarks>
@@ -269,7 +269,7 @@ namespace Odin.Services.Membership.Circles
 
         /// <summary>
         /// A declared circle as this identity holds it: by its id, or by its address within its app, which is how an
-        /// install made it under an id of its own -- Filesync's or Photos' from before they were built-in (#2136), or one an
+        /// install made it under an id of its own -- Filesync's or Photos' from before they were pre-installed (#2136), or one an
         /// app declared at the tree's slug when it was installed (#2138).  A second row at that address can't be stored.
         /// </summary>
         public async Task<CircleDefinition> GetDeclaredCircleAsync(CircleDefinition def) =>
@@ -461,7 +461,7 @@ namespace Odin.Services.Membership.Circles
 
             // By the tree, not only the stored owner, which the owner may move: a core circle moved onto an optional app
             // must not go with it
-            var goesWithItsApp = uninstallingAppId is { } appId && circle.AppId == appId && BuiltinApps.IsUninstallable(appId) &&
+            var goesWithItsApp = uninstallingAppId is { } appId && circle.AppId == appId && BuiltinApps.IsPreinstalledOrKnown(appId) &&
                                  BuiltinApps.TreeOwnerOfCircle(circle) == appId;
             if (BuiltinApps.IsTreeDeclaredCircle(circle) && !goesWithItsApp)
             {

@@ -44,7 +44,7 @@ namespace Odin.Services.Authorization.Apps
         CircleDefinitionService circleDefinitionService,
         IDriveManager driveManager,
         Lazy<BuiltinProvisioner> builtinProvisioner,
-        UninstalledBuiltinApps uninstalledApps,
+        UninstalledApps uninstalledApps,
         ScopedIdentityConnectionFactory scopedConnectionFactory)
         : IAppRegistrationService
     {
@@ -60,7 +60,7 @@ namespace Odin.Services.Authorization.Apps
 
             // An app the owner uninstalled is being installed again (#2138), at the address the tree gives it, as the
             // provisioner registers it: peers build /apps/{slug} from the tree.
-            var reinstalling = BuiltinApps.IsUninstallable(request.AppId) && await uninstalledApps.ContainsAsync(request.AppId);
+            var reinstalling = BuiltinApps.IsPreinstalledOrKnown(request.AppId) && await uninstalledApps.ContainsAsync(request.AppId);
             var treeSlug = BuiltinApps.All.FirstOrDefault(a => a.AppId == request.AppId)?.AppSlug;
             var appSlug = await AssignSlugAsync(request.AppId,
                 reinstalling && treeSlug is { } slug ? slug : request.AppSlug);
@@ -75,7 +75,7 @@ namespace Odin.Services.Authorization.Apps
             // Reinstalling: it comes off the list and its drives and circles come back first, so it can be granted
             // them, all in one transaction with the save, so a refused install leaves it as it was; the notifications
             // below come after its commit.  Grants on its browser-made drives wait for the browser to make them.
-            // Lazy: the provisioner registers the built-in apps through this service.
+            // Lazy: the provisioner registers the provisioned apps through this service.
             AppRegistration appReg;
             List<Guid> createdCircles;
             await using (var reinstallTx = reinstalling ? await db.BeginStackedTransactionAsync() : null)

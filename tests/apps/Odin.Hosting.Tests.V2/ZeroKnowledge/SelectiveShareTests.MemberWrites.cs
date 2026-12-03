@@ -12,6 +12,7 @@ using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.UnifiedV2.Drive.Write;
+using Odin.Services.Apps;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
@@ -188,6 +189,8 @@ public partial class SelectiveShareTests
         };
         var (sent, deleted, expected) = change;
 
+        Assert.That(await StoredKeyHeaderSealedForMemberAsync(s, gtid), Is.False, "locked by an owner device: Sam keeps the file key");
+        Assert.That(before.StoredKeyHeaderSealed, Is.Null, "the owner gets the stored key header itself");
         var newIv = await MemberEditsAsync(s, gtid, before.FileMetadata.VersionTag, fileKey, content, sent, deleted, KeepFileKey);
 
         var after = await s.HeaderAsync(fileId);
@@ -216,6 +219,8 @@ public partial class SelectiveShareTests
             fileKey: fileKey, globalTransitId: gtid);
         var before = await s.HeaderByUniqueIdAsync(uniqueId);
 
+        Assert.That(await StoredKeyHeaderSealedForMemberAsync(s, gtid), Is.True, "still sealed: Sam seals it again");
+        Assert.That((await SamsQueriedAsync(s, before.FileId)).StoredKeyHeaderSealed, Is.True, "a query's row says so too");
         var replaced = EncryptedPayload(SamplePayloadDefinitions.GetPayloadDefinition1(), fileKey, "Sam's payload, edited");
         var newIv = await MemberEditsAsync(s, gtid, before.FileMetadata.VersionTag, fileKey, "Sam's file, edited", [replaced], [],
             SealAgain(s, fileKey), uniqueId);
@@ -225,6 +230,14 @@ public partial class SelectiveShareTests
             "his new seal");
         Assert.That(after.FileMetadata.VersionTag, Is.Not.EqualTo(before.FileMetadata.VersionTag), "an edit is a new version");
         await AssertMemberOpensAsync(s, gtid, circleKey, "Sam's file, edited", [(first.Key, "Sam's payload, edited")]);
+
+        // An owner device locks it with the drive's key (its version tag kept): now Sam keeps the file key
+        await s.TransformAsync(after, new KeyHeader { AesKey = fileKey.AesKey, Iv = newIv });
+        Assert.That(await StoredKeyHeaderSealedForMemberAsync(s, gtid), Is.False, "locked by an owner device: Sam keeps the file key");
+        var keptIv = await MemberEditsAsync(s, gtid, after.FileMetadata.VersionTag, fileKey, "Sam's file, edited again", [], [],
+            KeepFileKey, uniqueId);
+        var kept = (await s.HeaderByUniqueIdAsync(uniqueId)).SharedSecretEncryptedKeyHeader;
+        Assert.That((kept.Type, kept.Iv), Is.EqualTo((EncryptionType.ZkDrive, keptIv)), "the drive's lock, with Sam's new IV");
     }
 
     /// <summary>
@@ -276,6 +289,19 @@ public partial class SelectiveShareTests
         return (newKey.Iv, update.Content!.NewVersionTag);
     }
 
+    /// <summary>What Sam's read of the file over peer says of its stored key header, which his share's key header hides</summary>
+    private static async Task<bool?> StoredKeyHeaderSealedForMemberAsync(Arranged s, Guid gtid) =>
+        (await MemberReadsAsync(s, s.Sam, gtid)).StoredKeyHeaderSealed;
+
+    /// <summary><paramref name="member"/>'s read of the file over peer, through their share: its key header is the share's</summary>
+    private static async Task<SharedSecretEncryptedFileHeader> MemberReadsAsync(Arranged s, OwnerSession member, Guid gtid)
+    {
+        var read = await member.Drives.Peer.GetFileHeaderByGtidAsync(s.Frodo.Identity, s.Drive.Alias, gtid);
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), read.Error?.Content);
+        Assert.That(read.Content!.SharedSecretEncryptedKeyHeader.Type, Is.EqualTo(EncryptionType.Share), "their share's key");
+        return read.Content;
+    }
+
     private static Task AssertMemberOpensAsync(Arranged s, Guid gtid, byte[] circleKey, string content,
         List<(string Key, string Content)> payloads) =>
         AssertMemberOpensAsync(s, s.Sam, gtid, new Dictionary<Guid, byte[]> { [s.CircleId] = circleKey }, content, payloads);
@@ -287,11 +313,8 @@ public partial class SelectiveShareTests
     private static async Task AssertMemberOpensAsync(Arranged s, OwnerSession member, Guid gtid, IReadOnlyDictionary<Guid, byte[]> circleKeys,
         string content, List<(string Key, string Content)> payloads)
     {
-        var read = await member.Drives.Peer.GetFileHeaderByGtidAsync(s.Frodo.Identity, s.Drive.Alias, gtid);
-        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), read.Error?.Content);
-        var header = read.Content!;
+        var header = await MemberReadsAsync(s, member, gtid);
         var key = header.SharedSecretEncryptedKeyHeader;
-        Assert.That(key.Type, Is.EqualTo(EncryptionType.Share), "their share's key");
         var circle = header.Shares![0].CircleId;
 
         var fileKey = ShareKeys.Open(circleKeys[circle], key.EncryptedAesKey, ShareKeys.FileKeyAad(s.Drive.Alias,

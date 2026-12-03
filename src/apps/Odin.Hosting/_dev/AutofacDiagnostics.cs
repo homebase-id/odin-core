@@ -62,6 +62,9 @@ public class AutofacDiagnostics(IContainer root, ILogger logger)
         // so listed by its service type) holds only the singleton IConnectionMultiplexer
         {typeof(Odin.Core.Storage.Cache.InMemoryRemovalCounterFactory), "e6f1c919"},
         {typeof(Odin.Core.Storage.Cache.IRemovalCounterFactory), "e6f1c919;9ff35e3d"},
+        // #2253 quota counts: no dependencies, or only the singleton IConnectionMultiplexer
+        {typeof(Odin.Core.Storage.Cache.InMemoryAddedBytesCounter), "e6f1c919"},
+        {typeof(Odin.Core.Storage.Cache.RedisAddedBytesCounter), "9ff35e3d"},
         {typeof(Odin.Core.Tasks.ForgottenTasks), "e6f1c919"},
         {typeof(Odin.Core.Storage.PubSub.ChannelPrefix), "ec4d8d30"},
         {typeof(Odin.Services.Drives.DriveCore.Storage.UploadFileStore), "5b81378a"},

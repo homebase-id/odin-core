@@ -33,16 +33,16 @@ using Odin.Services.Membership.Connections;
 namespace Odin.Hosting.Tests.V2.AppUninstall;
 
 /// <summary>
-/// Uninstalling an optional known app, even one the platform provisions (#2138): its drives, circles and registration
+/// Uninstalling a pre-installed app, or one installed on demand (#2138): its drives, circles and registration
 /// go, no other app or circle keeps a grant on its drives, an upgrade doesn't bring it back, and registering it again
 /// does.  The core apps are still refused, and so is deleting a system drive or a built-in circle any other way.
 /// </summary>
 [TestFixture]
-public class BuiltinAppUninstallTests : V2Fixture
+public class PreinstalledAppUninstallTests : V2Fixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 
-    private static readonly Guid[] UninstallableProvisionedApps =
+    private static readonly Guid[] PreinstalledAppIds =
     [
         SystemAppConstants.EmailAppId,
         SystemAppConstants.LocationAppId,
@@ -55,7 +55,7 @@ public class BuiltinAppUninstallTests : V2Fixture
         SystemAppConstants.PhotobaseAppId,
     ];
 
-    private static readonly Guid[] CoreApps =
+    private static readonly Guid[] CoreAppIds =
     [
         SystemAppConstants.ChatAppId,
         SystemAppConstants.ContactsAppId,
@@ -70,23 +70,27 @@ public class BuiltinAppUninstallTests : V2Fixture
         [..BuiltinApps.AllDrives, BuiltinDrives.ListsDrive, BuiltinDrives.MailDrive];
 
     /// <summary>
-    /// A new app added to the tree has to be put on one side or the other here, so whether the owner may remove it
-    /// is decided, not defaulted.
+    /// A new app has to be put on one list or the other here, so whether the owner may remove it is decided, not
+    /// defaulted.
     /// </summary>
     [Test]
-    public void EveryBuiltinAppIsEitherCoreOrUninstallable()
+    public void EveryProvisionedAppIsEitherCoreOrPreinstalled()
     {
-        Assert.That(BuiltinApps.Builtin.Where(a => !a.Uninstallable).Select(a => a.AppId), Is.EquivalentTo(CoreApps));
-        Assert.That(BuiltinApps.Builtin.Where(a => a.Uninstallable).Select(a => a.AppId),
-            Is.EquivalentTo(UninstallableProvisionedApps.Except([SystemAppConstants.ListsAppId, SystemAppConstants.MailAppId])));
-        Assert.That(BuiltinApps.Wellknown.All(a => a.Uninstallable), Is.True, "every known, unprovisioned app is optional");
+        Assert.That(CoreApps.Apps.Select(a => a.AppId), Is.EquivalentTo(CoreAppIds));
+        Assert.That(PreinstalledApps.Apps.Select(a => a.AppId),
+            Is.EquivalentTo(PreinstalledAppIds.Except([SystemAppConstants.ListsAppId, SystemAppConstants.MailAppId])));
+        Assert.That(BuiltinApps.Provisioned.Select(a => a.AppId), Is.EquivalentTo(CoreAppIds.Concat(PreinstalledAppIds)
+            .Except([SystemAppConstants.ListsAppId, SystemAppConstants.MailAppId])));
+        Assert.That(KnownApps.Apps.All(a => BuiltinApps.IsPreinstalledOrKnown(a.AppId)), Is.True, "every app installed on demand is optional");
 
-        Assert.That(UninstallableProvisionedApps.All(BuiltinApps.IsUninstallable), Is.True);
-        Assert.That(UninstallableProvisionedApps.All(BuiltinProvisioner.IsProvisioned), Is.True);
-        Assert.That(CoreApps.Any(BuiltinApps.IsUninstallable), Is.False);
+        Assert.That(PreinstalledAppIds.All(PreinstalledApps.Contains), Is.True);
+        Assert.That(PreinstalledAppIds.All(BuiltinProvisioner.IsProvisioned), Is.True);
+        Assert.That(CoreAppIds.Any(BuiltinApps.IsPreinstalledOrKnown), Is.False);
+        Assert.That(CoreAppIds.All(AppUninstallService.IsCore), Is.True);
+        Assert.That(PreinstalledAppIds.Any(AppUninstallService.IsCore), Is.False);
     }
 
-    [TestCaseSource(nameof(CoreApps))]
+    [TestCaseSource(nameof(CoreAppIds))]
     public async Task ACoreAppIsStillRefused(Guid appId)
     {
         var owner = await LoginAsOwner();
@@ -94,7 +98,7 @@ public class BuiltinAppUninstallTests : V2Fixture
         Assert.That(await owner.Admin.IsAppRegistered(appId), Is.True);
     }
 
-    [TestCaseSource(nameof(UninstallableProvisionedApps))]
+    [TestCaseSource(nameof(PreinstalledAppIds))]
     public async Task AnUninstalledProvisionedAppIsGoneAndStaysGoneAcrossTheUpgrades(Guid appId)
     {
         var owner = await LoginAsOwner();
@@ -116,7 +120,7 @@ public class BuiltinAppUninstallTests : V2Fixture
             Is.False, "the owner's browser is asked to create its drive");
     }
 
-    [TestCaseSource(nameof(UninstallableProvisionedApps))]
+    [TestCaseSource(nameof(PreinstalledAppIds))]
     public async Task RegisteringAnUninstalledAppAgainBringsItBackAsOnANewIdentity(Guid appId)
     {
         var owner = await LoginAsOwner();
@@ -329,7 +333,7 @@ public class BuiltinAppUninstallTests : V2Fixture
     public async Task AKnownUnprovisionedAppIsInstalledAgainWithItsDrive()
     {
         var owner = await LoginAsOwner();
-        var app = BuiltinApps.Wellknown.Single(a => a.AppId == SystemAppConstants.CommunityAppId);
+        var app = KnownApps.Apps.Single(a => a.AppId == SystemAppConstants.CommunityAppId);
         var drive = app.Drives.Single();
         await owner.Admin.CreateDrive(drive.TargetDrive, drive.Name, allowAnonymousReads: false, appId: app.AppId,
             driveSlug: drive.DriveSlug, driveTypeSlug: drive.DriveTypeSlug);
@@ -354,7 +358,7 @@ public class BuiltinAppUninstallTests : V2Fixture
     [TestCase("social-sync")]
     public async Task AKnownAppThatIsNotProvisionedIsUninstalledWithItsCircles(string slug)
     {
-        var app = BuiltinApps.Wellknown.Single(a => a.AppSlug.ToString() == slug);
+        var app = KnownApps.Apps.Single(a => a.AppSlug.ToString() == slug);
         var owner = await LoginAsOwner();
         await owner.Admin.RegisterApp(app.AppId, new PermissionSetGrantRequest());
         var (scope, _) = await MigrationContextAsync(owner);

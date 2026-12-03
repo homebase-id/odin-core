@@ -25,7 +25,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version7tov8
         AppRegistrationService appRegistrationService,
         IdentityDatabase db,
         IDriveManager driveManager,
-        UninstalledBuiltinApps uninstalledApps)
+        UninstalledApps uninstalledApps)
     {
         public async Task UpgradeAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {

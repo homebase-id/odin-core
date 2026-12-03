@@ -48,7 +48,7 @@ public class DriveManager : IDriveManager
     private readonly TableDrivesCached _tableDrives;
     private readonly ScopedIdentityConnectionFactory _scopedConnectionFactory;
     private readonly DrivePurgeRegistry _drivePurges;
-    private readonly UninstalledBuiltinApps _uninstalledApps;
+    private readonly UninstalledApps _uninstalledApps;
 
     /// <summary>
     /// Manages drive creation, metadata updates, and their overall definitions
@@ -61,7 +61,7 @@ public class DriveManager : IDriveManager
         TableDrivesCached tableDrives,
         ScopedIdentityConnectionFactory scopedConnectionFactory,
         DrivePurgeRegistry drivePurges,
-        UninstalledBuiltinApps uninstalledApps)
+        UninstalledApps uninstalledApps)
     {
         _uninstalledApps = uninstalledApps;
         _logger = logger;
@@ -353,7 +353,7 @@ public class DriveManager : IDriveManager
 
     /// <summary>
     /// Lets only the owner, the owner's apps and the server list the drive, or lets everyone who reads it list it again.
-    /// A system drive keeps what its built-in definition says.
+    /// A system drive keeps what its tree definition says.
     /// </summary>
     public Task SetDriveBlockEnumerationAsync(Guid driveId, bool blockEnumeration, IOdinContext odinContext) =>
         WriteBlockEnumerationAsync(driveId, blockEnumeration, refuseSystemDrive: true, odinContext);
@@ -456,7 +456,7 @@ public class DriveManager : IDriveManager
     /// </summary>
     /// <remarks>
     /// No permission key: owning the drive is the whole of an app's authority over it (<see cref="CallingApp"/>), and none
-    /// of these changes uses the master key for cryptography.  A system drive keeps what its built-in definition says, so
+    /// of these changes uses the master key for cryptography.  A system drive keeps what its tree definition says, so
     /// an app may change none, its own included.  Moving a drive to another app and zero-knowledge conversion stay the owner
     /// console's.
     /// </remarks>

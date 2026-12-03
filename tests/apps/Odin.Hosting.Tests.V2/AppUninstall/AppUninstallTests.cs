@@ -19,7 +19,7 @@ using Odin.Services.Membership.Circles;
 namespace Odin.Hosting.Tests.V2.AppUninstall;
 
 /// <summary>
-/// Uninstalling a third-party app (#1870): built-in apps are refused, an app owning circles or drives is
+/// Uninstalling a third-party app (#1870): provisioned apps are refused, an app owning circles or drives is
 /// refused unless they go with it, and nothing of the app is left behind -- clients, connection grants,
 /// owned circles and drives, other apps' references to its circles.
 /// </summary>
