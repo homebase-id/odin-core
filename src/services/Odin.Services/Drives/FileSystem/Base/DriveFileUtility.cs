@@ -68,13 +68,11 @@ public static class DriveFileUtility
         var callerShare = callerShares?.FirstOrDefault();
 
         EncryptedKeyHeader sharedSecretEncryptedKeyHeader;
-        bool? storedKeyHeaderSealed = null;
         if (callerShare != null)
         {
             sharedSecretEncryptedKeyHeader = header.FileMetadata.IsEncrypted
                 ? EncryptedKeyHeader.ForShare(header.EncryptedKeyHeader.Iv, callerShare.lockedFileKey)
                 : EncryptedKeyHeader.Empty();
-            storedKeyHeaderSealed = header.FileMetadata.IsEncrypted ? header.EncryptedKeyHeader.IsSealed() : null;
         }
         else if (ZkDriveFiles.IsClientLocked(header))
         {
@@ -127,7 +125,7 @@ public static class DriveFileUtility
             FileState = header.FileMetadata.FileState,
             FileSystemType = header.ServerMetadata.FileSystemType,
             SharedSecretEncryptedKeyHeader = sharedSecretEncryptedKeyHeader,
-            StoredKeyHeaderSealed = storedKeyHeaderSealed,
+            StoredKeyHeaderSealed = callerShare != null && header.FileMetadata.IsEncrypted ? Deposits.IsDeposit(header) : null,
             FileMetadata = RedactFileMetadata(header.FileMetadata, AnswersVersionUpdated(odinContext)),
             Priority = priority,
             FileByteCount = header.ServerMetadata.FileByteCount,

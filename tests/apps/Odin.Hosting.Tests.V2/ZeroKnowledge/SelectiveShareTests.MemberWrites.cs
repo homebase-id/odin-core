@@ -12,6 +12,7 @@ using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.UnifiedV2.Drive.Write;
+using Odin.Services.Apps;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
@@ -280,12 +281,16 @@ public partial class SelectiveShareTests
     }
 
     /// <summary>What Sam's read of the file over peer says of its stored key header, which his share's key header hides</summary>
-    private static async Task<bool?> StoredKeyHeaderSealedForMemberAsync(Arranged s, Guid gtid)
+    private static async Task<bool?> StoredKeyHeaderSealedForMemberAsync(Arranged s, Guid gtid) =>
+        (await MemberReadsAsync(s, s.Sam, gtid)).StoredKeyHeaderSealed;
+
+    /// <summary><paramref name="member"/>'s read of the file over peer, through their share: its key header is the share's</summary>
+    private static async Task<SharedSecretEncryptedFileHeader> MemberReadsAsync(Arranged s, OwnerSession member, Guid gtid)
     {
-        var read = await s.Sam.Drives.Peer.GetFileHeaderByGtidAsync(s.Frodo.Identity, s.Drive.Alias, gtid);
+        var read = await member.Drives.Peer.GetFileHeaderByGtidAsync(s.Frodo.Identity, s.Drive.Alias, gtid);
         Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), read.Error?.Content);
         Assert.That(read.Content!.SharedSecretEncryptedKeyHeader.Type, Is.EqualTo(EncryptionType.Share), "their share's key");
-        return read.Content.StoredKeyHeaderSealed;
+        return read.Content;
     }
 
     private static Task AssertMemberOpensAsync(Arranged s, Guid gtid, byte[] circleKey, string content,
@@ -299,11 +304,8 @@ public partial class SelectiveShareTests
     private static async Task AssertMemberOpensAsync(Arranged s, OwnerSession member, Guid gtid, IReadOnlyDictionary<Guid, byte[]> circleKeys,
         string content, List<(string Key, string Content)> payloads)
     {
-        var read = await member.Drives.Peer.GetFileHeaderByGtidAsync(s.Frodo.Identity, s.Drive.Alias, gtid);
-        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), read.Error?.Content);
-        var header = read.Content!;
+        var header = await MemberReadsAsync(s, member, gtid);
         var key = header.SharedSecretEncryptedKeyHeader;
-        Assert.That(key.Type, Is.EqualTo(EncryptionType.Share), "their share's key");
         var circle = header.Shares![0].CircleId;
 
         var fileKey = ShareKeys.Open(circleKeys[circle], key.EncryptedAesKey, ShareKeys.FileKeyAad(s.Drive.Alias,

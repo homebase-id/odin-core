@@ -26,11 +26,12 @@ namespace Odin.Services.Apps
         public EncryptedKeyHeader SharedSecretEncryptedKeyHeader { get; set; }
 
         /// <summary>
-        /// For a caller reading an encrypted file through a share, whose key header is always the share's
-        /// (<see cref="EncryptionType.Share"/>): whether the file's stored one is still sealed, a deposit no owner
-        /// device has locked with the drive's key yet.  It says which key header a member's update sends: a new sealed
-        /// one when true, the share's (the file's key kept) when false (<see cref="ZkDriveFiles.KeepFileKey"/>).  Not
-        /// written for any other caller, who gets the stored key header itself.
+        /// For a caller reading an encrypted file or comment through a share, whose key header is always the share's
+        /// (<see cref="EncryptionType.Share"/>): whether the stored one is still sealed, a deposit no owner device has
+        /// locked with the drive's key yet.  For a file, it says which key header a member's update sends: a new sealed
+        /// one when true, the share's (the file's key kept) when false (<see cref="ZkDriveFiles.KeepFileKey"/>).  A
+        /// comment's is its file's key (<see cref="EncryptionType.FileKey"/>), never sealed.  Not written for any other
+        /// caller, who gets the stored key header itself.
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? StoredKeyHeaderSealed { get; set; }
