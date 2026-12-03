@@ -230,6 +230,14 @@ public partial class SelectiveShareTests
             "his new seal");
         Assert.That(after.FileMetadata.VersionTag, Is.Not.EqualTo(before.FileMetadata.VersionTag), "an edit is a new version");
         await AssertMemberOpensAsync(s, gtid, circleKey, "Sam's file, edited", [(first.Key, "Sam's payload, edited")]);
+
+        // An owner device locks it with the drive's key (its version tag kept): now Sam keeps the file key
+        await s.TransformAsync(after, new KeyHeader { AesKey = fileKey.AesKey, Iv = newIv });
+        Assert.That(await StoredKeyHeaderSealedForMemberAsync(s, gtid), Is.False, "locked by an owner device: Sam keeps the file key");
+        var keptIv = await MemberEditsAsync(s, gtid, after.FileMetadata.VersionTag, fileKey, "Sam's file, edited again", [], [],
+            KeepFileKey, uniqueId);
+        var kept = (await s.HeaderByUniqueIdAsync(uniqueId)).SharedSecretEncryptedKeyHeader;
+        Assert.That((kept.Type, kept.Iv), Is.EqualTo((EncryptionType.ZkDrive, keptIv)), "the drive's lock, with Sam's new IV");
     }
 
     /// <summary>
