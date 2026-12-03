@@ -1034,6 +1034,23 @@ public partial class SelectiveShareTests : V2Fixture
         }
 
         /// <summary>
+        /// An owner device locks a deposit's <paramref name="fileKey"/> (its stored IV) with the drive's key: a transform,
+        /// which keeps the version tag.
+        /// </summary>
+        public async Task TransformAsync(SharedSecretEncryptedFileHeader deposit, KeyHeader fileKey)
+        {
+            var response = await Frodo.Drives.Writer.TransformKeyHeaders(Drive.Alias, new TransformKeyHeadersRequestV2
+            {
+                Files = [new TransformKeyHeaderV2
+                {
+                    FileId = deposit.FileId, VersionTag = deposit.FileMetadata.VersionTag, KeyHeader = ZkBrowser.LockFileKey(fileKey, driveKey)
+                }]
+            });
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
+            Assert.That(response.Content!.Results.Single().ErrorCode, Is.Null, "transformed");
+        }
+
+        /// <summary>
         /// A client-locked file, with a payload when given, as an owner device writes one; its key header as sent.  Under
         /// <paramref name="fileKey"/> when given, with <paramref name="shares"/> and the <paramref name="globalTransitId"/>
         /// the device picked.
