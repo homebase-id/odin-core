@@ -74,6 +74,7 @@ public static class FusionCacheWrapperExtensions
         {
             services.AddSingleton<IRemovalCounterFactory>(sp =>
                 new RedisRemovalCounterFactory(sp.GetRequiredService<IConnectionMultiplexer>()));
+            services.AddSingleton<IAddedBytesCounter, RedisAddedBytesCounter>();
 
             builder
                 .WithDistributedCache(sp =>
@@ -96,6 +97,7 @@ public static class FusionCacheWrapperExtensions
         else
         {
             services.AddSingleton<IRemovalCounterFactory, InMemoryRemovalCounterFactory>();
+            services.AddSingleton<IAddedBytesCounter, InMemoryAddedBytesCounter>();
         }
 
         return services;

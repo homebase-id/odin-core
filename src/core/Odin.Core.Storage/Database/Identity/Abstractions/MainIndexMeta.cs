@@ -5,6 +5,7 @@ using System.Data;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Odin.Core.Identity;
+using Odin.Core.Storage.Cache;
 using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Core.Storage.Factory;
 using Odin.Core.Time;
@@ -22,7 +23,8 @@ namespace Odin.Core.Storage.Database.Identity.Abstractions
         TableDriveLocalTagIndex driveLocalTagIndex,
         TableDriveMainIndex driveMainIndex,
         TableDriveReactions driveReactions,
-        TableDriveTransferHistory driveTransferHistory)
+        TableDriveTransferHistory driveTransferHistory,
+        IAddedBytesCounter addedBytes)
     {
         private readonly DatabaseType _databaseType = scopedConnectionFactory.DatabaseType;
         public readonly TableDriveLocalTagIndex DriveLocalTagIndex = driveLocalTagIndex;
@@ -266,6 +268,10 @@ namespace Odin.Core.Storage.Database.Identity.Abstractions
 
             var n = 0;
             n = await driveMainIndex.UpsertAllButReactionsAndTransferAsync(driveMainIndexRecord, useThisNewVersionTag, newFile);
+
+            // For the storage quota (IAddedBytesCounter), counted once the outermost transaction commits
+            var added = driveMainIndexRecord.byteCount;
+            scopedConnectionFactory.AddPostCommitAction(() => addedBytes.AddAsync(odinIdentity.IdentityId, added).AsTask());
 
             // The ACL and tag rows are reconciled, not rewritten: a header write whose ACL or tags didn't change touches
             // none of their rows (#1961), and an ACL row whose circle or identity stays keeps what it holds

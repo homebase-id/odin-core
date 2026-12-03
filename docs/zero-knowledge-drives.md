@@ -367,7 +367,9 @@ Keys open on the peer's devices.
 ### Private Share
 
 - **Reads:** the Peer API returns the member's share as a `share` key header: the share row's locked file key,
-  as stored, and the file's IV (`EncryptedKeyHeader.ForShare`) **(V)**. Neither server opens it.
+  as stored, and the file's IV (`EncryptedKeyHeader.ForShare`) **(V)**. Neither server opens it. Beside it, for a file
+  (not a comment), `storedKeyHeaderSealed` says whether the stored key header is still sealed, which is the key header a
+  member's update sends: a new sealed one, or `share` to keep the key (`ZkDriveFiles.KeepFileKey`) **(V, tested)**.
 - **On the peer's device:** open the member's copy of the circle key (sealed to the peer's drive public
   key), then the locked file key, then the file.
 - **No storage key in the grant:** the circle's drive grant for a Private Share drive carries no
