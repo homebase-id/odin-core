@@ -93,7 +93,7 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
         var installed = new Dictionary<Guid, (StorageDrive Drive, CircleDefinition Circle, RedactedAppRegistration App)>();
         foreach (var (appId, drive, circle, circlePermission) in Apps)
         {
-            var tree = BuiltinApps.Builtin.Single(a => a.AppId == appId);
+            var tree = PreinstalledApps.Apps.Single(a => a.AppId == appId);
             var definition = tree.Drives.Single();
             var keys = ZkBrowser.MakeDriveKeys(drive.Alias, zkMasterKey);
             await driveManager.CreateDriveAsync(new CreateDriveRequest

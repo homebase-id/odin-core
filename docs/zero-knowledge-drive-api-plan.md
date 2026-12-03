@@ -776,7 +776,7 @@ key: such a device gets nothing from the drive until it signs in again (3.4).
   accepted this.
 
 ### 4.7 A new identity's Vault, created Private
-Vault is a built-in drive: the server created it at setup with its own key (`BuiltinApps.Builtin`,
+Vault is a built-in drive: the server created it at setup with its own key (`PreinstalledApps`,
 `BuiltinProvisioner.EnsureDrivesAsync`) **(V)**, so every new identity started with a Server Share Vault, and an
 app's `sm` couldn't help: the drive already existed, and the console doesn't create a drive another well-known app
 owns (`ensureAppOwnedDrives`) **(V)**. Decided with the user 2026-10-29: in this round.

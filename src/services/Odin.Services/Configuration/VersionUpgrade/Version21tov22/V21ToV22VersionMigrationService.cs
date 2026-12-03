@@ -34,7 +34,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         ILogger<V21ToV22VersionMigrationService> logger,
         DriveManager driveManager,
         BuiltinProvisioner builtinProvisioner,
-        UninstalledBuiltinApps uninstalledApps,
+        UninstalledApps uninstalledApps,
         AppRegistrationService appRegistrationService,
         FeedCircleChannelReadGrants channelReadGrants)
     {
