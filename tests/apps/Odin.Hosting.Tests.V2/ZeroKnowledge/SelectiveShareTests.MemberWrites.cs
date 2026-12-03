@@ -220,6 +220,7 @@ public partial class SelectiveShareTests
         var before = await s.HeaderByUniqueIdAsync(uniqueId);
 
         Assert.That(await StoredKeyHeaderSealedForMemberAsync(s, gtid), Is.True, "still sealed: Sam seals it again");
+        Assert.That((await SamsQueriedAsync(s, before.FileId)).StoredKeyHeaderSealed, Is.True, "a query's row says so too");
         var replaced = EncryptedPayload(SamplePayloadDefinitions.GetPayloadDefinition1(), fileKey, "Sam's payload, edited");
         var newIv = await MemberEditsAsync(s, gtid, before.FileMetadata.VersionTag, fileKey, "Sam's file, edited", [replaced], [],
             SealAgain(s, fileKey), uniqueId);

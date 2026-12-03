@@ -300,9 +300,11 @@ The rules from selective-share-plan.md, "Who may write" and "A member adds a fil
   server's outbox, sent from its transient drive, which keeps no transfer history the client could read. Each outcome
   goes to the sockets of the app that sent it as a `PeerSendResult` event (file-access.md, "Changing a file you sent"):
   delivered with the version tag of the owner's copy, refused with why (`RecipientIdentityReturnedVersionTagMismatch`,
-  `RecipientIdentityReturnedInvalidKeyHeader`), or retrying. A member can't tell whether a file is still sealed (their
-  header carries a `share` key header either way), so their client keeps the key, and on an invalid key header seals it
-  again **(V, tested: `SelectiveShareTests.SendResults`)**. A client not connected at the time reads the owner's copy.
+  `RecipientIdentityReturnedInvalidKeyHeader`), or retrying. A member's header carries a `share` key header either way,
+  so it says beside it whether the stored one is still sealed (`storedKeyHeaderSealed`, on a file, not a comment): their
+  client sends a new sealed key header when it is, and keeps the key when it isn't **(V, tested:
+  `SelectiveShareTests.MemberWrites`)**. As of the read: an owner device may lock the file before the update, which is
+  then refused (its outcome as above, **V, tested: `SelectiveShareTests.SendResults`**), and the client reads again. A client not connected at the time reads the owner's copy.
 - **Adding a file to a shared folder** (built in PR 3, decided 2026-11-02; **superseded 2026-11-03**: drive `Write`
   alone, and the server reads nothing into `GroupId`): Filesync names a file's folder by the
   folder's unique id in `GroupId` (filesync `wire.rs:324-338`) **(V)**. A member's deposit to a Private Share drive

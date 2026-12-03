@@ -47,9 +47,11 @@ public partial class SelectiveShareTests
 
         var iv = await OwnerCommentAsync(s, file, fileKey, EncryptionType.FileKey);
 
-        var key = (await SamsCommentsAsync(s, file)).Single().SharedSecretEncryptedKeyHeader;
+        var comment = (await SamsCommentsAsync(s, file)).Single();
+        var key = comment.SharedSecretEncryptedKeyHeader;
         Assert.That((key.Type, key.EncryptedAesKey, key.Iv), Is.EqualTo((EncryptionType.Share, lockedFileKey, iv)),
             "Sam reads Frodo's comment with his share of the file");
+        Assert.That(comment.StoredKeyHeaderSealed, Is.Null, "a comment's key header is its file's key, never sealed");
 
         // One locked with the drive's key would reach no member: refused
         Assert.ThrowsAsync<Exception>(() => OwnerCommentAsync(s, file, fileKey, EncryptionType.ZkDrive),

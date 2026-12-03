@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using NodaTime;
 using Odin.Core;
 using Odin.Core.Exceptions;
+using Odin.Core.Storage;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Time;
 using Odin.Services.Apps;
@@ -125,7 +126,10 @@ public static class DriveFileUtility
             FileState = header.FileMetadata.FileState,
             FileSystemType = header.ServerMetadata.FileSystemType,
             SharedSecretEncryptedKeyHeader = sharedSecretEncryptedKeyHeader,
-            StoredKeyHeaderSealed = callerShare != null && header.FileMetadata.IsEncrypted ? Deposits.IsDeposit(header) : null,
+            StoredKeyHeaderSealed = callerShare != null && header.FileMetadata.IsEncrypted &&
+                                    header.ServerMetadata.FileSystemType == FileSystemType.Standard
+                ? Deposits.IsDeposit(header)
+                : null,
             FileMetadata = RedactFileMetadata(header.FileMetadata, AnswersVersionUpdated(odinContext)),
             Priority = priority,
             FileByteCount = header.ServerMetadata.FileByteCount,
