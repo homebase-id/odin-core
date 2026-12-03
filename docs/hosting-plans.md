@@ -65,9 +65,9 @@ It is a soft limit: an upload's size is not known until it has been streamed, so
 already full", not "would this fit": an upload or two can go over. The usage it reads is the identity's last
 `SUM(byteCount)` over its index rows plus the sizes its header writes have written since, counted in Redis
 (`IAddedBytesCounter`), so an upload doesn't wait for the sum. That over-counts (an overwrite adds its file's whole
-size, a delete takes nothing off), so it sums again when it has no sum (a cold start without Redis, the cache flushed, or a week on)
-and when the usage says out of quota and the sum is ten minutes old. An owner or app refused only because of the
-over-count gets in again within ten minutes; a peer waits out its one-hour Retry-After. The plan endpoints (section
+size, a delete takes nothing off), so it sums again when it has no sum (a cold start without Redis, the cache flushed,
+or a week on), at once when only the count says out of quota, so the over-count refuses no one, and when the sum
+itself says out of quota and is ten minutes old, so a full identity's retries don't each run the sum. The plan endpoints (section
 4) sum again whenever their sum is ten minutes old, so freed space shows there within ten minutes. Without Redis
 answering, a sum is kept for a minute.
 

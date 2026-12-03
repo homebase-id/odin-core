@@ -52,10 +52,11 @@ public record HostingProviderInfo(string DisplayName, string? UpgradeUrl);
 ///
 /// The usage is the identity's last <c>SUM(byteCount)</c> plus the sizes its header writes have written since
 /// (<see cref="IAddedBytesCounter"/>), so an upload doesn't wait for the sum (#2253). That over-counts: an
-/// overwrite adds its file's whole size, and a delete takes nothing off. So it sums only when it has no sum (a
-/// cold start without Redis, the cache flushed, or a week on), when the usage says out of quota and its sum is
-/// <see cref="SumAgainAfter"/> old, so a sum decides before anyone is refused for long, and for the plan
-/// (<see cref="GetPlanAsync"/>) whenever its sum is that old, so freed space shows.
+/// overwrite adds its file's whole size, and a delete takes nothing off. So it sums when it has no sum (a cold
+/// start without Redis, the cache flushed, or a week on); at once when only the count says out of quota, so the
+/// over-count refuses no one; when the sum itself says out of quota and is <see cref="SumAgainAfter"/> old, so a full
+/// identity's retries don't each run it; and for the plan (<see cref="GetPlanAsync"/>) whenever its sum is that
+/// old, so freed space shows.
 /// </remarks>
 public class TenantQuotaGuard(
     IIdentityRegistry identityRegistry,
@@ -132,30 +133,64 @@ public class TenantQuotaGuard(
     private long Quota(IdentityRegistration? registration) =>
         configuration.HostingProvider.QuotaFor(registration?.QuotaBytes);
 
-    /// <param name="sumAgainFrom">The usage from which a sum <see cref="SumAgainAfter"/> old is taken again</param>
+    /// <param name="sumAgainFrom">The usage from which it may sum again</param>
     private async Task<long> UsedBytesAsync(long sumAgainFrom)
     {
         var cached = await cache.TryGetAsync<UsageSum>(UsageKey);
-        if (cached.HasValue)
+        if (!cached.HasValue)
         {
-            var sum = cached.Value;
-            var used = sum.AddedBeforeSum is not { } before
-                ? sum.SumBytes
-                : await addedBytes.GetAsync(identity.IdentityId) switch
-                {
-                    // The count can't be read: the sum alone, while it's as young as one kept without its count
-                    null => UnixTimeUtc.Now() - sum.SummedAt < UncountedUsageTtl ? sum.SumBytes : null,
-                    var now when now >= before => sum.SumBytes + now - before,
-                    _ => (long?)null // the count went back (Redis lost it): only a new sum can say
-                };
+            return await SumAsync();
+        }
 
-            if (used is { } u && (u < sumAgainFrom || UnixTimeUtc.Now() - sum.SummedAt < SumAgainAfter))
-            {
-                return u;
-            }
+        var sum = cached.Value;
+        var used = await UsedSinceSumAsync(sum);
+        if (used == null)
+        {
+            return await SumAsync();
+        }
+
+        if (used < sumAgainFrom)
+        {
+            return used.Value;
+        }
+
+        // Over only because of the count, which over-counts: sum now
+        if (sum.SumBytes < sumAgainFrom)
+        {
+            return await SumAsync();
+        }
+
+        // Over by the sum itself: sum again only once it is SumAgainAfter old, so a full identity's retries don't
+        // each run the sum
+        if (UnixTimeUtc.Now() - sum.SummedAt < SumAgainAfter)
+        {
+            return used.Value;
         }
 
         return await SumAsync();
+    }
+
+    // The kept sum plus what the count added since; null when only a new sum can say
+    private async Task<long?> UsedSinceSumAsync(UsageSum sum)
+    {
+        if (sum.AddedBeforeSum == null)
+        {
+            return sum.SumBytes;
+        }
+
+        var now = await addedBytes.GetAsync(identity.IdentityId);
+        if (now == null)
+        {
+            // The count can't be read: the sum alone, while it's as young as one kept without its count
+            return UnixTimeUtc.Now() - sum.SummedAt < UncountedUsageTtl ? sum.SumBytes : null;
+        }
+
+        if (now < sum.AddedBeforeSum)
+        {
+            return null; // the count went back (Redis lost it)
+        }
+
+        return sum.SumBytes + now - sum.AddedBeforeSum;
     }
 
     private async Task<long> SumAsync()

@@ -172,22 +172,27 @@ public class PlanWithoutAHostingProviderTests : V2Fixture
     }
 
     [Test]
-    public async Task OverQuotaByTheCountAFreshSumRefusesAndAnOldOneIsTakenAgain()
+    public async Task OverByTheCountOnlyIsSummedAtOnce_OverByTheSumItselfIsSummedAgainAfterTenMinutes()
     {
+        const long quota = OdinConfiguration.HostingProviderSection.SixtyGigabytes;
         var owner = await LoginAsOwner(Identities.Frodo);
         var drive = await PlanQuotaTests.CreateDriveAsync(owner);
         await PlanQuotaTests.StoreSomethingAsync(owner, drive);
         var real = await UsedBytesAsync(owner);
+
         var count = await CountAsync(owner);
-        await AddToCountAsync(owner, OdinConfiguration.HostingProviderSection.SixtyGigabytes);
-
-        await KeepSumAsync(owner, real, count, TimeSpan.FromMinutes(9));
-        var refused = await PlanQuotaTests.UploadPayloadAsync(owner, drive);
-        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.InsufficientStorage), "over by the count, sum nine minutes old");
-
-        await KeepSumAsync(owner, real, count, TimeSpan.FromMinutes(11));
+        await AddToCountAsync(owner, quota);
+        await KeepSumAsync(owner, real, count, TimeSpan.Zero);
         var upload = await PlanQuotaTests.UploadPayloadAsync(owner, drive);
-        Assert.That(upload.IsSuccessStatusCode, Is.True, $"sum eleven minutes old: summed again, and under: {upload.Error?.Content}");
+        Assert.That(upload.IsSuccessStatusCode, Is.True, $"over only by the count, a fresh sum: summed at once, and under: {upload.Error?.Content}");
+
+        await KeepSumAsync(owner, quota, await CountAsync(owner), TimeSpan.FromMinutes(9));
+        var refused = await PlanQuotaTests.UploadPayloadAsync(owner, drive);
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.InsufficientStorage), "over by the sum itself, nine minutes old: kept");
+
+        await KeepSumAsync(owner, quota, await CountAsync(owner), TimeSpan.FromMinutes(11));
+        upload = await PlanQuotaTests.UploadPayloadAsync(owner, drive);
+        Assert.That(upload.IsSuccessStatusCode, Is.True, $"over by the sum itself, eleven minutes old: summed again, and under: {upload.Error?.Content}");
     }
 
     [Test]
