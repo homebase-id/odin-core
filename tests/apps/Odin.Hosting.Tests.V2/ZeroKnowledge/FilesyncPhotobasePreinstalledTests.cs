@@ -28,12 +28,12 @@ using Odin.Services.Membership.Connections;
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
 /// <summary>
-/// Filesync and Photobase are built-in (#2136): every identity has their apps and circles, and their SelectiveShare drives
+/// Filesync and Photobase are pre-installed (#2136): every identity has their apps and circles, and their SelectiveShare drives
 /// once the owner's browser makes them at a password login.  An identity that installed either first keeps what it has.
 /// The old photo-app's definitions are retired, so an identity that used it can uninstall it.
 /// </summary>
 [TestFixture]
-public class FilesyncPhotobaseBuiltinTests : V2Fixture
+public class FilesyncPhotobasePreinstalledTests : V2Fixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 
@@ -87,7 +87,7 @@ public class FilesyncPhotobaseBuiltinTests : V2Fixture
 
         foreach (var (appId, _, circle, _) in Apps)
         {
-            var tree = BuiltinApps.Builtin.Single(a => a.AppId == appId);
+            var tree = PreinstalledApps.Apps.Single(a => a.AppId == appId);
             await scope.Resolve<IAppRegistrationService>().RegisterAppAsync(new AppRegistrationRequest
             {
                 AppId = appId,
@@ -145,7 +145,7 @@ public class FilesyncPhotobaseBuiltinTests : V2Fixture
         {
             AppId = appId,
             Name = "installed again",
-            AppSlug = BuiltinApps.Builtin.Single(a => a.AppId == appId).AppSlug,
+            AppSlug = PreinstalledApps.Apps.Single(a => a.AppId == appId).AppSlug,
             PermissionSet = new PermissionSet(),
             Drives = [Grant(drive, DrivePermission.ReadWrite)],
             Circles =
@@ -168,7 +168,7 @@ public class FilesyncPhotobaseBuiltinTests : V2Fixture
     }
 
     /// <summary>
-    /// An install from before they became built-in made the app's circle under an id of its own, which the tree counts as
+    /// An install from before they were pre-installed made the app's circle under an id of its own, which the tree counts as
     /// the declared circle by its address: uninstalling the app still takes it (#2138).
     /// </summary>
     [TestCaseSource(nameof(AppIds))]
@@ -181,7 +181,7 @@ public class FilesyncPhotobaseBuiltinTests : V2Fixture
         {
             AppId = appId,
             Name = "installed first",
-            AppSlug = BuiltinApps.Builtin.Single(a => a.AppId == appId).AppSlug,
+            AppSlug = PreinstalledApps.Apps.Single(a => a.AppId == appId).AppSlug,
             PermissionSet = new PermissionSet(PermissionKeys.ReadCircleMembership),
             Drives = [],
             Circles =
@@ -281,7 +281,7 @@ public class FilesyncPhotobaseBuiltinTests : V2Fixture
 
             var app = (await registrations.GetRegisteredApp(new GetAppRequest { AppId = appId })).Content;
             Assert.That(app?.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(drive), "registered with its drive");
-            Assert.That(app!.IsBuiltIn, Is.False, "built-in, but one the owner may uninstall (#2138)");
+            Assert.That(app!.IsBuiltIn, Is.False, "pre-installed, so one the owner may uninstall (#2138)");
 
             var definition = await owner.Admin.GetCircleDefinition(circle.Id);
             Assert.That(definition.AppId, Is.EqualTo(appId));

@@ -18,7 +18,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version6tov7
         ILogger<V6ToV7VersionMigrationService> logger,
         TenantConfigService tenantConfigService,
         IDriveManager driveManager,
-        UninstalledBuiltinApps uninstalledApps)
+        UninstalledApps uninstalledApps)
     {
         public async Task UpgradeAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {

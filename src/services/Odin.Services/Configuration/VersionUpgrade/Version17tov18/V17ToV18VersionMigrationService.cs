@@ -67,7 +67,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version17tov18
         CircleNetworkService circleNetworkService,
         CircleDefinitionService circleDefinitionService,
         ShamirConfigurationService shamirConfigurationService,
-        UninstalledBuiltinApps uninstalledApps)
+        UninstalledApps uninstalledApps)
     {
         /// <summary>
         /// The circle refresh and all three passes, in order.  The ladder runs them as separate phases so a

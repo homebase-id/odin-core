@@ -504,7 +504,7 @@ public static class SystemAppConstants
     };
 
     /// <summary>
-    /// Moments moved into <c>BuiltinApps.Builtin</c>, and a built-in app is registered at identity
+    /// Moments moved into the provisioned apps (<c>PreinstalledApps</c>), and a provisioned app is registered at identity
     /// setup, which needs a registration request.
     /// </summary>
     /// <remarks>
@@ -543,7 +543,7 @@ public static class SystemAppConstants
     };
 
     /// <summary>
-    /// Vault moved into <c>BuiltinApps.Builtin</c>.  It owns two drives -- the wallet and the vault --
+    /// Vault moved into the provisioned apps (<c>PreinstalledApps</c>).  It owns two drives -- the wallet and the vault --
     /// so its registration is granted both, matching what the tree says it owns.
     /// </summary>
     public static readonly AppRegistrationRequest VaultAppRegistrationRequest = new()
@@ -573,14 +573,14 @@ public static class SystemAppConstants
     };
 
     /// <summary>
-    /// Built-in (#2136), registered as the app registers itself (chat-kmp <c>filesyncAppRegistration</c>): its own drive,
+    /// Pre-installed (#2136), registered as the app registers itself (chat-kmp <c>filesyncAppRegistration</c>): its own drive,
     /// and no permission keys.
     /// </summary>
     public static readonly AppRegistrationRequest FilesyncAppRegistrationRequest =
         OwnDriveOnly(FilesyncAppId, "Homebase Filesync", WellKnownAppDrives.FilesyncDrive,
             DrivePermission.ReadWrite | DrivePermission.React | DrivePermission.Comment);
 
-    /// <summary>Built-in (#2136), registered as Photobase registers itself (chat-kmp <c>photobaseAppRegistration</c>).</summary>
+    /// <summary>Pre-installed (#2136), registered as Photobase registers itself (chat-kmp <c>photobaseAppRegistration</c>).</summary>
     public static readonly AppRegistrationRequest PhotobaseAppRegistrationRequest =
         OwnDriveOnly(PhotobaseAppId, "Homebase Photos", WellKnownAppDrives.PhotobaseDrive, DrivePermission.ReadWrite);
 

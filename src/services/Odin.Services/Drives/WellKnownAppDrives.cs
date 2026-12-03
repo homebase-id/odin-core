@@ -11,10 +11,10 @@ namespace Odin.Services.Drives;
 /// grant cannot be issued for a drive that does not exist yet
 /// (<c>ExchangeGrantService.CreateExchangeGrantAsync</c> resolves with <c>failIfInvalid: true</c>) —
 /// so matching on the alias here is exact by construction. That second point is why a drive granted
-/// by a built-in app's registration has to be seeded: the registration would otherwise throw.
+/// by a provisioned app's registration has to be seeded: the registration would otherwise throw.
 ///
 /// Being listed here says nothing about when the drive is created. That is decided by whether its
-/// owning app is built-in (<c>BuiltinApps.Builtin</c>), and
+/// owning app is provisioned (<c>BuiltinApps.Provisioned</c>), and
 /// the seeded set is <c>TenantConfigService.EnsureSystemDrivesExist</c> — which is kept equal to
 /// <see cref="BuiltinDrives.Protected"/>, the list that also makes a drive immutable
 /// (<c>DriveManager</c> refuses to rename, re-mode or archive anything in it). Seeded and protected

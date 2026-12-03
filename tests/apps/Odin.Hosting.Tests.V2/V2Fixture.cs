@@ -519,13 +519,13 @@ public abstract class V2Fixture
 
     /// <summary>The seeded circles setup makes: those whose app has no browser-made drive to wait for.</summary>
     protected static List<CircleDefinition> CirclesMadeAtSetup =>
-        BuiltinApps.Builtin
+        BuiltinApps.Provisioned
             .Where(a => !a.Drives.Any(d => BuiltinApps.BrowserMadeDrives.Contains(d)))
             .SelectMany(a => a.Circles).ToList();
 
     /// <summary>
     /// The Vault and Email drives an identity made before they were created private (docs/zero-knowledge-drive-api-plan.md,
-    /// 4.7, 4.8) has: Collaborative, created by the server at setup, with their built-in apps and circles.  What the
+    /// 4.7, 4.8) has: Collaborative, created by the server at setup, with their provisioned apps and circles.  What the
     /// upgrade tests start from; an identity made now has neither until the owner's browser creates them.  Not Filesync's
     /// or Photobase's: an older identity has those only if the owner installed the app, which
     /// <paramref name="installedApp"/> names.

@@ -17,7 +17,7 @@ using Odin.Services.Membership.Connections;
 namespace Odin.Services.Apps.Builtin;
 
 /// <summary>
-/// Provisions what an identity starts with: the built-in apps, their drives and their circles.
+/// Provisions what an identity starts with: the provisioned apps, their drives and their circles.
 /// </summary>
 /// <remarks>
 /// Driven by <see cref="BuiltinApps"/>, so the set provisioned is a projection of the tree rather than a
@@ -29,7 +29,7 @@ namespace Odin.Services.Apps.Builtin;
 /// installed app exists rather than each creating what it needs.  Everything here is idempotent for that reason.
 /// </para>
 /// <para>
-/// <b>Except what the owner uninstalled</b> (#2138): every step skips an app in <see cref="UninstalledBuiltinApps"/>,
+/// <b>Except what the owner uninstalled</b> (#2138): every step skips an app in <see cref="UninstalledApps"/>,
 /// the drives and circles it owns, and other apps' grants on those drives, so an upgrade doesn't bring it back.
 /// </para>
 /// </remarks>
@@ -38,7 +38,7 @@ public class BuiltinProvisioner(
     IDriveManager driveManager,
     CircleDefinitionService circleDefinitionService,
     IAppRegistrationService appRegistrationService,
-    UninstalledBuiltinApps uninstalledApps,
+    UninstalledApps uninstalledApps,
     CircleNetworkService circleNetworkService,
     DrivePurgeRegistry drivePurges)
 {
@@ -57,18 +57,18 @@ public class BuiltinProvisioner(
         BuiltinDrives.ListsDrive,
         BuiltinDrives.MomentsDrive,
 
-        // Mail joined this list when its app left BuiltinApps.Builtin and its registration still granted
+        // Mail joined this list when its app left the provisioned apps and its registration still granted
         // MailDrive.  Nothing registers Mail any more; dropping the drive would change what a new identity
         // is given, so that is a decision of its own rather than part of this list's upkeep.
         BuiltinDrives.MailDrive
     ];
 
-    /// <summary>The apps whose drives an identity is given: the built-in ones, and the owners of the carry-overs.</summary>
+    /// <summary>The apps whose drives an identity is given: the core and pre-installed ones, and the owners of the carry-overs.</summary>
     public static bool IsProvisioned(Guid appId) => ProvisionedAppIds.Contains(appId);
 
     private static readonly HashSet<Guid> ProvisionedAppIds =
     [
-        ..BuiltinApps.BuiltinAppIds,
+        ..BuiltinApps.ProvisionedAppIds,
         ..CarryOverDrives.Select(d => d.AppId!.Value)
     ];
 
@@ -83,7 +83,7 @@ public class BuiltinProvisioner(
         OwningAppOfDrive.TryGetValue(drive.Alias.Value, out var appId) && appIds.Contains(appId);
 
     /// <summary>
-    /// The registration for each built-in app.  Not on the tree yet: a registration carries
+    /// The registration for each provisioned app.  Not on the tree yet: a registration carries
     /// <c>AuthorizedCircles</c> and a circle-member grant, which the tree does not model.
     /// </summary>
     private static readonly IReadOnlyDictionary<Guid, AppRegistrationRequest> Registrations =
@@ -160,21 +160,21 @@ public class BuiltinProvisioner(
     }
 
     /// <summary>
-    /// The built-in apps whose zero-knowledge drive the browser hasn't created yet: their circles and registration wait
+    /// The provisioned apps whose zero-knowledge drive the browser hasn't created yet: their circles and registration wait
     /// for it, since a grant can't be issued for a drive that isn't there.
     /// </summary>
     private async Task<HashSet<Guid>> AppsWaitingForTheirDriveAsync()
     {
         // Absent, whether or not the browser may make it yet: a drive still being deleted keeps its app waiting
         var missing = (await AbsentBrowserMadeDrivesAsync()).Select(d => d.TargetDrive.Alias.Value).ToHashSet();
-        return BuiltinApps.Builtin
+        return BuiltinApps.Provisioned
             .Where(app => app.Drives.Any(d => missing.Contains(d.TargetDrive.Alias.Value)))
             .Select(app => app.AppId)
             .ToHashSet();
     }
 
     /// <summary>
-    /// Creates the drives of every built-in app, plus the carry-overs, but those of an app the owner uninstalled.
+    /// Creates the drives of every provisioned app, plus the carry-overs, but those of an app the owner uninstalled.
     /// Idempotent.
     /// </summary>
     public async Task EnsureDrivesAsync(IOdinContext odinContext)
@@ -215,7 +215,7 @@ public class BuiltinProvisioner(
     }
 
     /// <summary>
-    /// Creates the circles owned by every built-in app, but one the owner uninstalled.  Idempotent.
+    /// Creates the circles owned by every provisioned app, but one the owner uninstalled.  Idempotent.
     /// </summary>
     public async Task EnsureCirclesAsync(IOdinContext odinContext)
     {
@@ -248,7 +248,7 @@ public class BuiltinProvisioner(
     }
 
     /// <summary>
-    /// A built-in registration as this identity can be given it: without its grants on the drives of an app the owner
+    /// A provisioned registration as this identity can be given it: without its grants on the drives of an app the owner
     /// uninstalled, which aren't there.  For a migration re-applying one.
     /// </summary>
     public async Task<AppRegistrationRequest> WithoutUninstalledDrivesAsync(AppRegistrationRequest request) =>
@@ -283,13 +283,13 @@ public class BuiltinProvisioner(
     };
 
     /// <summary>
-    /// Registers every built-in app, but one the owner uninstalled.  Idempotent.
+    /// Registers every provisioned app, but one the owner uninstalled.  Idempotent.
     /// </summary>
     public async Task EnsureAppsAsync(IOdinContext odinContext)
     {
         var uninstalled = await uninstalledApps.GetAsync();
         var skipped = (await AppsWaitingForTheirDriveAsync()).Union(uninstalled).ToHashSet();
-        foreach (var app in BuiltinApps.Builtin.Where(a => !skipped.Contains(a.AppId)))
+        foreach (var app in BuiltinApps.Provisioned.Where(a => !skipped.Contains(a.AppId)))
         {
             await EnsureAppAsync(app, uninstalled, odinContext);
         }
@@ -297,7 +297,7 @@ public class BuiltinProvisioner(
 
     /// <summary>
     /// The owner is installing <paramref name="appId"/> again, after uninstalling it: it comes off
-    /// <see cref="UninstalledBuiltinApps"/>, and its drives and circles are made as on a new identity, so the
+    /// <see cref="UninstalledApps"/>, and its drives and circles are made as on a new identity, so the
     /// registration being made can be granted them.  The caller holds the transaction, so a refused install undoes it.
     /// </summary>
     /// <returns>
@@ -344,7 +344,7 @@ public class BuiltinProvisioner(
     }
 
     /// <summary>
-    /// After <paramref name="appId"/> is installed again: the grants the other built-in registrations declare on its
+    /// After <paramref name="appId"/> is installed again: the grants the other provisioned registrations declare on its
     /// drives, which its uninstall took off them (Chat's on Moments, Lists and Location), are given back, as a new
     /// identity has them.  Only on drives that exist.  The app itself keeps what its install asked for.
     /// </summary>
@@ -367,7 +367,7 @@ public class BuiltinProvisioner(
     }
 
     /// <summary>
-    /// Gives <paramref name="appId"/>'s registration the grants its built-in definition declares on
+    /// Gives <paramref name="appId"/>'s registration the grants its tree definition declares on
     /// <paramref name="drives"/> that it holds none on, app-level and circle-member.  A revoked app stays revoked:
     /// rewriting its grant would lift that, so it is revoked again after; and its circle members are given nothing, since
     /// that grant goes out to every member at once.
@@ -442,7 +442,7 @@ public class BuiltinProvisioner(
     /// </summary>
     public async Task EnsureAppOfBrowserMadeDriveAsync(Guid driveId, IOdinContext odinContext)
     {
-        var app = BuiltinApps.Builtin.SingleOrDefault(a =>
+        var app = BuiltinApps.Provisioned.SingleOrDefault(a =>
             a.Drives.Any(d => d.SharingModel.IsZeroKnowledgeDrive() && d.TargetDrive.Alias.Value == driveId));
         var uninstalled = await uninstalledApps.GetAsync();
         if (app == null || uninstalled.Contains(app.AppId))
@@ -467,7 +467,7 @@ public class BuiltinProvisioner(
         await ReconcileInstalledGrantsAsync(app.AppId, odinContext);
 
         // Registered before its drive was made, as an app installed again is: its own declared grant on it now, and
-        // any other built-in app's
+        // any other provisioned app's
         var made = (await driveManager.GetDriveAsync(driveId))!.TargetDriveInfo;
         foreach (var appId in Registrations.Keys)
         {
@@ -476,7 +476,7 @@ public class BuiltinProvisioner(
     }
 
     /// <summary>
-    /// For Filesync and Photos, which an owner could install before they became built-in (#2136): gives the app and its
+    /// For Filesync and Photos, which an owner could install before they were pre-installed (#2136): gives the app and its
     /// circles the grants on the app's own drive the tree declares, where the install left them different, and grants
     /// the circles' members again.  An older install's circle granted Write, and a drive deleted and made again took
     /// every grant on it with it.  Grants on other drives, and the app's permission keys, stay as the install made them.
@@ -484,12 +484,12 @@ public class BuiltinProvisioner(
     /// </summary>
     public async Task ReconcileInstalledGrantsAsync(Guid appId, IOdinContext odinContext)
     {
-        if (!BuiltinApps.BecameBuiltinAfterInstall(appId))
+        if (!BuiltinApps.InstalledBeforePreinstalled(appId))
         {
             return;
         }
 
-        var app = BuiltinApps.Builtin.Single(a => a.AppId == appId);
+        var app = BuiltinApps.Provisioned.Single(a => a.AppId == appId);
         var ownDrives = app.Drives.Select(d => d.TargetDrive).ToHashSet();
         foreach (var drive in ownDrives)
         {
@@ -572,7 +572,7 @@ public class BuiltinProvisioner(
                 $"App '{app.Name}' has no slug; it cannot be registered");
         }
 
-        logger.LogDebug("Registering built-in app {app} as {slug}", app.Name, app.AppSlug);
+        logger.LogDebug("Registering provisioned app {app} as {slug}", app.Name, app.AppSlug);
         await appRegistrationService.RegisterAppAsync(WithoutDrivesOf(request, uninstalled, app.AppSlug), odinContext);
     }
 }

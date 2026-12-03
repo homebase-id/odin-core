@@ -73,9 +73,9 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version13tov14
         /// Gives every drive the tree names the ownership and address it would have been created with.
         /// </summary>
         /// <remarks>
-        /// Walks the whole tree, not just the built-in apps: ListsDrive belongs to an app that is not
+        /// Walks the whole tree, not just the provisioned apps: ListsDrive belongs to an app that is not
         /// built-in, yet exists on every identity because it was seeded before ownership existed.  That
-        /// is the reason this cannot use <see cref="BuiltinApps.Builtin"/> alone.  WalletDrive was in
+        /// is the reason this cannot use <see cref="BuiltinApps.Provisioned"/> alone.  WalletDrive was in
         /// the same position until Vault stopped owning it; it now keeps the owner-console address the
         /// table migration gave it.
         /// </remarks>
