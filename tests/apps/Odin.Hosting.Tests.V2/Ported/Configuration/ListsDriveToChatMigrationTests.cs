@@ -137,35 +137,51 @@ public class ListsDriveToChatMigrationTests : V2Fixture
 
     /// <summary>
     /// An owner who uninstalled the Lists app before v22 may still have its drive's deletion being purged: the system-drives
-    /// pass, which now makes the drive for Chat, waits for the purge rather than failing every upgrade, and the phase takes
-    /// the Lists app off the uninstalled list.
+    /// pass, which now makes the drive for Chat, waits for the purge rather than failing, and the phase refuses until the
+    /// drive is back, so v22 isn't recorded with Chat lacking its grants on it.  Then the drive is Chat's, with Chat's
+    /// grants, and the Lists app is off the uninstalled list.
     /// </summary>
     [Test]
-    public async Task AListsDriveStillBeingPurged_IsMadeLater_AndTheUpgradePasses()
+    public async Task AListsDriveStillBeingPurged_WaitsForThePurge_ThenIsChatsWithItsGrants()
     {
         var frodo = await LoginAsOwner(Identities.Frodo);
         var (scope, ctx) = await MigrationContextAsync(frodo);
         var driveManager = scope.Resolve<DriveManager>();
         var purges = scope.Resolve<DrivePurgeRegistry>();
         var uninstalled = scope.Resolve<UninstalledApps>();
+        var apps = scope.Resolve<AppRegistrationService>();
 
+        // As a Lists uninstall left it: the drive deleted, its purge running, Chat's grants on it gone
         var drive = (await driveManager.GetDriveAsync(Lists.Alias))!;
+        var chat = (await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx))!;
+        await apps.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
+        {
+            AppId = chat.AppId,
+            PermissionSet = chat.Grant.PermissionSet,
+            Drives = chat.Grant.DriveGrants.Where(g => g.PermissionedDrive.Drive != Lists)
+                .Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive }).ToList()
+        }, ctx);
         await purges.SaveAsync(DrivePurge.For(drive, DrivePurgeKind.Delete));
         await scope.Resolve<TableDrivesCached>().DeleteAsync(Lists.Alias);
         await uninstalled.AddAsync(ListsAppId);
 
-        Assert.DoesNotThrowAsync(() => scope.Resolve<BuiltinProvisioner>().EnsureDrivesAsync(ctx));
+        var provisioner = scope.Resolve<BuiltinProvisioner>();
+        Assert.DoesNotThrowAsync(() => provisioner.EnsureDrivesAsync(ctx));
         Assert.That(await driveManager.GetDriveAsync(Lists.Alias), Is.Null, "made while its purge is still running");
 
         var migration = scope.Resolve<V21ToV22VersionMigrationService>();
-        await migration.GiveListsDriveToChatAsync(ctx, CancellationToken.None);
-        Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
-        Assert.That(await uninstalled.ContainsAsync(ListsAppId), Is.False, "the Lists app is still marked uninstalled");
+        Assert.ThrowsAsync<OdinSystemException>(() => migration.GiveListsDriveToChatAsync(ctx, CancellationToken.None),
+            "the phase passed while the drive was still being purged");
 
         await purges.RemoveAsync(Lists.Alias);
-        await scope.Resolve<BuiltinProvisioner>().EnsureDrivesAsync(ctx);
-        Assert.That((await driveManager.GetDriveAsync(Lists.Alias))?.AppId, Is.EqualTo(SystemAppConstants.ChatAppId),
-            "made for Chat once the purge is done");
+        await provisioner.EnsureDrivesAsync(ctx);
+        await migration.GiveListsDriveToChatAsync(ctx, CancellationToken.None);
+        Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
+
+        Assert.That((await driveManager.GetDriveAsync(Lists.Alias))?.AppId, Is.EqualTo(SystemAppConstants.ChatAppId));
+        Assert.That(ListsGrant(await apps.GetAppRegistration(chat.AppId, ctx)), Is.EqualTo(DrivePermission.ReadWrite),
+            "Chat's grant on the drive is back");
+        Assert.That(await uninstalled.ContainsAsync(ListsAppId), Is.False, "the Lists app is still marked uninstalled");
     }
 
     private static DrivePermission? ListsGrant(RedactedAppRegistration? app) =>

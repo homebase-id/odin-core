@@ -37,7 +37,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         BuiltinProvisioner builtinProvisioner,
         UninstalledApps uninstalledApps,
         AppRegistrationService appRegistrationService,
-        FeedCircleChannelReadGrants channelReadGrants)
+        FeedCircleChannelReadGrants channelReadGrants,
+        DrivePurgeRegistry drivePurges)
     {
         //
         // 1. WebDrop BlockEnumeration (#2136)
@@ -321,6 +322,14 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             var drive = await DriveAtAsync(ListsDrive.TargetDrive);
             if (drive == null)
             {
+                // A Lists uninstall's delete still being purged: the system-drives pass makes the drive for Chat once it
+                // is done, and Chat gets its grants on it then, so the upgrade waits for it rather than recording v22
+                if (await drivePurges.GetAsync(ListsDrive.TargetDrive.Alias) is { Kind: DrivePurgeKind.Delete })
+                {
+                    throw new OdinSystemException(
+                        "The deleted Lists drive is still being purged; the upgrade gives it to Chat once that is done");
+                }
+
                 return;
             }
 

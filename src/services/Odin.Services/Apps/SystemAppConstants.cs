@@ -97,8 +97,8 @@ public static class SystemAppConstants
     {
         AppId = ChatAppId,
         Name = "Homebase - Chat",
-        // None: the Chat circle (granted on connect) carries ChatDrive, and Lists and Moments are granted
-        // by their own circles. The retired system circles used to be authorized here (#1809).
+        // None: the Chat circle (granted on connect) carries ChatDrive, and Moments is granted by its own
+        // circle. The retired system circles used to be authorized here (#1809).
         AuthorizedCircles = new List<Guid>(),
         CircleMemberPermissionGrant = new PermissionSetGrantRequest()
         {
