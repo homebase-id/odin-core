@@ -173,8 +173,8 @@ public class ListsDriveToChatMigrationTests : V2Fixture
         Assert.ThrowsAsync<OdinSystemException>(() => migration.GiveListsDriveToChatAsync(ctx, CancellationToken.None),
             "the phase passed while the drive was still being purged");
 
+        // The purge ends after the upgrade's drives pass: the phase makes the drive itself
         await purges.RemoveAsync(Lists.Alias);
-        await provisioner.EnsureDrivesAsync(ctx);
         await migration.GiveListsDriveToChatAsync(ctx, CancellationToken.None);
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
 

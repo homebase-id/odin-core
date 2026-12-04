@@ -319,15 +319,19 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             // drive is Chat's, which the mark would otherwise keep from being made again
             await uninstalledApps.RemoveAsync(ListsAppId);
 
+            // A Lists uninstall deleted the drive: the system-drives pass ran before the phases, but a purge that ended since
+            // left it for this one, which makes it for Chat
+            await builtinProvisioner.EnsureDrivesAsync(odinContext);
+
             var drive = await DriveAtAsync(ListsDrive.TargetDrive);
             if (drive == null)
             {
-                // A Lists uninstall's delete still being purged: the system-drives pass makes the drive for Chat once it
-                // is done, and Chat gets its grants on it then, so the upgrade waits for it rather than recording v22
-                if (await drivePurges.GetAsync(ListsDrive.TargetDrive.Alias) is { Kind: DrivePurgeKind.Delete })
+                // Its delete still being purged: the upgrade waits for it rather than recording v22 without the drive and
+                // Chat's grants on it
+                if (await drivePurges.GetAsync(ListsDrive.TargetDrive.Alias) is { Kind: DrivePurgeKind.Delete } purge)
                 {
-                    throw new OdinSystemException(
-                        "The deleted Lists drive is still being purged; the upgrade gives it to Chat once that is done");
+                    throw new OdinSystemException("The deleted Lists drive is still being purged; the upgrade gives it to " +
+                                                  $"Chat once that is done.  Its last error: {purge.LastError ?? "none"}");
                 }
 
                 return;
