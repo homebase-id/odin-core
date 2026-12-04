@@ -36,7 +36,7 @@ public static class FilesyncApp
         AppId = AppId,
         GrantOn = CircleGrantOn.None,
         Designation = CircleDesignation.Personal,
-        DriveGrants = [CircleGrant(FilesyncDrive, DrivePermission.Read | DrivePermission.React | DrivePermission.Comment)],
+        DriveGrants = [CircleGrant(FilesyncDrive, ReadReactComment)],
         Permissions = new PermissionSet { Keys = [] }
     };
 

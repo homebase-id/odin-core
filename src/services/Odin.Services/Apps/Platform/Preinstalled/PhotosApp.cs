@@ -24,8 +24,8 @@ public static class PhotosApp
     };
 
     // Its members read, react and comment.  No Write: drive Write lets a member add files anywhere, whatever their share
-    // rows say.  An identity that installed the
-    // app first holds the circle under another id; it is found by its slug (CircleDefinitionService.EnsureCircleExistsAsync).
+    // rows say.  An identity that installed the app first holds the circle under another id; it is found by its slug
+    // (CircleDefinitionService.EnsureCircleExistsAsync).
     public static readonly CircleDefinition PhotosCircle = new()
     {
         Id = Guid.Parse("49f65048debb460ab5572095e9900125"),
@@ -36,7 +36,7 @@ public static class PhotosApp
         AppId = AppId,
         GrantOn = CircleGrantOn.None,
         Designation = CircleDesignation.Personal,
-        DriveGrants = [CircleGrant(PhotosDrive, DrivePermission.Read | DrivePermission.React | DrivePermission.Comment)],
+        DriveGrants = [CircleGrant(PhotosDrive, ReadReactComment)],
         Permissions = new PermissionSet { Keys = [] }
     };
 

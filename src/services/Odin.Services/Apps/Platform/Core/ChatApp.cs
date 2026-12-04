@@ -81,7 +81,6 @@ public static class ChatApp
             }
         ],
         Circles: [ChatCircle],
-        // ReadWrite carries React and Comment; Read and Write alone where Chat needs no more
         Grants:
         [
             Grant(FeedApp.FeedDrive, DrivePermission.ReadWrite),
@@ -95,12 +94,12 @@ public static class ChatApp
             Grant(StickerDrive, DrivePermission.ReadWrite),
             Grant(LocationApp.LocationDrive, DrivePermission.ReadWrite),
             Grant(FeedApp.PublicPostsChannelDrive, DrivePermission.ReadWrite),
-            Grant(WebDropApp.WebDropDrive, ReadAndWrite),
+            Grant(WebDropApp.WebDropDrive, ReadWriteOnly),
             // Browser-made, so absent at setup when Chat is registered: Chat is granted each when the owner's browser
             // makes it (Provisioner.EnsureAppOfBrowserMadeDriveAsync), and the login's backfill locks its copy of the
             // drive's key for Chat
-            Grant(VaultApp.VaultDrive, ReadAndWrite),
-            Grant(EmailApp.EmailDrive, ReadAndWrite),
+            Grant(VaultApp.VaultDrive, ReadWriteOnly),
+            Grant(EmailApp.EmailDrive, ReadWriteOnly),
             Grant(FilesyncApp.FilesyncDrive, DrivePermission.ReadWrite),
             Grant(PhotosApp.PhotosDrive, DrivePermission.ReadWrite)
         ],
