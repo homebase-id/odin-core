@@ -185,6 +185,24 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
         Assert.That(await definitions.GetCircleAsync(BuiltinCircles.PhotobaseCircle.Id), Is.Null, "no second circle");
     }
 
+    /// <summary>Only React and Comment are added: Read the owner took off the Photos circle stays off.</summary>
+    [Test]
+    public async Task APhotosCircleWithoutRead_GetsReactAndCommentOnly()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+        var (scope, ctx) = await MigrationContextAsync(frodo);
+        var definitions = scope.Resolve<CircleDefinitionService>();
+        var photos = (await definitions.GetCircleAsync(BuiltinCircles.PhotobaseCircle.Id))!;
+        photos.DriveGrants = [Grant(WellKnownAppDrives.PhotobaseDrive, DrivePermission.Write)];
+        await scope.Resolve<CircleNetworkService>().UpdateCircleDefinitionAsync(photos, ctx);
+
+        await scope.Resolve<V21ToV22VersionMigrationService>().AddChatAndPhotosCircleGrantsAsync(ctx, CancellationToken.None);
+
+        var circle = (await definitions.GetCircleAsync(BuiltinCircles.PhotobaseCircle.Id))!;
+        Assert.That(PhotosGrant(circle.DriveGrants), Is.EqualTo(DrivePermission.Write | DrivePermission.React | DrivePermission.Comment));
+    }
+
     /// <summary>What an identity holds before v22: Chat without what the phase adds, the Photos circle Read only.</summary>
     private static async Task AsBeforeV22Async(ILifetimeScope scope, IOdinContext ctx)
     {

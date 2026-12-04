@@ -387,7 +387,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
 
         // Frozen copies: what this version adds, whatever the app definitions say later
         private const DrivePermission ReadWriteOnly = DrivePermission.Read | DrivePermission.Write;
-        private const DrivePermission ReadReactComment = DrivePermission.Read | DrivePermission.React | DrivePermission.Comment;
+        private const DrivePermission ReactComment = DrivePermission.React | DrivePermission.Comment;
 
         private static readonly (TargetDrive Drive, DrivePermission Permission)[] ChatGrantsAdded =
         [
@@ -419,7 +419,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         /// </para>
         /// <para>
         /// The Photos circle is found by its id or, made by an install of Photos before it was pre-installed, by its slug;
-        /// its grant on the Photos drive, if it has one, gets React and Comment, and every member is re-minted.  Nothing
+        /// its grant on the Photos drive, if it has one, gets React and Comment (nothing else: Read the owner took away stays
+        /// away), and every member is re-minted.  Nothing
         /// when Photos is uninstalled.  Idempotent.
         /// </para>
         /// </remarks>
@@ -435,16 +436,18 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             if (await PhotosCircleMissingReactCommentAsync(uninstalled) is { } circle)
             {
                 logger.LogInformation("Letting the Photos circle {circleId} react and comment", circle.Id);
-                circle.DriveGrants = circle.DriveGrants.Select(g => g.PermissionedDrive.Drive != WellKnownAppDrives.PhotobaseDrive
-                    ? g
-                    : new DriveGrantRequest
+                circle.DriveGrants = circle.DriveGrants.Select(g =>
+                {
+                    if (g.PermissionedDrive.Drive != WellKnownAppDrives.PhotobaseDrive)
                     {
-                        PermissionedDrive = new PermissionedDrive
-                        {
-                            Drive = g.PermissionedDrive.Drive,
-                            Permission = g.PermissionedDrive.Permission | ReadReactComment
-                        }
-                    }).ToList();
+                        return g;
+                    }
+
+                    // A copy, with whatever else it holds (a temporal read window, say): the stored circle may be shared
+                    var grown = g.PermissionedDrive.Clone();
+                    grown.Permission |= ReactComment;
+                    return new DriveGrantRequest { PermissionedDrive = grown };
+                }).ToList();
 
                 // Persists the definition and re-mints every member's grant
                 await circleNetworkService.UpdateCircleDefinitionAsync(circle, odinContext);
@@ -460,22 +463,32 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
                 return;
             }
 
-            // What it holds, but the transient temp drive, which the grant adds for an app holding transit keys
-            var drives = chat.Grant.DriveGrants
-                .Where(g => g.PermissionedDrive.Drive != SystemDriveConstants.TransientTempDrive)
-                .GroupBy(g => g.PermissionedDrive.Drive)
-                .ToDictionary(g => g.Key, g => g.Aggregate(DrivePermission.None, (p, d) => p | d.PermissionedDrive.Permission));
+            // What it holds, as stored (a temporal read window included), but the transient temp drive, which the grant
+            // adds for an app holding transit keys
+            var drives = chat.Grant.DriveGrants.Select(g => g.PermissionedDrive)
+                .Where(d => d.Drive != SystemDriveConstants.TransientTempDrive).ToList();
             var added = 0;
             foreach (var (target, permission) in ChatGrantsAdded)
             {
-                var held = drives.GetValueOrDefault(target);
+                var index = drives.FindIndex(d => d.Drive == target);
+                var held = index < 0 ? DrivePermission.None : drives[index].Permission;
                 if ((held & permission) == permission || BuiltinProvisioner.IsOwnedByAny(target, uninstalled) ||
                     await DriveAtAsync(target) == null)
                 {
                     continue;
                 }
 
-                drives[target] = held | permission;
+                if (index < 0)
+                {
+                    drives.Add(new PermissionedDrive { Drive = target, Permission = permission });
+                }
+                else
+                {
+                    var grown = drives[index].Clone();
+                    grown.Permission |= permission;
+                    drives[index] = grown;
+                }
+
                 added++;
             }
 
@@ -490,10 +503,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             {
                 AppId = chat.AppId,
                 PermissionSet = new PermissionSet([..chat.Grant.PermissionSet?.Keys ?? [], ..keys]),
-                Drives = drives.Select(d => new DriveGrantRequest
-                {
-                    PermissionedDrive = new PermissionedDrive { Drive = d.Key, Permission = d.Value }
-                }).ToList()
+                Drives = drives.Select(d => new DriveGrantRequest { PermissionedDrive = d }).ToList()
             }, odinContext);
 
             // Rebuilding the grant lifts a revocation; the owner's stays
@@ -513,7 +523,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             }
 
             return circle.DriveGrants.Any(g => g.PermissionedDrive.Drive == WellKnownAppDrives.PhotobaseDrive &&
-                                               (g.PermissionedDrive.Permission & ReadReactComment) != ReadReactComment)
+                                               (g.PermissionedDrive.Permission & ReactComment) != ReactComment)
                 ? circle
                 : null;
         }
