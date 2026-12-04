@@ -235,8 +235,7 @@ namespace Odin.Services.Authentication.Owner
 
         /// <summary>
         /// The calling session's half of the browser's stored zero-knowledge master key, made at login.  A session
-        /// from before then gets it on its first ask, saved to its record: a session lasts six months from its login and is
-        /// never issued again.
+        /// from before then gets it on its first ask, saved to its record: a session is never issued again.
         /// </summary>
         public async Task<byte[]> GetZkSessionKeyAsync(IOdinContext odinContext)
         {
