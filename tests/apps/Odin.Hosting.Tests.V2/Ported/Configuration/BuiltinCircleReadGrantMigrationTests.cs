@@ -22,7 +22,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 /// on Public Posts, and every existing member is re-minted so the grant carries the storage key.
 /// </summary>
 /// <remarks>
-/// A fresh identity already has these grants from <see cref="BuiltinCircles"/>, so these tests take one
+/// A fresh identity already has these grants from <see cref="Odin.Services.Apps.Platform.PlatformApps.AllCircles"/>, so these tests take one
 /// away first to stand in for an identity provisioned before the change.
 /// </remarks>
 [TestFixture]

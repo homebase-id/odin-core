@@ -25,7 +25,7 @@ namespace Odin.Hosting.Tests.V2.Addressing;
 [TestFixture]
 public class AppDriveAddressingTests : V2Fixture
 {
-    // Chat is built-in: PlatformApps registers it with slug "chat" and BuiltinDrives gives it the
+    // Chat is a core app: PlatformApps registers it with slug "chat" and ChatApp declares the
     // "chat" and "stickers" drives.  Provisioned before any test runs.
     private const string ChatAppSlug = "chat";
     private const string ChatDriveSlug = "chat";

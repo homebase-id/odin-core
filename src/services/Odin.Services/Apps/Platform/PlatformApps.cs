@@ -72,7 +72,7 @@ public static class PlatformApps
     public static readonly IReadOnlyList<TargetDrive> ProtectedDrives = SeededDrives.Select(d => d.TargetDrive).ToList();
 
     private static readonly Dictionary<TargetDrive, CreateDriveRequest> ProtectedDefinitions =
-        SeededDrives.ToDictionary(d => d.TargetDrive);
+        SeededDrives.DistinctBy(d => d.TargetDrive).ToDictionary(d => d.TargetDrive);
 
     /// <summary>True when the owner may not modify this drive.  See <see cref="ProtectedDrives"/>.</summary>
     public static bool IsProtected(Guid driveId) => ProtectedAliases.Contains(driveId);

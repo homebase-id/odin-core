@@ -75,7 +75,7 @@ ladder.
 `IsConfirmedConnection()` and its callers (`ShamirReadinessCheckerService.cs:52`,
 `V5ToV6VersionMigrationService.cs:90`), `AutoFixConnections.cs:49`, the `IsSystemCircle` filters
 (`CircleMembershipService.cs:124`, `CircleDefinitionService.cs:296`), the troubleshooting lookups
-(`CircleNetworkService.cs:1618,1623,1668,1681`), `Provisioner.SystemCircleCarryOverDrives`,
+(`CircleNetworkService.cs:1618,1623,1668,1681`), the system circles' drive grants (the app definitions under `Apps/Platform/`),
 the system-circle carve-out in `ClearReviewAsync` (`CircleNetworkService.cs:1221`), and the
 hardcoded GUIDs in odin-js `ConnectionSummary.tsx`.
 
