@@ -83,7 +83,7 @@ namespace Odin.Services.Authentication.Owner
 
             var issuedTo = (OdinId)tenantProvider.GetCurrentTenant()?.Name;
             var (clientToken, serverToken) = OwnerConsoleTokenManager.CreateToken(issuedTo, noncePackage, reply, keys);
-            serverToken.ZkSessionKey = ByteArrayUtil.GetRndByteArray(16);
+            serverToken.ZkSessionKey = NewZkSessionKey();
             await clientRegistrationStorage.SaveAsync(serverToken);
 
             // TODO: audit login some where, or in helper class below
@@ -234,9 +234,8 @@ namespace Odin.Services.Authentication.Owner
         }
 
         /// <summary>
-        /// The calling session's half of the browser's stored zero-knowledge master key, made at login.  A
-        /// session from before then has none, and neither has the browser's other half: the next login
-        /// makes both.
+        /// The calling session's half of the browser's stored zero-knowledge master key, made at login.  A session
+        /// from before then gets it on its first ask, saved to its record: a session is never issued again.
         /// </summary>
         public async Task<byte[]> GetZkSessionKeyAsync(IOdinContext odinContext)
         {
@@ -244,10 +243,29 @@ namespace Odin.Services.Authentication.Owner
             var tokenId = odinContext.Caller.OdinClientContext?.AccessRegistrationId?.Value
                           ?? throw new OdinSecurityException("No owner session");
 
-            var registration = await GetValidatedEntryAsync(tokenId);
-            return registration.ZkSessionKey ?? throw new OdinClientException(
-                "This session has no zero-knowledge session key; log in again", OdinClientErrorCode.PasswordLoginRequired);
+            // A write is refused when the row changed since its read: another tab's first ask wrote a key, which the
+            // next read returns, or the session was logged out, which it refuses
+            for (var attempt = 1; attempt <= 3; attempt++)
+            {
+                var (registration, row) =
+                    await clientRegistrationStorage.GetWithRowAsync<OwnerConsoleClientRegistration>(tokenId);
+                AssertTokenIsValid(registration);
+                if (registration.ZkSessionKey != null)
+                {
+                    return registration.ZkSessionKey;
+                }
+
+                registration.ZkSessionKey = NewZkSessionKey();
+                if (await clientRegistrationStorage.UpdateAsync(row, registration))
+                {
+                    return registration.ZkSessionKey;
+                }
+            }
+
+            throw new OdinSystemException("The session's key could not be saved");
         }
+
+        private static byte[] NewZkSessionKey() => ByteArrayUtil.GetRndByteArray(16);
 
         /// <summary>
         /// Expires the <paramref name="tokenId"/> thus making it invalid.  This can be used when a user
@@ -257,13 +275,6 @@ namespace Odin.Services.Authentication.Owner
         public async Task ExpireTokenAsync(Guid tokenId)
         {
             await clientRegistrationStorage.DeleteAsync(tokenId);
-        }
-
-        private async Task<OwnerConsoleClientRegistration> GetValidatedEntryAsync(Guid tokenId)
-        {
-            var entry = await clientRegistrationStorage.GetAsync<OwnerConsoleClientRegistration>(tokenId);
-            AssertTokenIsValid(entry);
-            return entry;
         }
 
         private bool IsAuthTokenEntryValid(OwnerConsoleClientRegistration entry)
