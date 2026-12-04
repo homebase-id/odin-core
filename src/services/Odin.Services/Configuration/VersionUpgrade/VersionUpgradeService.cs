@@ -815,7 +815,7 @@ public class VersionUpgradeService(
                 runState.SetRunning(true);
                 logger.LogInformation(LogTag + " Upgrading from v{currentVersion}", currentVersion);
 
-                // Six independent phases, each its own transaction so a retry resumes past what committed
+                // Seven independent phases, each its own transaction so a retry resumes past what committed
                 await RunPhaseInTransactionAsync("v21->v22 store-webdrop-block-enumeration",
                     ct => v22.StoreWebDropBlockEnumerationAsync(odinContext, ct), cancellationToken);
                 await RunPhaseInTransactionAsync("v21->v22 adopt-installed-filesync-photos",
@@ -828,6 +828,8 @@ public class VersionUpgradeService(
                     ct => v22.EnableCdnOnPublicChannelDrivesAsync(odinContext, ct), cancellationToken);
                 await RunPhaseInTransactionAsync("v21->v22 give-lists-drive-to-chat",
                     ct => v22.GiveListsDriveToChatAsync(odinContext, ct), cancellationToken);
+                await RunPhaseInTransactionAsync("v21->v22 add-chat-and-photos-circle-grants",
+                    ct => v22.AddChatAndPhotosCircleGrantsAsync(odinContext, ct), cancellationToken);
 
                 await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
 
