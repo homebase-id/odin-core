@@ -391,12 +391,12 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
 
         private static readonly (TargetDrive Drive, DrivePermission Permission)[] ChatGrantsAdded =
         [
-            (WellKnownAppDrives.PublicPostsChannelDrive, DrivePermission.ReadWrite),
-            (WellKnownAppDrives.WebDropDrive, ReadWriteOnly),
-            (WellKnownAppDrives.VaultDrive, ReadWriteOnly),
-            (WellKnownAppDrives.EmailAppDrive, ReadWriteOnly),
-            (WellKnownAppDrives.FilesyncDrive, DrivePermission.ReadWrite),
-            (WellKnownAppDrives.PhotobaseDrive, DrivePermission.ReadWrite)
+            (FeedApp.PublicPostsChannelDrive, DrivePermission.ReadWrite),
+            (WebDropApp.WebDropDrive, ReadWriteOnly),
+            (VaultApp.VaultDrive, ReadWriteOnly),
+            (EmailApp.EmailDrive, ReadWriteOnly),
+            (FilesyncApp.FilesyncDrive, DrivePermission.ReadWrite),
+            (PhotosApp.PhotosDrive, DrivePermission.ReadWrite)
         ];
 
         private static readonly int[] ChatKeysAdded =
@@ -438,7 +438,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
                 logger.LogInformation("Letting the Photos circle {circleId} react and comment", circle.Id);
                 circle.DriveGrants = (circle.DriveGrants ?? []).Select(g =>
                 {
-                    if (g.PermissionedDrive.Drive != WellKnownAppDrives.PhotobaseDrive)
+                    if (g.PermissionedDrive.Drive != PhotosApp.PhotosDrive)
                     {
                         return g;
                     }
@@ -457,7 +457,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         /// <summary>Chat's grants and keys, added to what it holds where it lacks them.  Nothing when Chat isn't registered.</summary>
         private async Task AddChatGrantsAsync(IReadOnlySet<Guid> uninstalled, IOdinContext odinContext)
         {
-            var chat = await appRegistrationService.GetAppRegistration(SystemAppConstants.ChatAppId, odinContext);
+            var chat = await appRegistrationService.GetAppRegistration(ChatApp.AppId, odinContext);
             if (chat == null)
             {
                 return;
@@ -472,7 +472,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             {
                 var index = drives.FindIndex(d => d.Drive == target);
                 var held = index < 0 ? DrivePermission.None : drives[index].Permission;
-                if ((held & permission) == permission || BuiltinProvisioner.IsOwnedByAny(target, uninstalled) ||
+                if ((held & permission) == permission || Provisioner.IsOwnedByAny(target, uninstalled) ||
                     await DriveAtAsync(target) == null)
                 {
                     continue;
@@ -516,13 +516,13 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         /// <summary>The installed Photos circle when its grant on the Photos drive lacks React or Comment; null otherwise.</summary>
         private async Task<CircleDefinition> PhotosCircleMissingReactCommentAsync(IReadOnlySet<Guid> uninstalled)
         {
-            if (uninstalled.Contains(SystemAppConstants.PhotobaseAppId) ||
-                await circleDefinitionService.GetDeclaredCircleAsync(BuiltinCircles.PhotobaseCircle) is not { } circle)
+            if (uninstalled.Contains(PhotosApp.AppId) ||
+                await circleDefinitionService.GetDeclaredCircleAsync(PhotosApp.PhotosCircle) is not { } circle)
             {
                 return null;
             }
 
-            return (circle.DriveGrants ?? []).Any(g => g.PermissionedDrive.Drive == WellKnownAppDrives.PhotobaseDrive &&
+            return (circle.DriveGrants ?? []).Any(g => g.PermissionedDrive.Drive == PhotosApp.PhotosDrive &&
                                                (g.PermissionedDrive.Permission & ReactComment) != ReactComment)
                 ? circle
                 : null;
