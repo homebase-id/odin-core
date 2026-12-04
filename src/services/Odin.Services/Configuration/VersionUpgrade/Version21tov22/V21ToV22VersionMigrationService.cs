@@ -14,11 +14,13 @@ using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
+using Odin.Services.Membership.Circles;
+using Odin.Services.Membership.Connections;
 
 namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
 {
     /// <summary>
-    /// v21 → v22, in six phases, each its own transaction and each checked by <see cref="ValidateUpgradeAsync"/>:
+    /// v21 → v22, in seven phases, each its own transaction and each checked by <see cref="ValidateUpgradeAsync"/>:
     /// <list type="number">
     /// <item>every WebDrop drive stores <c>BlockEnumeration = true</c> (#2136);</item>
     /// <item>a Filesync or Photos drive the owner made by installing the app is brought to its built-in definition, and
@@ -26,7 +28,9 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
     /// <item>the Chat, Feed and Mail apps hold only Read on the <see cref="WellKnownAppDrives.ContactDrive"/> (#1614);</item>
     /// <item>the Feed circle gets keyed Read on every Feed channel drive it has no grant on (#1956);</item>
     /// <item>the CDN may read every public channel drive (#1681);</item>
-    /// <item>the Lists drive is Chat's, with Chat's declared grants on it (the Lists app never shipped).</item>
+    /// <item>the Lists drive is Chat's, with Chat's declared grants on it (the Lists app never shipped);</item>
+    /// <item>Chat gets its grants on Public Posts, WebDrop, Vault, Email, Filesync and Photos and its feed keys, and the
+    /// Photos circle's members react and comment.</item>
     /// </list>
     /// An app the owner uninstalled (#2138) has no drive, circle or registration left, and each phase works from what the
     /// identity holds, never from what the tree declares, so it finds nothing of that app to change.
@@ -38,7 +42,9 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         UninstalledApps uninstalledApps,
         AppRegistrationService appRegistrationService,
         FeedCircleChannelReadGrants channelReadGrants,
-        DrivePurgeRegistry drivePurges)
+        DrivePurgeRegistry drivePurges,
+        CircleDefinitionService circleDefinitionService,
+        CircleNetworkService circleNetworkService)
     {
         //
         // 1. WebDrop BlockEnumeration (#2136)
@@ -376,6 +382,148 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             await driveManager.GetDriveAsync(target.Alias) is { } drive && drive.TargetDriveInfo == target ? drive : null;
 
         //
+        // 7. Chat's new grants and keys; the Photos circle reacts and comments
+        //
+
+        // Frozen copies: what this version adds, whatever the app definitions say later
+        private const DrivePermission ReadAndWrite = DrivePermission.Read | DrivePermission.Write;
+        private const DrivePermission ReadReactComment = DrivePermission.Read | DrivePermission.React | DrivePermission.Comment;
+
+        private static readonly (TargetDrive Drive, DrivePermission Permission)[] ChatGrantsAdded =
+        [
+            (WellKnownAppDrives.PublicPostsChannelDrive, DrivePermission.ReadWrite),
+            (WellKnownAppDrives.WebDropDrive, ReadAndWrite),
+            (WellKnownAppDrives.VaultDrive, ReadAndWrite),
+            (WellKnownAppDrives.EmailAppDrive, ReadAndWrite),
+            (WellKnownAppDrives.FilesyncDrive, DrivePermission.ReadWrite),
+            (WellKnownAppDrives.PhotobaseDrive, DrivePermission.ReadWrite)
+        ];
+
+        private static readonly int[] ChatKeysAdded =
+        [
+            PermissionKeys.ManageFeed, PermissionKeys.PublishStaticContent, PermissionKeys.ReadWhoIFollow, PermissionKeys.ReadMyFollowers
+        ];
+
+        /// <summary>
+        /// Chat posts, follows, and works with the owner's Vault, Email, WebDrop, Filesync and Photos; and the members of the
+        /// Photos circle react and comment, as Filesync's do.  A new identity is given these by its app definitions; an
+        /// existing one gets them here, added to what it holds and never taking anything away.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Chat gets its grants only on the drives this identity has: a drive its browser makes later (Vault, Email,
+        /// Filesync, Photos on a newer identity) gives Chat its grant then, and the login's backfill locks Chat's copy of a
+        /// zero-knowledge drive's key.  None on a drive whose app the owner uninstalled.  Its grant is rebuilt with the same
+        /// key store key, so its devices and its copies of zero-knowledge keys stay as they are; a revoked Chat is revoked
+        /// again after.  No other app is re-registered.
+        /// </para>
+        /// <para>
+        /// The Photos circle is found by its id or, made by an install of Photos before it was pre-installed, by its slug;
+        /// its grant on the Photos drive, if it has one, gets React and Comment, and every member is re-minted.  Nothing
+        /// when Photos is uninstalled.  Idempotent.
+        /// </para>
+        /// </remarks>
+        public async Task AddChatAndPhotosCircleGrantsAsync(IOdinContext odinContext, CancellationToken cancellationToken)
+        {
+            odinContext.Caller.AssertHasMasterKey();
+            var uninstalled = await uninstalledApps.GetAsync();
+
+            if (await ChatMissingAsync(uninstalled, odinContext) is var (chat, missingDrives, missingKeys) &&
+                (missingDrives.Count > 0 || missingKeys.Count > 0))
+            {
+                logger.LogInformation("Adding Chat's grants on {drives} drive(s) and {keys} permission key(s)",
+                    missingDrives.Count, missingKeys.Count);
+                // The transient temp drive is one the grant adds for an app holding transit keys, not one it was asked for
+                var drives = chat.Grant.DriveGrants
+                    .Select(g => g.PermissionedDrive)
+                    .Where(d => d.Drive != SystemDriveConstants.TransientTempDrive && missingDrives.All(m => m.Drive != d.Drive))
+                    .Concat(missingDrives)
+                    .Select(d => new DriveGrantRequest { PermissionedDrive = d })
+                    .ToList();
+                await appRegistrationService.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
+                {
+                    AppId = chat.AppId,
+                    PermissionSet = new PermissionSet([..chat.Grant.PermissionSet?.Keys ?? [], ..missingKeys]),
+                    Drives = drives
+                }, odinContext);
+
+                // Rebuilding the grant lifts a revocation; the owner's stays
+                if (chat.IsRevoked)
+                {
+                    await appRegistrationService.RevokeAppAsync(chat.AppId, odinContext);
+                }
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (await PhotosCircleMissingReactCommentAsync(uninstalled) is { } circle)
+            {
+                logger.LogInformation("Letting the Photos circle {circleId} react and comment", circle.Id);
+                circle.DriveGrants = circle.DriveGrants.Select(g => g.PermissionedDrive.Drive != WellKnownAppDrives.PhotobaseDrive
+                    ? g
+                    : new DriveGrantRequest
+                    {
+                        PermissionedDrive = new PermissionedDrive
+                        {
+                            Drive = g.PermissionedDrive.Drive,
+                            Permission = g.PermissionedDrive.Permission | ReadReactComment
+                        }
+                    }).ToList();
+
+                // Persists the definition and re-mints every member's grant
+                await circleNetworkService.UpdateCircleDefinitionAsync(circle, odinContext);
+            }
+        }
+
+        /// <summary>
+        /// Chat's registration, with the grants it lacks (each whole: what it holds on the drive and what is added) and the
+        /// keys it lacks; null when Chat isn't registered.
+        /// </summary>
+        private async Task<(RedactedAppRegistration Chat, List<PermissionedDrive> Drives, List<int> Keys)?> ChatMissingAsync(
+            IReadOnlySet<Guid> uninstalled, IOdinContext odinContext)
+        {
+            var chat = await appRegistrationService.GetAppRegistration(SystemAppConstants.ChatAppId, odinContext);
+            if (chat == null)
+            {
+                return null;
+            }
+
+            var drives = new List<PermissionedDrive>();
+            foreach (var (target, permission) in ChatGrantsAdded)
+            {
+                if (BuiltinProvisioner.IsOwnedByAny(target, uninstalled) || await DriveAtAsync(target) == null)
+                {
+                    continue;
+                }
+
+                var held = chat.Grant.DriveGrants.Where(g => g.PermissionedDrive.Drive == target)
+                    .Aggregate(DrivePermission.None, (p, g) => p | g.PermissionedDrive.Permission);
+                if ((held & permission) != permission)
+                {
+                    drives.Add(new PermissionedDrive { Drive = target, Permission = held | permission });
+                }
+            }
+
+            var keys = ChatKeysAdded.Except(chat.Grant.PermissionSet?.Keys ?? []).ToList();
+            return (chat, drives, keys);
+        }
+
+        /// <summary>The installed Photos circle when its grant on the Photos drive lacks React or Comment; null otherwise.</summary>
+        private async Task<CircleDefinition> PhotosCircleMissingReactCommentAsync(IReadOnlySet<Guid> uninstalled)
+        {
+            if (uninstalled.Contains(SystemAppConstants.PhotobaseAppId) ||
+                await circleDefinitionService.GetDeclaredCircleAsync(BuiltinCircles.PhotobaseCircle) is not { } circle)
+            {
+                return null;
+            }
+
+            return circle.DriveGrants.Any(g => g.PermissionedDrive.Drive == WellKnownAppDrives.PhotobaseDrive &&
+                                               (g.PermissionedDrive.Permission & ReadReactComment) != ReadReactComment)
+                ? circle
+                : null;
+        }
+
+        //
         // Every phase's check
         //
 
@@ -424,6 +572,9 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             {
                 throw new OdinSystemException($"The Lists drive {lists.Id} is still app {lists.AppId}'s, not Chat's");
             }
+
+            // Phase 7 isn't checked: it only adds, idempotently, and an identity made at v22 gets what it adds from the app
+            // definitions rather than from the phase
         }
     }
 }
