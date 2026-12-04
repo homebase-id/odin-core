@@ -65,6 +65,8 @@ namespace Odin.Hosting.Controllers.OwnerToken.Auth
             if (isValid)
             {
                 await authService.ExtendTokenLife(token.Id);
+                // The browser's cookie slides too: set at login, it would expire six months on, in use or not
+                AuthenticationCookieUtil.SetCookie(Response, OwnerAuthConstants.CookieName, token);
                 await AddUpgradeRequiredHeaderAsync();
             }
 
