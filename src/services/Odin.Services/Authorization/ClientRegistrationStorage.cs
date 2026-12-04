@@ -117,8 +117,8 @@ public class ClientRegistrationStorage(
     }
 
     /// <summary>
-    /// Writes <paramref name="registration"/>, changed, over <paramref name="row"/>, the row it was read from (from
-    /// <see cref="GetWithRowAsync{T}"/>): its lifetime stays, and it is no new registration to count.
+    /// Saves a changed registration back to the row <see cref="GetWithRowAsync{T}"/> read it from, keeping the row's
+    /// lifetime and skipping <see cref="SaveAsync"/>'s count of new registrations.
     /// </summary>
     public async Task UpdateAsync(ClientRegistrationsRecord row, IClientRegistration registration)
     {

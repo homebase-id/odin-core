@@ -83,7 +83,7 @@ namespace Odin.Services.Authentication.Owner
 
             var issuedTo = (OdinId)tenantProvider.GetCurrentTenant()?.Name;
             var (clientToken, serverToken) = OwnerConsoleTokenManager.CreateToken(issuedTo, noncePackage, reply, keys);
-            serverToken.ZkSessionKey = ByteArrayUtil.GetRndByteArray(16);
+            serverToken.ZkSessionKey = NewZkSessionKey();
             await clientRegistrationStorage.SaveAsync(serverToken);
 
             // TODO: audit login some where, or in helper class below
@@ -235,10 +235,8 @@ namespace Odin.Services.Authentication.Owner
 
         /// <summary>
         /// The calling session's half of the browser's stored zero-knowledge master key, made at login.  A session
-        /// from before login made one gets it here on its first ask, written to its record: such a session slides
-        /// for months and is never issued again.  The bar is login's, the owner's cookie with the master key.  Two
-        /// tabs asking first at once each get a key and the last written stays; the other tab's stored key then
-        /// fails to open, and its owner types the password once more.
+        /// from before then gets it on its first ask, saved to its record: a session slides for months and is never
+        /// issued again.
         /// </summary>
         public async Task<byte[]> GetZkSessionKeyAsync(IOdinContext odinContext)
         {
@@ -248,14 +246,17 @@ namespace Odin.Services.Authentication.Owner
 
             var (registration, row) = await clientRegistrationStorage.GetWithRowAsync<OwnerConsoleClientRegistration>(tokenId);
             AssertTokenIsValid(registration);
+            // Two tabs asking first at once: the last write stays, and the other tab's owner types the password again
             if (registration.ZkSessionKey == null)
             {
-                registration.ZkSessionKey = ByteArrayUtil.GetRndByteArray(16);
+                registration.ZkSessionKey = NewZkSessionKey();
                 await clientRegistrationStorage.UpdateAsync(row, registration);
             }
 
             return registration.ZkSessionKey;
         }
+
+        private static byte[] NewZkSessionKey() => ByteArrayUtil.GetRndByteArray(16);
 
         /// <summary>
         /// Expires the <paramref name="tokenId"/> thus making it invalid.  This can be used when a user
