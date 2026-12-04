@@ -386,15 +386,15 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         //
 
         // Frozen copies: what this version adds, whatever the app definitions say later
-        private const DrivePermission ReadAndWrite = DrivePermission.Read | DrivePermission.Write;
+        private const DrivePermission ReadWriteOnly = DrivePermission.Read | DrivePermission.Write;
         private const DrivePermission ReadReactComment = DrivePermission.Read | DrivePermission.React | DrivePermission.Comment;
 
         private static readonly (TargetDrive Drive, DrivePermission Permission)[] ChatGrantsAdded =
         [
             (WellKnownAppDrives.PublicPostsChannelDrive, DrivePermission.ReadWrite),
-            (WellKnownAppDrives.WebDropDrive, ReadAndWrite),
-            (WellKnownAppDrives.VaultDrive, ReadAndWrite),
-            (WellKnownAppDrives.EmailAppDrive, ReadAndWrite),
+            (WellKnownAppDrives.WebDropDrive, ReadWriteOnly),
+            (WellKnownAppDrives.VaultDrive, ReadWriteOnly),
+            (WellKnownAppDrives.EmailAppDrive, ReadWriteOnly),
             (WellKnownAppDrives.FilesyncDrive, DrivePermission.ReadWrite),
             (WellKnownAppDrives.PhotobaseDrive, DrivePermission.ReadWrite)
         ];
@@ -428,31 +428,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             odinContext.Caller.AssertHasMasterKey();
             var uninstalled = await uninstalledApps.GetAsync();
 
-            if (await ChatMissingAsync(uninstalled, odinContext) is var (chat, missingDrives, missingKeys) &&
-                (missingDrives.Count > 0 || missingKeys.Count > 0))
-            {
-                logger.LogInformation("Adding Chat's grants on {drives} drive(s) and {keys} permission key(s)",
-                    missingDrives.Count, missingKeys.Count);
-                // The transient temp drive is one the grant adds for an app holding transit keys, not one it was asked for
-                var drives = chat.Grant.DriveGrants
-                    .Select(g => g.PermissionedDrive)
-                    .Where(d => d.Drive != SystemDriveConstants.TransientTempDrive && missingDrives.All(m => m.Drive != d.Drive))
-                    .Concat(missingDrives)
-                    .Select(d => new DriveGrantRequest { PermissionedDrive = d })
-                    .ToList();
-                await appRegistrationService.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
-                {
-                    AppId = chat.AppId,
-                    PermissionSet = new PermissionSet([..chat.Grant.PermissionSet?.Keys ?? [], ..missingKeys]),
-                    Drives = drives
-                }, odinContext);
-
-                // Rebuilding the grant lifts a revocation; the owner's stays
-                if (chat.IsRevoked)
-                {
-                    await appRegistrationService.RevokeAppAsync(chat.AppId, odinContext);
-                }
-            }
+            await AddChatGrantsAsync(uninstalled, odinContext);
 
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -475,37 +451,56 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             }
         }
 
-        /// <summary>
-        /// Chat's registration, with the grants it lacks (each whole: what it holds on the drive and what is added) and the
-        /// keys it lacks; null when Chat isn't registered.
-        /// </summary>
-        private async Task<(RedactedAppRegistration Chat, List<PermissionedDrive> Drives, List<int> Keys)?> ChatMissingAsync(
-            IReadOnlySet<Guid> uninstalled, IOdinContext odinContext)
+        /// <summary>Chat's grants and keys, added to what it holds where it lacks them.  Nothing when Chat isn't registered.</summary>
+        private async Task AddChatGrantsAsync(IReadOnlySet<Guid> uninstalled, IOdinContext odinContext)
         {
             var chat = await appRegistrationService.GetAppRegistration(SystemAppConstants.ChatAppId, odinContext);
             if (chat == null)
             {
-                return null;
+                return;
             }
 
-            var drives = new List<PermissionedDrive>();
+            // What it holds, but the transient temp drive, which the grant adds for an app holding transit keys
+            var drives = chat.Grant.DriveGrants
+                .Where(g => g.PermissionedDrive.Drive != SystemDriveConstants.TransientTempDrive)
+                .GroupBy(g => g.PermissionedDrive.Drive)
+                .ToDictionary(g => g.Key, g => g.Aggregate(DrivePermission.None, (p, d) => p | d.PermissionedDrive.Permission));
+            var added = 0;
             foreach (var (target, permission) in ChatGrantsAdded)
             {
-                if (BuiltinProvisioner.IsOwnedByAny(target, uninstalled) || await DriveAtAsync(target) == null)
+                var held = drives.GetValueOrDefault(target);
+                if ((held & permission) == permission || BuiltinProvisioner.IsOwnedByAny(target, uninstalled) ||
+                    await DriveAtAsync(target) == null)
                 {
                     continue;
                 }
 
-                var held = chat.Grant.DriveGrants.Where(g => g.PermissionedDrive.Drive == target)
-                    .Aggregate(DrivePermission.None, (p, g) => p | g.PermissionedDrive.Permission);
-                if ((held & permission) != permission)
-                {
-                    drives.Add(new PermissionedDrive { Drive = target, Permission = held | permission });
-                }
+                drives[target] = held | permission;
+                added++;
             }
 
             var keys = ChatKeysAdded.Except(chat.Grant.PermissionSet?.Keys ?? []).ToList();
-            return (chat, drives, keys);
+            if (added == 0 && keys.Count == 0)
+            {
+                return;
+            }
+
+            logger.LogInformation("Adding Chat's grants on {drives} drive(s) and {keys} permission key(s)", added, keys.Count);
+            await appRegistrationService.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
+            {
+                AppId = chat.AppId,
+                PermissionSet = new PermissionSet([..chat.Grant.PermissionSet?.Keys ?? [], ..keys]),
+                Drives = drives.Select(d => new DriveGrantRequest
+                {
+                    PermissionedDrive = new PermissionedDrive { Drive = d.Key, Permission = d.Value }
+                }).ToList()
+            }, odinContext);
+
+            // Rebuilding the grant lifts a revocation; the owner's stays
+            if (chat.IsRevoked)
+            {
+                await appRegistrationService.RevokeAppAsync(chat.AppId, odinContext);
+            }
         }
 
         /// <summary>The installed Photos circle when its grant on the Photos drive lacks React or Comment; null otherwise.</summary>
