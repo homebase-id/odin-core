@@ -179,7 +179,18 @@ public class BuiltinProvisioner(
     public async Task EnsureDrivesAsync(IOdinContext odinContext)
     {
         var uninstalled = await uninstalledApps.GetAsync();
-        await EnsureDrivesAsync(DrivesMadeAtSetup.Where(d => !uninstalled.Contains(d.AppId!.Value)), odinContext);
+        var drives = new List<CreateDriveRequest>();
+        foreach (var drive in DrivesMadeAtSetup.Where(d => !uninstalled.Contains(d.AppId!.Value)))
+        {
+            // A drive whose deletion is still being purged can't be made again under its alias yet
+            // (DriveStillBeingDeleted): a later pass makes it, once the purge is done, rather than this one failing
+            if (await drivePurges.GetAsync(drive.TargetDrive.Alias) is not { Kind: DrivePurgeKind.Delete })
+            {
+                drives.Add(drive);
+            }
+        }
+
+        await EnsureDrivesAsync(drives, odinContext);
     }
 
     /// <summary>

@@ -26,7 +26,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
     /// <item>the Chat, Feed and Mail apps hold only Read on the <see cref="WellKnownAppDrives.ContactDrive"/> (#1614);</item>
     /// <item>the Feed circle gets keyed Read on every Feed channel drive it has no grant on (#1956);</item>
     /// <item>the CDN may read every public channel drive (#1681);</item>
-    /// <item>the Lists drive is Chat's, with Chat's declared grants on it (docs/platform-apps-plan.md, decision 2).</item>
+    /// <item>the Lists drive is Chat's, with Chat's declared grants on it (the Lists app never shipped).</item>
     /// </list>
     /// An app the owner uninstalled (#2138) has no drive, circle or registration left, and each phase works from what the
     /// identity holds, never from what the tree declares, so it finds nothing of that app to change.
@@ -137,7 +137,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         // 3. ContactDrive Read only (#1614)
         //
 
-        // Mail's id is a frozen copy: the old Mail app is being retired (docs/platform-apps-plan.md, decision 3), and an
+        // Mail's id is a frozen copy: the old Mail app is being retired, as the old Photo app was, and an
         // older identity may still hold its registration, or have none.  Only registrations the identity holds are read.
         private static readonly Guid MailAppId = Guid.Parse("6e8ecfff-7c15-40e4-94f4-d6e83bfb5857");
 
@@ -285,10 +285,13 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         }
 
         //
-        // 6. The Lists drive is Chat's (docs/platform-apps-plan.md, decision 2)
+        // 6. The Lists drive is Chat's (the Lists app never shipped)
         //
 
         private static readonly CreateDriveRequest ListsDrive = BuiltinDrives.ListsDrive;
+
+        // A frozen copy: the Lists app's id is gone from the app lists
+        private static readonly Guid ListsAppId = Guid.Parse("101c2134-c074-48b9-871b-944bb63548f7");
 
         /// <summary>
         /// The Lists drive was made for a Lists app that never shipped; Chat is the app that uses it, and owns it from v22.
@@ -310,6 +313,10 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         public async Task GiveListsDriveToChatAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {
             odinContext.Caller.AssertHasMasterKey();
+
+            // An owner who uninstalled the Lists app before v22 has it on their uninstalled list; the app is gone, and its
+            // drive is Chat's, which the mark would otherwise keep from being made again
+            await uninstalledApps.RemoveAsync(ListsAppId);
 
             var drive = await DriveAtAsync(ListsDrive.TargetDrive);
             if (drive == null)

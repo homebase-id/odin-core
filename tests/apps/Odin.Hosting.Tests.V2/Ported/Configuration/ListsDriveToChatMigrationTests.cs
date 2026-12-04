@@ -10,6 +10,7 @@ using Odin.Core.Exceptions;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Apps;
+using Odin.Services.Apps.Builtin;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
@@ -20,7 +21,7 @@ using Odin.Services.Drives.Management;
 namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 
 /// <summary>
-/// v21 -&gt; v22: the Lists drive is Chat's (docs/platform-apps-plan.md, decision 2).  An older identity holds it under the
+/// v21 -&gt; v22: the Lists drive is Chat's.  An older identity holds it under the
 /// Lists app, or the owner console from before drives were stamped; the upgrade moves it to Chat at Chat's address for it,
 /// and gives Chat back any grant on it it declares and lost.
 /// </summary>
@@ -57,8 +58,9 @@ public class ListsDriveToChatMigrationTests : V2Fixture
         Assert.That((await driveManager.GetDriveAsync(Lists.Alias))!.AppId, Is.EqualTo(oldOwner), "precondition");
 
         var migration = scope.Resolve<V21ToV22VersionMigrationService>();
-        Assert.ThrowsAsync<OdinSystemException>(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None),
+        var refused = Assert.ThrowsAsync<OdinSystemException>(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None),
             "validation must not pass while the Lists drive isn't Chat's");
+        Assert.That(refused!.Message, Does.Contain("Lists drive"), "refused for another phase's data");
 
         await migration.GiveListsDriveToChatAsync(ctx, CancellationToken.None);
         await migration.GiveListsDriveToChatAsync(ctx, CancellationToken.None);
@@ -73,10 +75,10 @@ public class ListsDriveToChatMigrationTests : V2Fixture
 
     /// <summary>
     /// Chat's grants on the Lists drive follow it: one it declares and no longer holds -- a Lists uninstall took them with
-    /// the drive -- is given back, app-level and circle-member, and a revoked Chat stays revoked.
+    /// the drive -- is given back, app-level and circle-member; a revoked Chat stays revoked, and its members get nothing.
     /// </summary>
-    [Test]
-    public async Task ChatGetsBackItsDeclaredGrantsOnTheListsDrive_AndStaysRevoked()
+    [TestCase(false), TestCase(true)]
+    public async Task ChatGetsBackItsDeclaredGrantsOnTheListsDrive(bool revoked)
     {
         var frodo = await LoginAsOwner(Identities.Frodo);
         var (scope, ctx) = await MigrationContextAsync(frodo);
@@ -102,14 +104,22 @@ public class ListsDriveToChatMigrationTests : V2Fixture
                 Drives = chat.CircleMemberPermissionSetGrantRequest.Drives!.Where(g => g.PermissionedDrive.Drive != Lists).ToList()
             }
         }, ctx);
-        await apps.RevokeAppAsync(chat.AppId, ctx);
+        if (revoked)
+        {
+            await apps.RevokeAppAsync(chat.AppId, ctx);
+        }
+
         Assert.That(ListsGrant(await apps.GetAppRegistration(chat.AppId, ctx)), Is.Null, "precondition: no grant on Lists");
 
         await scope.Resolve<V21ToV22VersionMigrationService>().GiveListsDriveToChatAsync(ctx, CancellationToken.None);
 
         var after = (await apps.GetAppRegistration(chat.AppId, ctx))!;
         Assert.That(ListsGrant(after), Is.EqualTo(DrivePermission.ReadWrite), "Chat's app-level grant is back");
-        Assert.That(after.IsRevoked, Is.True, "a revoked Chat stays revoked");
+        Assert.That(after.IsRevoked, Is.EqualTo(revoked), "a revoked Chat stays revoked, and only it");
+        var memberGrant = after.CircleMemberPermissionSetGrantRequest?.Drives?.SingleOrDefault(g => g.PermissionedDrive.Drive == Lists);
+        Assert.That(memberGrant?.PermissionedDrive.Permission,
+            revoked ? Is.Null : Is.EqualTo(DrivePermission.Write | DrivePermission.React),
+            "Chat's circle members get theirs back, but not a revoked Chat's");
     }
 
     [Test]
@@ -123,6 +133,39 @@ public class ListsDriveToChatMigrationTests : V2Fixture
         var migration = scope.Resolve<V21ToV22VersionMigrationService>();
         Assert.DoesNotThrowAsync(() => migration.GiveListsDriveToChatAsync(ctx, CancellationToken.None));
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// An owner who uninstalled the Lists app before v22 may still have its drive's deletion being purged: the system-drives
+    /// pass, which now makes the drive for Chat, waits for the purge rather than failing every upgrade, and the phase takes
+    /// the Lists app off the uninstalled list.
+    /// </summary>
+    [Test]
+    public async Task AListsDriveStillBeingPurged_IsMadeLater_AndTheUpgradePasses()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var (scope, ctx) = await MigrationContextAsync(frodo);
+        var driveManager = scope.Resolve<DriveManager>();
+        var purges = scope.Resolve<DrivePurgeRegistry>();
+        var uninstalled = scope.Resolve<UninstalledApps>();
+
+        var drive = (await driveManager.GetDriveAsync(Lists.Alias))!;
+        await purges.SaveAsync(DrivePurge.For(drive, DrivePurgeKind.Delete));
+        await scope.Resolve<TableDrivesCached>().DeleteAsync(Lists.Alias);
+        await uninstalled.AddAsync(ListsAppId);
+
+        Assert.DoesNotThrowAsync(() => scope.Resolve<BuiltinProvisioner>().EnsureDrivesAsync(ctx));
+        Assert.That(await driveManager.GetDriveAsync(Lists.Alias), Is.Null, "made while its purge is still running");
+
+        var migration = scope.Resolve<V21ToV22VersionMigrationService>();
+        await migration.GiveListsDriveToChatAsync(ctx, CancellationToken.None);
+        Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
+        Assert.That(await uninstalled.ContainsAsync(ListsAppId), Is.False, "the Lists app is still marked uninstalled");
+
+        await purges.RemoveAsync(Lists.Alias);
+        await scope.Resolve<BuiltinProvisioner>().EnsureDrivesAsync(ctx);
+        Assert.That((await driveManager.GetDriveAsync(Lists.Alias))?.AppId, Is.EqualTo(SystemAppConstants.ChatAppId),
+            "made for Chat once the purge is done");
     }
 
     private static DrivePermission? ListsGrant(RedactedAppRegistration? app) =>
