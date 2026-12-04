@@ -235,8 +235,8 @@ namespace Odin.Services.Authentication.Owner
 
         /// <summary>
         /// The calling session's half of the browser's stored zero-knowledge master key, made at login.  A session
-        /// from before then gets it on its first ask, saved to its record: a session slides for months and is never
-        /// issued again.
+        /// from before then gets it on its first ask, saved to its record: a session lasts six months from its login and is
+        /// never issued again.
         /// </summary>
         public async Task<byte[]> GetZkSessionKeyAsync(IOdinContext odinContext)
         {
@@ -246,14 +246,21 @@ namespace Odin.Services.Authentication.Owner
 
             var (registration, row) = await clientRegistrationStorage.GetWithRowAsync<OwnerConsoleClientRegistration>(tokenId);
             AssertTokenIsValid(registration);
-            // Two tabs asking first at once: the last write stays, and the other tab's owner types the password again
-            if (registration.ZkSessionKey == null)
+            if (registration.ZkSessionKey != null)
             {
-                registration.ZkSessionKey = NewZkSessionKey();
-                await clientRegistrationStorage.UpdateAsync(row, registration);
+                return registration.ZkSessionKey;
             }
 
-            return registration.ZkSessionKey;
+            registration.ZkSessionKey = NewZkSessionKey();
+            if (await clientRegistrationStorage.UpdateAsync(row, registration))
+            {
+                return registration.ZkSessionKey;
+            }
+
+            // Another tab's first ask wrote one in between, or the session was logged out
+            var written = await clientRegistrationStorage.GetAsync<OwnerConsoleClientRegistration>(tokenId);
+            AssertTokenIsValid(written);
+            return written.ZkSessionKey ?? throw new OdinSystemException("The session's key could not be saved");
         }
 
         private static byte[] NewZkSessionKey() => ByteArrayUtil.GetRndByteArray(16);

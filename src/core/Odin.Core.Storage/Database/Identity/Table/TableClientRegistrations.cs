@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Threading.Tasks;
 using Odin.Core.Identity;
 using Odin.Core.Storage.Database.Identity.Connection;
@@ -11,6 +12,8 @@ public class TableClientRegistrations(
     OdinIdentity odinIdentity)
     : TableClientRegistrationsCRUD(scopedConnectionFactory)
 {
+    private readonly ScopedIdentityConnectionFactory _scopedConnectionFactory = scopedConnectionFactory;
+
     public async Task<ClientRegistrationsRecord> GetAsync(Guid catId)
     {
         return await base.GetAsync(odinIdentity, catId);
@@ -28,6 +31,25 @@ public class TableClientRegistrations(
         return await base.UpsertAsync(item);
     }
     
+    /// <summary>
+    /// Sets the row's value to <paramref name="value"/> while it is still <paramref name="expectedValue"/>, and nothing
+    /// else: a lifetime written meanwhile stays, and a row deleted meanwhile is not made again.  1 when written, 0 when
+    /// the row is gone or its value changed.
+    /// </summary>
+    public async Task<int> UpdateValueAsync(Guid catId, string expectedValue, string value)
+    {
+        await using var cn = await _scopedConnectionFactory.CreateScopedConnectionAsync();
+        await using var cmd = cn.CreateCommand();
+        cmd.CommandText = "UPDATE ClientRegistrations " +
+                          $"SET value = @value, modified = {cmd.SqlMax()}(ClientRegistrations.modified+1,{cmd.SqlNow()}) " +
+                          "WHERE identityId = @identityId AND catId = @catId AND value = @expectedValue;";
+        cmd.AddParameter("@identityId", DbType.Binary, odinIdentity.IdentityId);
+        cmd.AddParameter("@catId", DbType.Binary, catId);
+        cmd.AddParameter("@expectedValue", DbType.String, expectedValue);
+        cmd.AddParameter("@value", DbType.String, value);
+        return await cmd.ExecuteNonQueryAsync();
+    }
+
     public async Task<int> DeleteAsync(Guid catId)
     {
         return await base.DeleteAsync(odinIdentity, catId);

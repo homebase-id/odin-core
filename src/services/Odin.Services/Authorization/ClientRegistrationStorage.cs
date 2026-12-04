@@ -117,13 +117,14 @@ public class ClientRegistrationStorage(
     }
 
     /// <summary>
-    /// Saves a changed registration back to the row <see cref="GetWithRowAsync{T}"/> read it from, keeping the row's
-    /// lifetime and skipping <see cref="SaveAsync"/>'s count of new registrations.
+    /// Saves a changed registration back to the row <see cref="GetWithRowAsync{T}"/> read it from, while the row is
+    /// unchanged since: its value only, so the row's lifetime stays, it is no new registration to count, and a row
+    /// deleted meanwhile (a logout) is not made again.  False when the row is gone or changed.  Cached contexts are
+    /// kept: a caller changing what a context is built from resets them itself.
     /// </summary>
-    public async Task UpdateAsync(ClientRegistrationsRecord row, IClientRegistration registration)
+    public async Task<bool> UpdateAsync(ClientRegistrationsRecord row, IClientRegistration registration)
     {
-        row.value = registration.GetValue();
-        await clientRegistrationsTable.UpsertAsync(row);
+        return await clientRegistrationsTable.UpdateValueAsync(row.catId, row.value, registration.GetValue()) == 1;
     }
 
     public async Task<T?> GetAsync<T>(Guid id) where T : class
