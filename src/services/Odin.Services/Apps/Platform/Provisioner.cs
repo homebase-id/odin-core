@@ -435,12 +435,12 @@ public class Provisioner(
         await EnsureAppAsync(app, AbsentDrives(uninstalled, await AbsentBrowserMadeDrivesAsync()), odinContext);
         await ReconcileInstalledGrantsAsync(app.AppId, odinContext);
 
-        // Registered before its drive was made, as an app installed again is: its own declared grant on it now, and
-        // any other provisioned app's
-        var made = (await driveManager.GetDriveAsync(driveId))!.TargetDriveInfo;
+        // Registered before its drives were made, as an app installed again is: its own declared grants on them now, and
+        // any other provisioned app's (Chat's).  On all of them, not just this one: making an earlier one returned above
+        var made = app.Drives.Where(d => d.SharingModel.IsZeroKnowledgeDrive()).Select(d => d.TargetDrive).ToList();
         foreach (var appId in PlatformApps.ProvisionedAppIds)
         {
-            await RestoreDeclaredGrantsAsync(appId, [made], odinContext);
+            await RestoreDeclaredGrantsAsync(appId, made, odinContext);
         }
     }
 
