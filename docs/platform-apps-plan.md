@@ -1,6 +1,6 @@
 # Platform apps: one definition per app, in three lists
 
-Status: being built in the restructure PR (branch `platform-apps-restructure`), stacked on #2252. Decisions 1-6 are built; the open questions keep their defaults (below).
+Status: built in #2256, stacked on #2252. Decisions 1-6 are built; the open questions keep their defaults (below).
 
 Builds on #2251 (core and pre-installed apps) and #2252 (the combined v21 → v22 data upgrade).
 
