@@ -79,7 +79,6 @@ public static class SystemAppConstants
     public static readonly Guid ContactsAppId = Guid.Parse("a1a7bd26-7f52-461f-98cf-1f0ec969d97a");
     public static readonly Guid EmailAppId = Guid.Parse("4027937f-8a90-4f60-a5c3-18b850398482");
     public static readonly Guid HomePageAppId = Guid.Parse("135b6399-2d05-42d3-b1b6-124c2de6bd3f");
-    public static readonly Guid ListsAppId = Guid.Parse("101c2134-c074-48b9-871b-944bb63548f7");
     public static readonly Guid LocationAppId = Guid.Parse("177d78f6-4084-45f3-b6d1-1f4735936fac");
     public static readonly Guid MomentsAppId = Guid.Parse("c61f5410-93d4-48dd-984a-965f0498e95e");
     public static readonly Guid RecoveryAppId = Guid.Parse("bc2fbb10-7574-4792-8db6-23c9b725a1d8");
@@ -98,8 +97,8 @@ public static class SystemAppConstants
     {
         AppId = ChatAppId,
         Name = "Homebase - Chat",
-        // None: the Chat circle (granted on connect) carries ChatDrive, and Lists and Moments are granted
-        // by their own circles. The retired system circles used to be authorized here (#1809).
+        // None: the Chat circle (granted on connect) carries ChatDrive, and Moments is granted by its own
+        // circle. The retired system circles used to be authorized here (#1809).
         AuthorizedCircles = new List<Guid>(),
         CircleMemberPermissionGrant = new PermissionSetGrantRequest()
         {
@@ -160,10 +159,12 @@ public static class SystemAppConstants
             },
             new()
             {
+                // Read only: contact writes go through ContactService (ManageContacts), which keeps
+                // the per-app data a direct drive write would wipe (#1614).
                 PermissionedDrive = new PermissionedDrive()
                 {
                     Drive = WellKnownAppDrives.ContactDrive,
-                    Permission = DrivePermission.ReadWrite
+                    Permission = DrivePermission.Read
                 }
             },
             new()
@@ -261,11 +262,12 @@ public static class SystemAppConstants
             },
             new()
             {
-                // Contact Drive
+                // Contact Drive. Read only: contact writes go through ContactService, which keeps the
+                // per-app data a direct drive write would wipe (#1614).
                 PermissionedDrive = new PermissionedDrive()
                 {
                     Drive = WellKnownAppDrives.ContactDrive,
-                    Permission = DrivePermission.ReadWrite
+                    Permission = DrivePermission.Read
                 }
             },
             new()

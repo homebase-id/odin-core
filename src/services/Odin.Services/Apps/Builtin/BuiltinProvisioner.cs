@@ -54,7 +54,6 @@ public class BuiltinProvisioner(
     /// </remarks>
     private static readonly IReadOnlyList<CreateDriveRequest> CarryOverDrives =
     [
-        BuiltinDrives.ListsDrive,
         BuiltinDrives.MomentsDrive,
 
         // Mail joined this list when its app left the provisioned apps and its registration still granted
@@ -180,7 +179,18 @@ public class BuiltinProvisioner(
     public async Task EnsureDrivesAsync(IOdinContext odinContext)
     {
         var uninstalled = await uninstalledApps.GetAsync();
-        await EnsureDrivesAsync(DrivesMadeAtSetup.Where(d => !uninstalled.Contains(d.AppId!.Value)), odinContext);
+        var drives = new List<CreateDriveRequest>();
+        foreach (var drive in DrivesMadeAtSetup.Where(d => !uninstalled.Contains(d.AppId!.Value)))
+        {
+            // A drive whose deletion is still being purged can't be made again under its alias yet
+            // (DriveStillBeingDeleted): a later pass makes it, once the purge is done, rather than this one failing
+            if (await drivePurges.GetAsync(drive.TargetDrive.Alias) is not { Kind: DrivePurgeKind.Delete })
+            {
+                drives.Add(drive);
+            }
+        }
+
+        await EnsureDrivesAsync(drives, odinContext);
     }
 
     /// <summary>
@@ -345,7 +355,7 @@ public class BuiltinProvisioner(
 
     /// <summary>
     /// After <paramref name="appId"/> is installed again: the grants the other provisioned registrations declare on its
-    /// drives, which its uninstall took off them (Chat's on Moments, Lists and Location), are given back, as a new
+    /// drives, which its uninstall took off them (Chat's on Moments and Location), are given back, as a new
     /// identity has them.  Only on drives that exist.  The app itself keeps what its install asked for.
     /// </summary>
     public async Task RestoreOtherAppsGrantsOnItsDrivesAsync(Guid appId, IOdinContext odinContext)
@@ -372,7 +382,7 @@ public class BuiltinProvisioner(
     /// rewriting its grant would lift that, so it is revoked again after; and its circle members are given nothing, since
     /// that grant goes out to every member at once.
     /// </summary>
-    private async Task RestoreDeclaredGrantsAsync(Guid appId, List<TargetDrive> drives, IOdinContext odinContext)
+    public async Task RestoreDeclaredGrantsAsync(Guid appId, List<TargetDrive> drives, IOdinContext odinContext)
     {
         // Most apps declare nothing on these drives: no registration read for those
         if (!Registrations.TryGetValue(appId, out var request) ||

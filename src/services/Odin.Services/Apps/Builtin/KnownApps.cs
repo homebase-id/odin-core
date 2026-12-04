@@ -24,14 +24,6 @@ public static class KnownApps
             Drives: [],
             Circles: [BuiltinCircles.SocialSyncCircle],
             Permissions: new PermissionSet()),
-
-        // BuiltinDrives.ListsDrive is given to every identity though its app has no entry, because Chat's circle-member
-        // grant names it and issuing a grant for an absent drive throws (BuiltinProvisioner.CarryOverDrives).
-        //
-        // new(SystemAppConstants.ListsAppId, "Lists", (OdinSlug)"lists",
-        //     Drives: [BuiltinDrives.ListsDrive],
-        //     Circles: [BuiltinCircles.ListsCircle],
-        //     Permissions: new PermissionSet()),
     ];
 
     public static bool Contains(Guid appId) => AppIds.Contains(appId);

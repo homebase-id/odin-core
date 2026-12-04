@@ -135,11 +135,11 @@ public static class BuiltinDrives
         AllowAnonymousReads = false, OwnerOnly = false
     };
 
-    // --- Lists ---
+    // --- Lists, Chat's since v22: the Lists app it was made for never shipped ---
     public static readonly CreateDriveRequest ListsDrive = new()
     {
         Name = "Lists Drive", TargetDrive = WellKnownAppDrives.ListsDrive, Metadata = "",
-        AppId = SystemAppConstants.ListsAppId, DriveSlug = (OdinSlug)"lists", DriveTypeSlug = (OdinSlug)"list",
+        AppId = SystemAppConstants.ChatAppId, DriveSlug = (OdinSlug)"lists", DriveTypeSlug = (OdinSlug)"list",
         AllowAnonymousReads = false, OwnerOnly = false,
         Attributes = new Dictionary<string, string>
         {
@@ -218,10 +218,9 @@ public static class BuiltinDrives
     /// the app that owns one, when the owner may uninstall it, is the one way it goes (#2138).
     /// </summary>
     /// <remarks>
-    /// This is "we provisioned it", not "it is systemic".  ListsDrive and MomentsDrive are in the list
-    /// and belong to apps that are not even built-in -- they are provisioned only because the system
-    /// circles grant them, and issuing a grant for an absent drive throws.  They leave this list when
-    /// those circles retire.
+    /// This is "we provisioned it", not "it is systemic".  MailDrive is in the list and belongs to an app that is not
+    /// on any list -- it is provisioned only because its registration granted it, and issuing a grant for an absent
+    /// drive throws.
     /// <para>
     /// Protected is deliberately the same set as provisioned: a drive the system creates and the owner
     /// can archive is a trap.  Keep the two in step -- they drifted once already, when WalletDrive
@@ -260,13 +259,23 @@ public static class BuiltinDrives
     /// drive has: the owner can't change it on a system drive, and one stored before the option existed has it off.
     /// Null for every other drive.
     /// </summary>
-    public static bool? BlockEnumerationOf(TargetDrive drive) =>
-        drive != null && ProtectedBlockEnumeration.Value.TryGetValue(drive, out var blockEnumeration) ? blockEnumeration : null;
+    public static bool? BlockEnumerationOf(TargetDrive drive) => DefinitionOf(drive)?.BlockEnumeration;
+
+    /// <summary>A system drive's built-in definition; null for every other drive.</summary>
+    public static CreateDriveRequest DefinitionOf(TargetDrive drive) =>
+        drive != null && ProtectedDefinitions.Value.TryGetValue(drive, out var definition) ? definition : null;
+
+    /// <summary>Whether the drive is unarchived and stores the settings its built-in definition gives.</summary>
+    public static bool MatchesDefinition(StorageDrive drive, CreateDriveRequest definition) =>
+        !drive.IsArchived &&
+        drive.Data.AllowAnonymousReads == definition.AllowAnonymousReads &&
+        drive.Data.AllowSubscriptions == definition.AllowSubscriptions &&
+        drive.Data.BlockEnumeration == definition.BlockEnumeration;
 
     // Built on first use: the app tree reads this class's fields, so reading it from a static initializer here could see
     // it half made
-    private static readonly Lazy<Dictionary<TargetDrive, bool>> ProtectedBlockEnumeration = new(() => BuiltinApps.AllDrives
+    private static readonly Lazy<Dictionary<TargetDrive, CreateDriveRequest>> ProtectedDefinitions = new(() => BuiltinApps.AllDrives
         .Where(d => Protected.Contains(d.TargetDrive))
         .DistinctBy(d => d.TargetDrive)
-        .ToDictionary(d => d.TargetDrive, d => d.BlockEnumeration));
+        .ToDictionary(d => d.TargetDrive));
 }
