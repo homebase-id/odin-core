@@ -32,8 +32,8 @@ Everything else waits on this.
 - Re-read `ClearReviewAsync`: its ambient carve-out (Connect circles do not block a clear) is now live,
   since auto-connections hold the Chat circle.
 
-Already done and needs nothing: the circle declarations (`BuiltinCircles`), their provisioning
-(`BuiltinProvisioner.EnsureCirclesAsync`), and the deposit-only invariant
+Already done and needs nothing: the circle declarations (the app definitions in `Apps/Platform/`), their provisioning
+(`Provisioner.EnsureCirclesAsync`), and the deposit-only invariant
 (`CircleDefinitionService.AssertDepositOnlyIfAmbientAsync`).
 
 ## On hold: the security ladder
@@ -75,7 +75,7 @@ ladder.
 `IsConfirmedConnection()` and its callers (`ShamirReadinessCheckerService.cs:52`,
 `V5ToV6VersionMigrationService.cs:90`), `AutoFixConnections.cs:49`, the `IsSystemCircle` filters
 (`CircleMembershipService.cs:124`, `CircleDefinitionService.cs:296`), the troubleshooting lookups
-(`CircleNetworkService.cs:1618,1623,1668,1681`), `BuiltinProvisioner.SystemCircleCarryOverDrives`,
+(`CircleNetworkService.cs:1618,1623,1668,1681`), `Provisioner.SystemCircleCarryOverDrives`,
 the system-circle carve-out in `ClearReviewAsync` (`CircleNetworkService.cs:1221`), and the
 hardcoded GUIDs in odin-js `ConnectionSummary.tsx`.
 
@@ -97,7 +97,7 @@ hardcoded GUIDs in odin-js `ConnectionSummary.tsx`.
 ## Known gaps in what shipped
 
 - The un-review guard keys on `Designation == Personal`, but nothing anywhere sets `Audience` or
-  `Vendor` — every circle in `BuiltinCircles` is `Personal`. Until designations are real the guard
+  `Vendor` — every circle in the app definitions in `Apps/Platform/` is `Personal`. Until designations are real the guard
   is blunter than the design describes.
 - Nothing pages on `ReviewedAt` yet. Filtering "reviewed" and "New people" is the stated reason it
   is a column rather than a blob field, and no endpoint uses it.
@@ -168,7 +168,7 @@ fact with no natural place to reconcile it.
 
 **Not decided.** Retiring *Auto Connections* and *Confirmed Connections* means moving everyone
 already in them onto the per-app circles that replace them. The drive mapping is exact and needs no
-judgement — every target already exists via `BuiltinProvisioner` and carries an identical grant:
+judgement — every target already exists via `Provisioner` and carries an identical grant:
 
 | System circle grant | Becomes |
 |---|---|

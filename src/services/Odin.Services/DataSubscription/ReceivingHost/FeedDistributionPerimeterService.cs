@@ -21,6 +21,7 @@ using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Incoming.Drive.Transfer.InboxStorage;
 using Odin.Services.Peer.Outgoing.Drive;
 using Serilog;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.DataSubscription.ReceivingHost
 {
@@ -223,7 +224,7 @@ namespace Odin.Services.DataSubscription.ReceivingHost
             try
             {
                 logger.LogDebug("RouteFeedRequestToInbox for gtid: {gtid}", request.FileId.GlobalTransitId);
-                var feedDriveId = WellKnownAppDrives.FeedDrive.Alias;
+                var feedDriveId = FeedApp.FeedDrive.Alias;
                 logger.LogDebug("Found feed drive id {id}", feedDriveId);
 
                 // The feed metadata rides on the inbox row (TransferInboxItem.FileMetadata) instead of a .metadata
@@ -265,7 +266,7 @@ namespace Odin.Services.DataSubscription.ReceivingHost
 
                 await mediator.Publish(new InboxItemReceivedNotification()
                 {
-                    TargetDrive = WellKnownAppDrives.FeedDrive,
+                    TargetDrive = FeedApp.FeedDrive,
                     TransferFileType = item.TransferInstructionSet.TransferFileType,
                     FileSystemType = item.TransferInstructionSet.FileSystemType,
                 });

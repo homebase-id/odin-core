@@ -17,6 +17,7 @@ using Odin.Services.Drives;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Optimization.Cdn;
 using Odin.Services.Profile;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Profile;
 
@@ -317,7 +318,7 @@ public class ProfileAttributePublishingTests : V2Fixture
     public async Task SetAttribute_Name_ConnectedVisibility_NoPhoto_FallsBackToDomainAvatarNotName()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var app = await AppSession.SetupAsync(owner, WellKnownAppDrives.ProfileDrive,
+        var app = await AppSession.SetupAsync(owner, ContactsApp.ProfileDrive,
             DrivePermission.Read, [PermissionKeys.ManageProfile]);
         var profile = new V2ProfileClient(app.Identity, app.Factory);
         var circleId = await CreateCircleAsync(owner);
@@ -390,7 +391,7 @@ public class ProfileAttributePublishingTests : V2Fixture
     public async Task SetAttribute_ConnectedVisibility_RepublishesButExcludesEncryptedContent()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var app = await AppSession.SetupAsync(owner, WellKnownAppDrives.ProfileDrive,
+        var app = await AppSession.SetupAsync(owner, ContactsApp.ProfileDrive,
             DrivePermission.Read, [PermissionKeys.ManageProfile]);
         var profile = new V2ProfileClient(app.Identity, app.Factory);
         var circleId = await CreateCircleAsync(owner);
@@ -417,9 +418,9 @@ public class ProfileAttributePublishingTests : V2Fixture
     public async Task ThemeAttribute_WrittenByAppOnHomePageDrive_RepublishesSiteDataTheme()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var app = await AppSession.SetupAsync(owner, WellKnownAppDrives.HomePageConfigDrive, DrivePermission.Write);
+        var app = await AppSession.SetupAsync(owner, HomePageApp.HomePageConfigDrive, DrivePermission.Write);
 
-        var created = await app.V1.Drive.UploadNewMetadata(WellKnownAppDrives.HomePageConfigDrive,
+        var created = await app.V1.Drive.UploadNewMetadata(HomePageApp.HomePageConfigDrive,
             ThemeMetadata(ThemeType, "poster"));
         Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"actual {created.StatusCode}");
 
@@ -442,7 +443,7 @@ public class ProfileAttributePublishingTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
 
-        var created = await owner.V1.Drive.UploadNewMetadata(WellKnownAppDrives.HomePageConfigDrive,
+        var created = await owner.V1.Drive.UploadNewMetadata(HomePageApp.HomePageConfigDrive,
             ThemeMetadata(Guid.NewGuid(), "poster"));
         Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"actual {created.StatusCode}");
 
@@ -476,7 +477,7 @@ public class ProfileAttributePublishingTests : V2Fixture
     public async Task NewerNonPublicPhoto_DoesNotHideOlderPublicPhoto()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var app = await AppSession.SetupAsync(owner, WellKnownAppDrives.ProfileDrive,
+        var app = await AppSession.SetupAsync(owner, ContactsApp.ProfileDrive,
             DrivePermission.Read, [PermissionKeys.ManageProfile]);
         var profile = new V2ProfileClient(app.Identity, app.Factory);
         var circleId = await CreateCircleAsync(owner);
@@ -502,7 +503,7 @@ public class ProfileAttributePublishingTests : V2Fixture
     public async Task NewerNonPublicName_DoesNotHideOlderPublicNameInInitialsAvatar()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var app = await AppSession.SetupAsync(owner, WellKnownAppDrives.ProfileDrive,
+        var app = await AppSession.SetupAsync(owner, ContactsApp.ProfileDrive,
             DrivePermission.Read, [PermissionKeys.ManageProfile]);
         var profile = new V2ProfileClient(app.Identity, app.Factory);
         var circleId = await CreateCircleAsync(owner);
@@ -537,7 +538,7 @@ public class ProfileAttributePublishingTests : V2Fixture
     public async Task OnlyNonPublicPhotos_StillPublishesFallback()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var app = await AppSession.SetupAsync(owner, WellKnownAppDrives.ProfileDrive,
+        var app = await AppSession.SetupAsync(owner, ContactsApp.ProfileDrive,
             DrivePermission.Read, [PermissionKeys.ManageProfile]);
         var profile = new V2ProfileClient(app.Identity, app.Factory);
         var circleId = await CreateCircleAsync(owner);
@@ -579,7 +580,7 @@ public class ProfileAttributePublishingTests : V2Fixture
     {
         var circleId = Guid.NewGuid();
         await owner.Admin.CreateCircle(circleId, "Friends",
-            TestUtils.CreatePermissionGrantRequest(WellKnownAppDrives.ProfileDrive, DrivePermission.None));
+            TestUtils.CreatePermissionGrantRequest(ContactsApp.ProfileDrive, DrivePermission.None));
         return circleId;
     }
 

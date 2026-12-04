@@ -13,11 +13,12 @@ using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Configuration.VersionUpgrade.Version11tov12;
 using Odin.Services.Drives;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Profile;
 
 /// <summary>
-/// Verifies the v11 → v12 migration: the Chat app (<see cref="SystemAppConstants.ChatAppId"/>) is
+/// Verifies the v11 → v12 migration: the Chat app (<see cref="ChatApp.AppId"/>) is
 /// granted <see cref="PermissionKeys.ManageCircleMembership"/>, so it can add a connected peer to a circle
 /// it does not own (<c>CircleNetworkService.GetCircleCallerMayChangeMembersOfAsync</c>). Runs the
 /// migration service directly out of the tenant scope under a real owner (master-key) context,
@@ -35,7 +36,7 @@ public class V11ToV12ChatAppMigrationTests : V2Fixture
 
         // A pre-v12 Chat app: no ManageCircleMembership, plus an unrelated drive grant and
         // permission key that must survive the migration untouched.
-        await owner.Admin.SetAppGrants(SystemAppConstants.ChatAppId, new PermissionSetGrantRequest
+        await owner.Admin.SetAppGrants(ChatApp.AppId, new PermissionSetGrantRequest
         {
             Drives = new List<DriveGrantRequest>
             {
@@ -43,7 +44,7 @@ public class V11ToV12ChatAppMigrationTests : V2Fixture
                 {
                     PermissionedDrive = new PermissionedDrive
                     {
-                        Drive = WellKnownAppDrives.ChatDrive,
+                        Drive = ChatApp.ChatDrive,
                         Permission = DrivePermission.ReadWrite
                     }
                 }
@@ -55,7 +56,7 @@ public class V11ToV12ChatAppMigrationTests : V2Fixture
         var ctx = await BuildOwnerContextAsync(scope, owner);
         var apps = scope.Resolve<AppRegistrationService>();
 
-        var before = await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
+        var before = await apps.GetAppRegistration(ChatApp.AppId, ctx);
         Assert.That(HasManageCircleMembership(before!), Is.False,
             "precondition: chat app should not yet have ManageCircleMembership");
 
@@ -63,12 +64,12 @@ public class V11ToV12ChatAppMigrationTests : V2Fixture
         await migration.UpgradeAsync(ctx, CancellationToken.None);
         await migration.ValidateUpgradeAsync(ctx, CancellationToken.None);
 
-        var after = await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
+        var after = await apps.GetAppRegistration(ChatApp.AppId, ctx);
         Assert.That(HasManageCircleMembership(after!), Is.True,
             "migration should grant ManageCircleMembership to the chat app");
 
         // Pre-existing drive grant and permission key are preserved.
-        Assert.That(after!.Grant.DriveGrants.Any(g => g.PermissionedDrive.Drive == WellKnownAppDrives.ChatDrive), Is.True,
+        Assert.That(after!.Grant.DriveGrants.Any(g => g.PermissionedDrive.Drive == ChatApp.ChatDrive), Is.True,
             "the existing ChatDrive grant must be preserved");
         Assert.That(after.Grant.PermissionSet.HasKey(PermissionKeys.ReadConnections), Is.True,
             "the existing ReadConnections key must be preserved");
@@ -79,7 +80,7 @@ public class V11ToV12ChatAppMigrationTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
 
-        await owner.Admin.SetAppGrants(SystemAppConstants.ChatAppId, new PermissionSetGrantRequest
+        await owner.Admin.SetAppGrants(ChatApp.AppId, new PermissionSetGrantRequest
         {
             Drives = new List<DriveGrantRequest>
             {
@@ -87,7 +88,7 @@ public class V11ToV12ChatAppMigrationTests : V2Fixture
                 {
                     PermissionedDrive = new PermissionedDrive
                     {
-                        Drive = WellKnownAppDrives.ChatDrive,
+                        Drive = ChatApp.ChatDrive,
                         Permission = DrivePermission.ReadWrite
                     }
                 }
@@ -99,7 +100,7 @@ public class V11ToV12ChatAppMigrationTests : V2Fixture
         var ctx = await BuildOwnerContextAsync(scope, owner);
         var apps = scope.Resolve<AppRegistrationService>();
 
-        await apps.RevokeAppAsync(SystemAppConstants.ChatAppId, ctx);
+        await apps.RevokeAppAsync(ChatApp.AppId, ctx);
 
         var migration = scope.Resolve<V11ToV12VersionMigrationService>();
         await migration.UpgradeAsync(ctx, CancellationToken.None);
@@ -109,7 +110,7 @@ public class V11ToV12ChatAppMigrationTests : V2Fixture
 
         // UpdateAppPermissionsAsync rebuilds the exchange grant, which would reset IsRevoked — the
         // migration must leave a revoked chat app untouched.
-        var after = await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
+        var after = await apps.GetAppRegistration(ChatApp.AppId, ctx);
         Assert.That(after!.IsRevoked, Is.True, "the migration must not un-revoke a revoked chat app");
         Assert.That(HasManageCircleMembership(after), Is.False,
             "a revoked chat app must not be granted ManageCircleMembership");
@@ -120,7 +121,7 @@ public class V11ToV12ChatAppMigrationTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
 
-        await owner.Admin.SetAppGrants(SystemAppConstants.ChatAppId, new PermissionSetGrantRequest
+        await owner.Admin.SetAppGrants(ChatApp.AppId, new PermissionSetGrantRequest
         {
             Drives = new List<DriveGrantRequest>
             {
@@ -128,7 +129,7 @@ public class V11ToV12ChatAppMigrationTests : V2Fixture
                 {
                     PermissionedDrive = new PermissionedDrive
                     {
-                        Drive = WellKnownAppDrives.ChatDrive,
+                        Drive = ChatApp.ChatDrive,
                         Permission = DrivePermission.ReadWrite
                     }
                 }
@@ -146,7 +147,7 @@ public class V11ToV12ChatAppMigrationTests : V2Fixture
         await migration.UpgradeAsync(ctx, CancellationToken.None);
         await migration.ValidateUpgradeAsync(ctx, CancellationToken.None);
 
-        var after = await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
+        var after = await apps.GetAppRegistration(ChatApp.AppId, ctx);
         Assert.That(HasManageCircleMembership(after!), Is.True);
 
         // The permission key must not be duplicated by a repeated run.

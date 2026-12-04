@@ -22,12 +22,13 @@ using Odin.Services.Membership.Circles;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Registry;
 using Odin.Services.Util;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Profile;
 
 /// <summary>
 /// Server-side authority for <b>writing</b> built-in profile attributes to the
-/// <see cref="WellKnownAppDrives.ProfileDrive"/>. It is the profile-side analogue of
+/// <see cref="ContactsApp.ProfileDrive"/>. It is the profile-side analogue of
 /// <see cref="ContactService"/>: every app write funnels through here and is performed on the caller's
 /// behalf via <see cref="OdinContextUpgrades.UpgradeToByPassAclCheck"/>, gated on
 /// <see cref="PermissionKeys.ManageProfile"/>. This lets apps eventually be locked to <b>Read</b> (or no
@@ -86,7 +87,7 @@ public class ProfileAttributeService(
     /// </summary>
     private const int MaxHeaderContentBytes = 7000;
 
-    private static readonly TargetDrive Drive = WellKnownAppDrives.ProfileDrive;
+    private static readonly TargetDrive Drive = ContactsApp.ProfileDrive;
     private static Guid DriveId => Drive.Alias;
 
     /// <summary>

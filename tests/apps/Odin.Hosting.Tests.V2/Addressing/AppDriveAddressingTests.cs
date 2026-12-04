@@ -9,6 +9,7 @@ using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 using Refit;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Addressing;
 
@@ -24,7 +25,7 @@ namespace Odin.Hosting.Tests.V2.Addressing;
 [TestFixture]
 public class AppDriveAddressingTests : V2Fixture
 {
-    // Chat is built-in: BuiltinApps registers it with slug "chat" and BuiltinDrives gives it the
+    // Chat is built-in: PlatformApps registers it with slug "chat" and BuiltinDrives gives it the
     // "chat" and "stickers" drives.  Provisioned before any test runs.
     private const string ChatAppSlug = "chat";
     private const string ChatDriveSlug = "chat";

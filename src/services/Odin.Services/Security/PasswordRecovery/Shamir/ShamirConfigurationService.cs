@@ -31,7 +31,7 @@ using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Outgoing.Drive;
 using Odin.Services.Peer.Outgoing.Drive.Transfer;
 using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Security.PasswordRecovery.RecoveryPhrase;
 using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.Util;
@@ -239,7 +239,7 @@ public class ShamirConfigurationService(
         // have sealed with a copy; refusing here says so now, rather than the holder's drive refusing the shard later
         await peerDriveQueryService.ForgetDriveKeysAsync(holder);
         var key = await peerDriveQueryService.GetRemoteDriveWriteOnlyPublicKeyAsync(holder, RecoveryAppSlug,
-            BuiltinDrives.ShardRecoveryDrive.DriveSlug, odinContext);
+            PlatformApps.DriveDefinition(RecoveryApp.ShardRecoveryDrive).DriveSlug, odinContext);
 
         if (!key.CallerMayWrite)
         {
@@ -267,7 +267,7 @@ public class ShamirConfigurationService(
     }
 
     private static readonly OdinSlug RecoveryAppSlug =
-        BuiltinApps.All.Single(a => a.AppId == SystemAppConstants.RecoveryAppId).AppSlug;
+        PlatformApps.All.Single(a => a.AppId == RecoveryApp.AppId).AppSlug;
 
     /// <summary>
     /// Deals a fresh set of shards to the automated identities <paramref name="players"/> and sends
@@ -474,7 +474,7 @@ public class ShamirConfigurationService(
         if (file != null)
         {
             await FileSystem.Storage.HardDeleteLongTermFile(
-                new InternalDriveFileId(WellKnownAppDrives.ShardRecoveryDrive.Alias, file.FileId), odinContext);
+                new InternalDriveFileId(RecoveryApp.ShardRecoveryDrive.Alias, file.FileId), odinContext);
         }
 
         await Storage.DeleteAsync(tblKeyValue, ShamirRecordStorageId);
@@ -558,7 +558,7 @@ public class ShamirConfigurationService(
         }
 
         var dotYouContext = new OdinContext();
-        var drive = WellKnownAppDrives.ShardRecoveryDrive;
+        var drive = RecoveryApp.ShardRecoveryDrive;
         var driveGrants = new List<DriveGrant>()
         {
             new DriveGrant
@@ -647,7 +647,7 @@ public class ShamirConfigurationService(
     private async Task<SharedSecretEncryptedFileHeader> GetDealerFileForWritingAsync(IOdinContext odinContext)
     {
         return await FileSystem.Query.GetFileByClientUniqueIdForWriting(
-            WellKnownAppDrives.ShardRecoveryDrive.Alias, Guid.Parse(DealerShardConfigUid), odinContext);
+            RecoveryApp.ShardRecoveryDrive.Alias, Guid.Parse(DealerShardConfigUid), odinContext);
     }
 
     /// <summary>
@@ -681,7 +681,7 @@ public class ShamirConfigurationService(
                 Recipients = [recipient],
                 DisableTransferHistory = true,
                 UseAppNotification = false,
-                RemoteTargetDrive = WellKnownAppDrives.ShardRecoveryDrive,
+                RemoteTargetDrive = RecoveryApp.ShardRecoveryDrive,
                 Priority = OutboxPriority.High
             };
 
@@ -711,7 +711,7 @@ public class ShamirConfigurationService(
                         TransferInstructionSet = CreateTransferInstructionSet(
                             KeyHeader.Empty(),
                             clientAuthToken,
-                            WellKnownAppDrives.ShardRecoveryDrive,
+                            RecoveryApp.ShardRecoveryDrive,
                             TransferFileType.Normal,
                             FileSystemType.Standard,
                             options),
@@ -743,7 +743,7 @@ public class ShamirConfigurationService(
             UseAppNotification = true,
             AppNotificationOptions = new AppNotificationOptions
             {
-                AppId = SystemAppConstants.SystemAppId,
+                AppId = SystemApp.AppId,
                 TypeId = OwnerAppConstants.PasswordRecoveryRecruitedTypeId,
                 TagId = default,
                 Silent = false,
@@ -751,7 +751,7 @@ public class ShamirConfigurationService(
                 Recipients = null,
                 UnEncryptedMessage = $"{odinContext.Tenant.DomainName} has added you as part of their password recovery process. "
             },
-            RemoteTargetDrive = WellKnownAppDrives.ShardRecoveryDrive,
+            RemoteTargetDrive = RecoveryApp.ShardRecoveryDrive,
             Priority = OutboxPriority.High
         };
 
@@ -767,7 +767,7 @@ public class ShamirConfigurationService(
 
     private async Task WriteNewDealerEnvelopeFile(DealerShardPackage dealerShard, IOdinContext odinContext)
     {
-        var driveId = WellKnownAppDrives.ShardRecoveryDrive.Alias;
+        var driveId = RecoveryApp.ShardRecoveryDrive.Alias;
         var file = await FileSystem.Storage.CreateInternalFileId(driveId, odinContext);
 
         var keyHeader = KeyHeader.Empty();
@@ -800,7 +800,7 @@ public class ShamirConfigurationService(
     private async Task OverwriteDealerEnvelopeFile(DealerShardPackage dealerShard, Guid existingFileId,
         IOdinContext odinContext)
     {
-        var driveId = WellKnownAppDrives.ShardRecoveryDrive.Alias;
+        var driveId = RecoveryApp.ShardRecoveryDrive.Alias;
         var file = new InternalDriveFileId()
         {
             FileId = existingFileId,

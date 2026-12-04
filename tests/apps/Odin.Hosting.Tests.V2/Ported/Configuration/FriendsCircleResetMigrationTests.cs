@@ -10,7 +10,7 @@ using Odin.Core.Exceptions;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Peer;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Configuration.VersionUpgrade.Version20tov21;
@@ -33,7 +33,7 @@ public class FriendsCircleResetMigrationTests : V2Fixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 
-    private static readonly TargetDrive ExtraDrive = WellKnownAppDrives.HomePageConfigDrive;
+    private static readonly TargetDrive ExtraDrive = HomePageApp.HomePageConfigDrive;
 
     [Test]
     public async Task AnExtendedFriendsCircle_IsResetAndItsMembersLoseTheExtraDrive()
@@ -43,7 +43,7 @@ public class FriendsCircleResetMigrationTests : V2Fixture
         await PeerFlow.CreatePeerDriveAsync(frodo, sam, DrivePermission.Read, "baseline");
 
         var (scope, ctx) = await MigrationContextAsync(frodo);
-        var friends = BuiltinCircles.FriendsCircle.Id;
+        var friends = ContactsApp.FriendsCircle.Id;
 
         // The owner added a drive Contacts holds no key for, then put Sam in: his grant carries it.
         var definitions = scope.Resolve<CircleDefinitionService>();
@@ -63,11 +63,11 @@ public class FriendsCircleResetMigrationTests : V2Fixture
 
         var after = await definitions.GetCircleAsync(friends);
         Assert.That(after!.DriveGrants.Select(g => g.PermissionedDrive.Drive),
-            Is.EquivalentTo(BuiltinCircles.FriendsCircle.DriveGrants.Select(g => g.PermissionedDrive.Drive)));
+            Is.EquivalentTo(ContactsApp.FriendsCircle.DriveGrants.Select(g => g.PermissionedDrive.Drive)));
 
         var memberDrives = await MemberDrivesAsync(scope, sam);
         Assert.That(memberDrives, Does.Not.Contain(ExtraDrive), "the member's grant should be re-minted without it");
-        Assert.That(memberDrives, Does.Contain(WellKnownAppDrives.ProfileDrive));
+        Assert.That(memberDrives, Does.Contain(ContactsApp.ProfileDrive));
 
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
     }
@@ -110,10 +110,10 @@ public class FriendsCircleResetMigrationTests : V2Fixture
         Name = name,
         Slug = new OdinSlug(name),
         Description = name,
-        AppId = SystemAppConstants.ContactsAppId,
+        AppId = ContactsApp.AppId,
         GrantOn = CircleGrantOn.None,
         Designation = CircleDesignation.Personal,
-        DriveGrants = [ReadOn(WellKnownAppDrives.ProfileDrive)],
+        DriveGrants = [ReadOn(ContactsApp.ProfileDrive)],
         Permissions = new PermissionSet { Keys = [] }
     };
 
@@ -126,7 +126,7 @@ public class FriendsCircleResetMigrationTests : V2Fixture
     {
         var icr = await scope.Resolve<CircleNetworkStorage>().GetAsync(member.Identity);
         Assert.That(icr, Is.Not.Null);
-        Assert.That(icr!.PeerKeyStore.CircleGrants.TryGetValue(BuiltinCircles.FriendsCircle.Id, out var circleGrant), Is.True,
+        Assert.That(icr!.PeerKeyStore.CircleGrants.TryGetValue(ContactsApp.FriendsCircle.Id, out var circleGrant), Is.True,
             "precondition: the member should be in Friends");
         return circleGrant!.KeyStoreKeyEncryptedDriveGrants.Select(g => g.PermissionedDrive.Drive).ToArray();
     }

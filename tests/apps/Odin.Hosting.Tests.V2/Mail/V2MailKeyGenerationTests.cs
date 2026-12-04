@@ -14,6 +14,7 @@ using Odin.Services.Peer.Encryption;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Drives;
 using Odin.Services.Email;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Mail;
 
@@ -38,7 +39,7 @@ public class V2MailKeyGenerationTests : V2Fixture
         };
 
     private static DriveSpec EmailDrive() =>
-        new(WellKnownAppDrives.EmailAppDrive, "Email", AllowAnonymousReads: false, OwnerOnly: true);
+        new(EmailApp.EmailDrive, "Email", AllowAnonymousReads: false, OwnerOnly: true);
 
     private async Task<(V2MailClient Mail, IV2Caller Caller)> SetUpMailboxAsync()
     {
@@ -78,7 +79,7 @@ public class V2MailKeyGenerationTests : V2Fixture
         var uniqueId = generated.Content!.KeyFileUniqueId;
 
         var reader = new DriveReaderV2Client(caller.Identity, caller.Factory);
-        var header = await reader.GetFileHeaderByUniqueIdAsync(uniqueId, WellKnownAppDrives.EmailAppDrive.Alias);
+        var header = await reader.GetFileHeaderByUniqueIdAsync(uniqueId, EmailApp.EmailDrive.Alias);
 
         Assert.That(header.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         Assert.That(header.Content!.FileMetadata.AppData.FileType, Is.EqualTo(EmailDriveFileTypes.KeyMaterial));
@@ -101,7 +102,7 @@ public class V2MailKeyGenerationTests : V2Fixture
         // A new identity's Email drive, as the owner's browser creates it
         var owner = await LoginAsOwner(PrimaryIdentity);
         var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(owner, OwnerLogin.DefaultPassword);
-        var keys = (await ZkOwnerSteps.CreateMissingDrivesAsync(owner, zkMasterKey))[WellKnownAppDrives.EmailAppDrive.Alias];
+        var keys = (await ZkOwnerSteps.CreateMissingDrivesAsync(owner, zkMasterKey))[EmailApp.EmailDrive.Alias];
 
         // An app device that holds no key to the drive: refused, and nothing written
         var (keyless, _) = await SetUpMailboxAsync();
@@ -109,7 +110,7 @@ public class V2MailKeyGenerationTests : V2Fixture
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), refused.Error?.Content);
         Assert.That(refused.Error!.Content, Does.Contain(nameof(OdinClientErrorCode.ZkAppKeyMissing)).IgnoreCase);
         var nothing = await owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(EmailDriveFileTypes.CurrentKeyPointerUniqueId,
-            WellKnownAppDrives.EmailAppDrive.Alias);
+            EmailApp.EmailDrive.Alias);
         Assert.That(nothing.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "no keyring, no pointer");
 
         // The owner holds it: the keyring and the pointer are sealed, and rotation moves the pointer
@@ -140,10 +141,10 @@ public class V2MailKeyGenerationTests : V2Fixture
         var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(owner,
             OwnerLogin.DefaultPassword);
         var converted = await ZkAppSteps.ConvertDriveAsync(owner, zkMasterKey,
-            WellKnownAppDrives.EmailAppDrive.Alias, DriveSharingModel.Private);
+            EmailApp.EmailDrive.Alias, DriveSharingModel.Private);
 
         var old = await owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(first.Content!.KeyFileUniqueId,
-            WellKnownAppDrives.EmailAppDrive.Alias);
+            EmailApp.EmailDrive.Alias);
         Assert.That(old.StatusCode, Is.EqualTo(HttpStatusCode.OK), old.Error?.Content);
         Assert.That(old.Content!.SharedSecretEncryptedKeyHeader.Type, Is.EqualTo(EncryptionType.ZkDrive));
         Assert.That(ZkBrowser.OpenFileKey(old.Content.SharedSecretEncryptedKeyHeader, converted.DriveKey)
@@ -158,7 +159,7 @@ public class V2MailKeyGenerationTests : V2Fixture
 
     private static async Task<string> OpenSealedAsync(OwnerSession owner, Guid uniqueId, byte[] writeOnlyPrivateKey)
     {
-        var header = await owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, WellKnownAppDrives.EmailAppDrive.Alias);
+        var header = await owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, EmailApp.EmailDrive.Alias);
         Assert.That(header.StatusCode, Is.EqualTo(HttpStatusCode.OK), header.Error?.Content);
         return ZkBrowser.OpenDeposit(header.Content!, writeOnlyPrivateKey).ToStringFromUtf8Bytes();
     }
@@ -183,7 +184,7 @@ public class V2MailKeyGenerationTests : V2Fixture
 
         // The old keyring is still there.
         var old = await reader.GetFileHeaderByUniqueIdAsync(
-            first.Content.KeyFileUniqueId, WellKnownAppDrives.EmailAppDrive.Alias);
+            first.Content.KeyFileUniqueId, EmailApp.EmailDrive.Alias);
         Assert.That(old.StatusCode, Is.EqualTo(HttpStatusCode.OK), "an older keyring is never deleted");
 
         // And the identity now publishes the new one.

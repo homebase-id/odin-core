@@ -9,7 +9,7 @@ using NUnit.Framework;
 using Odin.Core.Exceptions;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Configuration.VersionUpgrade.Version21tov22;
 using Odin.Services.Drives;
@@ -29,7 +29,7 @@ public class FeedCircleChannelReadTests : V2Fixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 
-    private static readonly Guid Feed = BuiltinCircles.FeedCircle.Id;
+    private static readonly Guid Feed = FeedApp.FeedCircle.Id;
 
     [Test]
     public async Task AnEncryptedPostOnANewChannel_ReachesAFollowerInTheFeedCircle()
@@ -52,7 +52,7 @@ public class FeedCircleChannelReadTests : V2Fixture
             frodo, channel, "on a custom channel", 11960, Guid.NewGuid());
 
         await frodo.Sync.DrainOutboxAsync();
-        await sam.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await sam.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         await DataSubscriptionScenario.AssertFeedDriveHasFileAsync(sam,
             DataSubscriptionScenario.FeedQueryByGlobalTransitId(uploadResult), encryptedJsonContent64, uploadResult);
@@ -97,7 +97,7 @@ public class FeedCircleChannelReadTests : V2Fixture
         // A circle may not be granted an owner-only drive; its creation must not fail over that.
         var channel = TargetDrive.NewTargetDrive(SystemDriveConstants.ChannelDriveType);
         await frodo.Admin.CreateDrive(channel, "owner only", allowAnonymousReads: false, ownerOnly: true,
-            appId: SystemAppConstants.FeedAppId);
+            appId: FeedApp.AppId);
 
         Assert.That(await GrantedDrivesAsync(scope), Does.Not.Contain(channel));
     }
@@ -131,7 +131,7 @@ public class FeedCircleChannelReadTests : V2Fixture
         await migration.GrantFeedCircleReadOnChannelDrivesAsync(ctx, CancellationToken.None);
 
         Assert.That((await GrantedDrivesAsync(scope)).Count(d => d == channel), Is.EqualTo(1));
-        Assert.That(await GrantedDrivesAsync(scope), Does.Contain(WellKnownAppDrives.FeedDrive), "the rest is kept");
+        Assert.That(await GrantedDrivesAsync(scope), Does.Contain(FeedApp.FeedDrive), "the rest is kept");
         Assert.That(await network.CanDecryptDriveAsync(sam.Identity, channel.Alias), Is.True,
             "Sam's grant should have been re-minted with the channel drive's key");
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
@@ -161,7 +161,7 @@ public class FeedCircleChannelReadTests : V2Fixture
     }
 
     private static Task<TargetDrive> CreateFeedChannelDriveAsync(OwnerSession owner) =>
-        DataSubscriptionScenario.CreateChannelDriveAsync(owner, allowAnonymousReads: true, appId: SystemAppConstants.FeedAppId);
+        DataSubscriptionScenario.CreateChannelDriveAsync(owner, allowAnonymousReads: true, appId: FeedApp.AppId);
 
     private static async Task<List<TargetDrive>> GrantedDrivesAsync(ILifetimeScope scope)
     {

@@ -8,7 +8,7 @@ using Odin.Core.Exceptions;
 using Odin.Core.Time;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Peer;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Configuration.VersionUpgrade.Version19tov20;
 using Odin.Services.Drives;
@@ -39,20 +39,20 @@ public class BuiltinCircleReadGrantMigrationTests : V2Fixture
 
         var (scope, ctx) = await MigrationContextAsync(frodo);
         var network = scope.Resolve<CircleNetworkService>();
-        var friends = BuiltinCircles.FriendsCircle.Id;
+        var friends = ContactsApp.FriendsCircle.Id;
 
         // Friends had no drives before v20, so rewind the definition first and add the member after:
         // their grant is then minted from the old definition, as it would have been.
-        await RewindDefinitionAsync(scope, friends, WellKnownAppDrives.ProfileDrive);
+        await RewindDefinitionAsync(scope, friends, ContactsApp.ProfileDrive);
         await network.EnrollInCircleAsync(friends, sam.Identity, ctx);
         Assert.That(await ProfileDriveGrantAsync(scope, sam), Is.Null,
             "precondition: the member's Friends grant should predate the ProfileDrive Read");
 
         var migration = scope.Resolve<V19ToV20VersionMigrationService>();
-        await migration.GrantReadToBuiltinCirclesAsync(ctx, CancellationToken.None);
+        await migration.GrantReadToPlatformCirclesAsync(ctx, CancellationToken.None);
 
         var def = await scope.Resolve<CircleDefinitionService>().GetCircleAsync(friends);
-        Assert.That(def!.DriveGrants.Any(g => g.PermissionedDrive.Drive == WellKnownAppDrives.ProfileDrive), Is.True);
+        Assert.That(def!.DriveGrants.Any(g => g.PermissionedDrive.Drive == ContactsApp.ProfileDrive), Is.True);
 
         var grant = await ProfileDriveGrantAsync(scope, sam);
         Assert.That(grant, Is.Not.Null, "the member's grant should have been re-minted with the new drive");
@@ -67,25 +67,25 @@ public class BuiltinCircleReadGrantMigrationTests : V2Fixture
     {
         var frodo = await LoginAsOwner(Identities.Frodo);
         var (scope, ctx) = await MigrationContextAsync(frodo);
-        var feed = BuiltinCircles.FeedCircle.Id;
+        var feed = FeedApp.FeedCircle.Id;
 
-        await RewindDefinitionAsync(scope, feed, WellKnownAppDrives.PublicPostsChannelDrive);
+        await RewindDefinitionAsync(scope, feed, FeedApp.PublicPostsChannelDrive);
 
         // An owner edit the built-in definition does not have: the pass adds, it does not reset.
         var edited = await scope.Resolve<CircleDefinitionService>().GetCircleAsync(feed);
-        edited!.DriveGrants = edited.DriveGrants.Append(ReadOn(WellKnownAppDrives.HomePageConfigDrive)).ToList();
+        edited!.DriveGrants = edited.DriveGrants.Append(ReadOn(HomePageApp.HomePageConfigDrive)).ToList();
         await scope.Resolve<CircleNetworkService>().UpdateCircleDefinitionAsync(edited, ctx);
 
         var migration = scope.Resolve<V19ToV20VersionMigrationService>();
-        await migration.GrantReadToBuiltinCirclesAsync(ctx, CancellationToken.None);
-        await migration.GrantReadToBuiltinCirclesAsync(ctx, CancellationToken.None);
+        await migration.GrantReadToPlatformCirclesAsync(ctx, CancellationToken.None);
+        await migration.GrantReadToPlatformCirclesAsync(ctx, CancellationToken.None);
 
         var def = await scope.Resolve<CircleDefinitionService>().GetCircleAsync(feed);
         var drives = def!.DriveGrants.Select(g => g.PermissionedDrive.Drive).ToList();
 
-        Assert.That(drives.Count(d => d == WellKnownAppDrives.PublicPostsChannelDrive), Is.EqualTo(1));
-        Assert.That(drives, Does.Contain(WellKnownAppDrives.HomePageConfigDrive), "the owner's edit must survive");
-        Assert.That(drives, Does.Contain(WellKnownAppDrives.FeedDrive));
+        Assert.That(drives.Count(d => d == FeedApp.PublicPostsChannelDrive), Is.EqualTo(1));
+        Assert.That(drives, Does.Contain(HomePageApp.HomePageConfigDrive), "the owner's edit must survive");
+        Assert.That(drives, Does.Contain(FeedApp.FeedDrive));
     }
 
     [Test]
@@ -97,7 +97,7 @@ public class BuiltinCircleReadGrantMigrationTests : V2Fixture
 
         var (scope, ctx) = await MigrationContextAsync(frodo);
         var storage = scope.Resolve<CircleNetworkStorage>();
-        var friends = BuiltinCircles.FriendsCircle;
+        var friends = ContactsApp.FriendsCircle;
         var depositingApp = System.Guid.NewGuid();
 
         // Stands in for a deposit the pre-pass could not convert: sealed before v20, so without the
@@ -150,9 +150,9 @@ public class BuiltinCircleReadGrantMigrationTests : V2Fixture
     {
         var icr = await scope.Resolve<CircleNetworkStorage>().GetAsync(member.Identity);
         Assert.That(icr, Is.Not.Null);
-        Assert.That(icr!.PeerKeyStore.CircleGrants.TryGetValue(BuiltinCircles.FriendsCircle.Id, out var circleGrant), Is.True,
+        Assert.That(icr!.PeerKeyStore.CircleGrants.TryGetValue(ContactsApp.FriendsCircle.Id, out var circleGrant), Is.True,
             "precondition: the member should be in Friends");
         return circleGrant!.KeyStoreKeyEncryptedDriveGrants
-            .FirstOrDefault(g => g.PermissionedDrive.Drive == WellKnownAppDrives.ProfileDrive);
+            .FirstOrDefault(g => g.PermissionedDrive.Drive == ContactsApp.ProfileDrive);
     }
 }

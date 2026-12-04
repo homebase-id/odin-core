@@ -21,6 +21,7 @@ using Odin.Hosting.UnifiedV2.Drive.Write;
 using Odin.Services.Peer.Outgoing.Drive;
 using Odin.Services.Peer.Outgoing.Drive.Transfer;
 using Refit;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Addressing;
 
@@ -39,7 +40,7 @@ public class PeerAppDriveReadTests : V2Fixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 
-    // Not a built-in slug: registration is first-come, and BuiltinApps already holds chat, mail,
+    // Not a built-in slug: registration is first-come, and PlatformApps already holds chat, mail,
     // feed, vault and the rest on every identity.
     private static readonly OdinSlug AppSlug = new("ledger");
     private static readonly OdinSlug DriveSlug = new("records");

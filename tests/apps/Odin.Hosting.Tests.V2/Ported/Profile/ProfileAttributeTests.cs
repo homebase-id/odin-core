@@ -14,6 +14,7 @@ using Odin.Services.Authorization.Permissions;
 using Odin.Services.Contacts;
 using Odin.Services.Drives;
 using Odin.Services.Profile;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Profile;
 
@@ -28,7 +29,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Profile;
 [TestFixture]
 public class ProfileAttributeTests : V2Fixture
 {
-    private static readonly Guid ProfileDriveId = WellKnownAppDrives.ProfileDrive.Alias;
+    private static readonly Guid ProfileDriveId = ContactsApp.ProfileDrive.Alias;
     private static readonly Guid NameType = BuiltInProfileAttributes.Name;
     private static readonly Guid StatusType = BuiltInProfileAttributes.Status;
 
@@ -361,7 +362,7 @@ public class ProfileAttributeTests : V2Fixture
     {
         var circleId = Guid.NewGuid();
         await owner.Admin.CreateCircle(circleId, "Friends",
-            TestUtils.CreatePermissionGrantRequest(WellKnownAppDrives.ProfileDrive, DrivePermission.None));
+            TestUtils.CreatePermissionGrantRequest(ContactsApp.ProfileDrive, DrivePermission.None));
         return circleId;
     }
 
@@ -375,7 +376,7 @@ public class ProfileAttributeTests : V2Fixture
 
         // Apps get a READ grant on the ProfileDrive (carrying the storage key the service needs to encrypt
         // non-public attributes); the API supplies Write via an ACL-bypass upgrade gated on ManageProfile.
-        var app = await AppSession.SetupAsync(owner, WellKnownAppDrives.ProfileDrive,
+        var app = await AppSession.SetupAsync(owner, ContactsApp.ProfileDrive,
             Odin.Services.Drives.DrivePermission.Read, permissionKeys);
         return new V2ProfileClient(app.Identity, app.Factory);
     }

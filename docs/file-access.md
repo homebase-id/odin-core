@@ -343,7 +343,7 @@ to hold the drive key: a zero-knowledge drive, Private or Private Share, refuses
 drives, which isn't planned.
 
 The attribute `IsCollaborativeChannel` (read through `StorageDrive.IsCollaborationDrive()`) is set by the community
-app, by the feed app for channels members post to, and on the built-in Lists drive (`BuiltinDrives`) **(V)**. On such a drive
+app, by the feed app for channels members post to, and on Chat's Lists drive (the app definitions in `Apps/Platform/`) **(V)**. On such a drive
 **(V)**:
 1. a member who may read a post may change it, naming its version tag; elsewhere only the original sender may, and
    on a Private Share drive a member through a share (`SentFileChanges.ContextForChangeAsync`; "Changing a file you

@@ -34,6 +34,7 @@ using Odin.Services.Configuration.VersionUpgrade.Version19tov20;
 using Odin.Services.Configuration.VersionUpgrade.Version20tov21;
 using Odin.Services.Configuration.VersionUpgrade.Version21tov22;
 using Odin.Services.Membership.Connections;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Configuration.VersionUpgrade;
 
@@ -245,7 +246,7 @@ public class VersionUpgradeService(
             // idempotent and version-independent, so a single up-front pass lets the version ladder assume
             // the invariant — migrations that grant a (possibly newly-introduced) system drive no longer
             // each need to create it first. New drives are added by appending to EnsureSystemDrivesExist.
-            // Except the browser-made ones (BuiltinApps.BrowserMadeDrives: Vault, Email, Filesync, Photos), which the server can't create
+            // Except the browser-made ones (PlatformApps.BrowserMadeDrives: Vault, Email, Filesync, Photos), which the server can't create
             // and the owner's browser does at a password login: a migration must not assume those exist.
             // Nor the drives of an app the owner uninstalled (#2138, UninstalledApps), which the pre-pass skips:
             // a step that touches an optional app's drive, circle or grants skips it when the owner removed that app.
@@ -641,7 +642,7 @@ public class VersionUpgradeService(
                 // something stalled, which one phase covering all three could not.
                 //
                 // Placed here, after ensure-system-drives and well after v13->v14 ran
-                // BuiltinProvisioner.EnsureAllAsync, so the built-in circles these fill already exist.
+                // Provisioner.EnsureAllAsync, so the built-in circles these fill already exist.
                 //
                 // The stored circles are brought in line with the tree first: the Recovery pass refuses a
                 // circle whose stored GrantOn is not Review, and existing identities still store None.
@@ -747,7 +748,7 @@ public class VersionUpgradeService(
                 await RunPhaseAsync("v19->v20 builtin-circle-read-grants", async ct =>
                 {
                     await using var grantsTx = await db.BeginStackedTransactionAsync(cancellationToken: ct);
-                    await v20.GrantReadToBuiltinCirclesAsync(odinContext, ct);
+                    await v20.GrantReadToPlatformCirclesAsync(odinContext, ct);
                     grantsTx.Commit();
                 }, cancellationToken);
 

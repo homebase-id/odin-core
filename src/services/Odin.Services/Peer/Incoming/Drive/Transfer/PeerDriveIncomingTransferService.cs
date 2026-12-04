@@ -30,6 +30,7 @@ using Odin.Services.Peer.Outgoing.Drive;
 using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox;
 using Odin.Services.Registry;
 using Odin.Services.Util;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Peer.Incoming.Drive.Transfer
 {
@@ -167,7 +168,7 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
             if (responseCode == PeerResponseCode.AcceptedDirectWrite || responseCode == PeerResponseCode.AcceptedIntoInbox)
             {
                 //Feed hack (again)
-                if (_transferState.TransferInstructionSet.TargetDrive == WellKnownAppDrives.FeedDrive ||
+                if (_transferState.TransferInstructionSet.TargetDrive == FeedApp.FeedDrive ||
                     _transferState.TransferInstructionSet.TargetDrive.Type == SystemDriveConstants.ChannelDriveType)
                 {
                     //Note: we say new feed item here because comments are never pushed into the feed drive; so any

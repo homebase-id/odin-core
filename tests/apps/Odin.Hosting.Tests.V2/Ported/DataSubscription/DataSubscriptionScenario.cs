@@ -20,6 +20,7 @@ using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer.Encryption;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.DataSubscription;
 
@@ -99,7 +100,7 @@ internal static class DataSubscriptionScenario
     public static QueryBatchRequest FeedQueryByGlobalTransitId(UploadResult uploadResult) => FeedQuery(
         new FileQueryParamsV1
         {
-            TargetDrive = WellKnownAppDrives.FeedDrive,
+            TargetDrive = FeedApp.FeedDrive,
             GlobalTransitId = [uploadResult.GlobalTransitId.GetValueOrDefault()]
         });
 

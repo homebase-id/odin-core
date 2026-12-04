@@ -15,6 +15,7 @@ using Odin.Services.Drives;
 using Odin.Services.Registry;
 using Odin.Services.Tenant.Container;
 using Odin.Core.Storage.Database.Identity;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Cli.Commands;
 
@@ -30,7 +31,7 @@ public static class ResetFeed
 
         registry.LoadRegistrations().BlockingWait();
         var allTenants = await registry.GetTenants();
-        var feedDriveId = WellKnownAppDrives.FeedDrive.Alias;
+        var feedDriveId = FeedApp.FeedDrive.Alias;
         foreach (var tenant in allTenants)
         {
             var scope = tenantContainer.GetTenantScope(tenant.PrimaryDomainName);
@@ -45,7 +46,7 @@ public static class ResetFeed
             foreach (var header in headers)
             {
                 // because im oddly paranoid
-                if (header.driveId != WellKnownAppDrives.FeedDrive.Alias)
+                if (header.driveId != FeedApp.FeedDrive.Alias)
                 {
                     logger.LogError("whoa horsey, you're going to delete something not on the feed " +
                                     "drive.  the incorrect drive was {d}", header.driveId);

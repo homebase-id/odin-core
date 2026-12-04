@@ -7,12 +7,12 @@ using Odin.Core.Storage.Database.Identity.Wrappers;
 using Odin.Core.Time;
 using Odin.Services.Base;
 
-namespace Odin.Services.Apps.Builtin;
+namespace Odin.Services.Apps.Platform;
 
 #nullable enable
 
 /// <summary>
-/// The known apps this identity's owner uninstalled (#2138), each with when.  <see cref="BuiltinProvisioner"/>
+/// The known apps this identity's owner uninstalled (#2138), each with when.  <see cref="Provisioner"/>
 /// skips them and the drives they own, so an upgrade doesn't bring them back; registering one again takes it off.
 /// </summary>
 /// <remarks>

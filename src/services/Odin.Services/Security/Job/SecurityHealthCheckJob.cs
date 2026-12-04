@@ -23,6 +23,7 @@ using Odin.Services.JobManagement.Jobs;
 using Odin.Services.Security.Email;
 using Odin.Services.Security.Health;
 using Odin.Services.Tenant.Container;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Security.Job;
 
@@ -189,7 +190,7 @@ public class SecurityHealthCheckJob(
         }
 
         var driveManager = lifetimeScope.Resolve<IDriveManager>();
-        var shardDrive = await driveManager.GetDriveAsync(WellKnownAppDrives.ShardRecoveryDrive.Alias);
+        var shardDrive = await driveManager.GetDriveAsync(RecoveryApp.ShardRecoveryDrive.Alias);
         if (null == shardDrive)
         {
             logger.LogDebug("{job} -> Sharding drive not yet configured (Tenant might need to upgrade)", nameof(SecurityHealthCheckJob));
@@ -216,7 +217,7 @@ public class SecurityHealthCheckJob(
                 tokenType: ClientTokenType.Other)
         };
 
-        var targetDrive = WellKnownAppDrives.ShardRecoveryDrive;
+        var targetDrive = RecoveryApp.ShardRecoveryDrive;
         var driveGrant = new DriveGrant()
         {
             DriveId = targetDrive.Alias,

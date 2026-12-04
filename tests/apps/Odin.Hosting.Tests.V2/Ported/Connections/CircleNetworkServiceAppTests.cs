@@ -21,6 +21,7 @@ using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Membership.Connections;
 using static Odin.Hosting.Tests.V2.Ported.Connections.ConnectionAsserts;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Connections;
 
@@ -167,7 +168,7 @@ public class CircleNetworkServiceAppTests : V2Fixture
         //
 
         var appGrants = await GetConnectedAppGrants(frodoOwnerClient, samOwnerClient.Identity);
-        Assert.That(appGrants.Keys, Does.Not.Contain(SystemAppConstants.ChatAppId));
+        Assert.That(appGrants.Keys, Does.Not.Contain(ChatApp.AppId));
         Assert.That(appGrants.Keys, Does.Contain(setup.App.AppId.Value));
 
         var chatAppCircleGrants = AppCircleGrantsFor(appGrants, setup.App, expectedCount: 1);

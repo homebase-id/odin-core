@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using System.Linq;
 using Odin.Core.Exceptions;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Apps;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Base;
@@ -25,7 +25,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version0tov1
         CircleNetworkService circleNetworkService,
         TenantConfigService tenantConfigService,
         PublicPrivateKeyService publicPrivateKeyService,
-        BuiltinProvisioner builtinProvisioner,
+        Provisioner provisioner,
         IdentityDatabase db)
     {
         public async Task UpgradeAsync(IOdinContext odinContext, CancellationToken cancellationToken)
@@ -67,7 +67,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version0tov1
             //
             logger.LogDebug("Verifying system apps have new circles and permissions...");
             // Mail is not updated or verified: the app is retired and a current identity does not register it.
-            await VerifyApp(await builtinProvisioner.WithoutUninstalledDrivesAsync(SystemAppConstants.ChatAppRegistrationRequest),
+            await VerifyApp(await provisioner.WithoutUninstalledDrivesAsync(ChatApp.Definition.Registration),
                 odinContext);
             logger.LogDebug("Verifying system apps have new circles and permissions - OK");
             cancellationToken.ThrowIfCancellationRequested();
@@ -148,7 +148,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version0tov1
             // Ensure all system apps (for older identities)
             //
             logger.LogDebug("Ensuring all system apps exist");
-            await tenantConfigService.EnsureBuiltInApps(odinContext);
+            await tenantConfigService.EnsurePlatformApps(odinContext);
             cancellationToken.ThrowIfCancellationRequested();
 
             // Creating the system circles and re-granting Confirmed used to happen here.  Both circles are
@@ -159,7 +159,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version0tov1
             //
             logger.LogDebug("Updating system apps with new circles and permissions");
             // Without its grants on the drives of an app the owner uninstalled (#2138): they aren't there.
-            await UpdateApp(await builtinProvisioner.WithoutUninstalledDrivesAsync(SystemAppConstants.ChatAppRegistrationRequest),
+            await UpdateApp(await provisioner.WithoutUninstalledDrivesAsync(ChatApp.Definition.Registration),
                 odinContext);
             cancellationToken.ThrowIfCancellationRequested();
         }

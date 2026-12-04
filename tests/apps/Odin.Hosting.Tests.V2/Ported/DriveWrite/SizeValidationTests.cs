@@ -19,6 +19,7 @@ using Odin.Services.Drives.FileSystem.Base;
 using Odin.Services.Drives.FileSystem.Base.Update;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer.Encryption;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.DriveWrite;
 
@@ -264,9 +265,9 @@ public class SizeValidationTests : V2Fixture
         // Update the file via pippin's identity
         //
 
-        await originalAuthorOwner.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
-        await secondaryAuthorOwner.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
-        await member2Owner.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await originalAuthorOwner.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
+        await secondaryAuthorOwner.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
+        await member2Owner.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var remoteTargetFile = response.Content.RemoteGlobalTransitIdFileIdentifier.ToFileIdentifier();
         var callerDriveClient = caller.V1.Drive;

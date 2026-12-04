@@ -26,6 +26,7 @@ using Odin.Services.Peer;
 using Odin.Services.Peer.Outgoing.Drive;
 using Odin.Services.Peer.Outgoing.Drive.Transfer;
 using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.DataSubscription
 {
@@ -326,7 +327,7 @@ namespace Odin.Services.DataSubscription
             var transitOptions = new TransitOptions()
             {
                 Recipients = recipients.Select(r => r.DomainName).ToList(),
-                RemoteTargetDrive = WellKnownAppDrives.FeedDrive
+                RemoteTargetDrive = FeedApp.FeedDrive
             };
 
             var transferStatusMap = await _peerOutgoingTransferService.SendFile(

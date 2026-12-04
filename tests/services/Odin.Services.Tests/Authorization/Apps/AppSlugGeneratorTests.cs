@@ -5,7 +5,7 @@ using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 
 namespace Odin.Services.Tests.Authorization.Apps;
@@ -21,16 +21,16 @@ public class AppSlugGeneratorTests
     public void KnownSystemAppsGetTheirName()
     {
         var slugs = AppSlugGenerator.GenerateAll([
-            (SystemAppConstants.ChatAppId, "Homebase - Chat"),
-            (SystemAppConstants.FeedAppId, "Homebase - Feed"),
-            (SystemAppConstants.PhotobaseAppId, "Homebase Photos"),
-            (SystemAppConstants.SystemAppId, "Owner")
+            (ChatApp.AppId, "Homebase - Chat"),
+            (FeedApp.AppId, "Homebase - Feed"),
+            (PhotosApp.AppId, "Homebase Photos"),
+            (SystemApp.AppId, "Owner")
         ]);
 
-        Assert.That(slugs[SystemAppConstants.ChatAppId], Is.EqualTo("chat"));
-        Assert.That(slugs[SystemAppConstants.FeedAppId], Is.EqualTo("feed"));
-        Assert.That(slugs[SystemAppConstants.PhotobaseAppId], Is.EqualTo("photobase"));
-        Assert.That(slugs[SystemAppConstants.SystemAppId], Is.EqualTo("system"));
+        Assert.That(slugs[ChatApp.AppId], Is.EqualTo("chat"));
+        Assert.That(slugs[FeedApp.AppId], Is.EqualTo("feed"));
+        Assert.That(slugs[PhotosApp.AppId], Is.EqualTo("photobase"));
+        Assert.That(slugs[SystemApp.AppId], Is.EqualTo("system"));
     }
 
     /// <summary>
@@ -45,9 +45,9 @@ public class AppSlugGeneratorTests
     public void EveryAppInTheTreeGetsTheSlugTheTreeNames()
     {
         var slugs = AppSlugGenerator.GenerateAll(
-            BuiltinApps.All.Select(app => (app.AppId, (string?)app.Name)));
+            PlatformApps.All.Select(app => (app.AppId, (string?)app.Name)));
 
-        foreach (var app in BuiltinApps.All)
+        foreach (var app in PlatformApps.All)
         {
             Assert.That(slugs[app.AppId], Is.EqualTo(app.AppSlug),
                 $"{app.Name} should be addressed as '{app.AppSlug}'");
@@ -61,10 +61,10 @@ public class AppSlugGeneratorTests
     public void ARecoveryAppRegisteredByItsDisplayNameIsStillRecovery()
     {
         var slugs = AppSlugGenerator.GenerateAll([
-            (SystemAppConstants.RecoveryAppId, "Homebase - Recovery")
+            (RecoveryApp.AppId, "Homebase - Recovery")
         ]);
 
-        Assert.That(slugs[SystemAppConstants.RecoveryAppId], Is.EqualTo("recovery"));
+        Assert.That(slugs[RecoveryApp.AppId], Is.EqualTo("recovery"));
     }
 
     [Test]
@@ -107,10 +107,10 @@ public class AppSlugGeneratorTests
 
         var slugs = AppSlugGenerator.GenerateAll([
             (impostor, "Chat"),
-            (SystemAppConstants.ChatAppId, "Homebase - Chat")
+            (ChatApp.AppId, "Homebase - Chat")
         ]);
 
-        Assert.That(slugs[SystemAppConstants.ChatAppId], Is.EqualTo("chat"));
+        Assert.That(slugs[ChatApp.AppId], Is.EqualTo("chat"));
         Assert.That(slugs[impostor], Is.Not.EqualTo("chat"));
     }
 

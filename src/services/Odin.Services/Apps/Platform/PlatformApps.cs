@@ -2,34 +2,34 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Odin.Core;
-using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Circles;
 
-namespace Odin.Services.Apps.Builtin;
+namespace Odin.Services.Apps.Platform;
+
+#nullable enable
 
 /// <summary>
 /// What the app lists say together: <see cref="CoreApps"/>, which the owner can never uninstall;
 /// <see cref="PreinstalledApps"/>, which every identity starts with and the owner may uninstall; and
-/// <see cref="KnownApps"/>, installed on demand.  Each app with the drives and circles it owns.
+/// <see cref="KnownApps"/>, installed on demand.  Projections only: every fact here is worked out from the lists, never
+/// kept by hand.
 /// </summary>
-public static class BuiltinApps
+public static class PlatformApps
 {
     /// <summary>
     /// The apps an identity is configured with, core and pre-installed: registered, their drives created, their
-    /// circles provisioned.  <see cref="BuiltinProvisioner"/> walks exactly this list.
+    /// circles provisioned.  <see cref="Provisioner"/> walks exactly this list.
     /// </summary>
-    public static readonly IReadOnlyList<WellknownAppDefinition> Provisioned = [..CoreApps.Apps, ..PreinstalledApps.Apps];
+    public static readonly IReadOnlyList<AppDefinition> Provisioned = [..CoreApps.Apps, ..PreinstalledApps.Apps];
 
     /// <summary>Every app we know about: core, pre-installed and installed on demand.</summary>
-    public static readonly IReadOnlyList<WellknownAppDefinition> All = [..Provisioned, ..KnownApps.Apps];
+    public static readonly IReadOnlyList<AppDefinition> All = [..Provisioned, ..KnownApps.Apps];
 
-    //
+    /// <summary>The app with this id, on any list; null for any other.</summary>
+    public static AppDefinition? Find(Guid appId) => All.FirstOrDefault(a => a.AppId == appId);
 
-    //
-    // Projections. Each replaces a list that currently states the same facts independently.
-    //
     /// <summary>Drives a new identity is configured with.</summary>
     public static IEnumerable<CreateDriveRequest> SeededDrives => Provisioned.SelectMany(a => a.Drives);
 
@@ -50,13 +50,59 @@ public static class BuiltinApps
     /// <summary>Every drive any app owns, whether or not it is seeded.</summary>
     public static IEnumerable<CreateDriveRequest> AllDrives => All.SelectMany(a => a.Drives);
 
+    /// <summary>The definition of a drive an app on the lists owns.</summary>
+    public static CreateDriveRequest DriveDefinition(TargetDrive drive) => AllDrives.Single(d => d.TargetDrive == drive);
+
     /// <summary>Every circle any app owns, whether or not it is seeded.</summary>
     public static IEnumerable<CircleDefinition> AllCircles => All.SelectMany(a => a.Circles);
+
+    //
+    // Protected drives
+    //
+
+    /// <summary>
+    /// Drives the owner may not rename, re-mode, archive or delete: every drive of a core or pre-installed app.
+    /// <c>DriveManager</c> refuses those operations for anything in here, and it is what the owner console shows as a
+    /// system drive.  Uninstalling the app that owns one, when the owner may uninstall it, is the one way it goes (#2138).
+    /// </summary>
+    /// <remarks>
+    /// Protected is the same set as provisioned, by construction: a drive the system creates and the owner can archive is
+    /// a trap.  A retired app's drive (Mail's, the old Photo app's) is on neither, and is the owner's to delete.
+    /// </remarks>
+    public static readonly IReadOnlyList<TargetDrive> ProtectedDrives = SeededDrives.Select(d => d.TargetDrive).ToList();
+
+    private static readonly Dictionary<TargetDrive, CreateDriveRequest> ProtectedDefinitions =
+        SeededDrives.ToDictionary(d => d.TargetDrive);
+
+    /// <summary>True when the owner may not modify this drive.  See <see cref="ProtectedDrives"/>.</summary>
+    public static bool IsProtected(Guid driveId) => ProtectedDrives.Any(d => d.Alias == driveId);
+
+    /// <summary>
+    /// What a system drive's definition says of <see cref="StorageDrive.BlockEnumeration"/>, which is what the drive
+    /// has: the owner can't change it on a system drive, and one stored before the option existed has it off.  Null for
+    /// every other drive.
+    /// </summary>
+    public static bool? BlockEnumerationOf(TargetDrive drive) => DefinitionOf(drive)?.BlockEnumeration;
+
+    /// <summary>A system drive's definition; null for every other drive.</summary>
+    public static CreateDriveRequest? DefinitionOf(TargetDrive? drive) =>
+        drive != null && ProtectedDefinitions.TryGetValue(drive, out var definition) ? definition : null;
+
+    /// <summary>Whether the drive is unarchived and stores the settings its definition gives.</summary>
+    public static bool MatchesDefinition(StorageDrive drive, CreateDriveRequest definition) =>
+        !drive.IsArchived &&
+        drive.Data.AllowAnonymousReads == definition.AllowAnonymousReads &&
+        drive.Data.AllowSubscriptions == definition.AllowSubscriptions &&
+        drive.Data.BlockEnumeration == definition.BlockEnumeration;
+
+    //
+    // Circles
+    //
 
     /// <summary>Apps an owner could install before they were pre-installed, so their declared circle may sit under another id.</summary>
     public static bool InstalledBeforePreinstalled(Guid appId) => AppsInstalledBeforePreinstalled.Contains(appId);
 
-    private static readonly HashSet<Guid> AppsInstalledBeforePreinstalled = [SystemAppConstants.FilesyncAppId, SystemAppConstants.PhotobaseAppId];
+    private static readonly HashSet<Guid> AppsInstalledBeforePreinstalled = [FilesyncApp.AppId, PhotosApp.AppId];
 
     private static readonly HashSet<(Guid AppId, OdinSlug Slug)> DeclaredCircleAddresses =
         SeededCircles.Where(c => AppsInstalledBeforePreinstalled.Contains(c.AppId!.Value)).Select(c => (c.AppId!.Value, c.Slug)).ToHashSet();
@@ -94,40 +140,26 @@ public static class BuiltinApps
     private static readonly Dictionary<Guid, Guid> TreeCircleOwners =
         All.SelectMany(a => a.Circles.Select(c => (CircleId: c.Id.Value, a.AppId))).ToDictionary(x => x.CircleId, x => x.AppId);
 
+    //
+    // The apps
+    //
+
     /// <summary>
     /// True when the id names an app the platform ships, whether or not it is registered here.
     /// </summary>
     /// <remarks>
     /// The exemption circle creation applies before consulting the registration table
-    /// (<c>CircleDefinitionService.AssertOwningAppExistsAsync</c>): a tree app the identity has not
+    /// (<c>CircleDefinitionService.AssertOwningAppExistsAsync</c>): a platform app the identity has not
     /// installed may still own a circle the console makes for it.  Provisioning does not need this -- it
     /// creates its circles with validation skipped -- so the only caller is a person naming an app.
-    /// <para>
-    /// Read off the tree, plus the two apps that own a provisioned drive without a tree entry.  Those
-    /// two are named because they are exceptions and have to be seen as such -- the alternative, taking
-    /// every <c>Guid</c> declared in <see cref="SystemAppConstants"/>, makes the rule "is a constant in
-    /// that file" and quietly grants ownership to the next Guid anyone adds there for any purpose.
-    /// </para>
     /// </remarks>
     public static bool IsPlatformApp(Guid appId) => PlatformAppIds.Contains(appId);
 
-    /// <remarks>
-    /// Mail owns <c>BuiltinDrives.MailDrive</c>, which <c>BuiltinProvisioner.CarryOverDrives</c> creates because Mail's
-    /// registration granted it -- while Mail is not on the tree (it left the provisioned apps and was never added to
-    /// <see cref="KnownApps"/>).  The entry retires with that carry-over.  The Lists drive is Chat's (v22).
-    /// </remarks>
-    private static readonly HashSet<Guid> PlatformAppIds =
-    [
-        ..All.Select(a => a.AppId),
-        SystemAppConstants.MailAppId,
-    ];
+    private static readonly HashSet<Guid> PlatformAppIds = All.Select(a => a.AppId).ToHashSet();
 
     /// <summary>
-    /// True when the owner may uninstall this app the platform knows (#2138): a pre-installed app (Mail
-    /// included) or one installed on demand.  False for the core apps, and for any id the platform doesn't know.
+    /// True when the owner may uninstall this app the platform knows (#2138): a pre-installed app or one installed on
+    /// demand.  False for the core apps, and for any id the platform doesn't know.
     /// </summary>
     public static bool IsPreinstalledOrKnown(Guid appId) => PreinstalledApps.Contains(appId) || KnownApps.Contains(appId);
-
-    public static IEnumerable<AppDriveGrant> GrantsFor(Guid appId) =>
-        BuiltinAppDriveGrants.DriveGrants.Where(g => g.AppId == appId);
 }

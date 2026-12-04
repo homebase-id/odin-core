@@ -16,6 +16,7 @@ using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.FileSystem.Base.Update;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer.Outgoing.Drive;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Peer;
 
@@ -140,7 +141,7 @@ public class ReceivedFileUpdateTests : V2Fixture
         var beforeTheEdit = UnixTimeUtc.Now().milliseconds;
         await DataSubscriptionScenario.OverwriteStandardFileAsync(frodo, upload.File, "edited", fileType, upload.NewVersionTag);
         await frodo.Sync.DrainOutboxAsync();
-        await sam.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await sam.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var edited = await DataSubscriptionScenario.AssertFeedDriveHasFileAsync(sam, query, "edited", upload);
         var transitUpdated = edited.FileMetadata.TransitUpdated.milliseconds;
@@ -149,7 +150,7 @@ public class ReceivedFileUpdateTests : V2Fixture
         var react = await frodo.Drives.Reactions.AddReactionAsync(channel.Alias, upload.File.FileId, ":heart:");
         Assert.That(react.IsSuccessStatusCode, Is.True, react.Error?.Content);
         await frodo.Sync.DrainOutboxAsync();
-        await sam.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await sam.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var reacted = await DataSubscriptionScenario.AssertFeedDriveHasFileAsync(sam, query, "edited", upload);
         Assert.That(reacted.FileMetadata.ReactionPreview?.Reactions, Is.Not.Empty, "arrange: the reaction should reach the feed");
@@ -179,7 +180,7 @@ public class ReceivedFileUpdateTests : V2Fixture
         var beforeTheEdit = UnixTimeUtc.Now().milliseconds;
         await DataSubscriptionScenario.OverwriteStandardFileAsync(frodo, upload.File, "edited", fileType, upload.NewVersionTag);
         await frodo.Sync.DrainOutboxAsync();
-        await sam.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await sam.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
         await DataSubscriptionScenario.AssertFeedDriveHasFileAsync(sam, query, "first", upload);
 
         await DataSubscriptionScenario.FollowAsync(sam, frodo);
@@ -200,7 +201,7 @@ public class ReceivedFileUpdateTests : V2Fixture
 
         var upload = await DataSubscriptionScenario.UploadStandardUnencryptedFileToChannelAsync(frodo, channel, "first", fileType);
         await frodo.Sync.DrainOutboxAsync();
-        await sam.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await sam.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
         return (channel, upload, DataSubscriptionScenario.FeedQueryByFileType(fileType));
     }
 

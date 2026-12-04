@@ -24,7 +24,7 @@ using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Membership.Circles;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Peer;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
@@ -131,7 +131,7 @@ public class DriveDeletionTests : V2Fixture
     public async Task ASystemDriveCanBeNeitherEmptiedNorDeleted()
     {
         var owner = await LoginAsOwner();
-        var system = BuiltinDrives.Protected[0];
+        var system = PlatformApps.ProtectedDrives[0];
 
         Assert.That(await EmptyAsync(owner, system), Is.EqualTo(HttpStatusCode.BadRequest));
         Assert.That(await DeleteAsync(owner, system), Is.EqualTo(HttpStatusCode.BadRequest));

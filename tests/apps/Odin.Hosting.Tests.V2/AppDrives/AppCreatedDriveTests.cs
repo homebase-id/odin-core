@@ -30,6 +30,7 @@ using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Outgoing.Drive;
 using Odin.Test.Helpers;
 using Refit;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.AppDrives;
 
@@ -251,11 +252,11 @@ public class AppCreatedDriveTests : V2Fixture
         Assert.That((await appDrives.CreateDrive(zeroKnowledge)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
 
         // A system drive the owner's browser hasn't made yet (a new identity's Vault)
-        var vault = Request(WellKnownAppDrives.VaultDrive, TestSlug.New());
+        var vault = Request(VaultApp.VaultDrive, TestSlug.New());
         Assert.That((await appDrives.CreateDrive(vault)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
 
         // A well-known app's drive, before that app is installed
-        var community = Request(WellKnownAppDrives.CommunityDrive, TestSlug.New());
+        var community = Request(CommunityApp.CommunityDrive, TestSlug.New());
         Assert.That((await appDrives.CreateDrive(community)).StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
 
         // The owner console has its own route
@@ -329,9 +330,9 @@ public class AppCreatedDriveTests : V2Fixture
         Assert.That((await owner.Admin.GetDrives()).Any(d => d.TargetDriveInfo == ownerDrive), Is.True);
 
         // A system drive, though the Chat app owns the Chat drive
-        var chat = await AppSession.ForRegisteredAppAsync(owner, SystemAppConstants.ChatAppId);
+        var chat = await AppSession.ForRegisteredAppAsync(owner, ChatApp.AppId);
         Assert.That((await chat.RefitFor<IRefitAppDriveManagement>().UpdateMetadata(
-                new UpdateDriveDefinitionRequest { TargetDrive = WellKnownAppDrives.ChatDrive, Metadata = "x" })).StatusCode,
+                new UpdateDriveDefinitionRequest { TargetDrive = ChatApp.ChatDrive, Metadata = "x" })).StatusCode,
             Is.EqualTo(HttpStatusCode.Forbidden));
 
         // Moving a drive to another app stays the owner console's

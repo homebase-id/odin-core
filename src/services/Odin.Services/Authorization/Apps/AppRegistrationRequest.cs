@@ -5,6 +5,7 @@ using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Membership.Circles;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Authorization.Apps
 {
@@ -25,7 +26,7 @@ namespace Odin.Services.Authorization.Apps
         /// that ship with an identity are reserved for them whether or not they are registered here.
         /// <para>
         /// Required for every app, built-ins included (#1901): omitting it is a 400.  A built-in's slug is
-        /// defined in its tree entry (<c>WellknownAppDefinition.AppSlug</c>), which provisioning sends.
+        /// defined in its tree entry (<c>AppDefinition.AppSlug</c>), which provisioning sends.
         /// Validated in <c>AppRegistrationService.AssignSlugAsync</c> rather than in <see cref="IsValid"/>,
         /// which cannot see which slugs the built-ins reserve.
         /// </para>

@@ -25,6 +25,7 @@ using Odin.Test.Helpers;
 
 using static Odin.Hosting.Tests.V2.ZeroKnowledge.ZkAppSteps;
 using static Odin.Hosting.Tests.V2.ZeroKnowledge.ZkTestFiles;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
@@ -284,7 +285,7 @@ public class VaultConversionTests : V2Fixture
         var (frodo, zkMasterKey) = await OwnerWithZeroKnowledgeKeysAsync();
         var client = ZkOwnerSteps.Client(frodo);
 
-        var other = await client.GetDriveKeyForConversion(WellKnownAppDrives.ChatDrive.Alias.Value);
+        var other = await client.GetDriveKeyForConversion(ChatApp.ChatDrive.Alias.Value);
         Assert.That(other.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "another drive");
         Assert.That(other.Error!.Content, Does.Contain(nameof(OdinClientErrorCode.DriveCannotBeConverted)).IgnoreCase);
 
@@ -300,7 +301,7 @@ public class VaultConversionTests : V2Fixture
         // Filesync's own drive, as its app makes it, upgraded to the model its app asks for; desktop clients set their
         // records aside when created changes
         var (frodo, zkMasterKey) = await OwnerWithZeroKnowledgeKeysAsync();
-        var filesync = WellKnownAppDrives.FilesyncDrive;
+        var filesync = FilesyncApp.FilesyncDrive;
         var filesyncId = filesync.Alias.Value;
         var appId = Guid.NewGuid();
         await frodo.Admin.EnsureAppRegistered(appId);
@@ -418,17 +419,17 @@ public class VaultConversionTests : V2Fixture
         // The Shard Recovery drive went zero knowledge before apps had keys; an app granted it gets its copy at sign-in
         var frodo = await LoginAsOwner(Identities.Frodo);
         var (zkMasterKey, _, shardDriveKey) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
-        var app = await AppSession.SetupAsync(frodo, WellKnownAppDrives.ShardRecoveryDrive, DrivePermission.Read);
+        var app = await AppSession.SetupAsync(frodo, RecoveryApp.ShardRecoveryDrive, DrivePermission.Read);
         var before = (await GetAppKeysAsync(frodo)).Single(a => a.AppId == app.AppId);
         Assert.That(before.ZkMasterKeyEncryptedAppKey, Is.Null);
-        Assert.That(before.Drives.Single(d => d.DriveId == WellKnownAppDrives.ShardRecoveryDrive.Alias.Value).HasAppCopy, Is.False);
+        Assert.That(before.Drives.Single(d => d.DriveId == RecoveryApp.ShardRecoveryDrive.Alias.Value).HasAppCopy, Is.False);
 
         var (device, appKey) = await SignInAsync(frodo, app.AppId, zkMasterKey);
 
-        var grant = await GrantOnAsync(device, WellKnownAppDrives.ShardRecoveryDrive);
+        var grant = await GrantOnAsync(device, RecoveryApp.ShardRecoveryDrive);
         Assert.That(ZkBrowser.Open(grant.ZkAppKeyEncryptedStorageKey!, appKey), Is.EqualTo(shardDriveKey));
         var after = (await GetAppKeysAsync(frodo)).Single(a => a.AppId == app.AppId);
-        Assert.That(after.Drives.Single(d => d.DriveId == WellKnownAppDrives.ShardRecoveryDrive.Alias.Value).HasAppCopy, Is.True);
+        Assert.That(after.Drives.Single(d => d.DriveId == RecoveryApp.ShardRecoveryDrive.Alias.Value).HasAppCopy, Is.True);
     }
 
     [Test]
@@ -452,7 +453,7 @@ public class VaultConversionTests : V2Fixture
         var notGranted = await client.SaveAppKeys(new ZkAppKeysRequest
         {
             AppId = app.AppId,
-            ZkAppKeyEncryptedStorageKeys = { [WellKnownAppDrives.ShardRecoveryDrive.Alias.Value] = locked }
+            ZkAppKeyEncryptedStorageKeys = { [RecoveryApp.ShardRecoveryDrive.Alias.Value] = locked }
         });
         Assert.That(notGranted.Error?.Content, Does.Contain(nameof(OdinClientErrorCode.ZkDriveNotGrantedToApp)).IgnoreCase);
         var notZk = await client.SaveAppKeys(new ZkAppKeysRequest
@@ -577,13 +578,13 @@ public class VaultConversionTests : V2Fixture
             Drives =
             [
                 new DriveGrantRequest { PermissionedDrive = new PermissionedDrive { Drive = Vault, Permission = DrivePermission.Read } },
-                new DriveGrantRequest { PermissionedDrive = new PermissionedDrive { Drive = WellKnownAppDrives.ShardRecoveryDrive, Permission = DrivePermission.Read } }
+                new DriveGrantRequest { PermissionedDrive = new PermissionedDrive { Drive = RecoveryApp.ShardRecoveryDrive, Permission = DrivePermission.Read } }
             ],
             PermissionSet = new PermissionSet()
         });
 
         var (request, converted) = await MakeConversionAsync(frodo, zkMasterKey);
-        request.Apps.Single(a => a.AppId == app.AppId).ZkAppKeyEncryptedStorageKeys[WellKnownAppDrives.ShardRecoveryDrive.Alias.Value] =
+        request.Apps.Single(a => a.AppId == app.AppId).ZkAppKeyEncryptedStorageKeys[RecoveryApp.ShardRecoveryDrive.Alias.Value] =
             ZkBrowser.Lock(ByteArrayUtil.GetRndByteArray(16), converted.AppKeys[app.AppId]);
         AssertArgumentError(await ZkOwnerSteps.Client(frodo).ConvertDrive(request));
     }

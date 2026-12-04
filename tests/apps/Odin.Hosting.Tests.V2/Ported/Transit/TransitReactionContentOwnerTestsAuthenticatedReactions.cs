@@ -13,6 +13,7 @@ using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer.Outgoing.Drive.Reactions;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Transit;
 
@@ -91,7 +92,7 @@ public class TransitReactionContentOwnerTestsAuthenticatedReactions : V2Fixture
         var uploadResult = await TransitScenario.UploadUnencryptedContentToChannelAsync(pippin, pippinChannelDrive,
             uploadedContent, acl: AccessControlList.Anonymous);
 
-        await PeerFlow.DistributeAsync(pippin, sam, WellKnownAppDrives.FeedDrive);
+        await PeerFlow.DistributeAsync(pippin, sam, FeedApp.FeedDrive);
 
         //
         // Get the post from Sam's feed drive, validate we got it
@@ -106,7 +107,7 @@ public class TransitReactionContentOwnerTestsAuthenticatedReactions : V2Fixture
             uploadResult.GlobalTransitIdFileIdentifier,
             reactionContent);
 
-        await PeerFlow.DistributeAsync(pippin, sam, WellKnownAppDrives.FeedDrive);
+        await PeerFlow.DistributeAsync(pippin, sam, FeedApp.FeedDrive);
 
         //
         // Sam queries across Transit to get all reactions
@@ -139,7 +140,7 @@ public class TransitReactionContentOwnerTestsAuthenticatedReactions : V2Fixture
         // The original asserted IsSuccessStatusCode here; the endpoint answers 204.
         Assert.That(deleteReactionResponse.StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
 
-        await PeerFlow.DistributeAsync(pippin, sam, WellKnownAppDrives.FeedDrive);
+        await PeerFlow.DistributeAsync(pippin, sam, FeedApp.FeedDrive);
 
         //
         // Get the post from sam's feed drive again, it should have the header updated
@@ -156,7 +157,7 @@ public class TransitReactionContentOwnerTestsAuthenticatedReactions : V2Fixture
     {
         var header = await TransitScenario.SingleByGlobalTransitIdAsync(owner, new GlobalTransitIdFileIdentifier
         {
-            TargetDrive = WellKnownAppDrives.FeedDrive,
+            TargetDrive = FeedApp.FeedDrive,
             GlobalTransitId = uploadResult.GlobalTransitId.GetValueOrDefault()
         });
 
