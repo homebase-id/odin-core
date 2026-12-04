@@ -20,7 +20,7 @@ using Odin.Services.Membership.Connections;
 namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
 {
     /// <summary>
-    /// v21 → v22, in seven phases, each its own transaction and each checked by <see cref="ValidateUpgradeAsync"/>:
+    /// v21 → v22, in seven phases, each its own transaction, the first six checked by <see cref="ValidateUpgradeAsync"/>:
     /// <list type="number">
     /// <item>every WebDrop drive stores <c>BlockEnumeration = true</c> (#2136);</item>
     /// <item>a Filesync or Photos drive the owner made by installing the app is brought to its built-in definition, and
@@ -436,7 +436,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             if (await PhotosCircleMissingReactCommentAsync(uninstalled) is { } circle)
             {
                 logger.LogInformation("Letting the Photos circle {circleId} react and comment", circle.Id);
-                circle.DriveGrants = circle.DriveGrants.Select(g =>
+                circle.DriveGrants = (circle.DriveGrants ?? []).Select(g =>
                 {
                     if (g.PermissionedDrive.Drive != WellKnownAppDrives.PhotobaseDrive)
                     {
@@ -522,7 +522,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
                 return null;
             }
 
-            return circle.DriveGrants.Any(g => g.PermissionedDrive.Drive == WellKnownAppDrives.PhotobaseDrive &&
+            return (circle.DriveGrants ?? []).Any(g => g.PermissionedDrive.Drive == WellKnownAppDrives.PhotobaseDrive &&
                                                (g.PermissionedDrive.Permission & ReactComment) != ReactComment)
                 ? circle
                 : null;
