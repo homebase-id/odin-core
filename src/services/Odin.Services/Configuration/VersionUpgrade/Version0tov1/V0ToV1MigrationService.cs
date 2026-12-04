@@ -67,7 +67,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version0tov1
             //
             logger.LogDebug("Verifying system apps have new circles and permissions...");
             // Mail is not updated or verified: the app is retired and a current identity does not register it.
-            await VerifyApp(await provisioner.WithoutUninstalledDrivesAsync(ChatApp.Definition.Registration),
+            await VerifyApp(await provisioner.WithoutAbsentDrivesAsync(ChatApp.Definition.Registration),
                 odinContext);
             logger.LogDebug("Verifying system apps have new circles and permissions - OK");
             cancellationToken.ThrowIfCancellationRequested();
@@ -158,8 +158,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version0tov1
             // Update the apps that use the new circle
             //
             logger.LogDebug("Updating system apps with new circles and permissions");
-            // Without its grants on the drives of an app the owner uninstalled (#2138): they aren't there.
-            await UpdateApp(await provisioner.WithoutUninstalledDrivesAsync(ChatApp.Definition.Registration),
+            // Without its grants on drives that aren't there: an uninstalled app's (#2138), or a browser-made one still to come.
+            await UpdateApp(await provisioner.WithoutAbsentDrivesAsync(ChatApp.Definition.Registration),
                 odinContext);
             cancellationToken.ThrowIfCancellationRequested();
         }

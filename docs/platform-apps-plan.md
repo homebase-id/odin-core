@@ -52,7 +52,8 @@ Odin.Services/Apps/Platform/
 │  ├─ System.cs              └─ drives: TransientTemp
 │  ├─ Chat.cs                ├─ drives: Chat, Sticker, Lists
 │  │                         ├─ circles: Chat
-│  │                         └─ grants: Feed, Contacts, Profile, Moments, Location
+│  │                         └─ grants: Feed, Public Posts, Contacts, Profile, Moments, Location, WebDrop,
+│  │                                    Vault, Email, Filesync, Photos (each once its browser makes it)
 │  ├─ Contacts.cs            ├─ drives: Contacts, Profile
 │  │                         └─ circles: Friends
 │  ├─ Feed.cs                ├─ drives: Feed, PublicPosts
@@ -121,6 +122,7 @@ These fold into the per-app files and go away: `SystemAppConstants` (the app ids
 - **Lists drive → Chat:** every existing Lists drive is recorded as owned by the Lists app and has to be re-assigned to Chat. Grants that named the Lists app's ownership follow it.
 - **Mail:** no data change; existing data is left alone.
 - **Contacts drive Read-only phase (#2194, in #2252):** this phase names Mail's registration. With Mail retired it must still be safe on an old identity that has a Mail registration, and on one that has none.
+- **Chat's new grants, and Photos members react and comment (phase 7, in #2252):** an existing identity gets Chat's grants on Public Posts, WebDrop, Vault, Email, Filesync and Photos where those drives exist, its four feed keys, and React and Comment on the Photos circle's grant. Only adds. A new identity gets the same from `ChatApp` and `PhotosApp`; a browser-made drive gives Chat its grant when it is made.
 
 ## As built
 

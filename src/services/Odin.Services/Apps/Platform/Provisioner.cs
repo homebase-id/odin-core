@@ -113,10 +113,13 @@ public class Provisioner(
     /// The provisioned apps whose zero-knowledge drive the browser hasn't created yet: their circles and registration wait
     /// for it, since a grant can't be issued for a drive that isn't there.
     /// </summary>
-    private async Task<HashSet<Guid>> AppsWaitingForTheirDriveAsync()
+    private async Task<HashSet<Guid>> AppsWaitingForTheirDriveAsync() =>
+        AppsWaitingFor(await AbsentBrowserMadeDrivesAsync());
+
+    private static HashSet<Guid> AppsWaitingFor(List<CreateDriveRequest> absentBrowserMade)
     {
         // Absent, whether or not the browser may make it yet: a drive still being deleted keeps its app waiting
-        var missing = (await AbsentBrowserMadeDrivesAsync()).Select(d => d.TargetDrive.Alias.Value).ToHashSet();
+        var missing = absentBrowserMade.Select(d => d.TargetDrive.Alias.Value).ToHashSet();
         return PlatformApps.Provisioned
             .Where(app => app.Drives.Any(d => missing.Contains(d.TargetDrive.Alias.Value)))
             .Select(app => app.AppId)
@@ -200,21 +203,34 @@ public class Provisioner(
     }
 
     /// <summary>
-    /// A provisioned registration as this identity can be given it: without its grants on the drives of an app the owner
-    /// uninstalled, which aren't there.  For a migration re-applying one.
+    /// A provisioned registration as this identity can be given it: without its grants on drives that aren't there, an
+    /// uninstalled app's or a browser-made one still to come.  For a migration re-applying one.
     /// </summary>
-    public async Task<AppRegistrationRequest> WithoutUninstalledDrivesAsync(AppRegistrationRequest request) =>
-        WithoutDrivesOf(request, await uninstalledApps.GetAsync(), request.AppSlug);
+    public async Task<AppRegistrationRequest> WithoutAbsentDrivesAsync(AppRegistrationRequest request) =>
+        WithoutDrives(request, AbsentDrives(await uninstalledApps.GetAsync(), await AbsentBrowserMadeDrivesAsync()),
+            request.AppSlug);
+
+    /// <summary>
+    /// The aliases of the drives a provisioned registration can't be granted yet: those of an app the owner uninstalled,
+    /// and the browser-made ones not made yet (Chat's grants on Vault, Email, Filesync and Photos, at setup).  Issuing a grant for
+    /// a drive that isn't there throws; the browser's making one gives every provisioned app its declared grant on it
+    /// (<see cref="EnsureAppOfBrowserMadeDriveAsync"/>).
+    /// </summary>
+    private static HashSet<Guid> AbsentDrives(IReadOnlySet<Guid> uninstalled, List<CreateDriveRequest> absentBrowserMade) =>
+    [
+        ..OwningAppOfDrive.Where(kv => uninstalled.Contains(kv.Value)).Select(kv => kv.Key),
+        ..absentBrowserMade.Select(d => d.TargetDrive.Alias.Value)
+    ];
 
     /// <summary>
     /// The registration to make, with this slug: the constants carry no slug, so registering one as-is derives the slug
-    /// from the display name.  The tree is the authority, so it is applied here.  And no grant on a drive
-    /// whose app the owner uninstalled: that drive isn't there, and issuing a grant for it throws.
+    /// from the display name.  The tree is the authority, so it is applied here.  And no grant on an
+    /// <paramref name="absent"/> drive, by alias (<see cref="AbsentDrives"/>).
     /// </summary>
     /// <remarks>
     /// Copied rather than assigned: the constants are shared statics, and provisioning runs per tenant.
     /// </remarks>
-    private static AppRegistrationRequest WithoutDrivesOf(AppRegistrationRequest request, IReadOnlySet<Guid> uninstalled,
+    private static AppRegistrationRequest WithoutDrives(AppRegistrationRequest request, IReadOnlySet<Guid> absent,
         OdinSlug appSlug) => new()
     {
         AppId = request.AppId,
@@ -222,7 +238,7 @@ public class Provisioner(
         AppSlug = appSlug,
         CorsHostName = request.CorsHostName,
         PermissionSet = request.PermissionSet,
-        Drives = request.Drives?.Where(g => !IsOwnedByAny(g.PermissionedDrive.Drive, uninstalled)).ToList(),
+        Drives = request.Drives?.Where(g => !absent.Contains(g.PermissionedDrive.Drive.Alias.Value)).ToList(),
         AuthorizedCircles = request.AuthorizedCircles,
         CircleMemberPermissionGrant = request.CircleMemberPermissionGrant == null
             ? null
@@ -230,7 +246,7 @@ public class Provisioner(
             {
                 PermissionSet = request.CircleMemberPermissionGrant.PermissionSet,
                 Drives = request.CircleMemberPermissionGrant.Drives?
-                    .Where(g => !IsOwnedByAny(g.PermissionedDrive.Drive, uninstalled)).ToList()
+                    .Where(g => !absent.Contains(g.PermissionedDrive.Drive.Alias.Value)).ToList()
             }
     };
 
@@ -240,10 +256,12 @@ public class Provisioner(
     public async Task EnsureAppsAsync(IOdinContext odinContext)
     {
         var uninstalled = await uninstalledApps.GetAsync();
-        var skipped = (await AppsWaitingForTheirDriveAsync()).Union(uninstalled).ToHashSet();
+        var absentBrowserMade = await AbsentBrowserMadeDrivesAsync();
+        var skipped = AppsWaitingFor(absentBrowserMade).Union(uninstalled).ToHashSet();
+        var absent = AbsentDrives(uninstalled, absentBrowserMade);
         foreach (var app in PlatformApps.Provisioned.Where(a => !skipped.Contains(a.AppId)))
         {
-            await EnsureAppAsync(app, uninstalled, odinContext);
+            await EnsureAppAsync(app, absent, odinContext);
         }
     }
 
@@ -414,15 +432,15 @@ public class Provisioner(
             await circleDefinitionService.EnsureCircleExistsAsync(def);
         }
 
-        await EnsureAppAsync(app, uninstalled, odinContext);
+        await EnsureAppAsync(app, AbsentDrives(uninstalled, await AbsentBrowserMadeDrivesAsync()), odinContext);
         await ReconcileInstalledGrantsAsync(app.AppId, odinContext);
 
-        // Registered before its drive was made, as an app installed again is: its own declared grant on it now, and
-        // any other provisioned app's
-        var made = (await driveManager.GetDriveAsync(driveId))!.TargetDriveInfo;
+        // Registered before its drives were made, as an app installed again is: its own declared grants on them now, and
+        // any other provisioned app's (Chat's).  On all of them, not just this one: making an earlier one returned above
+        var made = app.Drives.Where(d => d.SharingModel.IsZeroKnowledgeDrive()).Select(d => d.TargetDrive).ToList();
         foreach (var appId in PlatformApps.ProvisionedAppIds)
         {
-            await RestoreDeclaredGrantsAsync(appId, [made], odinContext);
+            await RestoreDeclaredGrantsAsync(appId, made, odinContext);
         }
     }
 
@@ -504,7 +522,7 @@ public class Provisioner(
         held.Select(d => (d.Drive, d.Permission)).ToHashSet()
             .SetEquals(declared.Select(g => (g.PermissionedDrive.Drive, g.PermissionedDrive.Permission)));
 
-    private async Task EnsureAppAsync(AppDefinition app, IReadOnlySet<Guid> uninstalled, IOdinContext odinContext)
+    private async Task EnsureAppAsync(AppDefinition app, IReadOnlySet<Guid> absent, IOdinContext odinContext)
     {
         if (app.Registration is not { } request)
         {
@@ -524,6 +542,6 @@ public class Provisioner(
         }
 
         logger.LogDebug("Registering provisioned app {app} as {slug}", app.Name, app.AppSlug);
-        await appRegistrationService.RegisterAppAsync(WithoutDrivesOf(request, uninstalled, app.AppSlug), odinContext);
+        await appRegistrationService.RegisterAppAsync(WithoutDrives(request, absent, app.AppSlug), odinContext);
     }
 }
