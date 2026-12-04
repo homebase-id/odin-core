@@ -80,6 +80,8 @@ public sealed record AppDefinition(
 
     internal const DrivePermission WriteReact = DrivePermission.Write | DrivePermission.React;
 
+    internal const DrivePermission ReadAndWrite = DrivePermission.Read | DrivePermission.Write;
+
     internal static PermissionedDrive Grant(TargetDrive drive, DrivePermission permission) =>
         new() { Drive = drive, Permission = permission };
 

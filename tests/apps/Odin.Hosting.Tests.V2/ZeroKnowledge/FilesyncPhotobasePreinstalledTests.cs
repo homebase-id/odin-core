@@ -38,13 +38,13 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 
-    // CirclePermission is what each app's circle declares in chat-kmp (filesyncAppRegistration, photobaseAppRegistration)
+    // CirclePermission is what each app's circle declares: its members read, react and comment
     private static readonly (Guid AppId, TargetDrive Drive, CircleDefinition Circle, DrivePermission CirclePermission)[] Apps =
     [
         (FilesyncApp.AppId, FilesyncApp.FilesyncDrive, FilesyncApp.FilesyncCircle,
             DrivePermission.Read | DrivePermission.React | DrivePermission.Comment),
         (PhotosApp.AppId, PhotosApp.PhotosDrive, PhotosApp.PhotosCircle,
-            DrivePermission.Read)
+            DrivePermission.Read | DrivePermission.React | DrivePermission.Comment)
     ];
 
     [Test]

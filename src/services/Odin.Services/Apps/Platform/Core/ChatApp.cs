@@ -81,6 +81,7 @@ public static class ChatApp
             }
         ],
         Circles: [ChatCircle],
+        // ReadWrite carries React and Comment; Read and Write alone where Chat needs no more
         Grants:
         [
             Grant(FeedApp.FeedDrive, DrivePermission.ReadWrite),
@@ -92,7 +93,16 @@ public static class ChatApp
             Grant(ContactsApp.ProfileDrive, DrivePermission.ReadWrite),
             Grant(MomentsApp.MomentsDrive, DrivePermission.ReadWrite),
             Grant(StickerDrive, DrivePermission.ReadWrite),
-            Grant(LocationApp.LocationDrive, DrivePermission.ReadWrite)
+            Grant(LocationApp.LocationDrive, DrivePermission.ReadWrite),
+            Grant(FeedApp.PublicPostsChannelDrive, DrivePermission.ReadWrite),
+            Grant(WebDropApp.WebDropDrive, ReadAndWrite),
+            // Browser-made, so absent at setup when Chat is registered: Chat is granted each when the owner's browser
+            // makes it (Provisioner.EnsureAppOfBrowserMadeDriveAsync), and the login's backfill locks its copy of the
+            // drive's key for Chat
+            Grant(VaultApp.VaultDrive, ReadAndWrite),
+            Grant(EmailApp.EmailDrive, ReadAndWrite),
+            Grant(FilesyncApp.FilesyncDrive, DrivePermission.ReadWrite),
+            Grant(PhotosApp.PhotosDrive, DrivePermission.ReadWrite)
         ],
         Permissions: new PermissionSet(
             PermissionKeys.ReadConnections,
@@ -111,7 +121,12 @@ public static class ChatApp
             PermissionKeys.ReadCircleMembership,
             // Kept for Chat alone: it adds people to circles it does not own -- Friends (Contacts) and
             // Emergency Location Access (Location) -- which ownership alone would refuse.
-            PermissionKeys.ManageCircleMembership))
+            PermissionKeys.ManageCircleMembership,
+            // Posting, following and the static files the public posts publish, as the Feed app does
+            PermissionKeys.ManageFeed,
+            PermissionKeys.PublishStaticContent,
+            PermissionKeys.ReadWhoIFollow,
+            PermissionKeys.ReadMyFollowers))
     {
         RegisteredName = "Homebase - Chat",
         // The Chat circle (granted on connect) carries ChatDrive; these go to the members of the circles Chat's

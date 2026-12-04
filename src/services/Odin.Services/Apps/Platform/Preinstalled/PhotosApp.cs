@@ -23,7 +23,8 @@ public static class PhotosApp
         Type = Guid.Parse("764a8e3a-13b9-46e1-b53f-092679dc9953")
     };
 
-    // As the app declares it (chat-kmp photobaseAppRegistration): its members only read.  An identity that installed the
+    // Its members read, react and comment.  No Write: drive Write lets a member add files anywhere, whatever their share
+    // rows say.  An identity that installed the
     // app first holds the circle under another id; it is found by its slug (CircleDefinitionService.EnsureCircleExistsAsync).
     public static readonly CircleDefinition PhotosCircle = new()
     {
@@ -35,7 +36,7 @@ public static class PhotosApp
         AppId = AppId,
         GrantOn = CircleGrantOn.None,
         Designation = CircleDesignation.Personal,
-        DriveGrants = [CircleGrant(PhotosDrive, DrivePermission.Read)],
+        DriveGrants = [CircleGrant(PhotosDrive, DrivePermission.Read | DrivePermission.React | DrivePermission.Comment)],
         Permissions = new PermissionSet { Keys = [] }
     };
 
@@ -47,7 +48,7 @@ public static class PhotosApp
             // (PlatformApps.BrowserMadeDrives), never the server
             new CreateDriveRequest
             {
-                Name = "Photos", TargetDrive = PhotosDrive, Metadata = "",
+                Name = "Photos", TargetDrive = PhotosDrive, Metadata = "Photos and videos backed up by Homebase Photos",
                 AppId = AppId, DriveSlug = (OdinSlug)"photos", DriveTypeSlug = (OdinSlug)"photos",
                 AllowAnonymousReads = false, OwnerOnly = false, SharingModel = DriveSharingModel.SelectiveShare
             }
