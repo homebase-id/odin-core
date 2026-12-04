@@ -18,14 +18,15 @@ using Odin.Services.Drives.Management;
 namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
 {
     /// <summary>
-    /// v21 → v22, in five phases, each its own transaction and each checked by <see cref="ValidateUpgradeAsync"/>:
+    /// v21 → v22, in six phases, each its own transaction and each checked by <see cref="ValidateUpgradeAsync"/>:
     /// <list type="number">
     /// <item>every WebDrop drive stores <c>BlockEnumeration = true</c> (#2136);</item>
     /// <item>a Filesync or Photos drive the owner made by installing the app is brought to its built-in definition, and
     /// the app and its circle to their declared grants on it (#2136);</item>
     /// <item>the Chat, Feed and Mail apps hold only Read on the <see cref="WellKnownAppDrives.ContactDrive"/> (#1614);</item>
     /// <item>the Feed circle gets keyed Read on every Feed channel drive it has no grant on (#1956);</item>
-    /// <item>the CDN may read every public channel drive (#1681).</item>
+    /// <item>the CDN may read every public channel drive (#1681);</item>
+    /// <item>the Lists drive is Chat's, with Chat's declared grants on it (docs/platform-apps-plan.md, decision 2).</item>
     /// </list>
     /// An app the owner uninstalled (#2138) has no drive, circle or registration left, and each phase works from what the
     /// identity holds, never from what the tree declares, so it finds nothing of that app to change.
@@ -136,8 +137,11 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         // 3. ContactDrive Read only (#1614)
         //
 
-        private static readonly Guid[] ReadOnlyContactApps =
-            [SystemAppConstants.ChatAppId, SystemAppConstants.FeedAppId, SystemAppConstants.MailAppId];
+        // Mail's id is a frozen copy: the old Mail app is being retired (docs/platform-apps-plan.md, decision 3), and an
+        // older identity may still hold its registration, or have none.  Only registrations the identity holds are read.
+        private static readonly Guid MailAppId = Guid.Parse("6e8ecfff-7c15-40e4-94f4-d6e83bfb5857");
+
+        private static readonly Guid[] ReadOnlyContactApps = [SystemAppConstants.ChatAppId, SystemAppConstants.FeedAppId, MailAppId];
 
         // ReadWrite carries React and Comment too, and a comment is a write; Read is all a contact needs.
         private const DrivePermission ContactWrites = DrivePermission.Write | DrivePermission.WriteReactionsAndComments;
@@ -281,6 +285,71 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         }
 
         //
+        // 6. The Lists drive is Chat's (docs/platform-apps-plan.md, decision 2)
+        //
+
+        private static readonly TargetDrive ListsDrive = WellKnownAppDrives.ListsDrive;
+
+        /// <summary>
+        /// The Lists drive was made for a Lists app that never shipped; Chat is the app that uses it, and owns it from v22.
+        /// An identity holds it under the Lists app (made since v14) or the owner console (made before, and never
+        /// stamped); either way it is moved to Chat at Chat's address for it, <c>/apps/chat/drives/lists</c>, as a new
+        /// identity is given it.  Chat's registration then gets the grants on it it declares and holds none of: a Lists
+        /// uninstall would have taken them, and the system-drives pass makes the drive again.  Idempotent.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// The drive's old address, under the Lists app, stops resolving.  Chat reaches it by its alias and type.  A Lists
+        /// circle, which nothing ever made, is left alone if there is one.
+        /// </para>
+        /// <para>
+        /// If Chat already holds another drive at the slug <c>lists</c>, the move would break the slug's uniqueness, so the
+        /// drive is left where it is and logged rather than failing the upgrade on every attempt.
+        /// </para>
+        /// </remarks>
+        public async Task GiveListsDriveToChatAsync(IOdinContext odinContext, CancellationToken cancellationToken)
+        {
+            odinContext.Caller.AssertHasMasterKey();
+
+            var drive = await ListsDriveNotChatsAsync(odinContext);
+            if (drive != null)
+            {
+                logger.LogInformation("Giving the Lists drive {driveId} to Chat; it was app {appId}'s", drive.Id, drive.AppId);
+                await driveManager.ApplyAddressAsync(drive.Id, SystemAppConstants.ChatAppId, BuiltinDrives.ListsDrive.DriveSlug,
+                    BuiltinDrives.ListsDrive.DriveTypeSlug, odinContext);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if ((await ListsDriveAsync())?.AppId == SystemAppConstants.ChatAppId)
+            {
+                await builtinProvisioner.RestoreDeclaredGrantsAsync(SystemAppConstants.ChatAppId, [ListsDrive], odinContext);
+            }
+        }
+
+        private async Task<StorageDrive> ListsDriveAsync() =>
+            await driveManager.GetDriveAsync(ListsDrive.Alias) is { } drive && drive.TargetDriveInfo == ListsDrive ? drive : null;
+
+        /// <summary>The Lists drive, when it is there and not Chat's, and Chat's slug for it is free.</summary>
+        private async Task<StorageDrive> ListsDriveNotChatsAsync(IOdinContext odinContext)
+        {
+            var drive = await ListsDriveAsync();
+            if (drive == null || drive.AppId == SystemAppConstants.ChatAppId)
+            {
+                return null;
+            }
+
+            var chatsDrives = await driveManager.GetDrivesByAppIdAsync(SystemAppConstants.ChatAppId, odinContext);
+            if (chatsDrives.Any(d => d.Id != drive.Id && d.DriveSlug == BuiltinDrives.ListsDrive.DriveSlug))
+            {
+                logger.LogWarning("Leaving the Lists drive {driveId} with app {appId}: Chat already has a drive at its slug",
+                    drive.Id, drive.AppId);
+                return null;
+            }
+
+            return drive;
+        }
+
+        //
         // Every phase's check
         //
 
@@ -323,6 +392,11 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             {
                 throw new OdinSystemException(
                     $"Public channel drive(s) {string.Join(", ", withoutCdn.Select(d => d.Id))} still have the CDN off");
+            }
+
+            if (await ListsDriveNotChatsAsync(odinContext) is { } lists)
+            {
+                throw new OdinSystemException($"The Lists drive {lists.Id} is still app {lists.AppId}'s, not Chat's");
             }
         }
     }

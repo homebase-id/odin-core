@@ -135,11 +135,11 @@ public static class BuiltinDrives
         AllowAnonymousReads = false, OwnerOnly = false
     };
 
-    // --- Lists ---
+    // --- Lists, Chat's since v22: the Lists app it was made for never shipped ---
     public static readonly CreateDriveRequest ListsDrive = new()
     {
         Name = "Lists Drive", TargetDrive = WellKnownAppDrives.ListsDrive, Metadata = "",
-        AppId = SystemAppConstants.ListsAppId, DriveSlug = (OdinSlug)"lists", DriveTypeSlug = (OdinSlug)"list",
+        AppId = SystemAppConstants.ChatAppId, DriveSlug = (OdinSlug)"lists", DriveTypeSlug = (OdinSlug)"list",
         AllowAnonymousReads = false, OwnerOnly = false,
         Attributes = new Dictionary<string, string>
         {
@@ -218,10 +218,9 @@ public static class BuiltinDrives
     /// the app that owns one, when the owner may uninstall it, is the one way it goes (#2138).
     /// </summary>
     /// <remarks>
-    /// This is "we provisioned it", not "it is systemic".  ListsDrive and MomentsDrive are in the list
-    /// and belong to apps that are not even built-in -- they are provisioned only because the system
-    /// circles grant them, and issuing a grant for an absent drive throws.  They leave this list when
-    /// those circles retire.
+    /// This is "we provisioned it", not "it is systemic".  MailDrive is in the list and belongs to an app that is not
+    /// on any list -- it is provisioned only because its registration granted it, and issuing a grant for an absent
+    /// drive throws.
     /// <para>
     /// Protected is deliberately the same set as provisioned: a drive the system creates and the owner
     /// can archive is a trap.  Keep the two in step -- they drifted once already, when WalletDrive

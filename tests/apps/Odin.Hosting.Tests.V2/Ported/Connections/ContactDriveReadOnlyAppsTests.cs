@@ -102,6 +102,31 @@ public class ContactDriveReadOnlyAppsTests : V2Fixture
         Assert.That(mail!.IsRevoked, Is.True, "a revoked app is rewritten, and stays revoked");
     }
 
+    /// <summary>
+    /// Mail is being retired, and an identity made since it left the provisioned apps holds no Mail registration: the
+    /// phase locks Chat and Feed, registers nothing for Mail, and validates.
+    /// </summary>
+    [Test]
+    public async Task TheUpgrade_WithNoMailRegistration_LocksChatAndFeed_AndRegistersNoMail()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var (scope, ctx) = await MigrationContextAsync(owner);
+        var apps = scope.Resolve<AppRegistrationService>();
+        var mailAppId = Guid.Parse("6e8ecfff-7c15-40e4-94f4-d6e83bfb5857");
+        Assert.That(await apps.GetAppRegistration(mailAppId, ctx), Is.Null, "precondition: a new identity has no Mail registration");
+
+        await RewindAsync(apps, SystemAppConstants.ChatAppId, ctx);
+        await RewindAsync(apps, SystemAppConstants.FeedAppId, ctx);
+
+        var migration = scope.Resolve<V21ToV22VersionMigrationService>();
+        await migration.LockContactDriveToReadAsync(ctx, CancellationToken.None);
+        Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
+
+        Assert.That(ContactPermission((await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx))!), Is.EqualTo(DrivePermission.Read));
+        Assert.That(ContactPermission((await apps.GetAppRegistration(SystemAppConstants.FeedAppId, ctx))!), Is.EqualTo(DrivePermission.Read));
+        Assert.That(await apps.GetAppRegistration(mailAppId, ctx), Is.Null, "the upgrade registered Mail");
+    }
+
     /// <summary>Puts a provisioned app back to its v21 grant: ReadWrite on the ContactDrive.</summary>
     private static async Task RewindAsync(AppRegistrationService apps, Guid appId, IOdinContext ctx)
     {

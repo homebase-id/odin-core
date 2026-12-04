@@ -49,7 +49,6 @@ public class PreinstalledAppUninstallTests : V2Fixture
         SystemAppConstants.MomentsAppId,
         SystemAppConstants.WebdropAppId,
         SystemAppConstants.VaultAppId,
-        SystemAppConstants.ListsAppId,
         SystemAppConstants.MailAppId,
         SystemAppConstants.FilesyncAppId,
         SystemAppConstants.PhotobaseAppId,
@@ -65,9 +64,8 @@ public class PreinstalledAppUninstallTests : V2Fixture
         SystemAppConstants.SystemAppId,
     ];
 
-    /// <summary>Every drive a known app owns, the carry-overs without a tree entry (Lists, Mail) included.</summary>
-    private static readonly CreateDriveRequest[] KnownDrives =
-        [..BuiltinApps.AllDrives, BuiltinDrives.ListsDrive, BuiltinDrives.MailDrive];
+    /// <summary>Every drive a known app owns, the carry-over without a tree entry (Mail) included.</summary>
+    private static readonly CreateDriveRequest[] KnownDrives = [..BuiltinApps.AllDrives, BuiltinDrives.MailDrive];
 
     /// <summary>
     /// A new app has to be put on one list or the other here, so whether the owner may remove it is decided, not
@@ -78,9 +76,9 @@ public class PreinstalledAppUninstallTests : V2Fixture
     {
         Assert.That(CoreApps.Apps.Select(a => a.AppId), Is.EquivalentTo(CoreAppIds));
         Assert.That(PreinstalledApps.Apps.Select(a => a.AppId),
-            Is.EquivalentTo(PreinstalledAppIds.Except([SystemAppConstants.ListsAppId, SystemAppConstants.MailAppId])));
+            Is.EquivalentTo(PreinstalledAppIds.Except([SystemAppConstants.MailAppId])));
         Assert.That(BuiltinApps.Provisioned.Select(a => a.AppId), Is.EquivalentTo(CoreAppIds.Concat(PreinstalledAppIds)
-            .Except([SystemAppConstants.ListsAppId, SystemAppConstants.MailAppId])));
+            .Except([SystemAppConstants.MailAppId])));
         Assert.That(KnownApps.Apps.All(a => BuiltinApps.IsPreinstalledOrKnown(a.AppId)), Is.True, "every app installed on demand is optional");
 
         Assert.That(PreinstalledAppIds.All(PreinstalledApps.Contains), Is.True);
@@ -434,8 +432,8 @@ public class PreinstalledAppUninstallTests : V2Fixture
     }
 
     /// <summary>
-    /// Registers what a provisioned app has on an identity whose owner uses it: Lists and Mail are registered by
-    /// their own install, and Email's, Vault's, Filesync's and Photos' drives are made by the owner's browser.
+    /// Registers what a provisioned app has on an identity whose owner uses it: Mail is registered by
+    /// its own install, and Email's, Vault's, Filesync's and Photos' drives are made by the owner's browser.
     /// </summary>
     private async Task InstallAsTheOwnerHasItAsync(OwnerSession owner, Guid appId)
     {

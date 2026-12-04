@@ -112,21 +112,18 @@ public static class BuiltinApps
     public static bool IsPlatformApp(Guid appId) => PlatformAppIds.Contains(appId);
 
     /// <remarks>
-    /// Lists and Mail own <c>BuiltinDrives.ListsDrive</c> and <c>BuiltinDrives.MailDrive</c>, which
-    /// <c>BuiltinProvisioner.CarryOverDrives</c> creates because the Chat and Mail registrations grant
-    /// them -- while neither app is on the tree (Lists is commented out in <see cref="KnownApps"/>; Mail left the
-    /// provisioned apps and was never added to <see cref="KnownApps"/>).  Both entries retire with that
-    /// carry-over list.
+    /// Mail owns <c>BuiltinDrives.MailDrive</c>, which <c>BuiltinProvisioner.CarryOverDrives</c> creates because Mail's
+    /// registration granted it -- while Mail is not on the tree (it left the provisioned apps and was never added to
+    /// <see cref="KnownApps"/>).  The entry retires with that carry-over.  The Lists drive is Chat's (v22).
     /// </remarks>
     private static readonly HashSet<Guid> PlatformAppIds =
     [
         ..All.Select(a => a.AppId),
-        SystemAppConstants.ListsAppId,
         SystemAppConstants.MailAppId,
     ];
 
     /// <summary>
-    /// True when the owner may uninstall this app the platform knows (#2138): a pre-installed app (Lists and Mail
+    /// True when the owner may uninstall this app the platform knows (#2138): a pre-installed app (Mail
     /// included) or one installed on demand.  False for the core apps, and for any id the platform doesn't know.
     /// </summary>
     public static bool IsPreinstalledOrKnown(Guid appId) => PreinstalledApps.Contains(appId) || KnownApps.Contains(appId);
