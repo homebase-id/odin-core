@@ -327,6 +327,26 @@ public abstract class V2Fixture
     }
 
     /// <summary>
+    /// Changes <paramref name="owner"/>'s row of client registration <paramref name="tokenId"/>, then forgets the cached
+    /// contexts so the next request reads the row again: standing months on without a clock to fake.
+    /// </summary>
+    protected static async Task ChangeClientRegistrationRowAsync(OwnerSession owner, Guid tokenId,
+        Action<ClientRegistrationsRecord> change)
+    {
+        var tenant = owner.Host.GetTenantScope(owner.Identity.DomainName);
+        await using (var scope = tenant.BeginLifetimeScope())
+        {
+            var table = scope.Resolve<TableClientRegistrations>();
+            var row = await table.GetAsync(tokenId);
+            Assert.That(row, Is.Not.Null, $"precondition: token {tokenId} has a row in the client-registrations table");
+            change(row!);
+            await table.UpsertAsync(row!);
+        }
+
+        await tenant.Resolve<OdinContextCache>().ResetAsync();
+    }
+
+    /// <summary>
     /// Puts <paramref name="peer"/> back to unreviewed on <paramref name="owner"/>'s side.
     /// </summary>
     /// <remarks>

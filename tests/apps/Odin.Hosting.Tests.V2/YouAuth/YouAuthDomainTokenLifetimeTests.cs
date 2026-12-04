@@ -8,7 +8,6 @@ using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Time;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Authorization.Permissions;
-using Odin.Services.Base;
 using Odin.Services.Membership.YouAuth;
 
 namespace Odin.Hosting.Tests.V2.YouAuth;
@@ -193,20 +192,8 @@ public class YouAuthDomainTokenLifetimeTests : V2Fixture
     /// Stands the row at a chosen point in its life, then forgets the cached permission context so the
     /// next request has to look at the row again.
     /// </summary>
-    private static async Task RewindRowAsync(OwnerSession owner, Guid tokenId, UnixTimeUtc expiresAt)
-    {
-        var tenant = owner.Host.GetTenantScope(owner.Identity.DomainName);
-        await using (var scope = tenant.BeginLifetimeScope())
-        {
-            var table = scope.Resolve<TableClientRegistrations>();
-            var row = await table.GetAsync(tokenId);
-            Assert.That(row, Is.Not.Null, "cannot rewind a token that is not in the client-registrations table");
-            row!.expiresAt = expiresAt;
-            await table.UpsertAsync(row);
-        }
-
-        await tenant.Resolve<OdinContextCache>().ResetAsync();
-    }
+    private static Task RewindRowAsync(OwnerSession owner, Guid tokenId, UnixTimeUtc expiresAt) =>
+        ChangeClientRegistrationRowAsync(owner, tokenId, row => row.expiresAt = expiresAt);
 
     private static UnixTimeUtc SixMonthsFrom(UnixTimeUtc t) =>
         t.AddMilliseconds((long)YouAuthDomainClient.SlidingLifetime.TotalMilliseconds);

@@ -73,11 +73,6 @@ namespace Odin.Core.Cryptography.Data
         /// </summary>
         public byte[] ZkSessionKey { get; set; }
 
-        public void ExtendTokenLife()
-        {
-            this.ExpiryUnixTime = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + (long)TimeSpan.FromDays(30 * 6).TotalSeconds;
-        }
-        
         public void Dispose()
         {
             // TODO: How to delete ServerHalfOwnerConsoleKey ?
