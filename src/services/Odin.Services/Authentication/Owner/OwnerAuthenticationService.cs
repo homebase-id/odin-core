@@ -234,9 +234,11 @@ namespace Odin.Services.Authentication.Owner
         }
 
         /// <summary>
-        /// The calling session's half of the browser's stored zero-knowledge master key, made at login.  A
-        /// session from before then has none, and neither has the browser's other half: the next login
-        /// makes both.
+        /// The calling session's half of the browser's stored zero-knowledge master key, made at login.  A session
+        /// from before login made one gets it here on its first ask, written to its record: such a session slides
+        /// for months and is never issued again.  The bar is login's, the owner's cookie with the master key.  Two
+        /// tabs asking first at once each get a key and the last written stays; the other tab's stored key then
+        /// fails to open, and its owner types the password once more.
         /// </summary>
         public async Task<byte[]> GetZkSessionKeyAsync(IOdinContext odinContext)
         {
@@ -244,9 +246,15 @@ namespace Odin.Services.Authentication.Owner
             var tokenId = odinContext.Caller.OdinClientContext?.AccessRegistrationId?.Value
                           ?? throw new OdinSecurityException("No owner session");
 
-            var registration = await GetValidatedEntryAsync(tokenId);
-            return registration.ZkSessionKey ?? throw new OdinClientException(
-                "This session has no zero-knowledge session key; log in again", OdinClientErrorCode.PasswordLoginRequired);
+            var (registration, row) = await clientRegistrationStorage.GetWithRowAsync<OwnerConsoleClientRegistration>(tokenId);
+            AssertTokenIsValid(registration);
+            if (registration.ZkSessionKey == null)
+            {
+                registration.ZkSessionKey = ByteArrayUtil.GetRndByteArray(16);
+                await clientRegistrationStorage.UpdateAsync(row, registration);
+            }
+
+            return registration.ZkSessionKey;
         }
 
         /// <summary>
@@ -257,13 +265,6 @@ namespace Odin.Services.Authentication.Owner
         public async Task ExpireTokenAsync(Guid tokenId)
         {
             await clientRegistrationStorage.DeleteAsync(tokenId);
-        }
-
-        private async Task<OwnerConsoleClientRegistration> GetValidatedEntryAsync(Guid tokenId)
-        {
-            var entry = await clientRegistrationStorage.GetAsync<OwnerConsoleClientRegistration>(tokenId);
-            AssertTokenIsValid(entry);
-            return entry;
         }
 
         private bool IsAuthTokenEntryValid(OwnerConsoleClientRegistration entry)

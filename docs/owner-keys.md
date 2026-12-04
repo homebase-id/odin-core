@@ -61,7 +61,7 @@ its 16-byte tag **(V)**. The shorthand doesn't tell them apart; the tables say w
 
 | Shorthand | Name | What it is | Made by | Kept where |
 |---|---|---|---|---|
-| `SessK` | session key | 16 random bytes per owner session | the server, at login | the server's session record; released only to a request carrying the HttpOnly cookie |
+| `SessK` | session key | 16 random bytes per owner session | the server, at login, or on the first ask of a session from before login made one | the server's session record; released only to a request carrying the HttpOnly cookie |
 
 ### Drive keys
 

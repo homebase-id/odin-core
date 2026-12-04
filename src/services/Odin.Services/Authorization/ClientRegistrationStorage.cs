@@ -116,6 +116,16 @@ public class ClientRegistrationStorage(
         await clientRegistrationsTable.UpsertAsync(record);
     }
 
+    /// <summary>
+    /// Writes <paramref name="registration"/>, changed, over <paramref name="row"/>, the row it was read from (from
+    /// <see cref="GetWithRowAsync{T}"/>): its lifetime stays, and it is no new registration to count.
+    /// </summary>
+    public async Task UpdateAsync(ClientRegistrationsRecord row, IClientRegistration registration)
+    {
+        row.value = registration.GetValue();
+        await clientRegistrationsTable.UpsertAsync(row);
+    }
+
     public async Task<T?> GetAsync<T>(Guid id) where T : class
     {
         var (registration, _) = await GetWithRowAsync<T>(id);

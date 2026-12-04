@@ -2,14 +2,17 @@
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
+using Autofac;
 using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Cryptography.Crypto;
+using Odin.Core.Cryptography.Data;
 using Odin.Core.Exceptions;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Security;
 using Odin.Hosting.Tests.OwnerApi.Authentication;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Auth;
+using Odin.Services.Authorization;
 using Odin.Services.Security.ZeroKnowledge;
 
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
@@ -359,6 +362,19 @@ public class RecoveryPhraseTests : V2Fixture
     }
 
     [Test]
+    public async Task ASessionFromBeforeSessionKeysGetsOneOnItsFirstAsk()
+    {
+        var owner = await LoginAsOwner();
+        var other = await SessionKey(await LoginAsOwner());
+        await ForgetSessionKeyAsync(owner);
+
+        var made = await SessionKey(owner);
+        Assert.That(made.FromBase64(), Has.Length.EqualTo(16));
+        Assert.That(made, Is.Not.EqualTo(other));
+        Assert.That(await SessionKey(owner), Is.EqualTo(made), "kept with the session");
+    }
+
+    [Test]
     public async Task AfterLogoutTheSessionKeyIsGone()
     {
         var owner = await LoginAsOwner();
@@ -376,6 +392,17 @@ public class RecoveryPhraseTests : V2Fixture
         var response = await ZkOwnerSteps.Client(owner).GetSessionKey();
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
         return response.Content!.SessionKey64;
+    }
+
+    /// <summary>Makes <paramref name="owner"/>'s session one from before login made a session key</summary>
+    private async Task ForgetSessionKeyAsync(OwnerSession owner)
+    {
+        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
+        var storage = scope.Resolve<ClientRegistrationStorage>();
+        var (registration, row) = await storage.GetWithRowAsync<OwnerConsoleClientRegistration>(owner.Token.Id);
+        Assert.That(registration?.ZkSessionKey, Is.Not.Null, "precondition: login made a session key");
+        registration!.ZkSessionKey = null;
+        await storage.UpdateAsync(row!, registration);
     }
 
     private IOwnerAuthenticationClient RecoveryClient() =>
