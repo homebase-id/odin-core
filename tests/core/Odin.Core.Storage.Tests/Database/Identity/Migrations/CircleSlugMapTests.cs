@@ -26,12 +26,13 @@ public class CircleSlugMapTests
             .ToDictionary(c => c.Id.Value, c => c.Slug);
 
         // The migration's frozen map also slugs the two system circles, which v19 -> v20 deletes (#1809), and the old
-        // photo-app's circle, retired from the tree (#2136)
+        // photo-app's circle, retired from the tree (#2136), and the Lists circle, which nothing made (docs/platform-apps-plan.md)
         var retired = new[]
         {
             Guid.Parse("bb2683fa402aff866e771a6495765a15"),
             Guid.Parse("9e22b42952f74d2580e11250b651d343"),
-            Guid.Parse("d9471317728a431c94d9842118acb676")
+            Guid.Parse("d9471317728a431c94d9842118acb676"),
+            Guid.Parse("ff158d5eef354b4d9a7f08bd9c224b09")
         };
         var frozen = TableCircleMigrationV202610140701.KnownCircleSlugs
             .Where(kv => !retired.Contains(kv.Key))

@@ -122,8 +122,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             var installed = new List<StorageDrive>();
             foreach (var (_, target) in FilesyncAndPhotos)
             {
-                var drive = await driveManager.GetDriveAsync(target.Alias);
-                if (drive != null && drive.TargetDriveInfo == target &&
+                var drive = await DriveAtAsync(target);
+                if (drive != null &&
                     !BuiltinDrives.MatchesDefinition(drive, BuiltinDrives.DefinitionOf(target)))
                 {
                     installed.Add(drive);
@@ -288,7 +288,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         // 6. The Lists drive is Chat's (docs/platform-apps-plan.md, decision 2)
         //
 
-        private static readonly TargetDrive ListsDrive = WellKnownAppDrives.ListsDrive;
+        private static readonly CreateDriveRequest ListsDrive = BuiltinDrives.ListsDrive;
 
         /// <summary>
         /// The Lists drive was made for a Lists app that never shipped; Chat is the app that uses it, and owns it from v22.
@@ -311,43 +311,49 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         {
             odinContext.Caller.AssertHasMasterKey();
 
-            var drive = await ListsDriveNotChatsAsync(odinContext);
-            if (drive != null)
+            var drive = await DriveAtAsync(ListsDrive.TargetDrive);
+            if (drive == null)
+            {
+                return;
+            }
+
+            if (await MayMoveListsDriveToChatAsync(drive, odinContext))
             {
                 logger.LogInformation("Giving the Lists drive {driveId} to Chat; it was app {appId}'s", drive.Id, drive.AppId);
-                await driveManager.ApplyAddressAsync(drive.Id, SystemAppConstants.ChatAppId, BuiltinDrives.ListsDrive.DriveSlug,
-                    BuiltinDrives.ListsDrive.DriveTypeSlug, odinContext);
+                await driveManager.ApplyAddressAsync(drive.Id, SystemAppConstants.ChatAppId, ListsDrive.DriveSlug,
+                    ListsDrive.DriveTypeSlug, odinContext);
+            }
+            else if (drive.AppId != SystemAppConstants.ChatAppId)
+            {
+                return;
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            if ((await ListsDriveAsync())?.AppId == SystemAppConstants.ChatAppId)
-            {
-                await builtinProvisioner.RestoreDeclaredGrantsAsync(SystemAppConstants.ChatAppId, [ListsDrive], odinContext);
-            }
+            await builtinProvisioner.RestoreDeclaredGrantsAsync(SystemAppConstants.ChatAppId, [ListsDrive.TargetDrive], odinContext);
         }
 
-        private async Task<StorageDrive> ListsDriveAsync() =>
-            await driveManager.GetDriveAsync(ListsDrive.Alias) is { } drive && drive.TargetDriveInfo == ListsDrive ? drive : null;
-
-        /// <summary>The Lists drive, when it is there and not Chat's, and Chat's slug for it is free.</summary>
-        private async Task<StorageDrive> ListsDriveNotChatsAsync(IOdinContext odinContext)
+        /// <summary>True when the Lists drive isn't Chat's and Chat's slug for it is free.</summary>
+        private async Task<bool> MayMoveListsDriveToChatAsync(StorageDrive drive, IOdinContext odinContext)
         {
-            var drive = await ListsDriveAsync();
-            if (drive == null || drive.AppId == SystemAppConstants.ChatAppId)
+            if (drive.AppId == SystemAppConstants.ChatAppId)
             {
-                return null;
+                return false;
             }
 
-            var chatsDrives = await driveManager.GetDrivesByAppIdAsync(SystemAppConstants.ChatAppId, odinContext);
-            if (chatsDrives.Any(d => d.Id != drive.Id && d.DriveSlug == BuiltinDrives.ListsDrive.DriveSlug))
+            var atTheSlug = await driveManager.GetDriveBySlugAsync(SystemAppConstants.ChatAppId, ListsDrive.DriveSlug, odinContext);
+            if (atTheSlug != null && atTheSlug.Id != drive.Id)
             {
                 logger.LogWarning("Leaving the Lists drive {driveId} with app {appId}: Chat already has a drive at its slug",
                     drive.Id, drive.AppId);
-                return null;
+                return false;
             }
 
-            return drive;
+            return true;
         }
+
+        /// <summary>The drive at this alias, when it is of this type.</summary>
+        private async Task<StorageDrive> DriveAtAsync(TargetDrive target) =>
+            await driveManager.GetDriveAsync(target.Alias) is { } drive && drive.TargetDriveInfo == target ? drive : null;
 
         //
         // Every phase's check
@@ -394,7 +400,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
                     $"Public channel drive(s) {string.Join(", ", withoutCdn.Select(d => d.Id))} still have the CDN off");
             }
 
-            if (await ListsDriveNotChatsAsync(odinContext) is { } lists)
+            if (await DriveAtAsync(ListsDrive.TargetDrive) is { } lists && await MayMoveListsDriveToChatAsync(lists, odinContext))
             {
                 throw new OdinSystemException($"The Lists drive {lists.Id} is still app {lists.AppId}'s, not Chat's");
             }
