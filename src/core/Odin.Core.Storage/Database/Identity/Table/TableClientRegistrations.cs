@@ -4,6 +4,7 @@ using System.Data;
 using System.Threading.Tasks;
 using Odin.Core.Identity;
 using Odin.Core.Storage.Database.Identity.Connection;
+using Odin.Core.Storage.Exceptions;
 
 namespace Odin.Core.Storage.Database.Identity.Table;
 
@@ -38,6 +39,12 @@ public class TableClientRegistrations(
     /// </summary>
     public async Task<int> UpdateValueAsync(Guid catId, string expectedValue, string value)
     {
+        // As the generated writes check it (ClientRegistrationsRecord.Validate)
+        if (value.Length > 65535)
+        {
+            throw new OdinDatabaseValidationException($"Too long value, was {value.Length} (max 65535)");
+        }
+
         await using var cn = await _scopedConnectionFactory.CreateScopedConnectionAsync();
         await using var cmd = cn.CreateCommand();
         cmd.CommandText = "UPDATE ClientRegistrations " +

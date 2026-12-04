@@ -362,8 +362,8 @@ odin-core:
    waiting period; the health check compares the check value.
 6. **After an automated reset:** the console asks for the phrase once; the server compares the
    check value and stores fresh copies.
-7. **Session key:** made at login in the token record, returned to the logged-in owner, gone with
-   the record.
+7. **Session key:** made at login in the token record (or on the first ask of a session from
+   before then), returned to the logged-in owner, gone with the record.
 8. **Tests (V2):** takeover; recovery read before and after; old reset refused after; automated
    recovery and rotation after; password change keeps the phrase copies; reset deletes them;
    re-entry; session key lifetime.

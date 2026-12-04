@@ -375,6 +375,17 @@ public class RecoveryPhraseTests : V2Fixture
     }
 
     [Test]
+    public async Task TabsAskingFirstAtOnceAllGetTheKeyThatWasKept()
+    {
+        var owner = await LoginAsOwner();
+        await ForgetSessionKeyAsync(owner);
+
+        var keys = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => SessionKey(owner)));
+        Assert.That(keys.Distinct(), Has.Exactly(1).Items, string.Join(", ", keys));
+        Assert.That(await SessionKey(owner), Is.EqualTo(keys[0]), "the key kept");
+    }
+
+    [Test]
     public async Task AKeyWrittenOverAStaleRowIsRefused_AndALoggedOutSessionStaysGone()
     {
         var owner = await LoginAsOwner();

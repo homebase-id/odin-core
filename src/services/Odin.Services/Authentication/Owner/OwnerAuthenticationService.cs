@@ -244,23 +244,26 @@ namespace Odin.Services.Authentication.Owner
             var tokenId = odinContext.Caller.OdinClientContext?.AccessRegistrationId?.Value
                           ?? throw new OdinSecurityException("No owner session");
 
-            var (registration, row) = await clientRegistrationStorage.GetWithRowAsync<OwnerConsoleClientRegistration>(tokenId);
-            AssertTokenIsValid(registration);
-            if (registration.ZkSessionKey != null)
+            // A write is refused when the row changed since its read: another tab's first ask wrote a key, which the
+            // next read returns, or the session was logged out, which it refuses
+            for (var attempt = 1; attempt <= 3; attempt++)
             {
-                return registration.ZkSessionKey;
+                var (registration, row) =
+                    await clientRegistrationStorage.GetWithRowAsync<OwnerConsoleClientRegistration>(tokenId);
+                AssertTokenIsValid(registration);
+                if (registration.ZkSessionKey != null)
+                {
+                    return registration.ZkSessionKey;
+                }
+
+                registration.ZkSessionKey = NewZkSessionKey();
+                if (await clientRegistrationStorage.UpdateAsync(row, registration))
+                {
+                    return registration.ZkSessionKey;
+                }
             }
 
-            registration.ZkSessionKey = NewZkSessionKey();
-            if (await clientRegistrationStorage.UpdateAsync(row, registration))
-            {
-                return registration.ZkSessionKey;
-            }
-
-            // Another tab's first ask wrote one in between, or the session was logged out
-            var written = await clientRegistrationStorage.GetAsync<OwnerConsoleClientRegistration>(tokenId);
-            AssertTokenIsValid(written);
-            return written.ZkSessionKey ?? throw new OdinSystemException("The session's key could not be saved");
+            throw new OdinSystemException("The session's key could not be saved");
         }
 
         private static byte[] NewZkSessionKey() => ByteArrayUtil.GetRndByteArray(16);
