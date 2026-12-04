@@ -93,8 +93,9 @@ public class ClientRegistrationStorage(
     /// </remarks>
     public async Task ExtendLife(Guid id)
     {
+        // An expired row isn't brought back: a context cached before it expired would otherwise still pass verify
         var record = await clientRegistrationsTable.GetAsync(id);
-        if (record != null)
+        if (record != null && IsLive(record, UnixTimeUtc.Now()))
         {
             await ExtendLife(record);
         }

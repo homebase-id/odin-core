@@ -4,9 +4,11 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
+using Autofac;
 using NUnit.Framework;
 using Odin.Core.Cryptography.Data;
 using Odin.Core.Serialization;
+using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Time;
 using Odin.Hosting.Tests.OwnerApi.Authentication;
 using Odin.Hosting.Tests.V2.Api;
@@ -54,21 +56,59 @@ public class OwnerSessionLifetimeTests : V2Fixture
 
     [TestCase(SignInHttp.V1OwnerAuth)]
     [TestCase(SignInHttp.V2OwnerAuth)]
-    public async Task VerifyingTheSessionSendsTheCookieAgainForAnotherSixMonths(string ownerAuth)
+    public async Task VerifyingTheSessionMovesItsExpiryAndSendsTheCookieAgain(string ownerAuth)
     {
         var owner = await LoginAsOwner();
-        var request = SignInHttp.Request(HttpMethod.Get, PrimaryIdentity, $"{ownerAuth}/verifyToken",
-            (SignInHttp.OwnerCookie, owner.Token.ToString()));
+        // Used last some three months ago: past the once-a-day throttle
+        await ChangeClientRegistrationRowAsync(owner, owner.Token.Id, row => row.expiresAt = UnixTimeUtc.Now().AddDays(80));
 
-        using var client = Host.CreateClient();
-        var response = await client.SendAsync(request);
+        var response = await VerifyAsync(ownerAuth, owner.Token.ToString());
 
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        var cookie = SetCookieHeaderValue.ParseList(response.Headers.GetValues("Set-Cookie").ToList())
-            .SingleOrDefault(c => c.Name == SignInHttp.OwnerCookie);
-        Assert.That(cookie?.Expires, Is.Not.Null, string.Join(" | ", response.Headers.GetValues("Set-Cookie")));
-        Assert.That(Uri.UnescapeDataString(cookie!.Value.ToString()), Is.EqualTo(owner.Token.ToString()), "the same session");
-        Assert.That(cookie.Expires!.Value.UtcDateTime, Is.EqualTo(DateTime.UtcNow.AddMonths(6)).Within(TimeSpan.FromMinutes(5)));
+        var row = await ReadRowAsync(owner);
+        Assert.That(row.expiresAt.milliseconds,
+            Is.EqualTo(UnixTimeUtc.Now().AddSeconds(row.ttl).milliseconds).Within((long)TimeSpan.FromMinutes(5).TotalMilliseconds),
+            "six months on from now");
+
+        var line = SignInHttp.SetCookieLine(response, SignInHttp.OwnerCookie);
+        Assert.That(line, Is.Not.Null, $"no owner cookie; Set-Cookie: {string.Join(" | ", SetCookies(response))}");
+        var cookie = SetCookieHeaderValue.Parse(line);
+        Assert.That(Uri.UnescapeDataString(cookie.Value.ToString()), Is.EqualTo(owner.Token.ToString()), "the same session");
+        Assert.That(cookie.Expires?.UtcDateTime, Is.EqualTo(DateTime.UtcNow.AddMonths(6)).Within(TimeSpan.FromMinutes(5)), line);
+    }
+
+    [TestCase(SignInHttp.V1OwnerAuth)]
+    [TestCase(SignInHttp.V2OwnerAuth)]
+    public async Task ALoggedOutSessionsVerifySendsNoCookie(string ownerAuth)
+    {
+        var owner = await LoginAsOwner();
+        var expire = await AuthClient().Expire(owner.Token.Id);
+        Assert.That(expire.StatusCode, Is.EqualTo(HttpStatusCode.OK), expire.Error?.Content);
+
+        var response = await VerifyAsync(ownerAuth, owner.Token.ToString());
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(await response.Content.ReadAsStringAsync(), Is.EqualTo("false"));
+        Assert.That(SignInHttp.SetCookieLine(response, SignInHttp.OwnerCookie), Is.Null, string.Join(" | ", SetCookies(response)));
+    }
+
+    private async Task<HttpResponseMessage> VerifyAsync(string ownerAuth, string ownerCookie)
+    {
+        var request = SignInHttp.Request(HttpMethod.Get, PrimaryIdentity, $"{ownerAuth}/verifyToken",
+            (SignInHttp.OwnerCookie, ownerCookie));
+        using var client = Host.CreateClient();
+        return await client.SendAsync(request);
+    }
+
+    private static string[] SetCookies(HttpResponseMessage response) =>
+        response.Headers.TryGetValues("Set-Cookie", out var lines) ? lines.ToArray() : [];
+
+    private async Task<ClientRegistrationsRecord> ReadRowAsync(OwnerSession owner)
+    {
+        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
+        var row = await scope.Resolve<TableClientRegistrations>().GetAsync(owner.Token.Id);
+        Assert.That(row, Is.Not.Null, "the session has a row");
+        return row!;
     }
 
     private IOwnerAuthenticationClient AuthClient() =>

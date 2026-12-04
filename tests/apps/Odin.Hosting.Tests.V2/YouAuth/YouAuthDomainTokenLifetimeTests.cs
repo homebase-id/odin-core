@@ -8,6 +8,7 @@ using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Time;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Authorization.Permissions;
+using Odin.Services.Base;
 using Odin.Services.Membership.YouAuth;
 
 namespace Odin.Hosting.Tests.V2.YouAuth;

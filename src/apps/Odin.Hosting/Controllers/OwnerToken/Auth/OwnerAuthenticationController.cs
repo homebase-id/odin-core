@@ -31,7 +31,9 @@ namespace Odin.Hosting.Controllers.OwnerToken.Auth
         ILogger<OwnerAuthenticationController> logger)
         : OdinControllerBase
     {
+        // Its answer may carry the owner cookie
         [HttpGet("verifyToken")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<IActionResult> VerifyCookieBasedToken()
         {
             var value = Request.Cookies[OwnerAuthConstants.CookieName];

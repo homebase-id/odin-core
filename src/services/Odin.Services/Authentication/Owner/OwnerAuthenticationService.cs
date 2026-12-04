@@ -266,7 +266,10 @@ namespace Odin.Services.Authentication.Owner
             return entry;
         }
 
-        /// <summary>Its expiry is its row's, which slides with use (<see cref="ExtendTokenLife"/>): the storage drops it then.</summary>
+        /// <summary>
+        /// Its expiry is its row's, which each verify (a console load, <see cref="ExtendTokenLife"/>) moves to
+        /// <see cref="OwnerConsoleClientRegistration.Lifetime"/> on: the storage drops it then.
+        /// </summary>
         private bool IsAuthTokenEntryValid(OwnerConsoleClientRegistration entry) => entry != null && entry.Id != Guid.Empty;
 
         private void AssertTokenIsValid(OwnerConsoleClientRegistration entry)
