@@ -18,6 +18,7 @@ using Odin.Services.PublicPage.PersonMetadata;
 using Odin.Services.PublicPage.PersonMetadata.SchemaDotOrg;
 using Odin.Services.Optimization.Cdn;
 using Odin.Services.Profile;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.PublicPage.Profile;
 
@@ -122,7 +123,7 @@ public class HomebaseProfileContentService(
 
     public async Task<AboutSection> LoadAboutSection(IOdinContext odinContext)
     {
-        var theDrive = await driveManager.GetDriveAsync(WellKnownAppDrives.ProfileDrive.Alias);
+        var theDrive = await driveManager.GetDriveAsync(ContactsApp.ProfileDrive.Alias);
         if (null == theDrive)
         {
             return null;
@@ -130,7 +131,7 @@ public class HomebaseProfileContentService(
 
         var qp = new FileQueryParamsV1
         {
-            TargetDrive = WellKnownAppDrives.ProfileDrive,
+            TargetDrive = ContactsApp.ProfileDrive,
             FileType = [ProfileAttributeService.AttributeFileType],
             GroupId = [ProfileAttributeService.AboutSectionId]
         };
@@ -146,14 +147,14 @@ public class HomebaseProfileContentService(
             Sorting = QueryBatchSortField.FileId
         };
 
-        var batch = await fileSystem.Query.GetBatch(WellKnownAppDrives.ProfileDrive.Alias, qp, options, odinContext);
+        var batch = await fileSystem.Query.GetBatch(ContactsApp.ProfileDrive.Alias, qp, options, odinContext);
         var section = new AboutSection();
 
         string shortBioType = "1d89f51a-6e42-4074-8d6b-60916c0eec9a".ToLower();
         string statusType = "9acb44549b41563697bb490144ec6258".ToLower();
         string experienceType = "65635623682c2fadd2767d424f53690f".ToLower();
         string bioType = "2cd30a58568dc333237944481aeb9ff1".ToLower();
-        var targetDrive = WellKnownAppDrives.ProfileDrive;
+        var targetDrive = ContactsApp.ProfileDrive;
         foreach (var s in batch.SearchResults)
         {
             try

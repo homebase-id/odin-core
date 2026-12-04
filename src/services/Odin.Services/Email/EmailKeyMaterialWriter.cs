@@ -17,6 +17,7 @@ using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Standard;
 using Odin.Services.Drives.Management;
 using Odin.Services.Security.ZeroKnowledge;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Email;
 
@@ -49,7 +50,7 @@ public class EmailKeyMaterialWriter(
     // budget, so hold to the tighter of the two limits rather than the server's 10KB.
     private const int MaxHeaderContentBytes = 7000;
 
-    private static Guid DriveId => WellKnownAppDrives.EmailAppDrive.Alias;
+    private static Guid DriveId => EmailApp.EmailDrive.Alias;
 
     /// <summary>
     /// Appends a keyring as a new file and returns its unique id. Never overwrites: an older key

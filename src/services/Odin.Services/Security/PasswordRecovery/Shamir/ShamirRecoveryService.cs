@@ -34,6 +34,7 @@ using Odin.Services.Security.PasswordRecovery.Shamir.ShardRequestApproval;
 using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.Util;
 using Refit;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Security.PasswordRecovery.Shamir;
 
@@ -585,7 +586,7 @@ public class ShamirRecoveryService
         await using var collecting = await LockOrSayBusyAsync(CollectLock, CollectLockWait, "collecting a shard");
 
         odinContext = OdinContextUpgrades.UpgradeToByPassAclCheck(
-            WellKnownAppDrives.ShardRecoveryDrive,
+            RecoveryApp.ShardRecoveryDrive,
             DrivePermission.Read,
             odinContext);
 
@@ -867,7 +868,7 @@ public class ShamirRecoveryService
     /// <summary>The dealer package, read as recovery reads it with no login; null when there is none.</summary>
     private async Task<DealerShardPackage> GetDealerPackageAsync(IOdinContext odinContext) =>
         await _configurationService.GetDealerShardPackage(
-            OdinContextUpgrades.UpgradeToByPassAclCheck(WellKnownAppDrives.ShardRecoveryDrive, DrivePermission.Read, odinContext));
+            OdinContextUpgrades.UpgradeToByPassAclCheck(RecoveryApp.ShardRecoveryDrive, DrivePermission.Read, odinContext));
 
     /// <summary>The dealer package, as <see cref="GetDealerPackageAsync"/>; refused when there is none.</summary>
     private async Task<DealerShardPackage> GetDealerPackageOrFailAsync(IOdinContext odinContext) =>
@@ -931,7 +932,7 @@ public class ShamirRecoveryService
         // No lock: a collect that read the status before writes it back only if it is still there
         await Storage.DeleteAsync(_keyValueTable, ShamirStatusStorageId);
 
-        var drive = await _driveManager.GetDriveAsync(WellKnownAppDrives.ShardRecoveryDrive.Alias, false);
+        var drive = await _driveManager.GetDriveAsync(RecoveryApp.ShardRecoveryDrive.Alias, false);
         if (null != drive)
         {
             await _playerShardCollector.DeleteCollectedShards(odinContext);

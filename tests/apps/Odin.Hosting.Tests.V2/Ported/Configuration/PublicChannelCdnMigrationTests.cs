@@ -12,6 +12,7 @@ using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Configuration.VersionUpgrade.Version21tov22;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 
@@ -47,7 +48,7 @@ public class PublicChannelCdnMigrationTests : V2Fixture
         Assert.That((await frodo.Admin.GetDrive(connectionsChannel)).AllowCdn, Is.False,
             "the CDN passes every file's ACL, so a connections-only channel must stay off it");
         Assert.That((await frodo.Admin.GetDrive(publicOther)).AllowCdn, Is.False, "only channel drives are in scope");
-        Assert.That((await frodo.Admin.GetDrive(WellKnownAppDrives.PublicPostsChannelDrive)).AllowCdn, Is.True);
+        Assert.That((await frodo.Admin.GetDrive(FeedApp.PublicPostsChannelDrive)).AllowCdn, Is.True);
 
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
     }

@@ -15,6 +15,7 @@ using Odin.Services.Drives.Management;
 using Odin.Services.LastSeen;
 using Odin.Services.Membership.Connections;
 using Refit;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Security.PasswordRecovery.Shamir;
 
@@ -36,7 +37,7 @@ public class ShamirReadinessCheckerService(
         var (requiresUpgrade, _, _) = await versionUpgradeScheduler.RequiresUpgradeAsync();
         var isValid = !requiresUpgrade;
         //&& !isConfirmedConnection
-        var shardDrive = await _driveManager.GetDriveAsync(WellKnownAppDrives.ShardRecoveryDrive.Alias);
+        var shardDrive = await _driveManager.GetDriveAsync(RecoveryApp.ShardRecoveryDrive.Alias);
         return new RemotePlayerReadinessResult()
         {
             IsValid = isValid,
@@ -208,7 +209,7 @@ public class ShamirReadinessCheckerService(
         _logger.LogDebug("Verifying dealer shard {shardId}", shardId);
         try
         {
-            var shardDrive = await _driveManager.GetDriveAsync(WellKnownAppDrives.ShardRecoveryDrive.Alias);
+            var shardDrive = await _driveManager.GetDriveAsync(RecoveryApp.ShardRecoveryDrive.Alias);
 
             if (null == shardDrive)
             {

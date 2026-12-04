@@ -15,7 +15,7 @@ using Odin.Services.Mediator;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
 
-namespace Odin.Services.Apps.Builtin;
+namespace Odin.Services.Apps.Platform;
 
 /// <summary>
 /// Keeps the Feed circle holding Read, with the storage key, on every channel drive the Feed app owns (#1956).
@@ -28,14 +28,14 @@ namespace Odin.Services.Apps.Builtin;
 /// Public Posts, so a custom or collaborative channel's encrypted posts reached nobody.
 /// </para>
 /// <para>
-/// The Feed circle already holds it on Public Posts (<see cref="BuiltinCircles.FeedCircle"/>); this gives it the same on
+/// The Feed circle already holds it on Public Posts (<see cref="FeedApp.FeedCircle"/>); this gives it the same on
 /// every other channel.  Each post's ACL still decides who gets it and who may read it: the grant only lets a member
 /// decrypt a post the ACL already lets them see.  A channel drive is granted when it is created, from the owner
 /// console, which holds the master key re-minting the members' grants needs; an existing one by the v21 → v22 upgrade.
 /// </para>
 /// <para>
 /// A channel drive is one of channel type owned by the Feed app, the only drives its circle may grant
-/// (<see cref="BuiltinCircles"/>).  A zero-knowledge one is left out: the server sends nothing from it and has no key
+/// (the app definitions (<see cref="PlatformApps"/>)).  A zero-knowledge one is left out: the server sends nothing from it and has no key
 /// to give.
 /// </para>
 /// </remarks>
@@ -48,7 +48,7 @@ public class FeedCircleChannelReadGrants(
 {
     private static bool IsFeedChannelDrive(StorageDrive drive) =>
         drive.TargetDriveInfo.Type == SystemDriveConstants.ChannelDriveType &&
-        drive.AppId == BuiltinCircles.FeedCircle.AppId &&
+        drive.AppId == FeedApp.FeedCircle.AppId &&
         !drive.IsZeroKnowledge &&
         !drive.OwnerOnly;
 
@@ -92,7 +92,7 @@ public class FeedCircleChannelReadGrants(
     /// <summary>The channel drives the Feed circle has no grant on; none when the identity has no Feed circle.</summary>
     public async Task<List<TargetDrive>> UngrantedChannelDrivesAsync(IOdinContext odinContext)
     {
-        var def = await circleDefinitionService.GetCircleAsync(BuiltinCircles.FeedCircle.Id);
+        var def = await circleDefinitionService.GetCircleAsync(FeedApp.FeedCircle.Id);
         return def == null ? [] : Ungranted(def, await ChannelDrivesAsync(odinContext));
     }
 
@@ -100,7 +100,7 @@ public class FeedCircleChannelReadGrants(
     {
         var drives = await driveManager.GetDrivesAsync(SystemDriveConstants.ChannelDriveType, PageOptions.All, odinContext);
         return drives.Results.Where(IsFeedChannelDrive).Select(d => d.TargetDriveInfo)
-            .Where(d => d != WellKnownAppDrives.PublicPostsChannelDrive).ToList();
+            .Where(d => d != FeedApp.PublicPostsChannelDrive).ToList();
     }
 
     private async Task GrantReadAsync(List<TargetDrive> drives, IOdinContext odinContext)
@@ -109,7 +109,7 @@ public class FeedCircleChannelReadGrants(
 
         // A drive made before the Feed circle exists, as Public Posts at provisioning, which then makes the circle with
         // its built-in grants.
-        var def = await circleDefinitionService.GetCircleAsync(BuiltinCircles.FeedCircle.Id);
+        var def = await circleDefinitionService.GetCircleAsync(FeedApp.FeedCircle.Id);
         if (def == null)
         {
             logger.LogDebug("Feed circle not found; no channel drive Read to grant");

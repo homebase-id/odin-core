@@ -15,6 +15,7 @@ using Odin.Services.Apps;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Drives;
 using Odin.Services.Membership.Circles;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.AppUninstall;
 
@@ -35,13 +36,13 @@ public class AppUninstallTests : V2Fixture
         var registrations = owner.RefitFor<IRefitOwnerAppRegistration>();
 
         // registered, and said to be built in -- so the refusal below is for that, not for a missing app
-        var chat = (await registrations.GetRegisteredApp(new GetAppRequest { AppId = SystemAppConstants.ChatAppId })).Content;
+        var chat = (await registrations.GetRegisteredApp(new GetAppRequest { AppId = ChatApp.AppId })).Content;
         Assert.That(chat?.IsBuiltIn, Is.True);
         var bareAppId = await owner.Admin.RegisterBareApp();
         Assert.That((await registrations.GetRegisteredApp(new GetAppRequest { AppId = bareAppId })).Content!.IsBuiltIn, Is.False);
 
-        Assert.That(await owner.Admin.Uninstall(SystemAppConstants.ChatAppId), Is.EqualTo(HttpStatusCode.BadRequest));
-        Assert.That(await IsRegisteredAsync(owner, SystemAppConstants.ChatAppId), Is.True);
+        Assert.That(await owner.Admin.Uninstall(ChatApp.AppId), Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await IsRegisteredAsync(owner, ChatApp.AppId), Is.True);
     }
 
     [Test]

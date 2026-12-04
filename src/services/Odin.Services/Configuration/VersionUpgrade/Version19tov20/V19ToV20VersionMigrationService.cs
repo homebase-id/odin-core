@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core.Exceptions;
 using Odin.Core.Identity;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
@@ -32,7 +32,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version19tov20
     /// <item>Feed grants Read on the Public Posts channel drive.</item>
     /// </list>
     /// <para>
-    /// A fresh install gets these from <see cref="BuiltinCircles"/>.  An existing one does not:
+    /// A fresh install gets these from the app definitions (<see cref="PlatformApps"/>).  An existing one does not:
     /// <c>EnsureCircleExistsAsync</c> only creates a missing circle, never updates one.  This adds the
     /// grant where it is missing -- added, not reset to the built-in definition, so an owner's own edits
     /// to the circle survive -- and re-mints every member's grant through
@@ -76,10 +76,10 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version19tov20
 
         private static readonly IReadOnlyList<(CircleDefinition Circle, TargetDrive Drive)> ReadGrants =
         [
-            (FamilyCircle, WellKnownAppDrives.ProfileDrive),
-            (BuiltinCircles.FriendsCircle, WellKnownAppDrives.ProfileDrive),
-            (WorkCircle, WellKnownAppDrives.ProfileDrive),
-            (BuiltinCircles.FeedCircle, WellKnownAppDrives.PublicPostsChannelDrive)
+            (FamilyCircle, ContactsApp.ProfileDrive),
+            (ContactsApp.FriendsCircle, ContactsApp.ProfileDrive),
+            (WorkCircle, ContactsApp.ProfileDrive),
+            (FeedApp.FeedCircle, FeedApp.PublicPostsChannelDrive)
         ];
 
         /// <summary>
@@ -92,7 +92,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version19tov20
                 ReadGrants.Select(g => g.Circle.Id.Value).Distinct().ToList(), odinContext, cancellationToken);
         }
 
-        public async Task GrantReadToBuiltinCirclesAsync(IOdinContext odinContext, CancellationToken cancellationToken)
+        public async Task GrantReadToPlatformCirclesAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {
             odinContext.Caller.AssertHasMasterKey();
 

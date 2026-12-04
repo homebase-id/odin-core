@@ -31,7 +31,7 @@ App registrations now carry `IsBuiltIn`, true for a core app (`AppUninstallServi
 
 ## How a drive delete works
 
-1. **Guards:** master key, or the app that owns the drive (`DriveManager.AssertCallerMayManage`); not a system drive (`BuiltinDrives.Protected`); archived.
+1. **Guards:** master key, or the app that owns the drive (`DriveManager.AssertCallerMayManage`); not a system drive (`PlatformApps.ProtectedDrives`); archived.
 2. **One transaction:**
    - removes the drive from every grant that names it: circle definitions, the `CircleMember` and `AppGrants` rows (where connections and YouAuth domains hold their grants), deposits on connected and blocked identities, and each app's own and circle-member grants;
    - drops pending outbox and inbox items, followers, and the drive record;
@@ -63,13 +63,13 @@ Same guards. It drops pending transfers, then records the purge with the time of
    - Every other app can be uninstalled (#2138): the pre-installed apps (`PreinstalledApps`: Email, Location, Moments, WebDrop, Vault, Filesync and Photos; Lists and Mail, once their own install has registered them, as the platform makes their drives but doesn't register them); the known apps installed on demand (`KnownApps`: Community and Social Sync); and any other app (the old photo-app, no longer known, uninstalls like any app). The list an app is on says which.
 2. **Refused if the app owns circles or drives,** unless `DeleteOwnedCirclesAndDrives` is set.
 3. **A known app is remembered as uninstalled** (`UninstalledApps`, one identity KeyThreeValue row per app), before anything is deleted, so an uninstall that fails partway is finished by uninstalling it again:
-   - `BuiltinProvisioner` and `missing-drives` skip it and the drives and circles it owns, so an upgrade doesn't bring it back, and its browser-made drive can't be created;
+   - `Provisioner` and `missing-drives` skip it and the drives and circles it owns, so an upgrade doesn't bring it back, and its browser-made drive can't be created;
    - the provisioned registrations, and the migrations that re-apply them, leave out grants on its drives;
    - registering it again makes its drives and circles first, so the new registration can be granted them, takes it off with the registration's save, and gives the other provisioned apps back their grants on its drives (Chat's on Moments, Lists and Location). A drive still being purged refuses the install until the purge ends.
 4. **In an order that can be re-run** (the registration goes last):
    - its drives are deleted, as above: archived first, but a system drive, which can't be archived and goes only this way, with its own pre-installed or known app;
    - it is removed from every connection: its grants, the grants it deposited, the enrollments it owns or requested;
-   - its circles are removed from other apps, then their members, then the circles themselves. A declared circle (`BuiltinCircles`) goes only this way, with its own pre-installed or known app;
+   - its circles are removed from other apps, then their members, then the circles themselves. A declared circle (the app definitions in `Apps/Platform/`) goes only this way, with its own pre-installed or known app;
    - its clients (live and expired) and their push subscriptions are deleted;
    - its registration is deleted.
 

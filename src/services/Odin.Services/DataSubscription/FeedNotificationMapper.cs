@@ -15,6 +15,7 @@ using Odin.Services.Drives.Management;
 using Odin.Services.Drives.Reactions;
 using Odin.Services.Mediator;
 using Odin.Services.Peer.Outgoing.Drive;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.DataSubscription
 {
@@ -47,7 +48,7 @@ namespace Odin.Services.DataSubscription
                     var newContext = OdinContextUpgrades.UpgradeToPeerTransferContext(odinContext);
                     await pushNotificationService.EnqueueNotification(sender, new AppNotificationOptions()
                     {
-                        AppId = SystemAppConstants.FeedAppId,
+                        AppId = FeedApp.AppId,
                         TypeId = notification.NotificationTypeId,
                         TagId = notification.Reaction.FileId.FileId,
                         Silent = false,
@@ -65,7 +66,7 @@ namespace Odin.Services.DataSubscription
 
             await pushNotificationService.EnqueueNotification(notification.Sender, new AppNotificationOptions()
             {
-                AppId = SystemAppConstants.FeedAppId,
+                AppId = FeedApp.AppId,
                 TypeId = typeId,
                 TagId = notification.GlobalTransitId,
                 Silent = false,
@@ -92,7 +93,7 @@ namespace Odin.Services.DataSubscription
                 var newContext = OdinContextUpgrades.UpgradeToPeerTransferContext(odinContext);
                 await pushNotificationService.EnqueueNotification(sender, new AppNotificationOptions()
                 {
-                    AppId = SystemAppConstants.FeedAppId,
+                    AppId = FeedApp.AppId,
                     TypeId = CommentNotificationTypeId,
                     TagId = notification.ServerFileHeader.FileMetadata.ReferencedFile != null ? notification.ServerFileHeader.FileMetadata.ReferencedFile.GlobalTransitId : notification.ServerFileHeader.FileMetadata.GlobalTransitId.GetValueOrDefault(),
                     Silent = false,
@@ -107,7 +108,7 @@ namespace Odin.Services.DataSubscription
             await pushNotificationService.EnqueueNotification(notification.Sender,
                 new AppNotificationOptions()
                 {
-                    AppId = SystemAppConstants.SystemAppId,
+                    AppId = SystemApp.AppId,
                     TypeId = notification.NotificationTypeId,
                     TagId = notification.Sender.ToHashId(),
                     Silent = false
@@ -125,7 +126,7 @@ namespace Odin.Services.DataSubscription
             }
 
             return drive.TargetDriveInfo.Type == SystemDriveConstants.ChannelDriveType ||
-                   drive.TargetDriveInfo == WellKnownAppDrives.FeedDrive;
+                   drive.TargetDriveInfo == FeedApp.FeedDrive;
         }
     }
 }

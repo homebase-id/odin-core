@@ -14,7 +14,7 @@ using Odin.Hosting.Tests.V2.Peer;
 using Odin.Services.Apps;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Configuration;
@@ -62,7 +62,7 @@ public class SystemCircleRemovalMigrationTests : V2Fixture
             Assert.That(await db.CircleMemberCached.GetCircleMembersAsync(id), Is.Empty, "and its membership rows");
         }
 
-        var chat = await scope.Resolve<IAppRegistrationService>().GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
+        var chat = await scope.Resolve<IAppRegistrationService>().GetAppRegistration(ChatApp.AppId, ctx);
         Assert.That(chat!.AuthorizedCircles, Has.None.Matches<Guid>(V19ToV20VersionMigrationService.RetiredSystemCircleIds.Contains),
             "no app may still authorize them");
 
@@ -110,7 +110,7 @@ public class SystemCircleRemovalMigrationTests : V2Fixture
 
         var icr = (await scope.Resolve<CircleNetworkStorage>().GetAsync(sam.Identity))!;
         Assert.That(icr.IsConnected(), Is.True, "the connection survives the ladder");
-        Assert.That(icr.PeerKeyStore.CircleGrants.Keys, Does.Contain(BuiltinCircles.ChatCircle.Id.Value),
+        Assert.That(icr.PeerKeyStore.CircleGrants.Keys, Does.Contain(ChatApp.ChatCircle.Id.Value),
             "and keeps its Chat circle");
         Assert.That(icr.PeerKeyStore.CircleGrants.Keys,
             Has.None.Matches<Guid>(V19ToV20VersionMigrationService.RetiredSystemCircleIds.Contains));
@@ -133,7 +133,7 @@ public class SystemCircleRemovalMigrationTests : V2Fixture
                     {
                         PermissionedDrive = new PermissionedDrive
                         {
-                            Drive = WellKnownAppDrives.ChatDrive,
+                            Drive = ChatApp.ChatDrive,
                             Permission = DrivePermission.Write | DrivePermission.React
                         }
                     }
@@ -143,7 +143,7 @@ public class SystemCircleRemovalMigrationTests : V2Fixture
         }
 
         var apps = scope.Resolve<IAppRegistrationService>();
-        var chat = await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
+        var chat = await apps.GetAppRegistration(ChatApp.AppId, ctx);
         await apps.UpdateAuthorizedCirclesAsync(new UpdateAuthorizedCirclesRequest
         {
             AppId = chat!.AppId,
@@ -162,15 +162,15 @@ public class SystemCircleRemovalMigrationTests : V2Fixture
                 KeyStoreKeyEncryptedDriveGrants = []
             };
 
-            if (!icr.PeerKeyStore.AppGrants.TryGetValue(SystemAppConstants.ChatAppId, out var chatGrants))
+            if (!icr.PeerKeyStore.AppGrants.TryGetValue(ChatApp.AppId, out var chatGrants))
             {
                 chatGrants = new Dictionary<Guid, AppCircleGrant>();
-                icr.PeerKeyStore.AppGrants[SystemAppConstants.ChatAppId] = chatGrants;
+                icr.PeerKeyStore.AppGrants[ChatApp.AppId] = chatGrants;
             }
 
             chatGrants[id] = new AppCircleGrant
             {
-                AppId = SystemAppConstants.ChatAppId,
+                AppId = ChatApp.AppId,
                 CircleId = id,
                 PermissionSet = new PermissionSet(),
                 KeyStoreKeyEncryptedDriveGrants = []

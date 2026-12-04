@@ -17,6 +17,7 @@ using Odin.Services.Authorization.Permissions;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Profile;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Profile;
 
@@ -29,7 +30,7 @@ public class ProfilePhotoCircleTests : V2Fixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam, Identities.Merry];
 
-    private static readonly TargetDrive ProfileDrive = WellKnownAppDrives.ProfileDrive;
+    private static readonly TargetDrive ProfileDrive = ContactsApp.ProfileDrive;
 
     [Test]
     public async Task SetPhoto_ConnectedWithCircle_ReadableByMemberButNotByOtherConnection()

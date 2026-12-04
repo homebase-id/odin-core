@@ -324,7 +324,7 @@ without a way back. Steps 1 to 4 are built: plan A, keys and database
    owner's browser. The browser deals the shards and seals each to its holder's Shard Recovery
    drive public key.
    - Holders' keys are reachable today: peers have Write on that drive through a built-in circle
-     and an automatic write grant (`BuiltinCircles.cs`, `CircleNetworkService.cs`) **(V)**.
+     and an automatic write grant (the app files under `Apps/Platform/`, `CircleNetworkService.cs`) **(V)**.
    - Existing friend setups are dealt again by the browser at a password login, once.
 3. **The recovery phrase, taken over by the browser** (plan B, with step 2). The owner keeps the
    phrase they wrote down; from the takeover it opens the ZK master key and so the password, the
@@ -334,7 +334,7 @@ without a way back. Steps 1 to 4 are built: plan A, keys and database
    their app; a new identity's Vault and Email are created Private, and a Filesync or Photos drive the identity
    doesn't yet have is created Private Share, by the owner's browser at a password login (one installed earlier keeps
    the model it has); an app may ask for a new drive's model
-   (`ZkDriveConversionService`, `BuiltinDrives`, `CreateDriveRequest.SharingModel`) **(V)**.
+   (`ZkDriveConversionService`, the app definitions in `Apps/Platform/`, `CreateDriveRequest.SharingModel`) **(V)**.
    - Consent seals the app's zero-knowledge key to the app, which opens the keys of the zero-knowledge
      drives it is granted (see [Getting ZK drive keys to an app](#getting-zk-drive-keys-to-an-app)).
 5. **Chat (to build),** with deposits (see [Work for Chat](#work-for-chat)).
@@ -433,7 +433,7 @@ master-key copy **(V)**. Only Vault, Filesync and Email convert this way (`ZkDri
 and the Shard Recovery drive (`ZeroKnowledgeKeyService.ConvertShardRecoveryDriveAsync`) **(V)**, which the owner's
 browser does at login **(I: client behaviour not read)**.
 
-- **The built-in drives** (`BuiltinDrives.cs` **(V)**):
+- **The built-in drives** (the app files under `Apps/Platform/` **(V)**):
 
   | Drive | Sharing model | Why |
   |---|---|---|
@@ -447,7 +447,7 @@ browser does at login **(I: client behaviour not read)**.
   | Community, transient temp | Server Share **(V)** | Members read everything; the transient drive stages sends |
 
 - Filesync's drive (an app drive, not built in) is Private Share: created so at its app's request, or an older
-  one converted from its app (`WellKnownAppDrives.FilesyncDrive` in `ConvertibleDrives`) **(V)**; that Filesync asks
+  one converted from its app (`FilesyncApp.FilesyncDrive` in `ConvertibleDrives`) **(V)**; that Filesync asks
   for Private Share is (I: filesync not read here).
 - **Every other drive, including third-party app drives:** Server Share unless its app asks for another model.
 - `DriveSharingModel.Unclassified` exists, and nothing sets it **(V)**.
@@ -611,10 +611,10 @@ drive keys in the device key store.
 ### First drive: Vault
 
 - Owner only, and no server feature uses its content: the server code names it only in the
-  built-in app and circle definitions (`BuiltinApps.cs`, `BuiltinCircles.cs`,
-  `SystemAppConstants.cs`) **(V)**.
+  built-in app and circle definitions (`PlatformApps.cs` and the app files under
+  `Apps/Platform/`) **(V)**.
 - The built-in Vault circle ("Members can use your vault") grants ReadWrite on the
-  Vault drive (`BuiltinCircles.cs`) **(V)**. `OwnerOnly` doesn't stop that grant; conversion strips the key from
+  Vault drive (the app files under `Apps/Platform/`) **(V)**. `OwnerOnly` doesn't stop that grant; conversion strips the key from
   it, as from every grant, and it keeps its permission
   ([zero-knowledge-drive-api-plan.md](zero-knowledge-drive-api-plan.md), 3.3 and 3.7).
 

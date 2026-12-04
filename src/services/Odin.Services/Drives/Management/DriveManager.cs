@@ -15,7 +15,7 @@ using Odin.Core.Storage.Cache;
 using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Base;
 using Odin.Services.Mediator;
@@ -93,7 +93,7 @@ public class DriveManager : IDriveManager
     {
         // The owner console's, zero-knowledge drives included (an app creates through CreateDriveLockedByAppAsync)
         odinContext.Caller.AssertHasMasterKey();
-        var (drive, _) = await CreateDriveInternalAsync(request, request.AppId ?? SystemAppConstants.OwnerConsoleAppId,
+        var (drive, _) = await CreateDriveInternalAsync(request, request.AppId ?? OwnerConsoleApp.AppId,
             appKeyStoreKey: null, odinContext);
         return drive;
     }
@@ -123,7 +123,7 @@ public class DriveManager : IDriveManager
         // A system drive is made by the platform or the owner's browser (Vault, Email), and a well-known app's drive by
         // its install; an app that made one first would hold its key and every permission on it
         var alias = request.TargetDrive?.Alias.Value;
-        if (alias != null && (BuiltinDrives.IsProtected(alias.Value) || BuiltinApps.All.Any(app =>
+        if (alias != null && (PlatformApps.IsProtected(alias.Value) || PlatformApps.All.Any(app =>
                 app.AppId != appId && app.Drives.Any(d => d.TargetDrive?.Alias.Value == alias))))
         {
             throw new OdinSecurityException($"App {appId} can't create drive {alias}: it is a system drive or another app's");
@@ -182,7 +182,7 @@ public class DriveManager : IDriveManager
         // A system drive of an app the owner uninstalled (#2138) would belong to nothing that could delete it.  Installing
         // the app again takes it off the list first.
         var uninstalled = await _uninstalledApps.GetAsync();
-        if (BuiltinProvisioner.IsOwnedByAny(request.TargetDrive, uninstalled) ||
+        if (Provisioner.IsOwnedByAny(request.TargetDrive, uninstalled) ||
             (request.AppId is { } owningApp && uninstalled.Contains(owningApp)))
         {
             throw new OdinClientException("The app that owns this drive was uninstalled; install it again first",
@@ -197,12 +197,12 @@ public class DriveManager : IDriveManager
 
         // Every drive has an owner, appId. A request that names no app is the owner acting as themselves -- the
         // wallet drive, an ad-hoc drive from the console -- and those belong to the owner-console app.
-        // Nothing is stored ownerless; see SystemAppConstants.OwnerConsoleAppId for why that matters.
+        // Nothing is stored ownerless; see OwnerConsoleApp.AppId for why that matters.
 
         // The app is taken on trust here: stored, never resolved, and NOT required to be registered.
         // Registration cannot come first.  ExchangeGrantService resolves every drive a registration
         // grants and throws if one is missing, so an app's drives have to exist before the app does --
-        // BuiltinProvisioner.EnsureAllAsync relies on that ordering, and so does the owner console for
+        // Provisioner.EnsureAllAsync relies on that ordering, and so does the owner console for
         // third-party apps (create the drives, then RegisterApp).  Requiring a registration here would
         // close the loop on itself and make registering any app that asks for a new drive impossible.
         //
@@ -384,13 +384,13 @@ public class DriveManager : IDriveManager
     /// The upgrades' reset of a drive the owner made before it became a system drive (Filesync, Photos: #2136), whose
     /// settings an owner can no longer change: unarchives it and stores the settings its built-in definition gives.
     /// </summary>
-    public async Task ResetToBuiltinDefinitionAsync(Guid driveId, IOdinContext odinContext)
+    public async Task ResetToDefinitionAsync(Guid driveId, IOdinContext odinContext)
     {
         var storageDrive = await DriveToChangeAsync(driveId, refuseSystemDrive: false, odinContext);
-        var definition = BuiltinDrives.DefinitionOf(storageDrive.TargetDriveInfo) ??
+        var definition = PlatformApps.DefinitionOf(storageDrive.TargetDriveInfo) ??
                          throw new OdinSystemException($"Drive {driveId} has no built-in definition");
 
-        if (BuiltinDrives.MatchesDefinition(storageDrive, definition))
+        if (PlatformApps.MatchesDefinition(storageDrive, definition))
         {
             return;
         }
@@ -441,7 +441,7 @@ public class DriveManager : IDriveManager
                            throw new OdinClientException($"Invalid drive id {driveId}", OdinClientErrorCode.InvalidDrive);
         AssertCallerMayManage(storageDrive.Id, storageDrive.AppId, odinContext);
 
-        if (refuseSystemDrive && BuiltinDrives.Protected.Any(d => d == storageDrive.TargetDriveInfo))
+        if (refuseSystemDrive && PlatformApps.ProtectedDrives.Any(d => d == storageDrive.TargetDriveInfo))
         {
             throw new OdinSecurityException("Cannot change system drive");
         }
@@ -468,7 +468,7 @@ public class DriveManager : IDriveManager
         }
 
         var callerAppId = CallingApp.Id(odinContext, $"Caller cannot change drive {driveId}; it is not an app");
-        if (!CallingApp.Owns(driveAppId, callerAppId) || BuiltinDrives.IsProtected(driveId))
+        if (!CallingApp.Owns(driveAppId, callerAppId) || PlatformApps.IsProtected(driveId))
         {
             throw new OdinSecurityException(
                 $"App {callerAppId} cannot change drive {driveId}; an app changes only a non-system drive it owns");
@@ -508,7 +508,7 @@ public class DriveManager : IDriveManager
 
         AssertCallerMayManage(storageDrive.Id, storageDrive.AppId, odinContext);
 
-        if (BuiltinDrives.Protected.Any(d => d == storageDrive.TargetDriveInfo))
+        if (PlatformApps.ProtectedDrives.Any(d => d == storageDrive.TargetDriveInfo))
         {
             throw new OdinClientException("Cannot archive system drive");
         }
@@ -794,13 +794,13 @@ public class DriveManager : IDriveManager
             throw new OdinClientException($"Invalid drive id {driveId}", OdinClientErrorCode.InvalidDrive);
         }
 
-        if (BuiltinDrives.Protected.Any(d => d == storageDrive.TargetDriveInfo))
+        if (PlatformApps.ProtectedDrives.Any(d => d == storageDrive.TargetDriveInfo))
         {
             throw new OdinClientException("Cannot set the owning app of a system drive",
                 OdinClientErrorCode.CannotSetOwningAppOnSystemDrive);
         }
 
-        if (storageDrive.AppId != SystemAppConstants.OwnerConsoleAppId)
+        if (storageDrive.AppId != OwnerConsoleApp.AppId)
         {
             throw new OdinClientException(
                 $"Drive {driveId} already belongs to app {storageDrive.AppId}; ownership cannot be reassigned",
@@ -878,7 +878,7 @@ public class DriveManager : IDriveManager
             throw new OdinClientException($"Invalid drive id {driveId}", OdinClientErrorCode.InvalidDrive);
         }
 
-        if (BuiltinDrives.Protected.Any(d => d == storageDrive.TargetDriveInfo))
+        if (PlatformApps.ProtectedDrives.Any(d => d == storageDrive.TargetDriveInfo))
         {
             throw new OdinClientException("Cannot reassign the owning app of a system drive",
                 OdinClientErrorCode.CannotSetOwningAppOnSystemDrive);

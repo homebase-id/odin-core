@@ -14,6 +14,7 @@ using Odin.Services.Base;
 using Odin.Services.Configuration.VersionUpgrade.Version8tov9;
 using Odin.Services.Drives;
 using Odin.Services.Membership.Circles;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Connections;
 
@@ -42,7 +43,7 @@ public class V8ToV9ContactMigrationTests : V2Fixture
                 {
                     PermissionedDrive = new PermissionedDrive
                     {
-                        Drive = WellKnownAppDrives.ContactDrive,
+                        Drive = ContactsApp.ContactDrive,
                         Permission = DrivePermission.ReadWrite
                     }
                 }
@@ -84,7 +85,7 @@ public class V8ToV9ContactMigrationTests : V2Fixture
                 {
                     PermissionedDrive = new PermissionedDrive
                     {
-                        Drive = WellKnownAppDrives.ContactDrive,
+                        Drive = ContactsApp.ContactDrive,
                         Permission = DrivePermission.Read
                     }
                 }
@@ -119,7 +120,7 @@ public class V8ToV9ContactMigrationTests : V2Fixture
                 {
                     PermissionedDrive = new PermissionedDrive
                     {
-                        Drive = WellKnownAppDrives.ContactDrive,
+                        Drive = ContactsApp.ContactDrive,
                         Permission = DrivePermission.ReadWrite
                     }
                 }
@@ -161,7 +162,7 @@ public class V8ToV9ContactMigrationTests : V2Fixture
                 {
                     PermissionedDrive = new PermissionedDrive
                     {
-                        Drive = WellKnownAppDrives.ContactDrive,
+                        Drive = ContactsApp.ContactDrive,
                         Permission = DrivePermission.ReadWrite
                     }
                 }
@@ -196,7 +197,7 @@ public class V8ToV9ContactMigrationTests : V2Fixture
                 {
                     PermissionedDrive = new PermissionedDrive
                     {
-                        Drive = WellKnownAppDrives.ContactDrive,
+                        Drive = ContactsApp.ContactDrive,
                         Permission = DrivePermission.ReadWrite
                     }
                 }
@@ -225,7 +226,7 @@ public class V8ToV9ContactMigrationTests : V2Fixture
 
         // A system app (Chat) that predates the app-level StickerDrive grant. It holds an unrelated
         // drive but no StickerDrive grant.
-        await owner.Admin.SetAppGrants(SystemAppConstants.ChatAppId, new PermissionSetGrantRequest
+        await owner.Admin.SetAppGrants(ChatApp.AppId, new PermissionSetGrantRequest
         {
             Drives = new List<DriveGrantRequest>
             {
@@ -233,7 +234,7 @@ public class V8ToV9ContactMigrationTests : V2Fixture
                 {
                     PermissionedDrive = new PermissionedDrive
                     {
-                        Drive = WellKnownAppDrives.ChatDrive,
+                        Drive = ChatApp.ChatDrive,
                         Permission = DrivePermission.ReadWrite
                     }
                 }
@@ -245,7 +246,7 @@ public class V8ToV9ContactMigrationTests : V2Fixture
         var ctx = await BuildOwnerContextAsync(scope, owner);
         var apps = scope.Resolve<AppRegistrationService>();
 
-        var before = await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
+        var before = await apps.GetAppRegistration(ChatApp.AppId, ctx);
         Assert.That(HasStickerDriveReadWrite(before!), Is.False,
             "precondition: app should not yet have the StickerDrive grant");
 
@@ -253,12 +254,12 @@ public class V8ToV9ContactMigrationTests : V2Fixture
         await migration.UpgradeAsync(ctx, CancellationToken.None);
         await migration.ValidateUpgradeAsync(ctx, CancellationToken.None);
 
-        var after = await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
+        var after = await apps.GetAppRegistration(ChatApp.AppId, ctx);
         Assert.That(HasStickerDriveReadWrite(after!), Is.True,
             "migration should grant StickerDrive ReadWrite to a system app that ships with it");
         // Existing drive grants are preserved.
         Assert.That(after!.Grant.DriveGrants.Any(g =>
-            g.PermissionedDrive.Drive == WellKnownAppDrives.ChatDrive), Is.True);
+            g.PermissionedDrive.Drive == ChatApp.ChatDrive), Is.True);
     }
 
     [Test]
@@ -277,7 +278,7 @@ public class V8ToV9ContactMigrationTests : V2Fixture
                 {
                     PermissionedDrive = new PermissionedDrive
                     {
-                        Drive = WellKnownAppDrives.ContactDrive,
+                        Drive = ContactsApp.ContactDrive,
                         Permission = DrivePermission.ReadWrite
                     }
                 }
@@ -304,9 +305,9 @@ public class V8ToV9ContactMigrationTests : V2Fixture
         var owner = await LoginAsOwner(Identities.Frodo);
 
         // A v8-era Chat app: its circle-member grant covers the ChatDrive but predates the v9 ListsDrive
-        // grant that a fresh v9 install ships with (see SystemAppConstants.ChatAppRegistrationRequest).
+        // grant that a fresh v9 install ships with (see ChatApp.Definition.Registration).
         await owner.Admin.SetAppGrants(
-            SystemAppConstants.ChatAppId,
+            ChatApp.AppId,
             new PermissionSetGrantRequest
             {
                 Drives = new List<DriveGrantRequest>
@@ -315,7 +316,7 @@ public class V8ToV9ContactMigrationTests : V2Fixture
                     {
                         PermissionedDrive = new PermissionedDrive
                         {
-                            Drive = WellKnownAppDrives.ChatDrive,
+                            Drive = ChatApp.ChatDrive,
                             Permission = DrivePermission.ReadWrite
                         }
                     }
@@ -331,7 +332,7 @@ public class V8ToV9ContactMigrationTests : V2Fixture
                     {
                         PermissionedDrive = new PermissionedDrive
                         {
-                            Drive = WellKnownAppDrives.ChatDrive,
+                            Drive = ChatApp.ChatDrive,
                             Permission = DrivePermission.Write | DrivePermission.React
                         }
                     }
@@ -343,7 +344,7 @@ public class V8ToV9ContactMigrationTests : V2Fixture
         var ctx = await BuildOwnerContextAsync(scope, owner);
         var apps = scope.Resolve<AppRegistrationService>();
 
-        var before = await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
+        var before = await apps.GetAppRegistration(ChatApp.AppId, ctx);
         Assert.That(HasListsDriveCircleMemberGrant(before!), Is.False,
             "precondition: chat app circle-member grant should not yet include ListsDrive");
 
@@ -351,19 +352,19 @@ public class V8ToV9ContactMigrationTests : V2Fixture
         await migration.UpgradeAsync(ctx, CancellationToken.None);
         await migration.ValidateUpgradeAsync(ctx, CancellationToken.None);
 
-        var after = await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
+        var after = await apps.GetAppRegistration(ChatApp.AppId, ctx);
         Assert.That(HasListsDriveCircleMemberGrant(after!), Is.True,
             "migration should backfill the ListsDrive Write+React circle-member grant onto the chat app");
         // Pre-existing circle-member grants are preserved.
         Assert.That(after!.CircleMemberPermissionSetGrantRequest.Drives.Any(g =>
-            g.PermissionedDrive.Drive == WellKnownAppDrives.ChatDrive), Is.True,
+            g.PermissionedDrive.Drive == ChatApp.ChatDrive), Is.True,
             "the existing ChatDrive circle-member grant must be preserved");
     }
 
     private static bool HasListsDriveCircleMemberGrant(RedactedAppRegistration app)
     {
         return app.CircleMemberPermissionSetGrantRequest?.Drives?.Any(g =>
-            g.PermissionedDrive.Drive == WellKnownAppDrives.ListsDrive &&
+            g.PermissionedDrive.Drive == ChatApp.ListsDrive &&
             g.PermissionedDrive.Permission.HasFlag(DrivePermission.Write) &&
             g.PermissionedDrive.Permission.HasFlag(DrivePermission.React)) ?? false;
     }
@@ -371,7 +372,7 @@ public class V8ToV9ContactMigrationTests : V2Fixture
     private static bool HasStickerDriveReadWrite(RedactedAppRegistration app)
     {
         return app.Grant?.DriveGrants?.Any(g =>
-            g.PermissionedDrive.Drive == WellKnownAppDrives.StickerDrive &&
+            g.PermissionedDrive.Drive == ChatApp.StickerDrive &&
             g.PermissionedDrive.Permission.HasFlag(DrivePermission.ReadWrite)) ?? false;
     }
 

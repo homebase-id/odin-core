@@ -11,7 +11,7 @@ using Odin.Hosting.Tests.OwnerApi.ApiClient.Apps;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Peer;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Membership.Circles;
@@ -40,7 +40,7 @@ public class ChatAddsToBuiltinCirclesTests : V2Fixture
         var frodo = await LoginAsOwner(Identities.Frodo);
 
         var chat = (await frodo.RefitFor<IRefitOwnerAppRegistration>()
-            .GetRegisteredApp(new GetAppRequest { AppId = SystemAppConstants.ChatAppId })).Content;
+            .GetRegisteredApp(new GetAppRequest { AppId = ChatApp.AppId })).Content;
 
         Assert.That(chat, Is.Not.Null, "precondition: the Chat app should be provisioned");
         Assert.That(chat!.Grant.PermissionSet.Keys, Does.Contain(PermissionKeys.ManageCircleMembership));
@@ -50,8 +50,8 @@ public class ChatAddsToBuiltinCirclesTests : V2Fixture
     [TestCase("Emergency Location Access", TestName = "ChatAddsAReviewedContact_ToEmergencyLocationAccess")]
     public async Task ChatAddsAReviewedContact(string circleName)
     {
-        var circle = BuiltinApps.AllCircles.Single(c => c.Name == circleName);
-        Assert.That(circle.AppId, Is.Not.EqualTo(SystemAppConstants.ChatAppId), "precondition: Chat must not own the circle");
+        var circle = PlatformApps.AllCircles.Single(c => c.Name == circleName);
+        Assert.That(circle.AppId, Is.Not.EqualTo(ChatApp.AppId), "precondition: Chat must not own the circle");
 
         var frodo = await LoginAsOwner(Identities.Frodo);
         var sam = await LoginAsOwner(Identities.Sam);
@@ -59,7 +59,7 @@ public class ChatAddsToBuiltinCirclesTests : V2Fixture
         var review = await new V2ConnectionNetworkClient(frodo.Identity, frodo.Factory).MarkReviewedAsync(sam.Identity);
         Assert.That(review.IsSuccessStatusCode, Is.True, $"arrange: review failed: {review.StatusCode}");
 
-        var chat = await AppSession.ForRegisteredAppAsync(frodo, SystemAppConstants.ChatAppId);
+        var chat = await AppSession.ForRegisteredAppAsync(frodo, ChatApp.AppId);
         var add = await new V2ConnectionNetworkClient(chat.Identity, chat.Factory).GrantCircleAsync(circle.Id.Value, sam.Identity);
 
         Assert.That(add.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"Chat could not add to {circleName}: {add.StatusCode}");

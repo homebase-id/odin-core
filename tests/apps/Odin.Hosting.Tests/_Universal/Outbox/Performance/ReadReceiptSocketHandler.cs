@@ -6,6 +6,7 @@ using Odin.Hosting.Tests._Universal.ApiClient.Owner;
 using Odin.Services.AppNotifications.WebSocket;
 using Odin.Services.Apps;
 using Odin.Services.Drives;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests._Universal.Outbox.Performance;
 
@@ -24,7 +25,7 @@ public class ReadReceiptSocketHandler(int processInboxBatchSize)
         _socketListener.NotificationReceived += SocketListenerOnNotificationReceived;
         await _socketListener.ConnectAsync(_client.Identity.OdinId, _client.GetTokenContext(), new EstablishConnectionOptions()
         {
-            Drives = [WellKnownAppDrives.ChatDrive],
+            Drives = [ChatApp.ChatDrive],
         });
     }
 
@@ -38,7 +39,7 @@ public class ReadReceiptSocketHandler(int processInboxBatchSize)
         switch (notification.NotificationType)
         {
             case ClientNotificationType.InboxItemReceived:
-                await _client.DriveRedux.ProcessInbox(WellKnownAppDrives.ChatDrive, processInboxBatchSize);
+                await _client.DriveRedux.ProcessInbox(ChatApp.ChatDrive, processInboxBatchSize);
                 // Console.WriteLine($"Identity: {_client.Identity.OdinId}. Notification: InboxItemReceived");
                 break;
 

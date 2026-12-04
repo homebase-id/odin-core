@@ -1,6 +1,7 @@
 using System;
 using Odin.Core.Exceptions;
 using Odin.Services.Base;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Apps;
 
@@ -26,5 +27,5 @@ public static class CallingApp
     /// owner-owned one.
     /// </summary>
     public static bool Owns(Guid? resourceAppId, Guid callerAppId) =>
-        !SystemAppConstants.IsOwnerConsole(resourceAppId) && resourceAppId == callerAppId;
+        !OwnerConsoleApp.IsOwnerConsole(resourceAppId) && resourceAppId == callerAppId;
 }

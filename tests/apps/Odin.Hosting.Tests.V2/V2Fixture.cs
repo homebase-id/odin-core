@@ -15,7 +15,7 @@ using Odin.Core.Identity;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Hosting;
 using Odin.Services.Authentication.Owner;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Base;
 using Odin.Core.Cryptography.Crypto;
 using Odin.Services.Configuration;
@@ -514,13 +514,13 @@ public abstract class V2Fixture
     /// browser creates zero knowledge (Vault, Email, Filesync, Photos), which the server leaves out at setup.
     /// </summary>
     protected static List<TargetDrive> ProtectedDrivesMadeAtSetup =>
-        BuiltinDrives.Protected
-            .Where(d => BuiltinApps.BrowserMadeDrives.All(b => b.TargetDrive != d)).ToList();
+        PlatformApps.ProtectedDrives
+            .Where(d => PlatformApps.BrowserMadeDrives.All(b => b.TargetDrive != d)).ToList();
 
     /// <summary>The seeded circles setup makes: those whose app has no browser-made drive to wait for.</summary>
     protected static List<CircleDefinition> CirclesMadeAtSetup =>
-        BuiltinApps.Provisioned
-            .Where(a => !a.Drives.Any(d => BuiltinApps.BrowserMadeDrives.Contains(d)))
+        PlatformApps.Provisioned
+            .Where(a => !a.Drives.Any(d => PlatformApps.BrowserMadeDrives.Contains(d)))
             .SelectMany(a => a.Circles).ToList();
 
     /// <summary>
@@ -534,8 +534,8 @@ public abstract class V2Fixture
     {
         var (scope, odinContext) = await MigrationContextAsync(owner);
         var driveManager = scope.Resolve<IDriveManager>();
-        foreach (var drive in BuiltinApps.BrowserMadeDrives.Where(d =>
-                     d.TargetDrive == WellKnownAppDrives.VaultDrive || d.TargetDrive == WellKnownAppDrives.EmailAppDrive ||
+        foreach (var drive in PlatformApps.BrowserMadeDrives.Where(d =>
+                     d.TargetDrive == VaultApp.VaultDrive || d.TargetDrive == EmailApp.EmailDrive ||
                      d.AppId == installedApp))
         {
             await driveManager.CreateDriveAsync(new CreateDriveRequest
@@ -546,7 +546,7 @@ public abstract class V2Fixture
             }, odinContext);
         }
 
-        var provisioner = scope.Resolve<BuiltinProvisioner>();
+        var provisioner = scope.Resolve<Provisioner>();
         await provisioner.EnsureCirclesAsync(odinContext);
         await provisioner.EnsureAppsAsync(odinContext);
     }

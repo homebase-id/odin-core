@@ -30,6 +30,7 @@ using Odin.Services.Peer.Incoming.Drive.Transfer.FileUpdate;
 using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox;
 using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox.Files;
 using Odin.Services.Util;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Peer.Outgoing.Drive.Transfer
 {
@@ -267,7 +268,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                 new GlobalTransitIdFileIdentifier
                 {
                     GlobalTransitId = header.FileMetadata.GlobalTransitId.GetValueOrDefault(),
-                    TargetDrive = WellKnownAppDrives.FeedDrive
+                    TargetDrive = FeedApp.FeedDrive
                 },
                 new FileTransferOptions { FileSystemType = header.ServerMetadata.FileSystemType, TransferFileType = TransferFileType.Normal },
                 recipients, odinContext, expectedVersionTag: null);

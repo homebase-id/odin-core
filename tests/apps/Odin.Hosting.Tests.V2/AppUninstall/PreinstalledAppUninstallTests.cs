@@ -19,7 +19,7 @@ using Odin.Hosting.Tests.V2.Peer;
 using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Base;
 using Odin.Services.Configuration;
@@ -44,28 +44,27 @@ public class PreinstalledAppUninstallTests : V2Fixture
 
     private static readonly Guid[] PreinstalledAppIds =
     [
-        SystemAppConstants.EmailAppId,
-        SystemAppConstants.LocationAppId,
-        SystemAppConstants.MomentsAppId,
-        SystemAppConstants.WebdropAppId,
-        SystemAppConstants.VaultAppId,
-        SystemAppConstants.MailAppId,
-        SystemAppConstants.FilesyncAppId,
-        SystemAppConstants.PhotobaseAppId,
+        EmailApp.AppId,
+        LocationApp.AppId,
+        MomentsApp.AppId,
+        WebDropApp.AppId,
+        VaultApp.AppId,
+        FilesyncApp.AppId,
+        PhotosApp.AppId,
     ];
 
     private static readonly Guid[] CoreAppIds =
     [
-        SystemAppConstants.ChatAppId,
-        SystemAppConstants.ContactsAppId,
-        SystemAppConstants.FeedAppId,
-        SystemAppConstants.HomePageAppId,
-        SystemAppConstants.RecoveryAppId,
-        SystemAppConstants.SystemAppId,
+        ChatApp.AppId,
+        ContactsApp.AppId,
+        FeedApp.AppId,
+        HomePageApp.AppId,
+        RecoveryApp.AppId,
+        SystemApp.AppId,
     ];
 
-    /// <summary>Every drive a known app owns, the carry-over without a tree entry (Mail) included.</summary>
-    private static readonly CreateDriveRequest[] KnownDrives = [..BuiltinApps.AllDrives, BuiltinDrives.MailDrive];
+    /// <summary>Every drive a known app owns.</summary>
+    private static readonly CreateDriveRequest[] KnownDrives = [..PlatformApps.AllDrives];
 
     /// <summary>
     /// A new app has to be put on one list or the other here, so whether the owner may remove it is decided, not
@@ -76,14 +75,14 @@ public class PreinstalledAppUninstallTests : V2Fixture
     {
         Assert.That(CoreApps.Apps.Select(a => a.AppId), Is.EquivalentTo(CoreAppIds));
         Assert.That(PreinstalledApps.Apps.Select(a => a.AppId),
-            Is.EquivalentTo(PreinstalledAppIds.Except([SystemAppConstants.MailAppId])));
-        Assert.That(BuiltinApps.Provisioned.Select(a => a.AppId), Is.EquivalentTo(CoreAppIds.Concat(PreinstalledAppIds)
-            .Except([SystemAppConstants.MailAppId])));
-        Assert.That(KnownApps.Apps.All(a => BuiltinApps.IsPreinstalledOrKnown(a.AppId)), Is.True, "every app installed on demand is optional");
+            Is.EquivalentTo(PreinstalledAppIds));
+        Assert.That(PlatformApps.Provisioned.Select(a => a.AppId), Is.EquivalentTo(CoreAppIds.Concat(PreinstalledAppIds)
+            ));
+        Assert.That(KnownApps.Apps.All(a => PlatformApps.IsPreinstalledOrKnown(a.AppId)), Is.True, "every app installed on demand is optional");
 
         Assert.That(PreinstalledAppIds.All(PreinstalledApps.Contains), Is.True);
-        Assert.That(PreinstalledAppIds.All(BuiltinProvisioner.IsProvisioned), Is.True);
-        Assert.That(CoreAppIds.Any(BuiltinApps.IsPreinstalledOrKnown), Is.False);
+        Assert.That(PreinstalledAppIds.All(Provisioner.IsProvisioned), Is.True);
+        Assert.That(CoreAppIds.Any(PlatformApps.IsPreinstalledOrKnown), Is.False);
         Assert.That(CoreAppIds.All(AppUninstallService.IsCore), Is.True);
         Assert.That(PreinstalledAppIds.Any(AppUninstallService.IsCore), Is.False);
     }
@@ -110,11 +109,11 @@ public class PreinstalledAppUninstallTests : V2Fixture
         await AssertGoneAsync(owner, appId, "after the uninstall");
 
         await RunTheWholeLadderAsync(owner);
-        await scope.Resolve<BuiltinProvisioner>().EnsureAllAsync(ctx);
+        await scope.Resolve<Provisioner>().EnsureAllAsync(ctx);
 
         Assert.That(await owner.Admin.IsAppRegistered(appId), Is.False, "the upgrade registered it again");
         await AssertGoneAsync(owner, appId, "after the upgrade");
-        Assert.That((await scope.Resolve<BuiltinProvisioner>().GetMissingZeroKnowledgeDrivesAsync()).Any(d => d.AppId == appId),
+        Assert.That((await scope.Resolve<Provisioner>().GetMissingZeroKnowledgeDrivesAsync()).Any(d => d.AppId == appId),
             Is.False, "the owner's browser is asked to create its drive");
     }
 
@@ -143,13 +142,13 @@ public class PreinstalledAppUninstallTests : V2Fixture
             Assert.That(await driveManager.GetDriveAsync(drive.TargetDrive.Alias), Is.Not.Null, $"{drive.Name} is not back");
         }
 
-        var browserMade = BuiltinApps.BrowserMadeDrives.Where(d => d.AppId == appId).Select(d => d.TargetDrive).ToList();
-        var missing = (await scope.Resolve<BuiltinProvisioner>().GetMissingZeroKnowledgeDrivesAsync()).Select(d => d.TargetDrive);
+        var browserMade = PlatformApps.BrowserMadeDrives.Where(d => d.AppId == appId).Select(d => d.TargetDrive).ToList();
+        var missing = (await scope.Resolve<Provisioner>().GetMissingZeroKnowledgeDrivesAsync()).Select(d => d.TargetDrive);
         Assert.That(missing, Is.SupersetOf(browserMade), "the owner's browser isn't asked to create its drive again");
 
         // Its circles come with its drives, or once the browser has made them.
         var circles = (await scope.Resolve<CircleDefinitionService>().GetCirclesAsync()).Select(c => c.Id.Value).ToList();
-        var expected = BuiltinApps.SeededCircles.Where(c => c.AppId == appId).Select(c => c.Id.Value).ToList();
+        var expected = PlatformApps.SeededCircles.Where(c => c.AppId == appId).Select(c => c.Id.Value).ToList();
         if (browserMade.Count == 0)
         {
             Assert.That(circles, Is.SupersetOf(expected), "its circles are not back");
@@ -160,8 +159,8 @@ public class PreinstalledAppUninstallTests : V2Fixture
         }
 
         // Chat is given back what its registration declares on the app's drives, which the uninstall took off it.
-        var chatDeclared = SystemAppConstants.ChatAppRegistrationRequest;
-        var chat = (await scope.Resolve<IAppRegistrationService>().GetAppRegistration(SystemAppConstants.ChatAppId, ctx))!;
+        var chatDeclared = ChatApp.Definition.Registration!;
+        var chat = (await scope.Resolve<IAppRegistrationService>().GetAppRegistration(ChatApp.AppId, ctx))!;
         var returned = serverMade.Select(d => d.TargetDrive).ToList();
         Assert.That(chat.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive),
             Is.SupersetOf(chatDeclared.Drives.Select(g => g.PermissionedDrive.Drive).Where(returned.Contains)),
@@ -170,7 +169,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
             Is.SupersetOf(chatDeclared.CircleMemberPermissionGrant.Drives.Select(g => g.PermissionedDrive.Drive).Where(returned.Contains)),
             "Chat's circle members lost their grant on the app's drive");
 
-        await scope.Resolve<BuiltinProvisioner>().EnsureAllAsync(ctx);
+        await scope.Resolve<Provisioner>().EnsureAllAsync(ctx);
         Assert.That(await owner.Admin.IsAppRegistered(appId), Is.True);
     }
 
@@ -182,7 +181,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
     public async Task ReinstallingWhileItsDriveIsStillBeingDeletedIsRefusedAndLeavesItUninstalled()
     {
         var owner = await LoginAsOwner();
-        var appId = SystemAppConstants.MomentsAppId;
+        var appId = MomentsApp.AppId;
         Assert.That(await owner.Admin.Uninstall(appId, deleteOwnedCirclesAndDrives: true), Is.EqualTo(HttpStatusCode.OK));
 
         var refused = await owner.Admin.TryRegisterApp(appId, new PermissionSetGrantRequest());
@@ -190,14 +189,14 @@ public class PreinstalledAppUninstallTests : V2Fixture
         Assert.That(refused.Error?.Content, Does.Contain("being removed in the background"));
 
         var (scope, ctx) = await MigrationContextAsync(owner);
-        var provisioner = scope.Resolve<BuiltinProvisioner>();
+        var provisioner = scope.Resolve<Provisioner>();
         await RunPurgeAsync(owner);
         await provisioner.EnsureAllAsync(ctx);
         Assert.That(await owner.Admin.IsAppRegistered(appId), Is.False, "the failed install left it to the provisioner");
-        Assert.That(await scope.Resolve<IDriveManager>().GetDriveAsync(WellKnownAppDrives.MomentsDrive.Alias), Is.Null);
+        Assert.That(await scope.Resolve<IDriveManager>().GetDriveAsync(MomentsApp.MomentsDrive.Alias), Is.Null);
 
         await owner.Admin.RegisterApp(appId, new PermissionSetGrantRequest());
-        Assert.That(await scope.Resolve<IDriveManager>().GetDriveAsync(WellKnownAppDrives.MomentsDrive.Alias), Is.Not.Null);
+        Assert.That(await scope.Resolve<IDriveManager>().GetDriveAsync(MomentsApp.MomentsDrive.Alias), Is.Not.Null);
     }
 
     /// <summary>
@@ -209,15 +208,15 @@ public class PreinstalledAppUninstallTests : V2Fixture
     {
         var (owner, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         await ZkOwnerSteps.CreateMissingDrivesAsync(owner, zkMasterKey);
-        Assert.That(await owner.Admin.Uninstall(SystemAppConstants.VaultAppId, deleteOwnedCirclesAndDrives: true),
+        Assert.That(await owner.Admin.Uninstall(VaultApp.AppId, deleteOwnedCirclesAndDrives: true),
             Is.EqualTo(HttpStatusCode.OK));
 
         // Its drive is still being purged, which the browser couldn't make again, so the install waits for that
-        var tooSoon = await owner.Admin.TryRegisterApp(SystemAppConstants.VaultAppId, new PermissionSetGrantRequest());
+        var tooSoon = await owner.Admin.TryRegisterApp(VaultApp.AppId, new PermissionSetGrantRequest());
         Assert.That(tooSoon.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "installed while its drive is purged");
         await RunPurgeAsync(owner);
 
-        var vault = BuiltinApps.BrowserMadeDrives.Single(d => d.AppId == SystemAppConstants.VaultAppId);
+        var vault = PlatformApps.BrowserMadeDrives.Single(d => d.AppId == VaultApp.AppId);
         var keys = ZkBrowser.MakeDriveKeys(vault.TargetDrive.Alias, zkMasterKey);
         var refused = await owner.Admin.TryCreateDrive(vault.TargetDrive, vault.Name, allowAnonymousReads: false,
             appId: vault.AppId, driveSlug: vault.DriveSlug, driveTypeSlug: vault.DriveTypeSlug, sharingModel: vault.SharingModel,
@@ -230,15 +229,15 @@ public class PreinstalledAppUninstallTests : V2Fixture
         {
             PermissionedDrive = new PermissionedDrive { Drive = vault.TargetDrive, Permission = DrivePermission.ReadWrite }
         };
-        await owner.Admin.RegisterApp(SystemAppConstants.VaultAppId, new PermissionSetGrantRequest { Drives = [onVault] },
+        await owner.Admin.RegisterApp(VaultApp.AppId, new PermissionSetGrantRequest { Drives = [onVault] },
             circleMemberGrantRequest: new PermissionSetGrantRequest { Drives = [onVault] });
         var created = await ZkOwnerSteps.CreateMissingDrivesAsync(owner, zkMasterKey);
         Assert.That(created.Keys, Does.Contain(vault.TargetDrive.Alias.Value), "the browser was not asked for the Vault drive");
 
         var (scope, ctx) = await MigrationContextAsync(owner);
-        Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleAsync(BuiltinCircles.VaultCircle.Id), Is.Not.Null,
+        Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleAsync(VaultApp.VaultCircle.Id), Is.Not.Null,
             "the Vault circle didn't follow its drive");
-        var registration = await scope.Resolve<IAppRegistrationService>().GetAppRegistration(SystemAppConstants.VaultAppId, ctx);
+        var registration = await scope.Resolve<IAppRegistrationService>().GetAppRegistration(VaultApp.AppId, ctx);
         Assert.That(registration!.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(vault.TargetDrive),
             "the Vault app wasn't granted its drive once it was made");
     }
@@ -251,12 +250,12 @@ public class PreinstalledAppUninstallTests : V2Fixture
     public async Task AReinstallKeepsWhatTheInstallAskedForAtTheTreesAddressAndARevokedChatStaysRevoked()
     {
         var owner = await LoginAsOwner();
-        var appId = SystemAppConstants.MomentsAppId;
+        var appId = MomentsApp.AppId;
         Assert.That(await owner.Admin.Uninstall(appId, deleteOwnedCirclesAndDrives: true), Is.EqualTo(HttpStatusCode.OK));
         await RunPurgeAsync(owner);
         var (scope, ctx) = await MigrationContextAsync(owner);
         var registrations = scope.Resolve<IAppRegistrationService>();
-        await registrations.RevokeAppAsync(SystemAppConstants.ChatAppId, ctx);
+        await registrations.RevokeAppAsync(ChatApp.AppId, ctx);
 
         await owner.Admin.RegisterApp(appId, new PermissionSetGrantRequest(), appSlug: new Odin.Core.OdinSlug("my-moments"));
 
@@ -264,18 +263,18 @@ public class PreinstalledAppUninstallTests : V2Fixture
         Assert.That(moments.AppSlug.ToString(), Is.EqualTo("moments"), "not at the tree's address");
         Assert.That(moments.Grant.DriveGrants, Is.Empty, "given grants its install didn't ask for");
 
-        var chat = (await registrations.GetAppRegistration(SystemAppConstants.ChatAppId, ctx))!;
+        var chat = (await registrations.GetAppRegistration(ChatApp.AppId, ctx))!;
         Assert.That(chat.IsRevoked, Is.True, "restoring Chat's grant lifted its revocation");
-        Assert.That(chat.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(WellKnownAppDrives.MomentsDrive));
+        Assert.That(chat.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(MomentsApp.MomentsDrive));
         Assert.That(chat.CircleMemberPermissionSetGrantRequest.Drives.Select(g => g.PermissionedDrive.Drive),
-            Does.Not.Contain(WellKnownAppDrives.MomentsDrive), "a revoked Chat's members were handed a grant");
+            Does.Not.Contain(MomentsApp.MomentsDrive), "a revoked Chat's members were handed a grant");
     }
 
     [Test]
     public async Task AnUninstalledAppsCircleCanNotBeCreated()
     {
         var owner = await LoginAsOwner();
-        Assert.That(await owner.Admin.Uninstall(SystemAppConstants.MomentsAppId, deleteOwnedCirclesAndDrives: true),
+        Assert.That(await owner.Admin.Uninstall(MomentsApp.AppId, deleteOwnedCirclesAndDrives: true),
             Is.EqualTo(HttpStatusCode.OK));
 
         var (scope, _) = await MigrationContextAsync(owner);
@@ -283,7 +282,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
             scope.Resolve<CircleDefinitionService>().CreateAsync(new CreateCircleRequest
             {
                 Id = Guid.NewGuid(), Name = "after Moments", Slug = new Odin.Core.OdinSlug("after-moments"),
-                AppId = SystemAppConstants.MomentsAppId, DriveGrants = [],
+                AppId = MomentsApp.AppId, DriveGrants = [],
                 Permissions = new Odin.Services.Authorization.Permissions.PermissionSet(Odin.Services.Authorization.Permissions.PermissionKeys.ReadCircleMembership)
             }));
         Assert.That(refused!.ErrorCode, Is.EqualTo(Odin.Core.Exceptions.OdinClientErrorCode.OwningAppUninstalled));
@@ -293,17 +292,17 @@ public class PreinstalledAppUninstallTests : V2Fixture
     public async Task AnUninstalledAppsServerMadeDriveCanNotBeCreatedByHand()
     {
         var owner = await LoginAsOwner();
-        Assert.That(await owner.Admin.Uninstall(SystemAppConstants.MomentsAppId, deleteOwnedCirclesAndDrives: true),
+        Assert.That(await owner.Admin.Uninstall(MomentsApp.AppId, deleteOwnedCirclesAndDrives: true),
             Is.EqualTo(HttpStatusCode.OK));
         await RunPurgeAsync(owner);
 
-        var moments = BuiltinDrives.MomentsDrive;
+        var moments = PlatformApps.DriveDefinition(MomentsApp.MomentsDrive);
         var refused = await owner.Admin.TryCreateDrive(moments.TargetDrive, moments.Name, allowAnonymousReads: false,
             appId: moments.AppId, driveSlug: moments.DriveSlug, driveTypeSlug: moments.DriveTypeSlug);
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a Moments drive was made without its app");
 
         var another = await owner.Admin.TryCreateDrive(TargetDrive.NewTargetDrive(), "another", allowAnonymousReads: false,
-            appId: SystemAppConstants.MomentsAppId, driveSlug: new Odin.Core.OdinSlug("another"),
+            appId: MomentsApp.AppId, driveSlug: new Odin.Core.OdinSlug("another"),
             driveTypeSlug: new Odin.Core.OdinSlug("another"));
         Assert.That(another.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a drive was made for the uninstalled app");
     }
@@ -314,13 +313,13 @@ public class PreinstalledAppUninstallTests : V2Fixture
     {
         var owner = await LoginAsOwner();
         var (scope, ctx) = await MigrationContextAsync(owner);
-        await scope.Resolve<CircleNetworkService>().ReassignCircleOwningAppAsync(BuiltinCircles.ChatCircle.Id,
-            SystemAppConstants.MomentsAppId, ctx);
+        await scope.Resolve<CircleNetworkService>().ReassignCircleOwningAppAsync(ChatApp.ChatCircle.Id,
+            MomentsApp.AppId, ctx);
 
-        Assert.That(await owner.Admin.Uninstall(SystemAppConstants.MomentsAppId, deleteOwnedCirclesAndDrives: true),
+        Assert.That(await owner.Admin.Uninstall(MomentsApp.AppId, deleteOwnedCirclesAndDrives: true),
             Is.EqualTo(HttpStatusCode.BadRequest));
-        Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleAsync(BuiltinCircles.ChatCircle.Id), Is.Not.Null);
-        Assert.That(await owner.Admin.IsAppRegistered(SystemAppConstants.MomentsAppId), Is.True);
+        Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleAsync(ChatApp.ChatCircle.Id), Is.Not.Null);
+        Assert.That(await owner.Admin.IsAppRegistered(MomentsApp.AppId), Is.True);
     }
 
     /// <summary>
@@ -331,7 +330,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
     public async Task AKnownUnprovisionedAppIsInstalledAgainWithItsDrive()
     {
         var owner = await LoginAsOwner();
-        var app = KnownApps.Apps.Single(a => a.AppId == SystemAppConstants.CommunityAppId);
+        var app = KnownApps.Apps.Single(a => a.AppId == CommunityApp.AppId);
         var drive = app.Drives.Single();
         await owner.Admin.CreateDrive(drive.TargetDrive, drive.Name, allowAnonymousReads: false, appId: app.AppId,
             driveSlug: drive.DriveSlug, driveTypeSlug: drive.DriveTypeSlug);
@@ -348,7 +347,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
         var (scope, ctx) = await MigrationContextAsync(owner);
         var registration = await scope.Resolve<IAppRegistrationService>().GetAppRegistration(app.AppId, ctx);
         Assert.That(registration!.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(drive.TargetDrive));
-        Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleAsync(BuiltinCircles.CommunityCircle.Id), Is.Not.Null,
+        Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleAsync(CommunityApp.CommunityCircle.Id), Is.Not.Null,
             "its circle comes back with its drive");
     }
 
@@ -387,22 +386,22 @@ public class PreinstalledAppUninstallTests : V2Fixture
     {
         var owner = await LoginAsOwner();
         var deleteDrive = await owner.RefitFor<IRefitDriveManagement>().DeleteDrive(
-            new TargetDriveRequest { TargetDrive = WellKnownAppDrives.MomentsDrive });
+            new TargetDriveRequest { TargetDrive = MomentsApp.MomentsDrive });
         Assert.That(deleteDrive.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
 
         var (scope, _) = await MigrationContextAsync(owner);
         var definitions = scope.Resolve<CircleDefinitionService>();
         Assert.ThrowsAsync<Odin.Core.Exceptions.OdinClientException>(() =>
-            definitions.AssertDeletableAsync(BuiltinCircles.MomentsCircle.Id));
+            definitions.AssertDeletableAsync(MomentsApp.MomentsCircle.Id));
 
         // Nor does naming an app that doesn't own the circle, or a core app, let one through.
         Assert.ThrowsAsync<Odin.Core.Exceptions.OdinClientException>(() =>
-            definitions.AssertDeletableAsync(BuiltinCircles.MomentsCircle.Id, SystemAppConstants.LocationAppId));
+            definitions.AssertDeletableAsync(MomentsApp.MomentsCircle.Id, LocationApp.AppId));
         Assert.ThrowsAsync<Odin.Core.Exceptions.OdinClientException>(() =>
-            definitions.AssertDeletableAsync(BuiltinCircles.ChatCircle.Id, SystemAppConstants.ChatAppId));
+            definitions.AssertDeletableAsync(ChatApp.ChatCircle.Id, ChatApp.AppId));
 
-        Assert.That(await scope.Resolve<IDriveManager>().GetDriveAsync(WellKnownAppDrives.MomentsDrive.Alias), Is.Not.Null);
-        Assert.That(await definitions.GetCircleAsync(BuiltinCircles.MomentsCircle.Id), Is.Not.Null);
+        Assert.That(await scope.Resolve<IDriveManager>().GetDriveAsync(MomentsApp.MomentsDrive.Alias), Is.Not.Null);
+        Assert.That(await definitions.GetCircleAsync(MomentsApp.MomentsCircle.Id), Is.Not.Null);
     }
 
     [Test]
@@ -414,30 +413,30 @@ public class PreinstalledAppUninstallTests : V2Fixture
 
         var review = await new V2ConnectionNetworkClient(frodo.Identity, frodo.Factory).MarkReviewedAsync(sam.Identity);
         Assert.That(review.IsSuccessStatusCode, Is.True, "arrange: review failed");
-        var enrollment = (await frodo.Admin.GrantCircleToMany(BuiltinCircles.MomentsCircle.Id, [sam.Identity])).Content!;
+        var enrollment = (await frodo.Admin.GrantCircleToMany(MomentsApp.MomentsCircle.Id, [sam.Identity])).Content!;
         Assert.That(enrollment.Enrolled, Is.EqualTo(1), "arrange: Sam was not enrolled in Moments");
 
         var before = (await frodo.Connections.GetConnectionInfo(sam.Identity)).Content!.AccessGrant;
         var otherCircles = before.CircleGrants.Select(c => c.CircleId.Value)
-            .Where(id => id != BuiltinCircles.MomentsCircle.Id.Value).ToList();
-        Assert.That(otherCircles, Does.Contain(BuiltinCircles.ChatCircle.Id.Value), "arrange: Sam is not in Chat");
+            .Where(id => id != MomentsApp.MomentsCircle.Id.Value).ToList();
+        Assert.That(otherCircles, Does.Contain(ChatApp.ChatCircle.Id.Value), "arrange: Sam is not in Chat");
 
-        Assert.That(await frodo.Admin.Uninstall(SystemAppConstants.MomentsAppId, deleteOwnedCirclesAndDrives: true), Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(await frodo.Admin.Uninstall(MomentsApp.AppId, deleteOwnedCirclesAndDrives: true), Is.EqualTo(HttpStatusCode.OK));
 
         var after = (await frodo.Connections.GetConnectionInfo(sam.Identity)).Content!.AccessGrant;
         Assert.That(after.CircleGrants.Select(c => c.CircleId.Value), Is.EquivalentTo(otherCircles),
             "Sam kept the Moments circle, or lost another");
-        Assert.That(after.CircleGrants.SelectMany(c => c.DriveGrants).Any(g => g.PermissionedDrive.Drive == WellKnownAppDrives.MomentsDrive),
+        Assert.That(after.CircleGrants.SelectMany(c => c.DriveGrants).Any(g => g.PermissionedDrive.Drive == MomentsApp.MomentsDrive),
             Is.False, "Sam still holds a grant on the Moments drive");
     }
 
     /// <summary>
-    /// Registers what a provisioned app has on an identity whose owner uses it: Mail is registered by
-    /// its own install, and Email's, Vault's, Filesync's and Photos' drives are made by the owner's browser.
+    /// Registers what a provisioned app has on an identity whose owner uses it: Email's, Vault's, Filesync's and Photos'
+    /// drives are made by the owner's browser.
     /// </summary>
     private async Task InstallAsTheOwnerHasItAsync(OwnerSession owner, Guid appId)
     {
-        if (BuiltinApps.BrowserMadeDrives.Any(d => d.AppId == appId))
+        if (PlatformApps.BrowserMadeDrives.Any(d => d.AppId == appId))
         {
             await GiveTheDrivesAnOlderIdentityHasAsync(owner, appId);
         }

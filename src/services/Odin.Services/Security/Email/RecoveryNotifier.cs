@@ -19,6 +19,7 @@ using Odin.Services.JobManagement;
 using Odin.Services.JobManagement.Jobs;
 using Odin.Services.Peer.Outgoing.Drive;
 using Odin.Services.Security.PasswordRecovery.Shamir;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Security.Email;
 
@@ -174,7 +175,7 @@ public class RecoveryNotifier(
 
         await pushNotificationService.EnqueueNotification(odinId, new AppNotificationOptions()
             {
-                AppId = SystemAppConstants.SystemAppId,
+                AppId = SystemApp.AppId,
                 TypeId = ShamirConfigurationService.SecurityRiskReportNotificationTypeId,
                 TagId = odinId,
                 Silent = false,

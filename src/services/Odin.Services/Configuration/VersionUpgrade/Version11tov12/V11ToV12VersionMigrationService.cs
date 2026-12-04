@@ -10,16 +10,17 @@ using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Membership.Connections;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Configuration.VersionUpgrade.Version11tov12
 {
     /// <summary>
-    /// v11 → v12: grants the Chat app (<see cref="SystemAppConstants.ChatAppId"/>) the
+    /// v11 → v12: grants the Chat app (<see cref="ChatApp.AppId"/>) the
     /// <see cref="PermissionKeys.ManageCircleMembership"/> permission key, and doubles as the version
     /// bump that makes installs already sitting at v11 re-run <see cref="VersionUpgradeService"/>.
     ///
     /// <para>
-    /// A fresh v12 install already ships with this — <see cref="SystemAppConstants"/> now includes
+    /// A fresh v12 install already ships with this — the platform apps' registrations (<see cref="PlatformApps"/>) now includes
     /// <see cref="PermissionKeys.ManageCircleMembership"/> in the Chat app's default
     /// <see cref="AppRegistrationRequest.PermissionSet"/>. This migration backfills the same key onto
     /// <b>existing</b> installs whose stored Chat app grant predates it, preserving every other drive
@@ -53,7 +54,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version11tov12
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                if (app.AppId != SystemAppConstants.ChatAppId)
+                if (app.AppId != ChatApp.AppId)
                 {
                     continue;
                 }
@@ -100,7 +101,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version11tov12
             cancellationToken.ThrowIfCancellationRequested();
 
             var apps = await appRegistrationService.GetRegisteredAppsAsync(odinContext);
-            var chatApp = apps.SingleOrDefault(a => a.AppId == SystemAppConstants.ChatAppId && !a.IsRevoked);
+            var chatApp = apps.SingleOrDefault(a => a.AppId == ChatApp.AppId && !a.IsRevoked);
 
             // A revoked or never-installed Chat app has nothing to validate.
             if (chatApp != null && !HasManageCircleMembership(chatApp))

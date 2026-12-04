@@ -9,7 +9,7 @@ using Odin.Core;
 using Odin.Core.Identity;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.V2.Api;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Base;
 using Odin.Services.Configuration;
@@ -52,7 +52,7 @@ public class GrantOnConnectEnrollmentTests : V2Fixture
         foreach (var owner in new[] { frodo, sam })
         {
             var chat = await Host.GetTenantScope(owner.Identity.DomainName)
-                .Resolve<CircleDefinitionService>().GetCircleAsync(BuiltinCircles.ChatCircle.Id);
+                .Resolve<CircleDefinitionService>().GetCircleAsync(ChatApp.ChatCircle.Id);
             Assert.That(chat, Is.Not.Null, $"Chat circle is not provisioned on {owner.Identity}");
             Assert.That(chat!.GrantOn, Is.EqualTo(CircleGrantOn.Connect));
         }
@@ -79,11 +79,11 @@ public class GrantOnConnectEnrollmentTests : V2Fixture
 
             // The claim under test.
             Assert.That(samsViewOfFrodo.PeerKeyStore.CircleGrants.Keys,
-                Does.Contain(BuiltinCircles.ChatCircle.Id.Value),
+                Does.Contain(ChatApp.ChatCircle.Id.Value),
                 "sam auto-accepted frodo, but frodo is not in sam's Chat circle (GrantOn = Connect). " +
                 $"Granted: [{Describe(samsViewOfFrodo)}]");
             Assert.That(frodosViewOfSam.PeerKeyStore.CircleGrants.Keys,
-                Does.Contain(BuiltinCircles.ChatCircle.Id.Value),
+                Does.Contain(ChatApp.ChatCircle.Id.Value),
                 "frodo auto-connected to sam, but sam is not in frodo's Chat circle (GrantOn = Connect). " +
                 $"Granted: [{Describe(frodosViewOfSam)}]");
         });
@@ -124,11 +124,11 @@ public class GrantOnConnectEnrollmentTests : V2Fixture
 
             // The claim under test.
             Assert.That(samsViewOfFrodo.PeerKeyStore.CircleGrants.Keys,
-                Does.Contain(BuiltinCircles.ChatCircle.Id.Value),
+                Does.Contain(ChatApp.ChatCircle.Id.Value),
                 "sam accepted frodo by hand, but frodo is not in sam's Chat circle (GrantOn = Connect). " +
                 $"Granted: [{Describe(samsViewOfFrodo)}]");
             Assert.That(frodosViewOfSam.PeerKeyStore.CircleGrants.Keys,
-                Does.Contain(BuiltinCircles.ChatCircle.Id.Value),
+                Does.Contain(ChatApp.ChatCircle.Id.Value),
                 "frodo's request to sam was accepted, but sam is not in frodo's Chat circle (GrantOn = Connect). " +
                 $"Granted: [{Describe(frodosViewOfSam)}]");
         });
@@ -178,11 +178,11 @@ public class GrantOnConnectEnrollmentTests : V2Fixture
             Assert.That(samsViewOfMerry.Status, Is.EqualTo(ConnectionStatus.Connected));
 
             Assert.That(merrysViewOfSam.PeerKeyStore.CircleGrants.Keys,
-                Does.Contain(BuiltinCircles.ChatCircle.Id.Value),
+                Does.Contain(ChatApp.ChatCircle.Id.Value),
                 "merry accepted an introduced request, but sam is not in merry's Chat circle. " +
                 $"Granted: [{Describe(merrysViewOfSam)}]");
             Assert.That(samsViewOfMerry.PeerKeyStore.CircleGrants.Keys,
-                Does.Contain(BuiltinCircles.ChatCircle.Id.Value),
+                Does.Contain(ChatApp.ChatCircle.Id.Value),
                 "sam's introduced request completed, but merry is not in sam's Chat circle. " +
                 $"Granted: [{Describe(samsViewOfMerry)}]");
         });
@@ -209,19 +209,19 @@ public class GrantOnConnectEnrollmentTests : V2Fixture
 
         // Frodo minted sam's Chat grant; it is frodo's chat drive that grant opens.
         Assert.That((await GetIcrAsync(frodo, sam.Identity)).PeerKeyStore.CircleGrants.Keys,
-            Does.Contain(BuiltinCircles.ChatCircle.Id.Value), "precondition: sam holds frodo's Chat circle");
+            Does.Contain(ChatApp.ChatCircle.Id.Value), "precondition: sam holds frodo's Chat circle");
 
         // Exactly one, not merely "Chat is in there": any other surviving grant could be what opens the
         // drive, and then this would be telling us nothing about Chat.
         var granted = (await GetIcrAsync(frodo, sam.Identity)).PeerKeyStore.CircleGrants.Keys.ToList();
-        Assert.That(granted, Is.EquivalentTo(new[] { BuiltinCircles.ChatCircle.Id.Value }),
+        Assert.That(granted, Is.EquivalentTo(new[] { ChatApp.ChatCircle.Id.Value }),
             $"precondition: Chat must be the only grant. Granted: [{string.Join(", ", granted.Select(g => g.ToString("N")))}]");
 
         var metadata = SampleMetadataData.Create(fileType: 4242, acl: AccessControlList.Connected);
         metadata.AllowDistribution = true;
 
         var upload = await sam.Drives.Writer.UploadNewMetadata(
-            WellKnownAppDrives.ChatDrive.Alias,
+            ChatApp.ChatDrive.Alias,
             metadata,
             transitOptions: new TransitOptions { Recipients = [frodo.Identity.DomainName] });
 
@@ -230,9 +230,9 @@ public class GrantOnConnectEnrollmentTests : V2Fixture
         Assert.That(globalTransitId, Is.Not.Null);
 
         await sam.Sync.DrainOutboxAsync();
-        await frodo.Sync.ProcessInboxAsync(WellKnownAppDrives.ChatDrive);
+        await frodo.Sync.ProcessInboxAsync(ChatApp.ChatDrive);
 
-        var query = await frodo.Drives.Reader.GetBatchAsync(WellKnownAppDrives.ChatDrive.Alias, new QueryBatchRequest
+        var query = await frodo.Drives.Reader.GetBatchAsync(ChatApp.ChatDrive.Alias, new QueryBatchRequest
         {
             QueryParams = new FileQueryParamsV1 { GlobalTransitId = [globalTransitId!.Value] },
             ResultOptionsRequest = new QueryBatchResultOptionsRequest { MaxRecords = 10, IncludeMetadataHeader = true }

@@ -12,6 +12,7 @@ using Odin.Services.Configuration.VersionUpgrade.Version21tov22;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.Management;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 
@@ -24,7 +25,7 @@ public class WebDropBlockEnumerationMigrationTests : V2Fixture
 {
     protected override string[] HostIdentities => [Identities.Frodo];
 
-    private static readonly TargetDrive WebDrop = WellKnownAppDrives.WebDropDrive;
+    private static readonly TargetDrive WebDrop = WebDropApp.WebDropDrive;
 
     [Test]
     public async Task AWebDropDriveStoredListable_StoresBlockEnumeration_AndStaysUnlistable()

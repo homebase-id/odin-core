@@ -12,6 +12,7 @@ using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Membership.Circles;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Circles;
 
@@ -56,7 +57,7 @@ public class CircleOwningAppTests : V2Fixture
         await owner.Admin.CreateCircle(circleId, "Circle awaiting an owner", OwnerAdmin.ReadCircleMembershipGrant());
 
         var before = await owner.Admin.GetCircleDefinition(circleId);
-        Assert.That(before.AppId, Is.EqualTo(SystemAppConstants.OwnerConsoleAppId),
+        Assert.That(before.AppId, Is.EqualTo(OwnerConsoleApp.AppId),
             "a circle created without an app belongs to the owner console");
 
         var adopt = await SetOwningApp(owner, circleId, appId);
@@ -133,7 +134,7 @@ public class CircleOwningAppTests : V2Fixture
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
 
         var after = await owner.Admin.GetCircleDefinition(circleId);
-        Assert.That(after!.AppId, Is.EqualTo(SystemAppConstants.OwnerConsoleAppId),
+        Assert.That(after!.AppId, Is.EqualTo(OwnerConsoleApp.AppId),
             "the circle must still be the owner's, and so still adoptable");
     }
 

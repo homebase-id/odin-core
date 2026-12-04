@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core.Exceptions;
 using Odin.Core.Identity;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Base;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
@@ -21,7 +21,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version17tov18
     /// <remarks>
     /// Confirmed Connections and Auto Connections are frozen platform bundles that grant across six
     /// drives and belong to no app.  Apps now own their circles, so the capability those bundles carried
-    /// is being re-expressed as <c>BuiltinCircles.ChatCircle</c>, <c>MomentsCircle</c> and
+    /// is being re-expressed as <c>ChatApp.ChatCircle</c>, <c>MomentsCircle</c> and
     /// <c>RecoveryCircle</c> -- each granting only drives its own app owns.  Provisioning creates those
     /// circles but never populates them, so on every identity that predates this they are empty, and the
     /// capability still hangs entirely off the two bundles.  This is the pass that moves the people.
@@ -97,7 +97,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version17tov18
             odinContext.Caller.AssertHasMasterKey();
 
             var changed = 0;
-            foreach (var def in BuiltinApps.AllCircles)
+            foreach (var def in PlatformApps.AllCircles)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -126,8 +126,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version17tov18
         {
             odinContext.Caller.AssertHasMasterKey();
 
-            var circleId = BuiltinCircles.MomentsCircle.Id;
-            if (!await CircleExistsAsync(circleId, BuiltinCircles.MomentsCircle.Name))
+            var circleId = MomentsApp.MomentsCircle.Id;
+            if (!await CircleExistsAsync(circleId, MomentsApp.MomentsCircle.Name))
             {
                 return 0;
             }
@@ -171,8 +171,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version17tov18
         {
             odinContext.Caller.AssertHasMasterKey();
 
-            var circleId = BuiltinCircles.ChatCircle.Id;
-            if (!await CircleExistsAsync(circleId, BuiltinCircles.ChatCircle.Name))
+            var circleId = ChatApp.ChatCircle.Id;
+            if (!await CircleExistsAsync(circleId, ChatApp.ChatCircle.Name))
             {
                 return 0;
             }
@@ -230,8 +230,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version17tov18
         {
             odinContext.Caller.AssertHasMasterKey();
 
-            var circleId = BuiltinCircles.RecoveryCircle.Id;
-            if (!await CircleExistsAsync(circleId, BuiltinCircles.RecoveryCircle.Name))
+            var circleId = RecoveryApp.RecoveryCircle.Id;
+            if (!await CircleExistsAsync(circleId, RecoveryApp.RecoveryCircle.Name))
             {
                 return 0;
             }
@@ -288,10 +288,10 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version17tov18
 
             var connected = await GetConnectedAsync(odinContext);
 
-            await ReportMissingAsync(BuiltinCircles.MomentsCircle,
+            await ReportMissingAsync(MomentsApp.MomentsCircle,
                 connected.Where(i => i.ReviewedAt != null).ToList(), cancellationToken);
 
-            await ReportMissingAsync(BuiltinCircles.ChatCircle, connected, cancellationToken);
+            await ReportMissingAsync(ChatApp.ChatCircle, connected, cancellationToken);
 
             // Only holders that could have been enrolled: the pass deliberately leaves an unreviewed or
             // disconnected holder out, and validation must not demand what the pass refuses to do.
@@ -300,7 +300,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version17tov18
                 .Where(i => i.ReviewedAt != null && holders.Any(h => h == i.OdinId))
                 .ToList();
 
-            await ReportMissingAsync(BuiltinCircles.RecoveryCircle, eligibleHolders, cancellationToken);
+            await ReportMissingAsync(RecoveryApp.RecoveryCircle, eligibleHolders, cancellationToken);
         }
 
         private async Task ReportMissingAsync(CircleDefinition definition,
@@ -325,7 +325,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version17tov18
         /// Whether the circle this pass wants to fill is even on this identity.
         /// </summary>
         /// <remarks>
-        /// Provisioning creates all three (v13 -&gt; v14 runs <c>BuiltinProvisioner.EnsureAllAsync</c>, and
+        /// Provisioning creates all three (v13 -&gt; v14 runs <c>Provisioner.EnsureAllAsync</c>, and
         /// the ladder ensures drives up front before any migration runs), so an absent one means the owner
         /// deleted it.  That is their choice to have made and re-creating it here would undo it, so the
         /// pass says so and does nothing instead.
@@ -338,7 +338,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version17tov18
             }
 
             // Its app was uninstalled, and the circle with it (#2138): nothing is missing
-            if (BuiltinApps.TreeOwnerOfCircle(circleId) is { } appId && await uninstalledApps.ContainsAsync(appId))
+            if (PlatformApps.TreeOwnerOfCircle(circleId) is { } appId && await uninstalledApps.ContainsAsync(appId))
             {
                 return false;
             }

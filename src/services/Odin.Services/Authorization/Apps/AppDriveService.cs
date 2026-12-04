@@ -13,6 +13,7 @@ using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Util;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Authorization.Apps;
 
@@ -50,7 +51,7 @@ public class AppDriveService(
         // for System, so its token is refused too (CallingApp.Owns)
         const string refusal = "Only an app creates a drive here; the owner console uses drive management";
         var appId = CallingApp.Id(odinContext, refusal);
-        if (SystemAppConstants.IsOwnerConsole(appId))
+        if (OwnerConsoleApp.IsOwnerConsole(appId))
         {
             throw new OdinSecurityException(refusal);
         }

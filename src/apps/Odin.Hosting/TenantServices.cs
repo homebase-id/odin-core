@@ -105,7 +105,7 @@ using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.Tenant.Container;
 using Microsoft.Extensions.Logging;
 using Odin.Core.Storage.ObjectStorage;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting;
 
@@ -218,7 +218,7 @@ public static class TenantServices
             .InstancePerLifetimeScope();
 
         cb.RegisterType<IdentityReadyStateService>().AsSelf().InstancePerLifetimeScope();
-        cb.RegisterType<BuiltinProvisioner>().AsSelf().InstancePerLifetimeScope();
+        cb.RegisterType<Provisioner>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<UninstalledApps>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<TenantConfigService>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<TenantContext>().AsSelf().SingleInstance();

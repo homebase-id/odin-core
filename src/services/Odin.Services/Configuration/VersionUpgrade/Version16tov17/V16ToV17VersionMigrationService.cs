@@ -2,7 +2,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core.Exceptions;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Base;
 using Odin.Services.Membership.Circles;
 
@@ -12,10 +12,10 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version16tov17
     /// v16 -&gt; v17: gives the built-in circles the emoji the tree names.
     /// </summary>
     /// <remarks>
-    /// The emoji is declared on <see cref="BuiltinCircles"/>, and provisioning carries it onto the row --
+    /// The emoji is declared on the app definitions (<see cref="PlatformApps"/>), and provisioning carries it onto the row --
     /// but provisioning only ever creates, so every circle that already existed when the emoji was declared
     /// still has none.  That is every identity on v16, which is why this exists rather than a change to
-    /// <c>BuiltinProvisioner</c>.
+    /// <c>Provisioner</c>.
     ///
     /// <para>
     /// Fill-only, via <see cref="CircleDefinitionService.ApplyTreeEmojiIfUnsetAsync"/>: the emoji is
@@ -33,7 +33,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version16tov17
             odinContext.Caller.AssertHasMasterKey();
 
             var filled = 0;
-            foreach (var def in BuiltinApps.AllCircles)
+            foreach (var def in PlatformApps.AllCircles)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -51,7 +51,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version16tov17
         {
             odinContext.Caller.AssertHasMasterKey();
 
-            foreach (var def in BuiltinApps.AllCircles)
+            foreach (var def in PlatformApps.AllCircles)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 

@@ -14,7 +14,7 @@ using Odin.Core.Identity;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.V2.Api;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
@@ -208,7 +208,7 @@ public class ConnectOnOldDataTests : V2Fixture
         Assert.That(response.Content!.Outcome, Is.EqualTo(AutoConnectOutcome.Connected), $"detail: {response.Content.Detail}");
 
         Assert.That((await GetIcrAsync(sam, frodo.Identity)).PeerKeyStore.CircleGrants.Keys,
-            Does.Contain(BuiltinCircles.ChatCircle.Id.Value), "frodo should be in sam's Chat circle");
+            Does.Contain(ChatApp.ChatCircle.Id.Value), "frodo should be in sam's Chat circle");
         Assert.That(await SendChatFileAsync(frodo, sam), Is.True, "frodo's chat file should reach sam");
     }
 
@@ -232,7 +232,7 @@ public class ConnectOnOldDataTests : V2Fixture
         Assert.That(response.Content!.Outcome, Is.EqualTo(AutoConnectOutcome.Connected), $"detail: {response.Content.Detail}");
 
         var (scope, ctx) = await MigrationContextAsync(sam);
-        await scope.Resolve<CircleNetworkService>().RevokeCircleAccessAsync(BuiltinCircles.ChatCircle.Id, frodo.Identity, ctx);
+        await scope.Resolve<CircleNetworkService>().RevokeCircleAccessAsync(ChatApp.ChatCircle.Id, frodo.Identity, ctx);
 
         var stripped = await GetIcrAsync(sam, frodo.Identity);
         Assert.That(stripped.IsConnected(), Is.True);
@@ -244,7 +244,7 @@ public class ConnectOnOldDataTests : V2Fixture
         await RunUpgradeAsync(sam);
 
         Assert.That((await GetIcrAsync(sam, frodo.Identity)).PeerKeyStore.CircleGrants.Keys,
-            Does.Contain(BuiltinCircles.ChatCircle.Id.Value), "the upgrade should put frodo in sam's Chat circle");
+            Does.Contain(ChatApp.ChatCircle.Id.Value), "the upgrade should put frodo in sam's Chat circle");
         Assert.That(await SendChatFileAsync(frodo, sam), Is.True, "frodo's chat file should reach sam after the upgrade");
     }
 
@@ -307,7 +307,7 @@ public class ConnectOnOldDataTests : V2Fixture
         Assert.That(response.Content!.Outcome, Is.EqualTo(AutoConnectOutcome.Connected), $"detail: {response.Content.Detail}");
 
         Assert.That((await GetIcrAsync(frodo, sam.Identity)).PeerKeyStore.CircleGrants.Keys,
-            Does.Contain(BuiltinCircles.ChatCircle.Id.Value), "sam should be in frodo's Chat circle");
+            Does.Contain(ChatApp.ChatCircle.Id.Value), "sam should be in frodo's Chat circle");
         Assert.That(await SendChatFileAsync(frodo, sam), Is.True, "frodo's chat file should reach sam");
         Assert.That(await SendChatFileAsync(sam, frodo), Is.True, "sam's reply should reach frodo");
     }
@@ -324,7 +324,7 @@ public class ConnectOnOldDataTests : V2Fixture
     {
         var scope = Host.GetTenantScope(owner.Identity.DomainName);
         var definitions = scope.Resolve<CircleDefinitionService>();
-        foreach (var def in BuiltinApps.AllCircles.Where(c => c.GrantOn == CircleGrantOn.Connect))
+        foreach (var def in PlatformApps.AllCircles.Where(c => c.GrantOn == CircleGrantOn.Connect))
         {
             await definitions.ApplyTreeDefinitionAsync(def.Id, def.AppId!.Value, CircleGrantOn.None, def.Designation);
         }
@@ -370,16 +370,16 @@ public class ConnectOnOldDataTests : V2Fixture
         metadata.AllowDistribution = true;
 
         var upload = await sender.Drives.Writer.UploadNewMetadata(
-            WellKnownAppDrives.ChatDrive.Alias,
+            ChatApp.ChatDrive.Alias,
             metadata,
             transitOptions: new TransitOptions { Recipients = [recipient.Identity.DomainName] });
         Assert.That(upload.IsSuccessStatusCode, Is.True, $"upload to the sender's own chat drive failed: {upload.StatusCode}");
         var globalTransitId = upload.Content!.GlobalTransitId!.Value;
 
         await sender.Sync.DrainOutboxAsync();
-        await recipient.Sync.ProcessInboxAsync(WellKnownAppDrives.ChatDrive);
+        await recipient.Sync.ProcessInboxAsync(ChatApp.ChatDrive);
 
-        var query = await recipient.Drives.Reader.GetBatchAsync(WellKnownAppDrives.ChatDrive.Alias, new QueryBatchRequest
+        var query = await recipient.Drives.Reader.GetBatchAsync(ChatApp.ChatDrive.Alias, new QueryBatchRequest
         {
             QueryParams = new FileQueryParamsV1 { GlobalTransitId = [globalTransitId] },
             ResultOptionsRequest = new QueryBatchResultOptionsRequest { MaxRecords = 10, IncludeMetadataHeader = true }

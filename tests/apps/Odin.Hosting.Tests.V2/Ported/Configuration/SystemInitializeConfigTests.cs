@@ -15,7 +15,7 @@ using Odin.Hosting.Tests._Universal.ApiClient.Owner.Configuration;
 using Odin.Hosting.Tests._Universal.ApiClient.Owner.DriveManagement;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Configuration;
@@ -151,14 +151,14 @@ public class SystemInitializeConfigTests : V2Fixture
         // the ones that already had it keep it.
         Assert.That(createdDrives.Results.Select(cd => cd.TargetDriveInfo), Is.SupersetOf(new[]
         {
-            WellKnownAppDrives.ContactDrive,
-            WellKnownAppDrives.ProfileDrive,
-            WellKnownAppDrives.ChatDrive,
-            WellKnownAppDrives.MomentsDrive,
-            WellKnownAppDrives.MailDrive,
-            WellKnownAppDrives.FeedDrive,
-            WellKnownAppDrives.HomePageConfigDrive,
-            WellKnownAppDrives.PublicPostsChannelDrive
+            ContactsApp.ContactDrive,
+            ContactsApp.ProfileDrive,
+            ChatApp.ChatDrive,
+            MomentsApp.MomentsDrive,
+            ChatApp.ListsDrive,
+            FeedApp.FeedDrive,
+            HomePageApp.HomePageConfigDrive,
+            FeedApp.PublicPostsChannelDrive
         }));
 
         var getCircleDefinitionsResponse = await owner.RefitFor<IRefitOwnerCircleDefinition>()
@@ -177,7 +177,7 @@ public class SystemInitializeConfigTests : V2Fixture
         // The Chat app should be registered with ReadWrite access to its app-level drives
         //
         var chatAppRegResponse = await owner.RefitFor<IRefitOwnerAppRegistration>()
-            .GetRegisteredApp(new GetAppRequest { AppId = SystemAppConstants.ChatAppId });
+            .GetRegisteredApp(new GetAppRequest { AppId = ChatApp.AppId });
         Assert.That(chatAppRegResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         var chatAppReg = chatAppRegResponse.Content;
         Assert.That(chatAppReg, Is.Not.Null, "chat app was not found");
@@ -190,10 +190,10 @@ public class SystemInitializeConfigTests : V2Fixture
                 $"chat app should have ReadWrite on drive [{drive}]");
         }
 
-        AssertChatAppReadWrite(WellKnownAppDrives.ChatDrive);
-        AssertChatAppReadWrite(WellKnownAppDrives.ListsDrive);
-        AssertChatAppReadWrite(WellKnownAppDrives.StickerDrive);
-        AssertChatAppReadWrite(WellKnownAppDrives.LocationDrive);
+        AssertChatAppReadWrite(ChatApp.ChatDrive);
+        AssertChatAppReadWrite(ChatApp.ListsDrive);
+        AssertChatAppReadWrite(ChatApp.StickerDrive);
+        AssertChatAppReadWrite(LocationApp.LocationDrive);
     }
 
     [Test]
@@ -201,7 +201,7 @@ public class SystemInitializeConfigTests : V2Fixture
     {
         var owner = await LoginAsOwner();
 
-        var standardProfileDrive = WellKnownAppDrives.ProfileDrive;
+        var standardProfileDrive = ContactsApp.ProfileDrive;
 
         var newDrive = new CreateDriveRequest
         {

@@ -14,7 +14,7 @@ using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
@@ -43,7 +43,7 @@ namespace Odin.Services.Authorization.Apps
         OdinContextCache cache,
         CircleDefinitionService circleDefinitionService,
         IDriveManager driveManager,
-        Lazy<BuiltinProvisioner> builtinProvisioner,
+        Lazy<Provisioner> provisioner,
         UninstalledApps uninstalledApps,
         ScopedIdentityConnectionFactory scopedConnectionFactory)
         : IAppRegistrationService
@@ -60,8 +60,8 @@ namespace Odin.Services.Authorization.Apps
 
             // An app the owner uninstalled is being installed again (#2138), at the address the tree gives it, as the
             // provisioner registers it: peers build /apps/{slug} from the tree.
-            var reinstalling = BuiltinApps.IsPreinstalledOrKnown(request.AppId) && await uninstalledApps.ContainsAsync(request.AppId);
-            var treeSlug = BuiltinApps.All.FirstOrDefault(a => a.AppId == request.AppId)?.AppSlug;
+            var reinstalling = PlatformApps.IsPreinstalledOrKnown(request.AppId) && await uninstalledApps.ContainsAsync(request.AppId);
+            var treeSlug = PlatformApps.All.FirstOrDefault(a => a.AppId == request.AppId)?.AppSlug;
             var appSlug = await AssignSlugAsync(request.AppId,
                 reinstalling && treeSlug is { } slug ? slug : request.AppSlug);
 
@@ -81,7 +81,7 @@ namespace Odin.Services.Authorization.Apps
             await using (var reinstallTx = reinstalling ? await db.BeginStackedTransactionAsync() : null)
             {
                 var notYetMade = reinstalling
-                    ? await builtinProvisioner.Value.PrepareReinstallAsync(request.AppId, odinContext)
+                    ? await provisioner.Value.PrepareReinstallAsync(request.AppId, odinContext)
                     : [];
                 var requestedDrives = request.Drives?.Where(g => !notYetMade.Contains(g.PermissionedDrive.Drive)).ToList();
                 var circleMemberGrant = request.CircleMemberPermissionGrant == null || notYetMade.Count == 0
@@ -100,10 +100,10 @@ namespace Odin.Services.Authorization.Apps
                 // Before anything is written: the install screen is shown once, so a declared circle refused after
                 // the save would never be offered again (#1939).
                 // But the app's own tree circles while its browser-made drive is still to come: the provisioner makes
-                // them with the drive, which their grants need (BuiltinProvisioner.EnsureAppOfBrowserMadeDriveAsync)
+                // them with the drive, which their grants need (Provisioner.EnsureAppOfBrowserMadeDriveAsync)
                 var heldBack = notYetMade.Count == 0
                     ? []
-                    : BuiltinApps.All.FirstOrDefault(a => a.AppId == request.AppId)?.Circles.Select(c => c.Slug).ToHashSet() ?? [];
+                    : PlatformApps.All.FirstOrDefault(a => a.AppId == request.AppId)?.Circles.Select(c => c.Slug).ToHashSet() ?? [];
                 var declaredCircles = (request.Circles ?? []).Where(c => !heldBack.Contains(c.Slug)).ToList();
                 await circleDefinitionService.AssertDeclaredCirclesAsync(declaredCircles, request.AppId, drives,
                     request.PermissionSet!);
@@ -145,7 +145,7 @@ namespace Odin.Services.Authorization.Apps
 
                 if (reinstallTx != null)
                 {
-                    await builtinProvisioner.Value.RestoreOtherAppsGrantsOnItsDrivesAsync(request.AppId, odinContext);
+                    await provisioner.Value.RestoreOtherAppsGrantsOnItsDrivesAsync(request.AppId, odinContext);
                     reinstallTx.Commit();
                 }
             }
@@ -197,14 +197,6 @@ namespace Odin.Services.Authorization.Apps
             if (null == oldRegistration)
             {
                 throw new OdinClientException("Invalid AppId", OdinClientErrorCode.AppNotRegistered);
-            }
-
-            if (request.AppId == SystemAppConstants.FeedAppId)
-            {
-                foreach (var cid in SystemAppConstants.FeedAppRegistrationRequest.AuthorizedCircles)
-                {
-                    request.AuthorizedCircles.EnsureItem(cid);
-                }
             }
 
             // Only the circles this request adds: a registration may already hold one that is gone (a retired
@@ -932,14 +924,14 @@ namespace Odin.Services.Authorization.Apps
         private async Task<OdinSlug> AssignSlugAsync(Guid appId, OdinSlug requested)
         {
             // Required for every app, built-ins included (#1901): missing or malformed is a client error.
-            // A built-in's slug is defined in the tree (WellknownAppDefinition.AppSlug) and
-            // BuiltinProvisioner sends it like any other caller.
+            // A built-in's slug is defined in the tree (AppDefinition.AppSlug) and
+            // Provisioner sends it like any other caller.
             var requestedSlug = OdinSlug.Required(requested, nameof(AppRegistrationRequest.AppSlug));
 
             // The tree's slugs belong to the apps it names, registered or not: "chat" resolving to
             // whoever asked for it first would put another app at the address every client already
             // builds.
-            var reservedBy = BuiltinApps.All.FirstOrDefault(
+            var reservedBy = PlatformApps.All.FirstOrDefault(
                 a => a.AppId != appId && a.AppSlug == requestedSlug);
             if (reservedBy != null)
             {

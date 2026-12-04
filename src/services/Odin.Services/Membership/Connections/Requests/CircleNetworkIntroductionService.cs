@@ -36,6 +36,7 @@ using Odin.Services.Peer.Outgoing.Drive;
 using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox;
 using Odin.Services.Util;
 using Refit;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Membership.Connections.Requests;
 
@@ -843,7 +844,7 @@ public class CircleNetworkIntroductionService : PeerServiceBase,
 
         await _pushNotificationService.EnqueueNotification(introducer, new AppNotificationOptions()
             {
-                AppId = SystemAppConstants.SystemAppId,
+                AppId = SystemApp.AppId,
                 TypeId = notification.NotificationTypeId,
                 TagId = introducer,
                 Silent = false,

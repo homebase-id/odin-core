@@ -1,6 +1,6 @@
 using System.Linq;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -34,8 +34,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version6tov7
             cancellationToken.ThrowIfCancellationRequested();
 
             // Not made when the owner uninstalled Moments (#2138).
-            var momentsDrive = await driveManager.GetDriveAsync(WellKnownAppDrives.MomentsDrive.Alias, false);
-            if (momentsDrive == null && !await uninstalledApps.ContainsAsync(SystemAppConstants.MomentsAppId))
+            var momentsDrive = await driveManager.GetDriveAsync(MomentsApp.MomentsDrive.Alias, false);
+            if (momentsDrive == null && !await uninstalledApps.ContainsAsync(MomentsApp.AppId))
             {
                 throw new OdinSystemException("Moments drive not created");
             }
