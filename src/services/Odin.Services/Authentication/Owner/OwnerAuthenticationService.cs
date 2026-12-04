@@ -266,14 +266,14 @@ namespace Odin.Services.Authentication.Owner
             return entry;
         }
 
+        /// <summary>
+        /// A session read through <see cref="ClientRegistrationStorage"/>, which drops it once its row expires: that is
+        /// <see cref="OwnerConsoleClientRegistration.Lifetime"/> after its last use (<see cref="ExtendTokenLife"/>), so
+        /// a device in use stays logged in.  Not the login date: <c>ExpiryUnixTime</c> is never moved.
+        /// </summary>
         private bool IsAuthTokenEntryValid(OwnerConsoleClientRegistration entry)
         {
-            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var valid = null != entry &&
-                        entry.Id != Guid.Empty &&
-                        entry.ExpiryUnixTime > now;
-
-            return valid;
+            return entry != null && entry.Id != Guid.Empty;
         }
 
         private void AssertTokenIsValid(OwnerConsoleClientRegistration entry)
