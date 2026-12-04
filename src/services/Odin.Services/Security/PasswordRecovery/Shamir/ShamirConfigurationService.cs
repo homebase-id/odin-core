@@ -266,8 +266,7 @@ public class ShamirConfigurationService(
         }
     }
 
-    private static readonly OdinSlug RecoveryAppSlug =
-        PlatformApps.All.Single(a => a.AppId == RecoveryApp.AppId).AppSlug;
+    private static readonly OdinSlug RecoveryAppSlug = RecoveryApp.Definition.AppSlug;
 
     /// <summary>
     /// Deals a fresh set of shards to the automated identities <paramref name="players"/> and sends

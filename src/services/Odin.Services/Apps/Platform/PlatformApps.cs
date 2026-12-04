@@ -75,7 +75,9 @@ public static class PlatformApps
         SeededDrives.ToDictionary(d => d.TargetDrive);
 
     /// <summary>True when the owner may not modify this drive.  See <see cref="ProtectedDrives"/>.</summary>
-    public static bool IsProtected(Guid driveId) => ProtectedDrives.Any(d => d.Alias == driveId);
+    public static bool IsProtected(Guid driveId) => ProtectedAliases.Contains(driveId);
+
+    private static readonly HashSet<Guid> ProtectedAliases = ProtectedDrives.Select(d => d.Alias.Value).ToHashSet();
 
     /// <summary>
     /// What a system drive's definition says of <see cref="StorageDrive.BlockEnumeration"/>, which is what the drive

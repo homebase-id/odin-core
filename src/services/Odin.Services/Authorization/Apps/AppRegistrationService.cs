@@ -199,14 +199,6 @@ namespace Odin.Services.Authorization.Apps
                 throw new OdinClientException("Invalid AppId", OdinClientErrorCode.AppNotRegistered);
             }
 
-            if (request.AppId == FeedApp.AppId)
-            {
-                foreach (var cid in FeedApp.Definition.Registration!.AuthorizedCircles)
-                {
-                    request.AuthorizedCircles.EnsureItem(cid);
-                }
-            }
-
             // Only the circles this request adds: a registration may already hold one that is gone (a retired
             // system circle, a deleted circle), and the version upgrades pass stored lists back through here
             await AssertCirclesExistAsync(request.AuthorizedCircles?.Except(oldRegistration.AuthorizedCircles ?? []));

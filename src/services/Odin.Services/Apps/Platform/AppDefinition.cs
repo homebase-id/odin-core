@@ -72,10 +72,7 @@ public sealed record AppDefinition(
         };
 
     private static List<DriveGrantRequest> ToRequests(IEnumerable<PermissionedDrive> grants) =>
-        grants.Select(g => new DriveGrantRequest
-        {
-            PermissionedDrive = new PermissionedDrive { Drive = g.Drive, Permission = g.Permission }
-        }).ToList();
+        grants.Select(g => CircleGrant(g.Drive, g.Permission)).ToList();
 
     //
     // Helpers for the app files

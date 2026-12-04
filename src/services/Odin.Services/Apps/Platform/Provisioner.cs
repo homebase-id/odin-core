@@ -43,9 +43,7 @@ public class Provisioner(
     DrivePurgeRegistry drivePurges)
 {
     /// <summary>The apps whose drives an identity is given: the core and pre-installed ones.</summary>
-    public static bool IsProvisioned(Guid appId) => ProvisionedAppIds.Contains(appId);
-
-    private static readonly HashSet<Guid> ProvisionedAppIds = PlatformApps.ProvisionedAppIds.ToHashSet();
+    public static bool IsProvisioned(Guid appId) => PlatformApps.ProvisionedAppIds.Contains(appId);
 
     /// <summary>The owning app of every drive this provisions or grants, by alias.</summary>
     private static readonly Dictionary<Guid, Guid> OwningAppOfDrive = PlatformApps.AllDrives
@@ -55,10 +53,6 @@ public class Provisioner(
     /// <summary>True when one of <paramref name="appIds"/> owns this built-in drive.</summary>
     public static bool IsOwnedByAny(TargetDrive drive, IReadOnlySet<Guid> appIds) =>
         OwningAppOfDrive.TryGetValue(drive.Alias.Value, out var appId) && appIds.Contains(appId);
-
-    /// <summary>The registration the platform makes for a provisioned app; null for any other.</summary>
-    private static AppRegistrationRequest RegistrationOf(Guid appId) =>
-        PlatformApps.Provisioned.FirstOrDefault(a => a.AppId == appId)?.Registration;
 
     /// <summary>
     /// Everything, in the one order that works.
@@ -332,7 +326,7 @@ public class Provisioner(
     public async Task RestoreDeclaredGrantsAsync(Guid appId, List<TargetDrive> drives, IOdinContext odinContext)
     {
         // Most apps declare nothing on these drives: no registration read for those
-        if (RegistrationOf(appId) is not { } request ||
+        if (PlatformApps.Find(appId)?.Registration is not { } request ||
             !(request.Drives ?? []).Concat(request.CircleMemberPermissionGrant?.Drives ?? [])
                 .Any(g => drives.Contains(g.PermissionedDrive.Drive)))
         {
@@ -446,7 +440,7 @@ public class Provisioner(
             return;
         }
 
-        var app = PlatformApps.Provisioned.Single(a => a.AppId == appId);
+        var app = PlatformApps.Find(appId)!;
         var ownDrives = app.Drives.Select(d => d.TargetDrive).ToHashSet();
         foreach (var drive in ownDrives)
         {
