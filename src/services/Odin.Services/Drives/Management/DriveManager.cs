@@ -48,6 +48,7 @@ public class DriveManager : IDriveManager
     private readonly TableDrivesCached _tableDrives;
     private readonly ScopedIdentityConnectionFactory _scopedConnectionFactory;
     private readonly DrivePurgeRegistry _drivePurges;
+    private readonly UninstalledApps _uninstalledApps;
 
     /// <summary>
     /// Manages drive creation, metadata updates, and their overall definitions
@@ -59,8 +60,10 @@ public class DriveManager : IDriveManager
         TenantContext tenantContext,
         TableDrivesCached tableDrives,
         ScopedIdentityConnectionFactory scopedConnectionFactory,
-        DrivePurgeRegistry drivePurges)
+        DrivePurgeRegistry drivePurges,
+        UninstalledApps uninstalledApps)
     {
+        _uninstalledApps = uninstalledApps;
         _logger = logger;
         _driveCache = driveCache;
         _mediator = mediator;
@@ -174,6 +177,16 @@ public class DriveManager : IDriveManager
                 $"{deleted} still uses this alias: its files and folders are being removed in the background. " +
                 $"Create this drive again once that deletion has finished, or retry the deletion if it has stopped.{lastError}",
                 OdinClientErrorCode.DriveStillBeingDeleted);
+        }
+
+        // A system drive of an app the owner uninstalled (#2138) would belong to nothing that could delete it.  Installing
+        // the app again takes it off the list first.
+        var uninstalled = await _uninstalledApps.GetAsync();
+        if (BuiltinProvisioner.IsOwnedByAny(request.TargetDrive, uninstalled) ||
+            (request.AppId is { } owningApp && uninstalled.Contains(owningApp)))
+        {
+            throw new OdinClientException("The app that owns this drive was uninstalled; install it again first",
+                OdinClientErrorCode.OwningAppUninstalled);
         }
 
         // Both slugs are the caller's to name (#1901): missing, empty, whitespace-only or malformed is a
@@ -340,7 +353,7 @@ public class DriveManager : IDriveManager
 
     /// <summary>
     /// Lets only the owner, the owner's apps and the server list the drive, or lets everyone who reads it list it again.
-    /// A system drive keeps what its built-in definition says.
+    /// A system drive keeps what its tree definition says.
     /// </summary>
     public async Task SetDriveBlockEnumerationAsync(Guid driveId, bool blockEnumeration, IOdinContext odinContext)
     {
@@ -409,7 +422,7 @@ public class DriveManager : IDriveManager
     /// </summary>
     /// <remarks>
     /// No permission key: owning the drive is the whole of an app's authority over it (<see cref="CallingApp"/>), and none
-    /// of these changes uses the master key for cryptography.  A system drive keeps what its built-in definition says, so
+    /// of these changes uses the master key for cryptography.  A system drive keeps what its tree definition says, so
     /// an app may change none, its own included.  Moving a drive to another app and zero-knowledge conversion stay the owner
     /// console's.
     /// </remarks>

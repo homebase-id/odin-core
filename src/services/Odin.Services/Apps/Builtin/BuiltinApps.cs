@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Odin.Core;
 using Odin.Services.Authorization.ExchangeGrants;
-using Odin.Services.Authorization.Permissions;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Circles;
@@ -11,171 +10,20 @@ using Odin.Services.Membership.Circles;
 namespace Odin.Services.Apps.Builtin;
 
 /// <summary>
-/// The apps that ship with an identity, each with the drives and circles it owns.
+/// What the app lists say together: <see cref="CoreApps"/>, which the owner can never uninstall;
+/// <see cref="PreinstalledApps"/>, which every identity starts with and the owner may uninstall; and
+/// <see cref="KnownApps"/>, installed on demand.  Each app with the drives and circles it owns.
 /// </summary>
-/// <remarks>
-/// <b>Nothing reads this yet.</b>  It is the target shape, built alongside the lists that currently
-/// express the same facts separately -- <c>EnsureSystemDrivesExist</c>, <c>EnsureBuiltInApps</c>,
-/// <c>SystemDrives</c> and the circle constants.  Each becomes a projection of
-/// <see cref="All"/>.
-///
-/// <para>
-/// Not every app here is built-in: <see cref="WellknownAppDefinitionBuiltIn"/> says which are
-/// configured when an identity is initialized.  The rest own drives and circles but arrive only when
-/// the owner installs them.
-/// </para>
-///
-/// </remarks>
 public static class BuiltinApps
 {
-    // ============================================================================================
-    // THE TREE
-    // ============================================================================================
-    //
     /// <summary>
-    /// The apps an identity is configured with: registered, their drives created, their circles
-    /// provisioned.  <see cref="BuiltinProvisioner"/> walks exactly this list.
+    /// The apps an identity is configured with, core and pre-installed: registered, their drives created, their
+    /// circles provisioned.  <see cref="BuiltinProvisioner"/> walks exactly this list.
     /// </summary>
-    public static readonly IReadOnlyList<WellknownAppDefinition> Builtin =
-    [
-        new(SystemAppConstants.ChatAppId, "Chat", (OdinSlug)"chat",
-            Drives:
-            [
-                BuiltinDrives.ChatDrive,
-                BuiltinDrives.StickerDrive
-            ],
-            Circles: [BuiltinCircles.ChatCircle],
-            Permissions: new PermissionSet(
-                PermissionKeys.ReadConnections,
-                PermissionKeys.SendPushNotifications,
-                PermissionKeys.ReadConnectionRequests,
-                PermissionKeys.SendIntroductions,
-                PermissionKeys.UseTransitRead,
-                PermissionKeys.UseTransitWrite,
-                PermissionKeys.ManageContacts,
-                PermissionKeys.ManageProfile,
-                PermissionKeys.ReadCircleMembership,
-                // Kept for Chat alone: see SystemAppConstants.ChatAppRegistrationRequest.
-                PermissionKeys.ManageCircleMembership)),
+    public static readonly IReadOnlyList<WellknownAppDefinition> Provisioned = [..CoreApps.Apps, ..PreinstalledApps.Apps];
 
-        new(SystemAppConstants.ContactsAppId, "Contacts", (OdinSlug)"contacts",
-            Drives:
-            [
-                BuiltinDrives.ContactDrive,
-                BuiltinDrives.ProfileDrive
-            ],
-            Circles: [BuiltinCircles.FriendsCircle],
-            Permissions: new PermissionSet()),
-
-        new(SystemAppConstants.EmailAppId, "Email", (OdinSlug)"email",
-            Drives: [BuiltinDrives.EmailDrive],
-            Circles: [BuiltinCircles.EmailCircle],
-            Permissions: new PermissionSet()),
-        
-        new(SystemAppConstants.LocationAppId, "Location", (OdinSlug)"location",
-            Drives: [BuiltinDrives.LocationDrive],
-            Circles: [BuiltinCircles.EmergencyLocationAccessCircle],
-            Permissions: new PermissionSet()),
-
-        new(SystemAppConstants.FeedAppId, "Feed", (OdinSlug)"feed",
-            Drives:
-            [
-                BuiltinDrives.FeedDrive,
-                BuiltinDrives.PublicPostsChannelDrive
-            ],
-            Circles: [BuiltinCircles.FeedCircle],
-            Permissions: new PermissionSet(
-                PermissionKeys.ReadConnections,
-                PermissionKeys.ReadConnectionRequests,
-                PermissionKeys.ReadCircleMembership,
-                PermissionKeys.ReadWhoIFollow,
-                PermissionKeys.ReadMyFollowers,
-                PermissionKeys.ManageFeed,
-                PermissionKeys.UseTransitWrite,
-                PermissionKeys.UseTransitRead,
-                PermissionKeys.PublishStaticContent,
-                PermissionKeys.SendPushNotifications)),
-
-        new(SystemAppConstants.HomePageAppId, "HomePage", (OdinSlug)"homepage",
-            Drives: [BuiltinDrives.HomePageConfigDrive],
-            Circles: [BuiltinCircles.HomePageCircle],
-            Permissions: new PermissionSet()),
-
-
-        new(SystemAppConstants.RecoveryAppId, "Recovery", (OdinSlug)"recovery",
-            Drives: [BuiltinDrives.ShardRecoveryDrive],
-            Circles: [BuiltinCircles.RecoveryCircle],
-            Permissions: new PermissionSet()),
-
-        // Owns the transient drive.
-
-        new(SystemAppConstants.SystemAppId, "System", (OdinSlug)"system",
-            Drives: [BuiltinDrives.TransientTempDrive],
-            Circles: [],
-            Permissions: new PermissionSet()),
-
-        new(SystemAppConstants.MomentsAppId, "Moments", (OdinSlug)"moments",
-            Drives: [BuiltinDrives.MomentsDrive],
-            Circles: [BuiltinCircles.MomentsCircle],
-            Permissions: new PermissionSet()),
-        
-        new(SystemAppConstants.WebdropAppId, "Webdrop", (OdinSlug)"webdrop",
-            Drives: [BuiltinDrives.WebDropDrive],
-            Circles: [BuiltinCircles.WebdropCircle],
-            Permissions: new PermissionSet(
-                PermissionKeys.ReadConnections,
-                PermissionKeys.SendPushNotifications,
-                PermissionKeys.ReadConnectionRequests,
-                PermissionKeys.SendIntroductions,
-                PermissionKeys.UseTransitRead,
-                PermissionKeys.UseTransitWrite,
-                PermissionKeys.ManageContacts,
-                PermissionKeys.ManageProfile,
-                PermissionKeys.ReadCircleMembership)),
-        
-        new(SystemAppConstants.VaultAppId, "Vault", (OdinSlug)"vault",
-            Drives: [BuiltinDrives.VaultDrive],
-            Circles: [BuiltinCircles.VaultCircle],
-            Permissions: new PermissionSet()),
-    ];
-
-    /// <summary>
-    /// Apps we know about that an identity does not start with.  They own drives and circles, but those
-    /// arrive only when the owner installs the app.
-    /// </summary>
-    /// <remarks>
-    /// Three of them own a drive that every identity already has, because it was seeded before ownership
-    /// existed -- Lists, Moments and Vault.  A migration has to stamp those, which is the one reason
-    /// this list is not simply inert.
-    /// </remarks>
-    public static readonly IReadOnlyList<WellknownAppDefinition> Wellknown =
-    [
-        new(SystemAppConstants.CommunityAppId, "Community", (OdinSlug)"community",
-            Drives: [BuiltinDrives.CommunityDrive],
-            Circles: [BuiltinCircles.CommunityCircle],
-            Permissions: new PermissionSet()),
-        
-        new(SystemAppConstants.PhotoAppId, "Photo", (OdinSlug)"photo",
-            Drives: [BuiltinDrives.PhotoLibraryDrive],
-            Circles: [BuiltinCircles.PhotosCircle],
-            Permissions: new PermissionSet()),
-
-        new(SystemAppConstants.SocialSyncAppId, "Social Sync", (OdinSlug)"social-sync",
-            Drives: [],
-            Circles: [BuiltinCircles.SocialSyncCircle],
-            Permissions: new PermissionSet()),
-        
-        // BuiltinDrives.ListsDrive is seeded despite its app not being built-in, because Chat's circle-member
-        // grant names it and issuing a grant for an absent drive throws (BuiltinProvisioner.CarryOverDrives).
-        //
-        // new(SystemAppConstants.ListsAppId, "Lists", (OdinSlug)"lists",
-        //     Drives: [BuiltinDrives.ListsDrive],
-        //     Circles: [BuiltinCircles.ListsCircle],
-        //     Permissions: new PermissionSet()),
-    ];
-
-    /// <summary>Every app we know about, built-in or not.</summary>
-    public static readonly IReadOnlyList<WellknownAppDefinition> All = [..Builtin, ..Wellknown];
+    /// <summary>Every app we know about: core, pre-installed and installed on demand.</summary>
+    public static readonly IReadOnlyList<WellknownAppDefinition> All = [..Provisioned, ..KnownApps.Apps];
 
     //
 
@@ -183,13 +31,13 @@ public static class BuiltinApps
     // Projections. Each replaces a list that currently states the same facts independently.
     //
     /// <summary>Drives a new identity is configured with.</summary>
-    public static IEnumerable<CreateDriveRequest> SeededDrives => Builtin.SelectMany(a => a.Drives);
+    public static IEnumerable<CreateDriveRequest> SeededDrives => Provisioned.SelectMany(a => a.Drives);
 
     /// <summary>Circles a new identity is configured with.</summary>
-    public static IEnumerable<CircleDefinition> SeededCircles => Builtin.SelectMany(a => a.Circles);
+    public static IEnumerable<CircleDefinition> SeededCircles => Provisioned.SelectMany(a => a.Circles);
 
     /// <summary>
-    /// The seeded drives defined Private or SelectiveShare (Vault, Email): setup never creates one, since the server would make
+    /// The seeded drives defined Private or SelectiveShare (Vault, Email, Filesync, Photos): setup never creates one, since the server would make
     /// its key; the owner's browser creates it at a password login (docs/zero-knowledge-drive-api-plan.md, 4.7).
     /// </summary>
     public static IEnumerable<CreateDriveRequest> BrowserMadeDrives => SeededDrives.Where(d => d.SharingModel.IsZeroKnowledgeDrive());
@@ -197,7 +45,7 @@ public static class BuiltinApps
     /// <summary>What a new identity has before its owner's first password login: everything seeded but those drives.</summary>
     public static IEnumerable<CreateDriveRequest> DrivesMadeAtSetup => SeededDrives.Where(d => !d.SharingModel.IsZeroKnowledgeDrive());
 
-    public static IEnumerable<Guid> BuiltinAppIds => Builtin.Select(a => a.AppId);
+    public static IEnumerable<Guid> ProvisionedAppIds => Provisioned.Select(a => a.AppId);
 
     /// <summary>Every drive any app owns, whether or not it is seeded.</summary>
     public static IEnumerable<CreateDriveRequest> AllDrives => All.SelectMany(a => a.Drives);
@@ -205,13 +53,24 @@ public static class BuiltinApps
     /// <summary>Every circle any app owns, whether or not it is seeded.</summary>
     public static IEnumerable<CircleDefinition> AllCircles => All.SelectMany(a => a.Circles);
 
+    /// <summary>Apps an owner could install before they were pre-installed, so their declared circle may sit under another id.</summary>
+    public static bool InstalledBeforePreinstalled(Guid appId) => AppsInstalledBeforePreinstalled.Contains(appId);
+
+    private static readonly HashSet<Guid> AppsInstalledBeforePreinstalled = [SystemAppConstants.FilesyncAppId, SystemAppConstants.PhotobaseAppId];
+
+    private static readonly HashSet<(Guid AppId, OdinSlug Slug)> DeclaredCircleAddresses =
+        SeededCircles.Where(c => AppsInstalledBeforePreinstalled.Contains(c.AppId!.Value)).Select(c => (c.AppId!.Value, c.Slug)).ToHashSet();
+
     /// <summary>
-    /// True when the app tree declares this circle, and so re-applies its owner, grant rule and
-    /// designation on every version upgrade.
+    /// True when the app tree declares this circle.  Known by its id, when the tree re-applies its owner, grant rule
+    /// and designation on version upgrades; or, for Filesync and Photos, by its address: an app that was pre-installed after
+    /// the owner installed it holds its declared circle under the id it was created with, which the upgrades, looking
+    /// circles up by id, leave as the install made it (#2136).
     /// </summary>
     /// <remarks>
     /// The distinction a client needs before offering to edit any of those: a change to a declared
-    /// circle is undone by the next upgrade without saying so, while an app's runtime circle -- the
+    /// circle is undone by the next upgrade without saying so (one found by its address, Filesync's or Photos', has its
+    /// grants set to the tree's once, when its drive is made), while an app's runtime circle -- the
     /// feed app minting one per channel, say -- is owned by an app but named by nobody and stays as
     /// the owner leaves it.  App ownership alone does not separate the two, which is the mistake
     /// this exists to stop a client making.
@@ -219,10 +78,21 @@ public static class BuiltinApps
     /// Built once: the tree is static, and this is asked per circle on a page that lists them.
     /// </para>
     /// </remarks>
-    private static readonly HashSet<Guid> DeclaredCircleIds =
-        AllCircles.Select(c => c.Id.Value).ToHashSet();
+    public static bool IsTreeDeclaredCircle(CircleDefinition circle) => TreeOwnerOfCircle(circle) != null;
 
-    public static bool IsTreeDeclaredCircle(Guid circleId) => DeclaredCircleIds.Contains(circleId);
+    /// <summary>The app whose tree entry declares this circle, whatever app the stored circle now names; null for any other.</summary>
+    public static Guid? TreeOwnerOfCircle(Guid circleId) => TreeCircleOwners.TryGetValue(circleId, out var appId) ? appId : null;
+
+    /// <summary>
+    /// As <see cref="TreeOwnerOfCircle(Guid)"/>, and for a Filesync or Photos circle an install made under its own id,
+    /// found by its address (<see cref="IsTreeDeclaredCircle"/>), the app the address names.
+    /// </summary>
+    public static Guid? TreeOwnerOfCircle(CircleDefinition circle) =>
+        TreeOwnerOfCircle(circle.Id.Value) ??
+        (circle.AppId is { } appId && circle.Slug.HasValue && DeclaredCircleAddresses.Contains((appId, circle.Slug)) ? appId : null);
+
+    private static readonly Dictionary<Guid, Guid> TreeCircleOwners =
+        All.SelectMany(a => a.Circles.Select(c => (CircleId: c.Id.Value, a.AppId))).ToDictionary(x => x.CircleId, x => x.AppId);
 
     /// <summary>
     /// True when the id names an app the platform ships, whether or not it is registered here.
@@ -244,8 +114,8 @@ public static class BuiltinApps
     /// <remarks>
     /// Lists and Mail own <c>BuiltinDrives.ListsDrive</c> and <c>BuiltinDrives.MailDrive</c>, which
     /// <c>BuiltinProvisioner.CarryOverDrives</c> creates because the Chat and Mail registrations grant
-    /// them -- while neither app is on the tree (Lists is commented out below; Mail left
-    /// <c>Builtin</c> and was never added to <c>Wellknown</c>).  Both entries retire with that
+    /// them -- while neither app is on the tree (Lists is commented out in <see cref="KnownApps"/>; Mail left the
+    /// provisioned apps and was never added to <see cref="KnownApps"/>).  Both entries retire with that
     /// carry-over list.
     /// </remarks>
     private static readonly HashSet<Guid> PlatformAppIds =
@@ -254,6 +124,12 @@ public static class BuiltinApps
         SystemAppConstants.ListsAppId,
         SystemAppConstants.MailAppId,
     ];
+
+    /// <summary>
+    /// True when the owner may uninstall this app the platform knows (#2138): a pre-installed app (Lists and Mail
+    /// included) or one installed on demand.  False for the core apps, and for any id the platform doesn't know.
+    /// </summary>
+    public static bool IsPreinstalledOrKnown(Guid appId) => PreinstalledApps.Contains(appId) || KnownApps.Contains(appId);
 
     public static IEnumerable<AppDriveGrant> GrantsFor(Guid appId) =>
         BuiltinAppDriveGrants.DriveGrants.Where(g => g.AppId == appId);

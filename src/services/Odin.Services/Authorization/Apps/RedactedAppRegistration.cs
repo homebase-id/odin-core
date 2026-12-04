@@ -18,7 +18,10 @@ namespace Odin.Services.Authorization.Apps
 
         public bool IsRevoked { get; set; }
 
-        /// <summary>A built-in app can be revoked but not uninstalled; see <see cref="AppUninstallService.IsBuiltIn"/>.</summary>
+        /// <summary>
+        /// A core app: it can be revoked but not uninstalled (<see cref="AppUninstallService.IsCore"/>).  The wire name
+        /// stays as clients read it.
+        /// </summary>
         public bool IsBuiltIn { get; set; }
 
         public UnixTimeUtc Created { get; set; }
