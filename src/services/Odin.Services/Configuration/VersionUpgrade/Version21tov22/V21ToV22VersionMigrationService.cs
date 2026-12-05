@@ -204,7 +204,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
                 // The rebuilt grant is not revoked; an app the owner revoked stays revoked, and is right when allowed again.
                 if (app.IsRevoked)
                 {
-                    await appRegistrationService.RevokeAppAsync(app.AppId, odinContext);
+                    await appRegistrationService.MarkRevokedAsync(app.AppId);
                 }
             }
         }
@@ -512,7 +512,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             // Rebuilding the grant lifts a revocation; the owner's stays
             if (chat.IsRevoked)
             {
-                await appRegistrationService.RevokeAppAsync(chat.AppId, odinContext);
+                await appRegistrationService.MarkRevokedAsync(chat.AppId);
             }
         }
 

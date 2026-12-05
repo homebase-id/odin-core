@@ -106,7 +106,7 @@ public class ListsDriveToChatMigrationTests : V2Fixture
         }, ctx);
         if (revoked)
         {
-            await apps.RevokeAppAsync(chat.AppId, ctx);
+            await apps.MarkRevokedAsync(chat.AppId);
         }
 
         Assert.That(ListsGrant(await apps.GetAppRegistration(chat.AppId, ctx)), Is.Null, "precondition: no grant on Lists");
