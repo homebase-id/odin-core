@@ -647,7 +647,25 @@ namespace Odin.Services.Authorization.Apps
             return allApps.Where(reg => reg.AuthorizedCircles?.Any(c => c == circleId) ?? false).ToList();
         }
 
+        /// <summary>
+        /// The owner revokes an app.  A core app is refused, as its uninstall is (<see cref="CoreApps"/>); one revoked
+        /// before that may still be restored (<see cref="RemoveAppRevocationAsync"/>).
+        /// </summary>
         public async Task RevokeAppAsync(GuidId appId, IOdinContext odinContext)
+        {
+            if (CoreApps.Contains(appId))
+            {
+                throw new OdinClientException("A core app cannot be revoked");
+            }
+
+            await MarkRevokedAsync(appId);
+        }
+
+        /// <summary>
+        /// Revokes an app, core or not.  Not the owner's: for keeping a revocation that is already there, which rewriting
+        /// an app's grant lifts (<see cref="BuiltinProvisioner"/>).
+        /// </summary>
+        internal async Task MarkRevokedAsync(Guid appId)
         {
             var appReg = await this.GetAppRegistrationInternalAsync(appId);
             if (null == appReg)

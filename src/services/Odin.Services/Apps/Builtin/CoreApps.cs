@@ -7,8 +7,9 @@ using Odin.Services.Authorization.Permissions;
 namespace Odin.Services.Apps.Builtin;
 
 /// <summary>
-/// The core of the platform: every identity has these apps, and the owner can never uninstall one, only revoke it
-/// (#2138).  With the owner console, which is not an app on this list but is core all the same.
+/// The core of the platform: every identity has these apps, and the owner can neither uninstall nor revoke one (#2138);
+/// one revoked before that may be restored.  With the owner console, which is not an app on this list but is core all
+/// the same.
 /// </summary>
 /// <remarks>
 /// The optional apps every identity starts with are <see cref="PreinstalledApps"/>; the apps installed on demand are
@@ -83,7 +84,7 @@ public static class CoreApps
             Permissions: new PermissionSet()),
     ];
 
-    /// <summary>True for the owner console and every app on <see cref="Apps"/>: never uninstalled, only revoked.</summary>
+    /// <summary>True for the owner console and every app on <see cref="Apps"/>: never uninstalled or revoked.</summary>
     public static bool Contains(Guid appId) => SystemAppConstants.IsOwnerConsole(appId) || AppIds.Contains(appId);
 
     private static readonly HashSet<Guid> AppIds = Apps.Select(a => a.AppId).ToHashSet();

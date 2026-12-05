@@ -37,7 +37,7 @@ public class BuiltinProvisioner(
     ILogger<BuiltinProvisioner> logger,
     IDriveManager driveManager,
     CircleDefinitionService circleDefinitionService,
-    IAppRegistrationService appRegistrationService,
+    AppRegistrationService appRegistrationService,
     UninstalledApps uninstalledApps,
     CircleNetworkService circleNetworkService,
     DrivePurgeRegistry drivePurges)
@@ -424,7 +424,7 @@ public class BuiltinProvisioner(
 
         if (registration.IsRevoked)
         {
-            await appRegistrationService.RevokeAppAsync(appId, odinContext);
+            await appRegistrationService.MarkRevokedAsync(appId);
         }
     }
 
@@ -544,7 +544,7 @@ public class BuiltinProvisioner(
             // Rebuilding the grant lifts a revocation; the owner's stays
             if (registration.IsRevoked)
             {
-                await appRegistrationService.RevokeAppAsync(appId, odinContext);
+                await appRegistrationService.MarkRevokedAsync(appId);
             }
         }
     }

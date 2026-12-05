@@ -91,7 +91,8 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
     Write only on that drive, and nobody joins it without the owner's review (`GrantOn = Review`) **(V)**.
 - **System drives** belong to the System app, which is the owner console (`SystemAppId`, e.g. the transient drive) **(V)**.
 - **Core apps** (`CoreApps`): Chat, Contacts, Feed, HomePage, Recovery and System, with the owner console. Every
-  identity has them, and the owner can never uninstall one, only revoke it (`AppUninstallService.IsCore`) **(V)**.
+  identity has them, and the owner can neither uninstall nor revoke one (`AppUninstallService.IsCore`,
+  `AppRegistrationService.RevokeAppAsync`); one revoked before that may still be restored **(V)**.
 - **Pre-installed apps** (`PreinstalledApps`): Email, Location (Emergency Location Access), Moments, Webdrop, Vault,
   Filesync and Photos, plus Lists and Mail, which have no entry but own a drive every identity is given. They are only
   there so the user doesn't have to install them one by one: the owner may uninstall each, with its system drives and

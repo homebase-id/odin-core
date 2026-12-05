@@ -80,7 +80,7 @@ Same guards. It drops pending transfers, then records the purge with the time of
   - **Empty drive** and **Delete drive** are always listed, disabled with "Archive the drive first" until archived.
   - None of these appear on system drives or the transient temp drive.
 - **App page:** the header keeps **Restore app** (when revoked). A **Danger zone** at the bottom holds:
-  - **Revoke app:** reversible; disabled once revoked.
+  - **Revoke app:** reversible; disabled once revoked. The server refuses it for a core app, as it refuses to uninstall one; a core app revoked before that can still be restored.
   - **Uninstall app:** disabled with "Revoke the app first", or "Core apps can't be uninstalled".
 - **Confirmations:** destructive actions ask you to type the action and the name (`empty Photos`, `delete Photos`, `uninstall Chess`). Uninstall names every drive and circle it deletes. Drive dialogs say to export first.
 - **Purge status:**
