@@ -100,7 +100,7 @@ public class V11ToV12ChatAppMigrationTests : V2Fixture
         var ctx = await BuildOwnerContextAsync(scope, owner);
         var apps = scope.Resolve<AppRegistrationService>();
 
-        await apps.RevokeAppAsync(ChatApp.AppId, ctx);
+        await apps.MarkRevokedAsync(ChatApp.AppId);
 
         var migration = scope.Resolve<V11ToV12VersionMigrationService>();
         await migration.UpgradeAsync(ctx, CancellationToken.None);

@@ -43,7 +43,7 @@ public class AppUninstallService(
     AppDriveService appDriveService)
 {
     /// <summary>
-    /// The owner console and the core apps: never uninstalled, only revoked (<see cref="CoreApps"/>).  A pre-installed
+    /// The owner console and the core apps: never uninstalled or revoked (<see cref="CoreApps"/>).  A pre-installed
     /// app is not core, and the owner may uninstall it.
     /// </summary>
     public static bool IsCore(Guid appId) => CoreApps.Contains(appId);

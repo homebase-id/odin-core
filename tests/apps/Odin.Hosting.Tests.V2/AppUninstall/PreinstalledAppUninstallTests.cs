@@ -15,6 +15,7 @@ using Odin.Hosting.Tests._Universal.ApiClient.Owner.DriveManagement;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Apps;
 using Odin.Hosting.Tests.V2.Api;
+using Odin.Hosting.Tests.V2.OwnerConsole;
 using Odin.Hosting.Tests.V2.Peer;
 using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Hosting.Tests._V2.ApiClient;
@@ -93,6 +94,62 @@ public class PreinstalledAppUninstallTests : V2Fixture
         var owner = await LoginAsOwner();
         Assert.That(await owner.Admin.Uninstall(appId), Is.EqualTo(HttpStatusCode.BadRequest));
         Assert.That(await owner.Admin.IsAppRegistered(appId), Is.True);
+    }
+
+    /// <summary>A core app can't be revoked either, on the owner's V1 route or the V2 one.</summary>
+    [TestCaseSource(nameof(CoreAppIds))]
+    public async Task ACoreAppCannotBeRevoked(Guid appId)
+    {
+        var owner = await LoginAsOwner();
+        var byId = new GetAppRequest { AppId = appId };
+
+        Assert.That((await owner.RefitFor<IRefitOwnerAppRegistration>().RevokeApp(byId)).StatusCode,
+            Is.EqualTo(HttpStatusCode.BadRequest), "V1");
+        Assert.That((await owner.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>().RevokeApp(byId)).StatusCode,
+            Is.EqualTo(HttpStatusCode.BadRequest), "V2");
+        Assert.That(await owner.Admin.IsAppRevoked(appId), Is.False);
+    }
+
+    [Test]
+    public async Task AnAppThatIsNotCoreCanStillBeRevokedAndRestored()
+    {
+        var owner = await LoginAsOwner();
+        var appId = SystemAppConstants.MomentsAppId;
+        await InstallAsTheOwnerHasItAsync(owner, appId);
+        var byId = new GetAppRequest { AppId = appId };
+        var v1 = owner.RefitFor<IRefitOwnerAppRegistration>();
+        var v2 = owner.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>();
+
+        Assert.That((await v1.RevokeApp(byId)).IsSuccessStatusCode, Is.True, "V1 revoke");
+        Assert.That(await owner.Admin.IsAppRevoked(appId), Is.True, "V1 revoke");
+        Assert.That((await v1.RemoveAppRevocation(byId)).IsSuccessStatusCode, Is.True, "V1 allow");
+        Assert.That(await owner.Admin.IsAppRevoked(appId), Is.False, "V1 allow");
+
+        Assert.That((await v2.RevokeApp(byId)).IsSuccessStatusCode, Is.True, "V2 revoke");
+        Assert.That(await owner.Admin.IsAppRevoked(appId), Is.True, "V2 revoke");
+        Assert.That((await v2.AllowApp(byId)).IsSuccessStatusCode, Is.True, "V2 allow");
+        Assert.That(await owner.Admin.IsAppRevoked(appId), Is.False, "V2 allow");
+    }
+
+    /// <summary>A core app revoked before revoking one was refused can be restored, on either route.</summary>
+    [Test]
+    public async Task ACoreAppRevokedEarlierCanStillBeRestored()
+    {
+        var owner = await LoginAsOwner();
+        var appId = SystemAppConstants.ChatAppId;
+        var byId = new GetAppRequest { AppId = appId };
+        var (scope, _) = await MigrationContextAsync(owner);
+        var registrations = scope.Resolve<AppRegistrationService>();
+
+        await registrations.MarkRevokedAsync(appId);
+        Assert.That((await owner.RefitFor<IRefitOwnerAppRegistration>().RemoveAppRevocation(byId)).IsSuccessStatusCode,
+            Is.True, "V1 allow");
+        Assert.That(await owner.Admin.IsAppRevoked(appId), Is.False, "V1 allow");
+
+        await registrations.MarkRevokedAsync(appId);
+        Assert.That((await owner.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>().AllowApp(byId)).IsSuccessStatusCode,
+            Is.True, "V2 allow");
+        Assert.That(await owner.Admin.IsAppRevoked(appId), Is.False, "V2 allow");
     }
 
     [TestCaseSource(nameof(PreinstalledAppIds))]
@@ -254,8 +311,8 @@ public class PreinstalledAppUninstallTests : V2Fixture
         Assert.That(await owner.Admin.Uninstall(appId, deleteOwnedCirclesAndDrives: true), Is.EqualTo(HttpStatusCode.OK));
         await RunPurgeAsync(owner);
         var (scope, ctx) = await MigrationContextAsync(owner);
-        var registrations = scope.Resolve<IAppRegistrationService>();
-        await registrations.RevokeAppAsync(ChatApp.AppId, ctx);
+        var registrations = scope.Resolve<AppRegistrationService>();
+        await registrations.MarkRevokedAsync(ChatApp.AppId);
 
         await owner.Admin.RegisterApp(appId, new PermissionSetGrantRequest(), appSlug: new Odin.Core.OdinSlug("my-moments"));
 

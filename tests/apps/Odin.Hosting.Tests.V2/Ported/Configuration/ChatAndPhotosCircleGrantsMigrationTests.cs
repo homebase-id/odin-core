@@ -65,7 +65,7 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
         await SetChatGrantAsync(apps, ctx, WebDropApp.WebDropDrive, DrivePermission.ReadWrite);
         if (chatRevoked)
         {
-            await apps.RevokeAppAsync(ChatApp.AppId, ctx);
+            await apps.MarkRevokedAsync(ChatApp.AppId);
         }
 
         var before = (await apps.GetAppRegistration(ChatApp.AppId, ctx))!;
