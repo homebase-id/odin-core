@@ -29,8 +29,8 @@ namespace Odin.Services.Apps.Platform;
 /// <param name="Grants">The drive grants its registration asks for: on its own drives and on other apps'.</param>
 /// <param name="Permissions">Identity-wide permission keys its registration asks for.</param>
 /// <remarks>
-/// Whether the owner may uninstall it is the list it is on: <see cref="CoreApps"/>, never; <see cref="PreinstalledApps"/>
-/// and <see cref="KnownApps"/>, yes (#2138).
+/// Whether the owner may uninstall or revoke it is the list it is on: <see cref="CoreApps"/>, never;
+/// <see cref="PreinstalledApps"/> and <see cref="KnownApps"/>, yes (#2138).
 /// </remarks>
 public sealed record AppDefinition(
     Guid AppId,
