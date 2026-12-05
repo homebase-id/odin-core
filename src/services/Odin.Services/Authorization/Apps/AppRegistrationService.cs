@@ -648,8 +648,7 @@ namespace Odin.Services.Authorization.Apps
         }
 
         /// <summary>
-        /// The owner revokes an app.  A core app is refused, as its uninstall is (<see cref="CoreApps"/>); one revoked
-        /// before that may still be restored (<see cref="RemoveAppRevocationAsync"/>).
+        /// The owner revokes an app; never a core app (<see cref="CoreApps"/>).
         /// </summary>
         public async Task RevokeAppAsync(GuidId appId, IOdinContext odinContext)
         {

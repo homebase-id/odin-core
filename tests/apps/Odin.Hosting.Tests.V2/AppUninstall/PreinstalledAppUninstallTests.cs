@@ -110,9 +110,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
             Is.EqualTo(HttpStatusCode.BadRequest), "V1");
         Assert.That((await owner.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>().RevokeApp(byId)).StatusCode,
             Is.EqualTo(HttpStatusCode.BadRequest), "V2");
-
-        var (scope, ctx) = await MigrationContextAsync(owner);
-        Assert.That((await scope.Resolve<IAppRegistrationService>().GetAppRegistration(appId, ctx))!.IsRevoked, Is.False);
+        Assert.That(await owner.Admin.IsAppRevoked(appId), Is.False);
     }
 
     [Test]
@@ -124,17 +122,16 @@ public class PreinstalledAppUninstallTests : V2Fixture
         var byId = new GetAppRequest { AppId = appId };
         var v1 = owner.RefitFor<IRefitOwnerAppRegistration>();
         var v2 = owner.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>();
-        var (scope, ctx) = await MigrationContextAsync(owner);
-        var registrations = scope.Resolve<IAppRegistrationService>();
 
         Assert.That((await v1.RevokeApp(byId)).IsSuccessStatusCode, Is.True, "V1 revoke");
-        Assert.That((await registrations.GetAppRegistration(appId, ctx))!.IsRevoked, Is.True, "V1 revoke");
+        Assert.That(await owner.Admin.IsAppRevoked(appId), Is.True, "V1 revoke");
         Assert.That((await v1.RemoveAppRevocation(byId)).IsSuccessStatusCode, Is.True, "V1 allow");
+        Assert.That(await owner.Admin.IsAppRevoked(appId), Is.False, "V1 allow");
 
         Assert.That((await v2.RevokeApp(byId)).IsSuccessStatusCode, Is.True, "V2 revoke");
-        Assert.That((await registrations.GetAppRegistration(appId, ctx))!.IsRevoked, Is.True, "V2 revoke");
+        Assert.That(await owner.Admin.IsAppRevoked(appId), Is.True, "V2 revoke");
         Assert.That((await v2.AllowApp(byId)).IsSuccessStatusCode, Is.True, "V2 allow");
-        Assert.That((await registrations.GetAppRegistration(appId, ctx))!.IsRevoked, Is.False);
+        Assert.That(await owner.Admin.IsAppRevoked(appId), Is.False, "V2 allow");
     }
 
     /// <summary>A core app revoked before revoking one was refused can be restored, on either route.</summary>
@@ -144,18 +141,18 @@ public class PreinstalledAppUninstallTests : V2Fixture
         var owner = await LoginAsOwner();
         var appId = SystemAppConstants.ChatAppId;
         var byId = new GetAppRequest { AppId = appId };
-        var (scope, ctx) = await MigrationContextAsync(owner);
+        var (scope, _) = await MigrationContextAsync(owner);
         var registrations = scope.Resolve<AppRegistrationService>();
 
         await registrations.MarkRevokedAsync(appId);
         Assert.That((await owner.RefitFor<IRefitOwnerAppRegistration>().RemoveAppRevocation(byId)).IsSuccessStatusCode,
             Is.True, "V1 allow");
-        Assert.That((await registrations.GetAppRegistration(appId, ctx))!.IsRevoked, Is.False, "V1 allow");
+        Assert.That(await owner.Admin.IsAppRevoked(appId), Is.False, "V1 allow");
 
         await registrations.MarkRevokedAsync(appId);
         Assert.That((await owner.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>().AllowApp(byId)).IsSuccessStatusCode,
             Is.True, "V2 allow");
-        Assert.That((await registrations.GetAppRegistration(appId, ctx))!.IsRevoked, Is.False, "V2 allow");
+        Assert.That(await owner.Admin.IsAppRevoked(appId), Is.False, "V2 allow");
     }
 
     [TestCaseSource(nameof(PreinstalledAppIds))]

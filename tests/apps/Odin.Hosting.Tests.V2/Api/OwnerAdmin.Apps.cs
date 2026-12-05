@@ -65,6 +65,14 @@ public sealed partial class OwnerAdmin
         return existing.IsSuccessStatusCode && existing.Content != null;
     }
 
+    /// <summary>Whether a registered app is revoked.</summary>
+    public async Task<bool> IsAppRevoked(Guid appId)
+    {
+        var response = await _owner.RefitFor<IRefitOwnerAppRegistration>().GetRegisteredApp(new GetAppRequest { AppId = appId });
+        EnsureSuccess(response, nameof(IsAppRevoked));
+        return response.Content!.IsRevoked;
+    }
+
     /// <summary>
     /// Registers a bare app under an id the caller has already chosen, unless something is registered
     /// there.  For fixtures that name an owning app for a drive or circle: the server requires it to
