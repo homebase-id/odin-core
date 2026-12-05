@@ -23,7 +23,7 @@ using Odin.Services.Membership.Connections;
 namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 
 /// <summary>
-/// v21 -&gt; v22: Chat gets its grants on Public Posts, WebDrop, Vault, Email, Filesync and Photos where the identity has
+/// v21 -&gt; v22: Chat gets its grants on the Contacts drive, Public Posts, WebDrop, Vault, Email, Filesync and Photos where the identity has
 /// them, and its feed keys; the Photos circle's members react and comment.  Added to what is held, never taken away.
 /// </summary>
 [TestFixture]
@@ -36,6 +36,7 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
 
     private static readonly (TargetDrive Drive, DrivePermission Permission)[] Added =
     [
+        (ContactsApp.ContactDrive, ReadAndWrite),
         (FeedApp.PublicPostsChannelDrive, DrivePermission.ReadWrite),
         (WebDropApp.WebDropDrive, ReadAndWrite),
         (VaultApp.VaultDrive, ReadAndWrite),
@@ -117,6 +118,7 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
         await migration.AddChatAndPhotosCircleGrantsAsync(ctx, CancellationToken.None);
 
         var after = (await apps.GetAppRegistration(ChatApp.AppId, ctx))!;
+        Assert.That(GrantOn(after, ContactsApp.ContactDrive), Is.EqualTo(ReadAndWrite));
         Assert.That(GrantOn(after, FeedApp.PublicPostsChannelDrive), Is.EqualTo(DrivePermission.ReadWrite));
         Assert.That(GrantOn(after, WebDropApp.WebDropDrive), Is.EqualTo(ReadAndWrite));
         foreach (var drive in new[]
@@ -152,6 +154,28 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
         Assert.That(GrantOn(chat, FilesyncApp.FilesyncDrive), Is.EqualTo(DrivePermission.ReadWrite), "the others still come");
         Assert.That(await scope.Resolve<CircleDefinitionService>().GetDeclaredCircleAsync(PhotosApp.PhotosCircle), Is.Null);
         Assert.That(await frodo.Admin.IsAppRegistered(PhotosApp.AppId), Is.False);
+        Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// The whole upgrade on Chat's ContactDrive grant: the ContactDrive phase leaves a v21 Chat's ReadWrite as it is, and
+    /// phase 7, finding Read and Write held, adds nothing to it.
+    /// </summary>
+    [Test]
+    public async Task AV21ChatsContactDriveReadWrite_IsKeptThroughTheUpgrade()
+    {
+        var (frodo, _) = await ZeroKnowledgeFrodoAsync();
+        var (scope, ctx) = await MigrationContextAsync(frodo);
+        var apps = scope.Resolve<AppRegistrationService>();
+        await AsBeforeV22Async(scope, ctx);
+        await SetChatGrantAsync(apps, ctx, ContactsApp.ContactDrive, DrivePermission.ReadWrite);
+
+        var migration = scope.Resolve<V21ToV22VersionMigrationService>();
+        await migration.LockContactDriveToReadAsync(ctx, CancellationToken.None);
+        await migration.AddChatAndPhotosCircleGrantsAsync(ctx, CancellationToken.None);
+
+        var chat = (await apps.GetAppRegistration(ChatApp.AppId, ctx))!;
+        Assert.That(GrantOn(chat, ContactsApp.ContactDrive), Is.EqualTo(DrivePermission.ReadWrite));
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
     }
 
@@ -203,7 +227,10 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
         Assert.That(PhotosGrant(circle.DriveGrants), Is.EqualTo(DrivePermission.Write | DrivePermission.React | DrivePermission.Comment));
     }
 
-    /// <summary>What an identity holds before v22: Chat without what the phase adds, the Photos circle Read only.</summary>
+    /// <summary>
+    /// What an identity holds before v22: Chat without what the phase adds (Read alone on the Contacts drive), the Photos
+    /// circle Read only.
+    /// </summary>
     private static async Task AsBeforeV22Async(ILifetimeScope scope, IOdinContext ctx)
     {
         var apps = scope.Resolve<AppRegistrationService>();
@@ -215,7 +242,8 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
             Drives = chat.Grant.DriveGrants
                 .Where(g => g.PermissionedDrive.Drive != SystemDriveConstants.TransientTempDrive &&
                             Added.All(a => a.Drive != g.PermissionedDrive.Drive))
-                .Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive }).ToList()
+                .Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive })
+                .Append(Grant(ContactsApp.ContactDrive, DrivePermission.Read)).ToList()
         }, ctx);
 
         if (await scope.Resolve<CircleDefinitionService>().GetCircleAsync(PhotosApp.PhotosCircle.Id) is { } photos)

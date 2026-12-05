@@ -25,12 +25,12 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
     /// <item>every WebDrop drive stores <c>BlockEnumeration = true</c> (#2136);</item>
     /// <item>a Filesync or Photos drive the owner made by installing the app is brought to its built-in definition, and
     /// the app and its circle to their declared grants on it (#2136);</item>
-    /// <item>the Chat, Feed and Mail apps hold only Read on the <see cref="ContactsApp.ContactDrive"/> (#1614);</item>
+    /// <item>the Feed and Mail apps hold only Read on the <see cref="ContactsApp.ContactDrive"/> (#1614);</item>
     /// <item>the Feed circle gets keyed Read on every Feed channel drive it has no grant on (#1956);</item>
     /// <item>the CDN may read every public channel drive (#1681);</item>
     /// <item>the Lists drive is Chat's, with Chat's declared grants on it (the Lists app never shipped);</item>
-    /// <item>Chat gets its grants on Public Posts, WebDrop, Vault, Email, Filesync and Photos and its feed keys, and the
-    /// Photos circle's members react and comment.</item>
+    /// <item>Chat gets its grants on the Contacts drive, Public Posts, WebDrop, Vault, Email, Filesync and Photos and its
+    /// feed keys, and the Photos circle's members react and comment.</item>
     /// </list>
     /// An app the owner uninstalled (#2138) has no drive, circle or registration left, and each phase works from what the
     /// identity holds, never from what the tree declares, so it finds nothing of that app to change.
@@ -148,18 +148,19 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         // older identity may still hold its registration, or have none.  Only registrations the identity holds are read.
         private static readonly Guid MailAppId = Guid.Parse("6e8ecfff-7c15-40e4-94f4-d6e83bfb5857");
 
-        private static readonly Guid[] ReadOnlyContactApps = [ChatApp.AppId, FeedApp.AppId, MailAppId];
+        private static readonly Guid[] ReadOnlyContactApps = [FeedApp.AppId, MailAppId];
 
         // ReadWrite carries React and Comment too, and a comment is a write; Read is all a contact needs.
         private const DrivePermission ContactWrites = DrivePermission.Write | DrivePermission.WriteReactionsAndComments;
 
         /// <summary>
         /// A direct upload or patch of a contact file replaces its content whole and drops the per-app data
-        /// <see cref="Odin.Services.Contacts.ContactService"/> keeps.  Contact writes go through that service, which
-        /// asserts <see cref="PermissionKeys.ManageContacts"/> and adds Write itself, so the apps need only Read --
+        /// <see cref="Odin.Services.Contacts.ContactService"/> keeps.  Feed and Mail write contacts through that service,
+        /// which asserts <see cref="PermissionKeys.ManageContacts"/> and adds Write itself, so they need only Read --
         /// the Read grant carries the drive's storage key.  A new identity is registered that way
         /// (the platform apps' registrations (<see cref="PlatformApps"/>)); registration runs only when the app is absent, so a stored grant is
-        /// rewritten here.
+        /// rewritten here.  Chat is the exception, decided for it alone: it writes the drive, keeps whatever it holds
+        /// there, and phase 7 adds the Read and Write it lacks.
         /// </summary>
         /// <remarks>
         /// <para>
@@ -391,6 +392,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
 
         private static readonly (TargetDrive Drive, DrivePermission Permission)[] ChatGrantsAdded =
         [
+            (ContactsApp.ContactDrive, ReadWriteOnly),
             (FeedApp.PublicPostsChannelDrive, DrivePermission.ReadWrite),
             (WebDropApp.WebDropDrive, ReadWriteOnly),
             (VaultApp.VaultDrive, ReadWriteOnly),
@@ -405,9 +407,10 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         ];
 
         /// <summary>
-        /// Chat posts, follows, and works with the owner's Vault, Email, WebDrop, Filesync and Photos; and the members of the
-        /// Photos circle react and comment, as Filesync's do.  A new identity is given these by its app definitions; an
-        /// existing one gets them here, added to what it holds and never taking anything away.
+        /// Chat writes contacts, posts, follows, and works with the owner's Vault, Email, WebDrop, Filesync and Photos; and
+        /// the members of the Photos circle react and comment, as Filesync's do.  A new identity is given these by its app
+        /// definitions (Chat's Write on the Contacts drive once its definition carries it, #2259); an existing one gets
+        /// them here, added to what it holds and never taking anything away.
         /// </summary>
         /// <remarks>
         /// <para>
