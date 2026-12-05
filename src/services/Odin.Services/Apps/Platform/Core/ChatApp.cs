@@ -86,10 +86,12 @@ public static class ChatApp
             Grant(FeedApp.FeedDrive, DrivePermission.ReadWrite),
             Grant(ChatDrive, DrivePermission.ReadWrite),
             Grant(ListsDrive, DrivePermission.ReadWrite),
-            // Read only: contact writes go through ContactService (ManageContacts), which keeps the per-app data a
-            // direct drive write would wipe (#1614).
-            Grant(ContactsApp.ContactDrive, DrivePermission.Read),
-            Grant(ContactsApp.ProfileDrive, DrivePermission.ReadWrite),
+            // Read and Write, decided for Chat alone: Feed and Mail hold Read only (#1614).  Its contact writes still
+            // go through ContactService (ManageContacts), which keeps the per-app data a direct drive write would wipe
+            Grant(ContactsApp.ContactDrive, ReadWriteOnly),
+            // Read, which carries the drive's storage key: profile edits go through the Profile attribute API
+            // (ManageProfile), which needs that key and adds the Write itself
+            Grant(ContactsApp.ProfileDrive, DrivePermission.Read),
             Grant(MomentsApp.MomentsDrive, DrivePermission.ReadWrite),
             Grant(StickerDrive, DrivePermission.ReadWrite),
             Grant(LocationApp.LocationDrive, DrivePermission.ReadWrite),
@@ -114,7 +116,7 @@ public static class ChatApp
             // requires ManageContacts. Granted by default so the Chat app can manage contacts.
             PermissionKeys.ManageContacts,
             // Writes to the ProfileDrive funnel through the Profile attribute API, which requires
-            // ManageProfile. Granted by default so the Chat app can edit profile attributes.
+            // ManageProfile: Chat holds Read only on the drive, so this is its only way to edit profile attributes.
             PermissionKeys.ManageProfile,
             // Lets the Chat app list circles' members. Adding to a circle it owns needs no key (#1809).
             PermissionKeys.ReadCircleMembership,
@@ -128,13 +130,12 @@ public static class ChatApp
             PermissionKeys.ReadMyFollowers))
     {
         RegisteredName = "Homebase - Chat",
-        // The Chat circle (granted on connect) carries ChatDrive; these go to the members of the circles Chat's
-        // registration authorizes, which is none (the retired system circles used to be, #1809)
+        // The Chat circle (granted on connect) carries ChatDrive; this goes to the members of the circles Chat's
+        // registration authorizes, which is none (the retired system circles used to be, #1809).  An older identity's
+        // registration may also hold Lists and Moments here: v22 adds what is missing and takes nothing away
         CircleMemberGrants =
         [
-            Grant(ChatDrive, WriteReact),
-            Grant(ListsDrive, WriteReact),
-            Grant(MomentsApp.MomentsDrive, WriteReact)
+            Grant(ChatDrive, WriteReact)
         ]
     };
 }

@@ -74,8 +74,9 @@ public class ListsDriveToChatMigrationTests : V2Fixture
     }
 
     /// <summary>
-    /// Chat's grants on the Lists drive follow it: one it declares and no longer holds -- a Lists uninstall took them with
-    /// the drive -- is given back, app-level and circle-member; a revoked Chat stays revoked, and its members get nothing.
+    /// Chat's grants on the Lists drive follow it: the one it declares and no longer holds -- a Lists uninstall took it with
+    /// the drive -- is given back; a revoked Chat stays revoked.  Its circle members get nothing on Lists: Chat declares
+    /// them only the Chat drive, and an older identity's member grant on Lists is kept, not added.
     /// </summary>
     [TestCase(false), TestCase(true)]
     public async Task ChatGetsBackItsDeclaredGrantsOnTheListsDrive(bool revoked)
@@ -117,9 +118,7 @@ public class ListsDriveToChatMigrationTests : V2Fixture
         Assert.That(ListsGrant(after), Is.EqualTo(DrivePermission.ReadWrite), "Chat's app-level grant is back");
         Assert.That(after.IsRevoked, Is.EqualTo(revoked), "a revoked Chat stays revoked, and only it");
         var memberGrant = after.CircleMemberPermissionSetGrantRequest?.Drives?.SingleOrDefault(g => g.PermissionedDrive.Drive == Lists);
-        Assert.That(memberGrant?.PermissionedDrive.Permission,
-            revoked ? Is.Null : Is.EqualTo(DrivePermission.Write | DrivePermission.React),
-            "Chat's circle members get theirs back, but not a revoked Chat's");
+        Assert.That(memberGrant, Is.Null, "Chat declares its circle members no grant on Lists");
     }
 
     [Test]
