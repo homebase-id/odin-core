@@ -10,7 +10,7 @@ using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Peer;
 using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
@@ -36,13 +36,13 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
 
     private static readonly (TargetDrive Drive, DrivePermission Permission)[] Added =
     [
-        (WellKnownAppDrives.ContactDrive, ReadAndWrite),
-        (WellKnownAppDrives.PublicPostsChannelDrive, DrivePermission.ReadWrite),
-        (WellKnownAppDrives.WebDropDrive, ReadAndWrite),
-        (WellKnownAppDrives.VaultDrive, ReadAndWrite),
-        (WellKnownAppDrives.EmailAppDrive, ReadAndWrite),
-        (WellKnownAppDrives.FilesyncDrive, DrivePermission.ReadWrite),
-        (WellKnownAppDrives.PhotobaseDrive, DrivePermission.ReadWrite)
+        (ContactsApp.ContactDrive, ReadAndWrite),
+        (FeedApp.PublicPostsChannelDrive, DrivePermission.ReadWrite),
+        (WebDropApp.WebDropDrive, ReadAndWrite),
+        (VaultApp.VaultDrive, ReadAndWrite),
+        (EmailApp.EmailDrive, ReadAndWrite),
+        (FilesyncApp.FilesyncDrive, DrivePermission.ReadWrite),
+        (PhotosApp.PhotosDrive, DrivePermission.ReadWrite)
     ];
 
     private static readonly int[] AddedKeys =
@@ -55,30 +55,30 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
         await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
         var sam = await LoginAsOwner(Identities.Sam);
         await PeerFlow.ConnectAsync(frodo, sam);
-        var enroll = await frodo.Connections.GrantCircle(BuiltinCircles.PhotobaseCircle.Id, sam.Identity);
+        var enroll = await frodo.Connections.GrantCircle(PhotosApp.PhotosCircle.Id, sam.Identity);
         Assert.That(enroll.IsSuccessStatusCode, Is.True, enroll.Error?.Content);
 
         var (scope, ctx) = await MigrationContextAsync(frodo);
         var apps = scope.Resolve<AppRegistrationService>();
         await AsBeforeV22Async(scope, ctx);
         // Something of Chat's own, which the phase keeps: a stronger grant on WebDrop than it adds
-        await SetChatGrantAsync(apps, ctx, WellKnownAppDrives.WebDropDrive, DrivePermission.ReadWrite);
+        await SetChatGrantAsync(apps, ctx, WebDropApp.WebDropDrive, DrivePermission.ReadWrite);
         if (chatRevoked)
         {
-            await apps.MarkRevokedAsync(SystemAppConstants.ChatAppId);
+            await apps.MarkRevokedAsync(ChatApp.AppId);
         }
 
-        var before = (await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx))!;
+        var before = (await apps.GetAppRegistration(ChatApp.AppId, ctx))!;
         var migration = scope.Resolve<V21ToV22VersionMigrationService>();
 
         await migration.AddChatAndPhotosCircleGrantsAsync(ctx, CancellationToken.None);
         await migration.AddChatAndPhotosCircleGrantsAsync(ctx, CancellationToken.None);
 
-        var after = (await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx))!;
+        var after = (await apps.GetAppRegistration(ChatApp.AppId, ctx))!;
         foreach (var (drive, permission) in Added)
         {
             var held = GrantOn(after, drive);
-            var expected = drive == WellKnownAppDrives.WebDropDrive ? DrivePermission.ReadWrite : permission;
+            var expected = drive == WebDropApp.WebDropDrive ? DrivePermission.ReadWrite : permission;
             Assert.That(held, Is.EqualTo(expected), $"Chat's grant on {drive.Alias}");
         }
 
@@ -92,10 +92,10 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
 
         Assert.That(after.IsRevoked, Is.EqualTo(chatRevoked), "a revoked Chat stays revoked");
 
-        var circle = (await scope.Resolve<CircleDefinitionService>().GetCircleAsync(BuiltinCircles.PhotobaseCircle.Id))!;
+        var circle = (await scope.Resolve<CircleDefinitionService>().GetCircleAsync(PhotosApp.PhotosCircle.Id))!;
         Assert.That(PhotosGrant(circle.DriveGrants), Is.EqualTo(ReadReactComment));
         var samsGrant = (await frodo.Connections.GetConnectionInfo(sam.Identity)).Content!.AccessGrant.CircleGrants
-            .Single(c => c.CircleId == BuiltinCircles.PhotobaseCircle.Id);
+            .Single(c => c.CircleId == PhotosApp.PhotosCircle.Id);
         Assert.That(PhotosGrant(samsGrant.DriveGrants.Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive })),
             Is.EqualTo(ReadReactComment), "and Sam holds that");
 
@@ -117,20 +117,20 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
         var migration = scope.Resolve<V21ToV22VersionMigrationService>();
         await migration.AddChatAndPhotosCircleGrantsAsync(ctx, CancellationToken.None);
 
-        var after = (await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx))!;
-        Assert.That(GrantOn(after, WellKnownAppDrives.ContactDrive), Is.EqualTo(ReadAndWrite));
-        Assert.That(GrantOn(after, WellKnownAppDrives.PublicPostsChannelDrive), Is.EqualTo(DrivePermission.ReadWrite));
-        Assert.That(GrantOn(after, WellKnownAppDrives.WebDropDrive), Is.EqualTo(ReadAndWrite));
+        var after = (await apps.GetAppRegistration(ChatApp.AppId, ctx))!;
+        Assert.That(GrantOn(after, ContactsApp.ContactDrive), Is.EqualTo(ReadAndWrite));
+        Assert.That(GrantOn(after, FeedApp.PublicPostsChannelDrive), Is.EqualTo(DrivePermission.ReadWrite));
+        Assert.That(GrantOn(after, WebDropApp.WebDropDrive), Is.EqualTo(ReadAndWrite));
         foreach (var drive in new[]
                  {
-                     WellKnownAppDrives.VaultDrive, WellKnownAppDrives.EmailAppDrive, WellKnownAppDrives.FilesyncDrive,
-                     WellKnownAppDrives.PhotobaseDrive
+                     VaultApp.VaultDrive, EmailApp.EmailDrive, FilesyncApp.FilesyncDrive,
+                     PhotosApp.PhotosDrive
                  })
         {
             Assert.That(GrantOn(after, drive), Is.EqualTo(DrivePermission.None), $"no grant on the absent {drive.Alias}");
         }
 
-        Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleAsync(BuiltinCircles.PhotobaseCircle.Id), Is.Null);
+        Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleAsync(PhotosApp.PhotosCircle.Id), Is.Null);
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
     }
 
@@ -140,7 +140,7 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
     {
         var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
-        Assert.That(await frodo.Admin.Uninstall(SystemAppConstants.PhotobaseAppId, deleteOwnedCirclesAndDrives: true),
+        Assert.That(await frodo.Admin.Uninstall(PhotosApp.AppId, deleteOwnedCirclesAndDrives: true),
             Is.EqualTo(HttpStatusCode.OK));
         await RunPurgeAsync(frodo);
 
@@ -149,11 +149,11 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
         var migration = scope.Resolve<V21ToV22VersionMigrationService>();
         await migration.AddChatAndPhotosCircleGrantsAsync(ctx, CancellationToken.None);
 
-        var chat = (await scope.Resolve<AppRegistrationService>().GetAppRegistration(SystemAppConstants.ChatAppId, ctx))!;
-        Assert.That(GrantOn(chat, WellKnownAppDrives.PhotobaseDrive), Is.EqualTo(DrivePermission.None));
-        Assert.That(GrantOn(chat, WellKnownAppDrives.FilesyncDrive), Is.EqualTo(DrivePermission.ReadWrite), "the others still come");
-        Assert.That(await scope.Resolve<CircleDefinitionService>().GetDeclaredCircleAsync(BuiltinCircles.PhotobaseCircle), Is.Null);
-        Assert.That(await frodo.Admin.IsAppRegistered(SystemAppConstants.PhotobaseAppId), Is.False);
+        var chat = (await scope.Resolve<AppRegistrationService>().GetAppRegistration(ChatApp.AppId, ctx))!;
+        Assert.That(GrantOn(chat, PhotosApp.PhotosDrive), Is.EqualTo(DrivePermission.None));
+        Assert.That(GrantOn(chat, FilesyncApp.FilesyncDrive), Is.EqualTo(DrivePermission.ReadWrite), "the others still come");
+        Assert.That(await scope.Resolve<CircleDefinitionService>().GetDeclaredCircleAsync(PhotosApp.PhotosCircle), Is.Null);
+        Assert.That(await frodo.Admin.IsAppRegistered(PhotosApp.AppId), Is.False);
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
     }
 
@@ -168,14 +168,14 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
         var (scope, ctx) = await MigrationContextAsync(frodo);
         var apps = scope.Resolve<AppRegistrationService>();
         await AsBeforeV22Async(scope, ctx);
-        await SetChatGrantAsync(apps, ctx, WellKnownAppDrives.ContactDrive, DrivePermission.ReadWrite);
+        await SetChatGrantAsync(apps, ctx, ContactsApp.ContactDrive, DrivePermission.ReadWrite);
 
         var migration = scope.Resolve<V21ToV22VersionMigrationService>();
         await migration.LockContactDriveToReadAsync(ctx, CancellationToken.None);
         await migration.AddChatAndPhotosCircleGrantsAsync(ctx, CancellationToken.None);
 
-        var chat = (await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx))!;
-        Assert.That(GrantOn(chat, WellKnownAppDrives.ContactDrive), Is.EqualTo(DrivePermission.ReadWrite));
+        var chat = (await apps.GetAppRegistration(ChatApp.AppId, ctx))!;
+        Assert.That(GrantOn(chat, ContactsApp.ContactDrive), Is.EqualTo(DrivePermission.ReadWrite));
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
     }
 
@@ -189,16 +189,16 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
         var definitions = scope.Resolve<CircleDefinitionService>();
 
         // As an install made it: the tree's circle gone, one with the same address under another id
-        await definitions.DeleteAsync(BuiltinCircles.PhotobaseCircle.Id, SystemAppConstants.PhotobaseAppId);
+        await definitions.DeleteAsync(PhotosApp.PhotosCircle.Id, PhotosApp.AppId);
         var installedId = Guid.NewGuid();
         await definitions.CreateAsync(new CreateCircleRequest
         {
             Id = installedId,
             Name = "Photos",
-            Slug = BuiltinCircles.PhotobaseCircle.Slug,
+            Slug = PhotosApp.PhotosCircle.Slug,
             Description = "installed first",
-            AppId = SystemAppConstants.PhotobaseAppId,
-            DriveGrants = [Grant(WellKnownAppDrives.PhotobaseDrive, DrivePermission.Read)],
+            AppId = PhotosApp.AppId,
+            DriveGrants = [Grant(PhotosApp.PhotosDrive, DrivePermission.Read)],
             Permissions = new PermissionSet()
         });
 
@@ -206,7 +206,7 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
 
         var circle = (await definitions.GetCircleAsync(installedId))!;
         Assert.That(PhotosGrant(circle.DriveGrants), Is.EqualTo(ReadReactComment));
-        Assert.That(await definitions.GetCircleAsync(BuiltinCircles.PhotobaseCircle.Id), Is.Null, "no second circle");
+        Assert.That(await definitions.GetCircleAsync(PhotosApp.PhotosCircle.Id), Is.Null, "no second circle");
     }
 
     /// <summary>Only React and Comment are added: Read the owner took off the Photos circle stays off.</summary>
@@ -217,13 +217,13 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
         await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
         var (scope, ctx) = await MigrationContextAsync(frodo);
         var definitions = scope.Resolve<CircleDefinitionService>();
-        var photos = (await definitions.GetCircleAsync(BuiltinCircles.PhotobaseCircle.Id))!;
-        photos.DriveGrants = [Grant(WellKnownAppDrives.PhotobaseDrive, DrivePermission.Write)];
+        var photos = (await definitions.GetCircleAsync(PhotosApp.PhotosCircle.Id))!;
+        photos.DriveGrants = [Grant(PhotosApp.PhotosDrive, DrivePermission.Write)];
         await scope.Resolve<CircleNetworkService>().UpdateCircleDefinitionAsync(photos, ctx);
 
         await scope.Resolve<V21ToV22VersionMigrationService>().AddChatAndPhotosCircleGrantsAsync(ctx, CancellationToken.None);
 
-        var circle = (await definitions.GetCircleAsync(BuiltinCircles.PhotobaseCircle.Id))!;
+        var circle = (await definitions.GetCircleAsync(PhotosApp.PhotosCircle.Id))!;
         Assert.That(PhotosGrant(circle.DriveGrants), Is.EqualTo(DrivePermission.Write | DrivePermission.React | DrivePermission.Comment));
     }
 
@@ -234,7 +234,7 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
     private static async Task AsBeforeV22Async(ILifetimeScope scope, IOdinContext ctx)
     {
         var apps = scope.Resolve<AppRegistrationService>();
-        var chat = (await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx))!;
+        var chat = (await apps.GetAppRegistration(ChatApp.AppId, ctx))!;
         await apps.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
         {
             AppId = chat.AppId,
@@ -243,12 +243,12 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
                 .Where(g => g.PermissionedDrive.Drive != SystemDriveConstants.TransientTempDrive &&
                             Added.All(a => a.Drive != g.PermissionedDrive.Drive))
                 .Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive })
-                .Append(Grant(WellKnownAppDrives.ContactDrive, DrivePermission.Read)).ToList()
+                .Append(Grant(ContactsApp.ContactDrive, DrivePermission.Read)).ToList()
         }, ctx);
 
-        if (await scope.Resolve<CircleDefinitionService>().GetCircleAsync(BuiltinCircles.PhotobaseCircle.Id) is { } photos)
+        if (await scope.Resolve<CircleDefinitionService>().GetCircleAsync(PhotosApp.PhotosCircle.Id) is { } photos)
         {
-            photos.DriveGrants = [Grant(WellKnownAppDrives.PhotobaseDrive, DrivePermission.Read)];
+            photos.DriveGrants = [Grant(PhotosApp.PhotosDrive, DrivePermission.Read)];
             await scope.Resolve<CircleNetworkService>().UpdateCircleDefinitionAsync(photos, ctx);
         }
     }
@@ -256,7 +256,7 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
     private static async Task SetChatGrantAsync(AppRegistrationService apps, IOdinContext ctx, TargetDrive drive,
         DrivePermission permission)
     {
-        var chat = (await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx))!;
+        var chat = (await apps.GetAppRegistration(ChatApp.AppId, ctx))!;
         await apps.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
         {
             AppId = chat.AppId,
@@ -273,7 +273,7 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
             .Aggregate(DrivePermission.None, (p, g) => p | g.PermissionedDrive.Permission);
 
     private static DrivePermission? PhotosGrant(System.Collections.Generic.IEnumerable<DriveGrantRequest> grants) =>
-        grants.SingleOrDefault(g => g.PermissionedDrive.Drive == WellKnownAppDrives.PhotobaseDrive)?.PermissionedDrive.Permission;
+        grants.SingleOrDefault(g => g.PermissionedDrive.Drive == PhotosApp.PhotosDrive)?.PermissionedDrive.Permission;
 
     private static DriveGrantRequest Grant(TargetDrive drive, DrivePermission permission) =>
         new() { PermissionedDrive = new PermissionedDrive { Drive = drive, Permission = permission } };

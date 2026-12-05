@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using Odin.Core.Exceptions;
 using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Storage.Database.Identity.Table;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Base;
 using Odin.Services.JobManagement;
@@ -170,7 +170,7 @@ public class DriveDeletionService(
             odinContext.Caller.AssertHasMasterKey();
         }
 
-        if (BuiltinDrives.IsProtected(driveId) && !(uninstallingAppId is { } uninstalling && BuiltinApps.IsPreinstalledOrKnown(uninstalling)))
+        if (PlatformApps.IsProtected(driveId) && !(uninstallingAppId is { } uninstalling && PlatformApps.IsPreinstalledOrKnown(uninstalling)))
         {
             throw new OdinClientException("Cannot delete a system drive or its content");
         }

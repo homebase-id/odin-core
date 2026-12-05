@@ -12,6 +12,7 @@ using Odin.Services.Apps;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Query;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Feed;
 
@@ -51,7 +52,7 @@ internal static class FeedScenario
 
     /// <summary><see cref="DriveQuery"/> over the feed drive. An empty <paramref name="fileTypes"/> filters on nothing.</summary>
     public static QueryBatchRequest FeedQuery(List<int> fileTypes, int maxRecords = 10) =>
-        DriveQuery(WellKnownAppDrives.FeedDrive, fileTypes, maxRecords);
+        DriveQuery(FeedApp.FeedDrive, fileTypes, maxRecords);
 
     /// <inheritdoc cref="FeedQuery(List{int}, int)"/>
     public static QueryBatchRequest FeedQuery(int fileType, int maxRecords = 10) =>

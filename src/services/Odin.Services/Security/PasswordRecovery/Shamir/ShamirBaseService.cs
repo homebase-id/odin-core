@@ -12,6 +12,7 @@ using Odin.Services.Drives.Management;
 using Odin.Services.LastSeen;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Security.ZeroKnowledge;
+using Odin.Services.Apps.Platform;
 
 
 namespace Odin.Services.Security.PasswordRecovery.Shamir;
@@ -38,10 +39,10 @@ public abstract class ShamirBaseService<TLogger>(
     /// </remarks>
     public async Task<StoredShard> GetShardStoredForDealer(Guid shardId, IOdinContext odinContext)
     {
-        var driveId = WellKnownAppDrives.ShardRecoveryDrive.Alias;
+        var driveId = RecoveryApp.ShardRecoveryDrive.Alias;
 
         var byPassAclCheckContext = OdinContextUpgrades.UpgradeToByPassAclCheck(
-            WellKnownAppDrives.ShardRecoveryDrive,
+            RecoveryApp.ShardRecoveryDrive,
             DrivePermission.Read,
             odinContext);
 
@@ -102,13 +103,13 @@ public abstract class ShamirBaseService<TLogger>(
             return false;
         }
 
-        var drive = await driveManager.GetDriveAsync(WellKnownAppDrives.ShardRecoveryDrive.Alias);
+        var drive = await driveManager.GetDriveAsync(RecoveryApp.ShardRecoveryDrive.Alias);
         return drive?.IsSealedToWriteOnlyKey(stored.DepositKeyHeader.EncryptedAesKey) == true;
     }
 
     public async Task<DealerShardPackage> GetDealerShardPackage(IOdinContext odinContext)
     {
-        var driveId = WellKnownAppDrives.ShardRecoveryDrive.Alias;
+        var driveId = RecoveryApp.ShardRecoveryDrive.Alias;
         var shardDrive = await driveManager.GetDriveAsync(driveId);
 
         if (null == shardDrive)

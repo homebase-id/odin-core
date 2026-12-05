@@ -10,6 +10,7 @@ using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Apps;
 using Odin.Services.DataSubscription.Follower;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Feed;
 
@@ -28,7 +29,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Feed;
 /// drain or inbox processing is needed, and the original had none either.</item>
 /// <item>The original declared a <c>TestCases()</c> source that <b>nothing consumed</b> — the single
 /// test is a plain <c>[Test]</c> with no parameters. The dead source is dropped; its one live row was
-/// <c>OwnerClientContext(WellKnownAppDrives.FeedDrive)</c>, with two commented-out siblings
+/// <c>OwnerClientContext(FeedApp.FeedDrive)</c>, with two commented-out siblings
 /// (<c>GuestWriteOnlyAccessToDrive</c> → Forbidden, <c>AppReadOnlyAccessToDrive</c> → NotFound).</item>
 /// <item>Sam's and Frodo's <c>Prepare…IdentityWithChannelsAndPosts</c> helpers were copy-paste twins
 /// differing only in the two content strings; both, and the twins the other feed fixtures carried,

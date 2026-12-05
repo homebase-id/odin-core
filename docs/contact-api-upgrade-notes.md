@@ -11,7 +11,7 @@
 1. **New permission key** `PermissionKeys.ManageContacts = 160` (added to `PermissionKeys.All` and
    `PermissionKeyAllowance.Apps`). Asserted by `ContactService` on every write.
 
-2. **Default app permissions updated** (`SystemAppConstants`): the **Chat** and **Mail** apps —
+2. **Default app permissions updated** (the app definitions in `Apps/Platform/`): the **Chat** and **Mail** apps —
    the two system apps that hold `ContactDrive` `ReadWrite` — now include `ManageContacts` in their
    default `PermissionSet`. ⚠️ This only affects **freshly provisioned** apps: `TenantConfigService`
    registers system apps with `if (null == existingApp)`, so an already-installed Chat/Mail app keeps
@@ -34,7 +34,7 @@
   to every app with `ContactDrive` Write at v9 (Chat, Mail, and Feed). Mail has no chat-drive grant — confirm
   Mail is intended to be included (it should be; it manages contacts).
 - [x] **Downgrade `ContactDrive` `ReadWrite` → `Read`?** Done in v21 → v22 (#1614) for Feed and Mail: the
-  `SystemAppConstants` defaults (Feed) and the migration (Feed, and Mail, which nothing registers any more) give them
+  app definitions in `Apps/Platform/` (Feed) and the migration (Feed, and Mail, which nothing registers any more) give them
   `Read` on the ContactDrive, so their tokens can no longer write it directly. Chat is the exception, decided for it:
   it holds `Read` and `Write` on the ContactDrive, and the migration keeps what it holds and adds what it lacks. Keys
   were not touched: Feed holds `ManageContacts` only where v9 gave it, and the Contacts app still holds `ReadWrite`.
@@ -48,7 +48,7 @@
 
 ## Double-check list as the feature grows
 
-- [ ] **Other apps with contact write access.** Re-scan `SystemAppConstants` (and any new system app)
+- [ ] **Other apps with contact write access.** Re-scan the app definitions in `Apps/Platform/` (and any new system app)
   before release: Owner app, Feed app — do any gain `ContactDrive` write access? If so add
   `ManageContacts` to their defaults too. The migration already covers *any* app with contact write
   access, system or 3rd-party, so the migration is the safety net; the defaults are the per-app intent.

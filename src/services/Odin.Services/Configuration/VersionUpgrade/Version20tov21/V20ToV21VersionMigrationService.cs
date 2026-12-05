@@ -5,7 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core.Exceptions;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
 using Odin.Services.Membership.CircleMembership;
@@ -24,7 +24,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version20tov21
     /// Contacts app, which holds no storage key for those drives, so a pending enrollment into such a Friends
     /// can only be completed with the master key, and nothing but the owner console has it.  Those entries sat
     /// parked forever.  Owners can no longer add drives, so resetting the definition to
-    /// <see cref="BuiltinCircles.FriendsCircle"/> ends it: members lose the extra drives, and every pending
+    /// <see cref="ContactsApp.FriendsCircle"/> ends it: members lose the extra drives, and every pending
     /// enrollment becomes one Contacts can finish.
     /// </para>
     /// <para>
@@ -53,14 +53,14 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version20tov21
             odinContext.Caller.AssertHasMasterKey();
             cancellationToken.ThrowIfCancellationRequested();
 
-            var def = await circleDefinitionService.GetCircleAsync(BuiltinCircles.FriendsCircle.Id);
+            var def = await circleDefinitionService.GetCircleAsync(ContactsApp.FriendsCircle.Id);
             if (def == null)
             {
                 logger.LogDebug("Friends circle not found; nothing to reset");
                 return;
             }
 
-            if (HasBuiltinDriveGrants(def))
+            if (HasPlatformDriveGrants(def))
             {
                 return;
             }
@@ -68,7 +68,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version20tov21
             logger.LogInformation("Resetting Friends circle drive grants from [{from}] to the built-in definition",
                 string.Join(", ", def.DriveGrants?.Select(g => g.PermissionedDrive.Drive.Alias) ?? []));
 
-            def.DriveGrants = BuiltinCircles.FriendsCircle.DriveGrants.ToList();
+            def.DriveGrants = ContactsApp.FriendsCircle.DriveGrants.ToList();
 
             // Persists the definition and re-mints every member's grant, so the dropped drives go with it.
             await circleNetworkService.UpdateCircleDefinitionAsync(def, odinContext);
@@ -102,8 +102,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version20tov21
 
         public async Task ValidateUpgradeAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {
-            var friends = await circleDefinitionService.GetCircleAsync(BuiltinCircles.FriendsCircle.Id);
-            if (friends != null && !HasBuiltinDriveGrants(friends))
+            var friends = await circleDefinitionService.GetCircleAsync(ContactsApp.FriendsCircle.Id);
+            if (friends != null && !HasPlatformDriveGrants(friends))
             {
                 throw new OdinSystemException("Friends circle does not have its built-in drive grants");
             }
@@ -125,12 +125,12 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version20tov21
             }
         }
 
-        private static bool HasBuiltinDriveGrants(CircleDefinition def)
+        private static bool HasPlatformDriveGrants(CircleDefinition def)
         {
             // Compared with ==, not a set: PermissionedDrive.Equals looks at the drive alone, so a grant whose
             // permission was widened would read as unchanged.
             var actual = (def.DriveGrants ?? []).Select(g => g.PermissionedDrive).ToList();
-            var expected = BuiltinCircles.FriendsCircle.DriveGrants.Select(g => g.PermissionedDrive).ToList();
+            var expected = ContactsApp.FriendsCircle.DriveGrants.Select(g => g.PermissionedDrive).ToList();
             return actual.Count == expected.Count &&
                    expected.All(e => actual.Any(a => a == e)) &&
                    actual.All(a => expected.Any(e => e == a));

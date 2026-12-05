@@ -15,7 +15,7 @@ using Odin.Hosting.Tests.OwnerApi.ApiClient.Membership.Circles;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Peer;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
@@ -41,9 +41,9 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
     // CirclePermission is what each app's circle declares in chat-kmp (filesyncAppRegistration, photobaseAppRegistration)
     private static readonly (Guid AppId, TargetDrive Drive, CircleDefinition Circle, DrivePermission CirclePermission)[] Apps =
     [
-        (SystemAppConstants.FilesyncAppId, WellKnownAppDrives.FilesyncDrive, BuiltinCircles.FilesyncCircle,
+        (FilesyncApp.AppId, FilesyncApp.FilesyncDrive, FilesyncApp.FilesyncCircle,
             DrivePermission.Read | DrivePermission.React | DrivePermission.Comment),
-        (SystemAppConstants.PhotobaseAppId, WellKnownAppDrives.PhotobaseDrive, BuiltinCircles.PhotobaseCircle,
+        (PhotosApp.AppId, PhotosApp.PhotosDrive, PhotosApp.PhotosCircle,
             DrivePermission.Read)
     ];
 
@@ -68,7 +68,7 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
     {
         var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         var (scope, ctx) = await MigrationContextAsync(frodo);
-        await scope.Resolve<BuiltinProvisioner>().EnsureAllAsync(ctx);
+        await scope.Resolve<Provisioner>().EnsureAllAsync(ctx);
         await AssertWaitingForTheirDrivesAsync(frodo);
 
         await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
@@ -84,7 +84,7 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
         await PeerFlow.ConnectAsync(frodo, sam);
         var (scope, ctx) = await MigrationContextAsync(frodo);
         var driveManager = scope.Resolve<IDriveManager>();
-        var provisioner = scope.Resolve<BuiltinProvisioner>();
+        var provisioner = scope.Resolve<Provisioner>();
         var registrations = frodo.RefitFor<IRefitOwnerAppRegistration>();
 
         // Installed as the apps installed themselves before this: the drive made with the browser's keys, then the app
@@ -165,9 +165,9 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
 
             var appAfter = (await registrations.GetRegisteredApp(new GetAppRequest { AppId = appId })).Content!;
             Assert.That(appAfter.Name, Is.EqualTo(appBefore.Name), "the installed registration, not replaced");
-            var declared = (appId == SystemAppConstants.FilesyncAppId
-                ? SystemAppConstants.FilesyncAppRegistrationRequest
-                : SystemAppConstants.PhotobaseAppRegistrationRequest).Drives;
+            var declared = (appId == FilesyncApp.AppId
+                ? FilesyncApp.Definition.Registration!
+                : PhotosApp.Definition.Registration!).Drives;
             Assert.That(appAfter.Grant.DriveGrants.Select(g => (g.PermissionedDrive.Drive, g.PermissionedDrive.Permission)),
                 Is.EquivalentTo(declared.Select(g => (g.PermissionedDrive.Drive, g.PermissionedDrive.Permission))),
                 "the app holds the grants it declares");
@@ -212,7 +212,7 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
 
         // The owner revoked Photos meanwhile: re-granting it must not lift that
-        await scope.Resolve<IAppRegistrationService>().RevokeAppAsync(SystemAppConstants.PhotobaseAppId, ctx);
+        await scope.Resolve<IAppRegistrationService>().RevokeAppAsync(PhotosApp.AppId, ctx);
 
         await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
 
@@ -227,7 +227,7 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
             Assert.That(app.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(drive),
                 "the app is granted its drive again");
             Assert.That(app.Grant.PermissionSet.Keys, Does.Contain(PermissionKeys.ReadCircleMembership), "and keeps its keys");
-            Assert.That(app.IsRevoked, Is.EqualTo(appId == SystemAppConstants.PhotobaseAppId), "a revoked app stays revoked");
+            Assert.That(app.IsRevoked, Is.EqualTo(appId == PhotosApp.AppId), "a revoked app stays revoked");
         }
     }
 
@@ -341,7 +341,7 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
 
         // Photobase's drive comes after the old one, with the same slug "photos" under another app
         await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
-        Assert.That((await frodo.Admin.GetDrives()).Any(d => d.TargetDriveInfo == WellKnownAppDrives.PhotobaseDrive), Is.True,
+        Assert.That((await frodo.Admin.GetDrives()).Any(d => d.TargetDriveInfo == PhotosApp.PhotosDrive), Is.True,
             "Photobase's drive is made beside the old one");
 
         var registrations = frodo.RefitFor<IRefitOwnerAppRegistration>();
@@ -351,13 +351,13 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
 
         var drives = await frodo.Admin.GetDrives();
         Assert.That(drives.Any(d => d.TargetDriveInfo == oldDrive), Is.False, "the old drive went with its app");
-        Assert.That(drives.Any(d => d.TargetDriveInfo == WellKnownAppDrives.PhotobaseDrive), Is.True, "Photobase's drive stays");
+        Assert.That(drives.Any(d => d.TargetDriveInfo == PhotosApp.PhotosDrive), Is.True, "Photobase's drive stays");
         var circles = (await frodo.RefitFor<IRefitOwnerCircleDefinition>().GetCircleDefinitions(includeSystemCircle: true)).Content!;
         Assert.That(circles.Any(c => c.Id == oldCircleId), Is.False, "the old circle went with its app");
-        Assert.That(circles.Any(c => c.Id == BuiltinCircles.PhotobaseCircle.Id), Is.True, "Photobase's circle stays");
+        Assert.That(circles.Any(c => c.Id == PhotosApp.PhotosCircle.Id), Is.True, "Photobase's circle stays");
         var samsCircles = (await frodo.Connections.GetConnectionInfo(sam.Identity)).Content!.AccessGrant.CircleGrants;
         Assert.That(samsCircles.Any(c => c.CircleId == oldCircleId), Is.False, "Sam no longer holds the old circle");
-        Assert.That(await frodo.Admin.IsAppRegistered(SystemAppConstants.PhotobaseAppId), Is.True, "Photobase stays");
+        Assert.That(await frodo.Admin.IsAppRegistered(PhotosApp.AppId), Is.True, "Photobase stays");
     }
 
     private static async Task AssertWaitingForTheirDrivesAsync(OwnerSession owner)

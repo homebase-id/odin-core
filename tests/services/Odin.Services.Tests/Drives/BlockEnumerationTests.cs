@@ -1,6 +1,6 @@
 using NUnit.Framework;
 using Odin.Core.Serialization;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 
@@ -34,10 +34,10 @@ public class BlockEnumerationTests
         // WebDrop's drive, as an identity made before the option existed stores it, blocks enumeration all the same
         var webDrop = new StorageDrive(null!, new StorageDriveData
         {
-            TargetDriveInfo = WellKnownAppDrives.WebDropDrive,
+            TargetDriveInfo = WebDropApp.WebDropDrive,
             BlockEnumeration = stored
         });
-        Assert.That(webDrop.BlockEnumeration, Is.EqualTo(BuiltinDrives.WebDropDrive.BlockEnumeration));
+        Assert.That(webDrop.BlockEnumeration, Is.EqualTo(PlatformApps.DriveDefinition(WebDropApp.WebDropDrive).BlockEnumeration));
         Assert.That(webDrop.BlockEnumeration, Is.True);
     }
 

@@ -12,6 +12,7 @@ using Odin.Services.Membership.Connections.Requests;
 using Odin.Services.Peer;
 using Odin.Services.Peer.Outgoing.Drive;
 using static Odin.Hosting.Tests.V2.Ported.Connections.Introductions.IntroductionTestUtils;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Connections.Introductions;
 
@@ -88,7 +89,7 @@ public class SendingFilesToIntroducedIdentityTests : V2Fixture
         //
         // Act - now that merry and sam are introduced; send a file from sam to merry
         //
-        var targetDrive = WellKnownAppDrives.ChatDrive;
+        var targetDrive = ChatApp.ChatDrive;
         var fileMetadata = SampleMetadataData.CreateWithContent(fileType: 333, "sam says hi to merry", AccessControlList.Connected);
         fileMetadata.AllowDistribution = true;
 

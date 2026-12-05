@@ -14,7 +14,7 @@ using Odin.Core.Storage.Database.Identity.Wrappers;
 using Odin.Core.Time;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Base;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Standard;
@@ -39,7 +39,7 @@ public class ZeroKnowledgeKeyService(
     OdinContextCache contextCache,
     StandardFileSystem fileSystem,
     IAppRegistrationService appRegistrationService,
-    BuiltinProvisioner builtinProvisioner,
+    Provisioner provisioner,
     IdentityDatabase db)
 {
     private static readonly Guid ZkKeyStorageId = Guid.Parse("4f1c2b8e-7d3a-4c6b-9e5f-1a2b3c4d5e6f");
@@ -308,7 +308,7 @@ public class ZeroKnowledgeKeyService(
 
         var writeOnlyPublicKey = DriveWriteOnlyKey.FromPublicKeyJwk(request.WriteOnlyPublicKeyJwk);
 
-        var driveId = WellKnownAppDrives.ShardRecoveryDrive.Alias.Value;
+        var driveId = RecoveryApp.ShardRecoveryDrive.Alias.Value;
 
         List<ServerFileHeader> dead;
         await using (var tx = await db.BeginStackedTransactionAsync())
@@ -353,7 +353,7 @@ public class ZeroKnowledgeKeyService(
         // conversion that didn't commit couldn't undo.  One left behind is harmless: nothing opens it, and a
         // dealer's check sees a deposit sealed to an old key as not held.  So a failure is logged, not thrown
         // (the conversion has happened), and a file written again since the snapshot is left alone.
-        var ownerContext = OdinContextUpgrades.UpgradeToByPassAclCheck(WellKnownAppDrives.ShardRecoveryDrive,
+        var ownerContext = OdinContextUpgrades.UpgradeToByPassAclCheck(RecoveryApp.ShardRecoveryDrive,
             DrivePermission.ReadWrite, odinContext);
         foreach (var file in dead)
         {
@@ -394,7 +394,7 @@ public class ZeroKnowledgeKeyService(
         // transaction: a failure leaves the drive missing, so the next login creates it again
         await using var tx = await db.BeginStackedTransactionAsync();
         var drive = await driveManager.CreateDriveAsync(request, odinContext);
-        await builtinProvisioner.EnsureAppOfBrowserMadeDriveAsync(drive.Id, odinContext);
+        await provisioner.EnsureAppOfBrowserMadeDriveAsync(drive.Id, odinContext);
         tx.Commit();
         return drive;
     }
@@ -406,7 +406,7 @@ public class ZeroKnowledgeKeyService(
     public async Task<List<CreateDriveRequest>> GetMissingZeroKnowledgeDrivesAsync(IOdinContext odinContext)
     {
         odinContext.Caller.AssertHasMasterKey();
-        return await builtinProvisioner.GetMissingZeroKnowledgeDrivesAsync();
+        return await provisioner.GetMissingZeroKnowledgeDrivesAsync();
     }
 
     private async Task<ZkKeyRecord> GetRecordOrFailAsync()

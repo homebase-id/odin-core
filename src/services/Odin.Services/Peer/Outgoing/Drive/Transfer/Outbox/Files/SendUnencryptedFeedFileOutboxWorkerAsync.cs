@@ -19,6 +19,7 @@ using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Mediator;
 using Refit;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox.Files;
 
@@ -182,7 +183,7 @@ public class SendUnencryptedFeedFileOutboxWorkerAsync(
             FileId = new GlobalTransitIdFileIdentifier()
             {
                 GlobalTransitId = header.FileMetadata.GlobalTransitId.GetValueOrDefault(),
-                TargetDrive = WellKnownAppDrives.FeedDrive
+                TargetDrive = FeedApp.FeedDrive
             },
             UniqueId = header.FileMetadata.AppData.UniqueId,
             FileMetadata = header.FileMetadata,
@@ -211,7 +212,7 @@ public class SendUnencryptedFeedFileOutboxWorkerAsync(
             FileId = new GlobalTransitIdFileIdentifier()
             {
                 GlobalTransitId = header.FileMetadata.GlobalTransitId.GetValueOrDefault(),
-                TargetDrive = WellKnownAppDrives.FeedDrive
+                TargetDrive = FeedApp.FeedDrive
             },
             UniqueId = header.FileMetadata.AppData.UniqueId,
         };

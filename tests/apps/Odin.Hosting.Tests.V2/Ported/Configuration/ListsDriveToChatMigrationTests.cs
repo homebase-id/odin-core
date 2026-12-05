@@ -10,7 +10,7 @@ using Odin.Core.Exceptions;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
@@ -30,7 +30,7 @@ public class ListsDriveToChatMigrationTests : V2Fixture
 {
     protected override string[] HostIdentities => [Identities.Frodo];
 
-    private static readonly TargetDrive Lists = WellKnownAppDrives.ListsDrive;
+    private static readonly TargetDrive Lists = ChatApp.ListsDrive;
     private static readonly Guid ListsAppId = Guid.Parse("101c2134-c074-48b9-871b-944bb63548f7");
 
     [Test]
@@ -40,7 +40,7 @@ public class ListsDriveToChatMigrationTests : V2Fixture
         var (scope, ctx) = await MigrationContextAsync(frodo);
 
         var drive = (await scope.Resolve<DriveManager>().GetDriveAsync(Lists.Alias))!;
-        Assert.That(drive.AppId, Is.EqualTo(SystemAppConstants.ChatAppId));
+        Assert.That(drive.AppId, Is.EqualTo(ChatApp.AppId));
         Assert.That(drive.DriveSlug, Is.EqualTo((OdinSlug)"lists"));
         Assert.DoesNotThrowAsync(() => scope.Resolve<V21ToV22VersionMigrationService>().ValidateUpgradeAsync(ctx, CancellationToken.None));
     }
@@ -53,7 +53,7 @@ public class ListsDriveToChatMigrationTests : V2Fixture
         var driveManager = scope.Resolve<DriveManager>();
 
         // As an older identity has it: under the Lists app since v14, or the owner console's from before
-        var oldOwner = heldBy == "lists-app" ? ListsAppId : SystemAppConstants.OwnerConsoleAppId;
+        var oldOwner = heldBy == "lists-app" ? ListsAppId : OwnerConsoleApp.AppId;
         await driveManager.ApplyAddressAsync(Lists.Alias, oldOwner, (OdinSlug)"lists", (OdinSlug)"list", ctx);
         Assert.That((await driveManager.GetDriveAsync(Lists.Alias))!.AppId, Is.EqualTo(oldOwner), "precondition");
 
@@ -66,7 +66,7 @@ public class ListsDriveToChatMigrationTests : V2Fixture
         await migration.GiveListsDriveToChatAsync(ctx, CancellationToken.None);
 
         var drive = (await driveManager.GetDriveAsync(Lists.Alias))!;
-        Assert.That(drive.AppId, Is.EqualTo(SystemAppConstants.ChatAppId));
+        Assert.That(drive.AppId, Is.EqualTo(ChatApp.AppId));
         Assert.That(drive.DriveSlug, Is.EqualTo((OdinSlug)"lists"));
         Assert.That(drive.DriveTypeSlug, Is.EqualTo((OdinSlug)"list"));
         Assert.That((await driveManager.GetDrivesByAppIdAsync(ListsAppId, ctx)), Is.Empty, "the Lists app owns nothing");
@@ -86,7 +86,7 @@ public class ListsDriveToChatMigrationTests : V2Fixture
         var driveManager = scope.Resolve<DriveManager>();
         await driveManager.ApplyAddressAsync(Lists.Alias, ListsAppId, (OdinSlug)"lists", (OdinSlug)"list", ctx);
 
-        var chat = (await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx))!;
+        var chat = (await apps.GetAppRegistration(ChatApp.AppId, ctx))!;
         await apps.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
         {
             AppId = chat.AppId,
@@ -153,7 +153,7 @@ public class ListsDriveToChatMigrationTests : V2Fixture
 
         // As a Lists uninstall left it: the drive deleted, its purge running, Chat's grants on it gone
         var drive = (await driveManager.GetDriveAsync(Lists.Alias))!;
-        var chat = (await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx))!;
+        var chat = (await apps.GetAppRegistration(ChatApp.AppId, ctx))!;
         await apps.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
         {
             AppId = chat.AppId,
@@ -165,7 +165,7 @@ public class ListsDriveToChatMigrationTests : V2Fixture
         await scope.Resolve<TableDrivesCached>().DeleteAsync(Lists.Alias);
         await uninstalled.AddAsync(ListsAppId);
 
-        var provisioner = scope.Resolve<BuiltinProvisioner>();
+        var provisioner = scope.Resolve<Provisioner>();
         Assert.DoesNotThrowAsync(() => provisioner.EnsureDrivesAsync(ctx));
         Assert.That(await driveManager.GetDriveAsync(Lists.Alias), Is.Null, "made while its purge is still running");
 
@@ -178,7 +178,7 @@ public class ListsDriveToChatMigrationTests : V2Fixture
         await migration.GiveListsDriveToChatAsync(ctx, CancellationToken.None);
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
 
-        Assert.That((await driveManager.GetDriveAsync(Lists.Alias))?.AppId, Is.EqualTo(SystemAppConstants.ChatAppId));
+        Assert.That((await driveManager.GetDriveAsync(Lists.Alias))?.AppId, Is.EqualTo(ChatApp.AppId));
         Assert.That(ListsGrant(await apps.GetAppRegistration(chat.AppId, ctx)), Is.EqualTo(DrivePermission.ReadWrite),
             "Chat's grant on the drive is back");
         Assert.That(await uninstalled.ContainsAsync(ListsAppId), Is.False, "the Lists app is still marked uninstalled");

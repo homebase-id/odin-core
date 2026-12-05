@@ -24,6 +24,7 @@ using Odin.Services.Contacts;
 using Odin.Services.Drives;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer.Outgoing.Drive;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests._Universal.AppNotifications;
 
@@ -144,7 +145,7 @@ public class ExcludeOwnWritesTests
         var contactsA = new V1ContactsClient(owner.Identity.OdinId, new ApiClientFactoryV2(OwnerAuthConstants.CookieName, tokenA.AuthenticationResult, tokenA.SharedSecret.GetKey()));
         var contactsB = new V1ContactsClient(owner.Identity.OdinId, new ApiClientFactoryV2(OwnerAuthConstants.CookieName, tokenB.AuthenticationResult, tokenB.SharedSecret.GetKey()));
 
-        var aExcluding = await ConnectAsync(owner, tokenA, WellKnownAppDrives.ContactDrive, excludeOwnWrites: true);
+        var aExcluding = await ConnectAsync(owner, tokenA, ContactsApp.ContactDrive, excludeOwnWrites: true);
         try
         {
             await CreateContactAsync(contactsA, TestIdentities.Pippin.OdinId);

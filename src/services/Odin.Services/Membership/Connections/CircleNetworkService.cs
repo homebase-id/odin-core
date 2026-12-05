@@ -32,6 +32,7 @@ using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections.Requests;
 using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox;
 using Odin.Services.Util;
+using Odin.Services.Apps.Platform;
 using Permissions_PermissionSet = Odin.Services.Authorization.Permissions.PermissionSet;
 
 namespace Odin.Services.Membership.Connections
@@ -746,7 +747,7 @@ namespace Odin.Services.Membership.Connections
 
                     // An owner-console circle waits on the owner, not on an app, so there is no app name
                     // to render beside it.
-                    if (SystemAppConstants.IsOwnerConsole(awaiting.AppId))
+                    if (OwnerConsoleApp.IsOwnerConsole(awaiting.AppId))
                     {
                         continue;
                     }
@@ -1703,7 +1704,7 @@ namespace Odin.Services.Membership.Connections
         private static void AssertCallerMayActOnCircle(CircleDefinition circle, string verb,
             IOdinContext odinContext)
         {
-            if (!SystemAppConstants.IsOwnerConsole(circle.AppId))
+            if (!OwnerConsoleApp.IsOwnerConsole(circle.AppId))
             {
                 AssertCallerMayAskAboutApp(circle.AppId.Value, odinContext);
                 return;
@@ -2672,7 +2673,7 @@ namespace Odin.Services.Membership.Connections
 
             foreach (var entry in icr?.PeerKeyStore?.PendingEnrollments ?? [])
             {
-                if (SystemAppConstants.IsOwnerConsole(entry.OwningAppId) || alreadyQueued.Contains(entry.CircleId.Value))
+                if (OwnerConsoleApp.IsOwnerConsole(entry.OwningAppId) || alreadyQueued.Contains(entry.CircleId.Value))
                 {
                     continue;
                 }
@@ -2698,7 +2699,7 @@ namespace Odin.Services.Membership.Connections
         /// Ambient circles are deliberately excluded from that check, because counting them would make the
         /// clear unreachable rather than safe: a <see cref="CircleGrantOn.Connect"/> circle is by definition
         /// granted without any review, and every shipped one is also <see cref="CircleDesignation.Personal"/>
-        /// (see <c>BuiltinCircles.ChatCircle</c>), so every auto-connection would be permanently un-clearable.
+        /// (see <c>ChatApp.ChatCircle</c>), so every auto-connection would be permanently un-clearable.
         /// </para>
         /// <para>
         /// Nothing is revoked here.  Clearing the stamp only withdraws the owner's vouching; to take
@@ -2943,7 +2944,7 @@ namespace Odin.Services.Membership.Connections
                             // drain this way the next time any app calls in. An owner-console circle still
                             // waits for the owner; AssertAppMayEnroll would refuse the app anyway.
                             var anyAppMayFinish = !await RequiresPeerKeyAsync(circleDefinition) &&
-                                                  !SystemAppConstants.IsOwnerConsole(circleDefinition.AppId);
+                                                  !OwnerConsoleApp.IsOwnerConsole(circleDefinition.AppId);
                             if (callerAppId != null && circleDefinition.AppId != callerAppId && !anyAppMayFinish)
                             {
                                 logger.LogDebug(
@@ -3133,7 +3134,7 @@ namespace Odin.Services.Membership.Connections
         /// </summary>
         private static void AssertAppMayEnroll(CircleDefinition circleDefinition, OdinId odinId, IOdinContext odinContext)
         {
-            if (SystemAppConstants.IsOwnerConsole(circleDefinition.AppId) && odinContext.Caller.OdinClientContext?.AppId != null)
+            if (OwnerConsoleApp.IsOwnerConsole(circleDefinition.AppId) && odinContext.Caller.OdinClientContext?.AppId != null)
             {
                 throw new OdinSecurityException(
                     $"An app cannot add {odinId} to circle {circleDefinition.Id}; it belongs to the owner, not to an app");
@@ -3563,7 +3564,7 @@ namespace Odin.Services.Membership.Connections
             //TODO: only add this if I follow this identity and this is for transit
             // React as well: the system circles gave every connection Write and React on the feed, and this
             // grant is what every connection keeps once they are gone.
-            await AddAmbientWriteGrantAsync("feed_drive_writer", WellKnownAppDrives.FeedDrive,
+            await AddAmbientWriteGrantAsync("feed_drive_writer", FeedApp.FeedDrive,
                 DrivePermission.Write | DrivePermission.React);
 
             // A reviewed connection may deposit a shard of their recovery key with us.  It rode the Confirmed
@@ -3571,7 +3572,7 @@ namespace Odin.Services.Membership.Connections
             // backfill version everyone counts as reviewed, the same rule the security tier uses.
             if (ReviewedSecurityTier.For(tenantContext.DataVersionNumber, icr) == SecurityGroupType.Connected)
             {
-                await AddAmbientWriteGrantAsync("shard_recovery_drive_writer", WellKnownAppDrives.ShardRecoveryDrive,
+                await AddAmbientWriteGrantAsync("shard_recovery_drive_writer", RecoveryApp.ShardRecoveryDrive,
                     DrivePermission.Write);
             }
 

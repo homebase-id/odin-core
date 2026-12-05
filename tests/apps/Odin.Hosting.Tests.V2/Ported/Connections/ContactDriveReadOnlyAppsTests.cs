@@ -19,6 +19,7 @@ using Odin.Services.Base;
 using Odin.Services.Configuration.VersionUpgrade.Version21tov22;
 using Odin.Services.Contacts;
 using Odin.Services.Drives;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Connections;
 
@@ -32,14 +33,17 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections;
 [TestFixture]
 public class ContactDriveReadOnlyAppsTests : V2Fixture
 {
-    private static readonly TargetDrive ContactDrive = WellKnownAppDrives.ContactDrive;
+    private static readonly TargetDrive ContactDrive = ContactsApp.ContactDrive;
+
+    // The retired Mail app's id: an older identity may still hold its registration
+    private static readonly Guid MailAppId = Guid.Parse("6e8ecfff-7c15-40e4-94f4-d6e83bfb5857");
 
     [TestCase("chat"), TestCase("feed")]
     public async Task ABuiltinApp_CannotUploadToTheContactDrive(string name)
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var app = await AppSession.ForRegisteredAppAsync(owner,
-            name == "chat" ? SystemAppConstants.ChatAppId : SystemAppConstants.FeedAppId);
+            name == "chat" ? ChatApp.AppId : FeedApp.AppId);
 
         var upload = await app.Drives.Writer.UploadNewMetadata(ContactDrive.Alias,
             SampleMetadataData.Create(fileType: ContactService.ContactFileType));
@@ -50,7 +54,7 @@ public class ContactDriveReadOnlyAppsTests : V2Fixture
     public async Task Chat_StillSavesAContact_ThroughTheContactApi()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var app = await AppSession.ForRegisteredAppAsync(owner, SystemAppConstants.ChatAppId);
+        var app = await AppSession.ForRegisteredAppAsync(owner, ChatApp.AppId);
 
         var create = await new V2ContactsClient(app.Identity, app.Factory).CreateAsync(new CreateContactRequest
         {
@@ -67,16 +71,16 @@ public class ContactDriveReadOnlyAppsTests : V2Fixture
         var apps = scope.Resolve<AppRegistrationService>();
 
         // A v21 identity: Chat and Feed write the drive, and an old Mail registration, revoked, holds Write alone.
-        await RewindAsync(apps, SystemAppConstants.ChatAppId, ctx);
-        await RewindAsync(apps, SystemAppConstants.FeedAppId, ctx);
-        await owner.Admin.RegisterApp(SystemAppConstants.MailAppId, new PermissionSetGrantRequest
+        await RewindAsync(apps, ChatApp.AppId, ctx);
+        await RewindAsync(apps, FeedApp.AppId, ctx);
+        await owner.Admin.RegisterApp(MailAppId, new PermissionSetGrantRequest
         {
-            Drives = [Grant(ContactDrive, DrivePermission.Write), Grant(WellKnownAppDrives.ProfileDrive, DrivePermission.Read)],
+            Drives = [Grant(ContactDrive, DrivePermission.Write), Grant(ContactsApp.ProfileDrive, DrivePermission.Read)],
             PermissionSet = new PermissionSet(PermissionKeys.ManageContacts)
         });
-        await apps.RevokeAppAsync(SystemAppConstants.MailAppId, ctx);
-        var chatBefore = await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
-        var feedBefore = await apps.GetAppRegistration(SystemAppConstants.FeedAppId, ctx);
+        await apps.RevokeAppAsync(MailAppId, ctx);
+        var chatBefore = await apps.GetAppRegistration(ChatApp.AppId, ctx);
+        var feedBefore = await apps.GetAppRegistration(FeedApp.AppId, ctx);
 
         var migration = scope.Resolve<V21ToV22VersionMigrationService>();
         Assert.ThrowsAsync<OdinSystemException>(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None),
@@ -86,17 +90,17 @@ public class ContactDriveReadOnlyAppsTests : V2Fixture
         await migration.LockContactDriveToReadAsync(ctx, CancellationToken.None);
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
 
-        var chat = await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
+        var chat = await apps.GetAppRegistration(ChatApp.AppId, ctx);
         Assert.That(chat!.Grant.DriveGrants.Select(g => g.PermissionedDrive),
             Is.EquivalentTo(chatBefore!.Grant.DriveGrants.Select(g => g.PermissionedDrive)),
             "Chat's drive grants are kept, its ContactDrive ReadWrite included");
         Assert.That(chat.Grant.PermissionSet.Keys, Is.EquivalentTo(chatBefore.Grant.PermissionSet.Keys), "the keys are kept");
 
-        var feed = await apps.GetAppRegistration(SystemAppConstants.FeedAppId, ctx);
+        var feed = await apps.GetAppRegistration(FeedApp.AppId, ctx);
         Assert.That(ContactPermission(feed!), Is.EqualTo(DrivePermission.Read));
         Assert.That(feed!.Grant.PermissionSet.Keys, Is.EquivalentTo(feedBefore!.Grant.PermissionSet.Keys), "no key is added");
 
-        var mail = await apps.GetAppRegistration(SystemAppConstants.MailAppId, ctx);
+        var mail = await apps.GetAppRegistration(MailAppId, ctx);
         Assert.That(ContactPermission(mail!), Is.EqualTo(DrivePermission.Read),
             "a ContactDrive grant of Write alone becomes Read, which carries the storage key ContactService needs");
         Assert.That(mail!.IsRevoked, Is.True, "a revoked app is rewritten, and stays revoked");
@@ -112,17 +116,16 @@ public class ContactDriveReadOnlyAppsTests : V2Fixture
         var owner = await LoginAsOwner(Identities.Frodo);
         var (scope, ctx) = await MigrationContextAsync(owner);
         var apps = scope.Resolve<AppRegistrationService>();
-        var mailAppId = Guid.Parse("6e8ecfff-7c15-40e4-94f4-d6e83bfb5857");
-        Assert.That(await apps.GetAppRegistration(mailAppId, ctx), Is.Null, "precondition: a new identity has no Mail registration");
+        Assert.That(await apps.GetAppRegistration(MailAppId, ctx), Is.Null, "precondition: a new identity has no Mail registration");
 
-        await RewindAsync(apps, SystemAppConstants.FeedAppId, ctx);
+        await RewindAsync(apps, FeedApp.AppId, ctx);
 
         var migration = scope.Resolve<V21ToV22VersionMigrationService>();
         await migration.LockContactDriveToReadAsync(ctx, CancellationToken.None);
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
 
-        Assert.That(ContactPermission((await apps.GetAppRegistration(SystemAppConstants.FeedAppId, ctx))!), Is.EqualTo(DrivePermission.Read));
-        Assert.That(await apps.GetAppRegistration(mailAppId, ctx), Is.Null, "the upgrade registered Mail");
+        Assert.That(ContactPermission((await apps.GetAppRegistration(FeedApp.AppId, ctx))!), Is.EqualTo(DrivePermission.Read));
+        Assert.That(await apps.GetAppRegistration(MailAppId, ctx), Is.Null, "the upgrade registered Mail");
     }
 
     /// <summary>Puts a provisioned app back to a v21 grant: ReadWrite on the ContactDrive.</summary>

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Odin.Core;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Drives;
 
 namespace Odin.Hosting.Controllers.OwnerToken.Drive
@@ -103,7 +103,7 @@ namespace Odin.Hosting.Controllers.OwnerToken.Drive
                 OwnerOnly = drive.OwnerOnly,
                 Attributes = drive.Attributes,
                 IsArchived = drive.IsArchived,
-                IsSystemDrive = BuiltinDrives.IsProtected(drive.Id),
+                IsSystemDrive = PlatformApps.IsProtected(drive.Id),
                 AppId = drive.AppId,
                 DriveSlug = drive.DriveSlug,
                 DriveTypeSlug = drive.DriveTypeSlug,

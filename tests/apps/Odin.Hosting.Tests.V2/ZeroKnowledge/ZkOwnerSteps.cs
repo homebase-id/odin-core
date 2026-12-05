@@ -16,6 +16,7 @@ using Odin.Services.Drives.Management;
 using Odin.Hosting.Tests._Universal.ApiClient.Owner.DriveManagement;
 using Odin.Services.Security.ZeroKnowledge;
 using Refit;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
@@ -36,7 +37,7 @@ internal static class ZkOwnerSteps
 
     /// <summary>Where the browser looks to see whether the drive is converted.</summary>
     public static async Task<OwnerClientDriveData> GetShardRecoveryDriveAsync(OwnerSession owner) =>
-        await owner.Admin.GetDrive(WellKnownAppDrives.ShardRecoveryDrive);
+        await owner.Admin.GetDrive(RecoveryApp.ShardRecoveryDrive);
 
     public static async Task<ZkBrowser.Keys> CreateKeysAsync(OwnerSession owner, string password)
     {
@@ -144,7 +145,7 @@ internal static class ZkOwnerSteps
 
     public static async Task<ZkBrowser.DriveKeys> ConvertShardRecoveryDriveAsync(OwnerSession owner, byte[] zkMasterKey)
     {
-        var driveKeys = ZkBrowser.MakeDriveKeys(WellKnownAppDrives.ShardRecoveryDrive.Alias, zkMasterKey);
+        var driveKeys = ZkBrowser.MakeDriveKeys(RecoveryApp.ShardRecoveryDrive.Alias, zkMasterKey);
         var response = await Client(owner).ConvertShardRecoveryDrive(driveKeys.Request);
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
         return driveKeys;

@@ -16,6 +16,7 @@ using Odin.Services.Authorization.Acl;
 using Odin.Services.Drives;
 using Odin.Services.Security.ZeroKnowledge;
 using Refit;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
@@ -141,7 +142,7 @@ public class ZeroKnowledgeKeysTests : V2Fixture
     public async Task ConvertingNeedsTheKeysFirst()
     {
         var owner = await LoginAsOwner();
-        var driveKeys = ZkBrowser.MakeDriveKeys(WellKnownAppDrives.ShardRecoveryDrive.Alias, ByteArrayUtil.GetRndByteArray(16));
+        var driveKeys = ZkBrowser.MakeDriveKeys(RecoveryApp.ShardRecoveryDrive.Alias, ByteArrayUtil.GetRndByteArray(16));
 
         var response = await Client(owner).ConvertShardRecoveryDrive(driveKeys.Request);
 
@@ -194,7 +195,7 @@ public class ZeroKnowledgeKeysTests : V2Fixture
         var upload = await UploadEncryptedFile(owner);
         Assert.That(upload.IsSuccessStatusCode, Is.True, $"actual {upload.StatusCode}: {upload.Error?.Content}");
 
-        var driveKeys = ZkBrowser.MakeDriveKeys(WellKnownAppDrives.ShardRecoveryDrive.Alias, keys.MasterKey);
+        var driveKeys = ZkBrowser.MakeDriveKeys(RecoveryApp.ShardRecoveryDrive.Alias, keys.MasterKey);
         var response = await Client(owner).ConvertShardRecoveryDrive(driveKeys.Request);
 
         DriveAsserts.AssertRejected(response, OdinClientErrorCode.DriveHasEncryptedFiles);
@@ -229,7 +230,7 @@ public class ZeroKnowledgeKeysTests : V2Fixture
     {
         var metadata = SampleMetadataData.CreateWithContent(fileType: 100, "encrypted content", AccessControlList.OwnerOnly);
         var (upload, _, _, _) = await owner.Drives.Writer.CreateEncryptedFile(
-            WellKnownAppDrives.ShardRecoveryDrive.Alias, metadata, transitOptions: null!);
+            RecoveryApp.ShardRecoveryDrive.Alias, metadata, transitOptions: null!);
         return upload;
     }
 }

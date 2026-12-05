@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
@@ -25,7 +25,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
     /// <item>every WebDrop drive stores <c>BlockEnumeration = true</c> (#2136);</item>
     /// <item>a Filesync or Photos drive the owner made by installing the app is brought to its built-in definition, and
     /// the app and its circle to their declared grants on it (#2136);</item>
-    /// <item>the Feed and Mail apps hold only Read on the <see cref="WellKnownAppDrives.ContactDrive"/> (#1614);</item>
+    /// <item>the Feed and Mail apps hold only Read on the <see cref="ContactsApp.ContactDrive"/> (#1614);</item>
     /// <item>the Feed circle gets keyed Read on every Feed channel drive it has no grant on (#1956);</item>
     /// <item>the CDN may read every public channel drive (#1681);</item>
     /// <item>the Lists drive is Chat's, with Chat's declared grants on it (the Lists app never shipped);</item>
@@ -38,7 +38,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
     public class V21ToV22VersionMigrationService(
         ILogger<V21ToV22VersionMigrationService> logger,
         DriveManager driveManager,
-        BuiltinProvisioner builtinProvisioner,
+        Provisioner provisioner,
         UninstalledApps uninstalledApps,
         AppRegistrationService appRegistrationService,
         FeedCircleChannelReadGrants channelReadGrants,
@@ -81,7 +81,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
 
         private async Task<List<StorageDrive>> WebDropDrivesStoredListableAsync(IOdinContext odinContext)
         {
-            var drives = await driveManager.GetDrivesAsync(WellKnownAppDrives.WebDropDrive.Type, PageOptions.All, odinContext);
+            var drives = await driveManager.GetDrivesAsync(WebDropApp.WebDropDrive.Type, PageOptions.All, odinContext);
             return drives.Results.Where(d => !d.Data.BlockEnumeration).ToList();
         }
 
@@ -94,7 +94,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         /// the owner made by installing the app, before, keeps whatever it was given -- archived, say, for good.  It is
         /// unarchived and given its definition's settings, as a new identity's drive has them (decided on #2136), and the
         /// app and its circles get the grants on it the tree declares
-        /// (<see cref="BuiltinProvisioner.ReconcileInstalledGrantsAsync"/>).  An app the owner uninstalled is skipped.
+        /// (<see cref="Provisioner.ReconcileInstalledGrantsAsync"/>).  An app the owner uninstalled is skipped.
         /// </summary>
         public async Task AdoptInstalledFilesyncAndPhotosAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {
@@ -104,21 +104,21 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 logger.LogInformation("Resetting the drive {driveId} to its built-in definition", drive.Id);
-                await driveManager.ResetToBuiltinDefinitionAsync(drive.Id, odinContext);
+                await driveManager.ResetToDefinitionAsync(drive.Id, odinContext);
             }
 
             // And the app's and its circles' grants on it, which the install may have made otherwise
             var uninstalled = await uninstalledApps.GetAsync();
             foreach (var (appId, _) in FilesyncAndPhotos.Where(a => !uninstalled.Contains(a.AppId)))
             {
-                await builtinProvisioner.ReconcileInstalledGrantsAsync(appId, odinContext);
+                await provisioner.ReconcileInstalledGrantsAsync(appId, odinContext);
             }
         }
 
         private static readonly (Guid AppId, TargetDrive Drive)[] FilesyncAndPhotos =
         [
-            (SystemAppConstants.FilesyncAppId, WellKnownAppDrives.FilesyncDrive),
-            (SystemAppConstants.PhotobaseAppId, WellKnownAppDrives.PhotobaseDrive)
+            (FilesyncApp.AppId, FilesyncApp.FilesyncDrive),
+            (PhotosApp.AppId, PhotosApp.PhotosDrive)
         ];
 
         // The Filesync and Photos drives this identity has that differ from their built-in definition: the owner's
@@ -131,7 +131,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             {
                 var drive = await DriveAtAsync(target);
                 if (drive != null &&
-                    !BuiltinDrives.MatchesDefinition(drive, BuiltinDrives.DefinitionOf(target)))
+                    !PlatformApps.MatchesDefinition(drive, PlatformApps.DefinitionOf(target)))
                 {
                     installed.Add(drive);
                 }
@@ -148,7 +148,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         // older identity may still hold its registration, or have none.  Only registrations the identity holds are read.
         private static readonly Guid MailAppId = Guid.Parse("6e8ecfff-7c15-40e4-94f4-d6e83bfb5857");
 
-        private static readonly Guid[] ReadOnlyContactApps = [SystemAppConstants.FeedAppId, MailAppId];
+        private static readonly Guid[] ReadOnlyContactApps = [FeedApp.AppId, MailAppId];
 
         // ReadWrite carries React and Comment too, and a comment is a write; Read is all a contact needs.
         private const DrivePermission ContactWrites = DrivePermission.Write | DrivePermission.WriteReactionsAndComments;
@@ -158,7 +158,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         /// <see cref="Odin.Services.Contacts.ContactService"/> keeps.  Feed and Mail write contacts through that service,
         /// which asserts <see cref="PermissionKeys.ManageContacts"/> and adds Write itself, so they need only Read --
         /// the Read grant carries the drive's storage key.  A new identity is registered that way
-        /// (<see cref="SystemAppConstants"/>); registration runs only when the app is absent, so a stored grant is
+        /// (the platform apps' registrations (<see cref="PlatformApps"/>)); registration runs only when the app is absent, so a stored grant is
         /// rewritten here.  Chat is the exception, decided for it alone: it writes the drive, keeps whatever it holds
         /// there, and phase 7 adds the Read and Write it lacks.
         /// </summary>
@@ -217,7 +217,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
 
         private static bool WritesContactDrive(RedactedAppRegistration app) =>
             app.Grant.DriveGrants.Any(g =>
-                g.PermissionedDrive.Drive == WellKnownAppDrives.ContactDrive &&
+                g.PermissionedDrive.Drive == ContactsApp.ContactDrive &&
                 (g.PermissionedDrive.Permission & ContactWrites) != 0);
 
         /// <summary>
@@ -227,7 +227,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         /// </summary>
         private static PermissionedDrive WithoutContactWrites(PermissionedDrive grant)
         {
-            if (grant.Drive != WellKnownAppDrives.ContactDrive || (grant.Permission & ContactWrites) == 0)
+            if (grant.Drive != ContactsApp.ContactDrive || (grant.Permission & ContactWrites) == 0)
             {
                 return grant;
             }
@@ -296,7 +296,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         // 6. The Lists drive is Chat's (the Lists app never shipped)
         //
 
-        private static readonly CreateDriveRequest ListsDrive = BuiltinDrives.ListsDrive;
+        private static readonly CreateDriveRequest ListsDrive = PlatformApps.DriveDefinition(ChatApp.ListsDrive);
 
         // A frozen copy: the Lists app's id is gone from the app lists
         private static readonly Guid ListsAppId = Guid.Parse("101c2134-c074-48b9-871b-944bb63548f7");
@@ -328,7 +328,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
 
             // A Lists uninstall deleted the drive: the system-drives pass ran before the phases, but a purge that ended since
             // left it for this one, which makes it for Chat
-            await builtinProvisioner.EnsureDrivesAsync(odinContext);
+            await provisioner.EnsureDrivesAsync(odinContext);
 
             var drive = await DriveAtAsync(ListsDrive.TargetDrive);
             if (drive == null)
@@ -347,27 +347,27 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             if (await MayMoveListsDriveToChatAsync(drive, odinContext))
             {
                 logger.LogInformation("Giving the Lists drive {driveId} to Chat; it was app {appId}'s", drive.Id, drive.AppId);
-                await driveManager.ApplyAddressAsync(drive.Id, SystemAppConstants.ChatAppId, ListsDrive.DriveSlug,
+                await driveManager.ApplyAddressAsync(drive.Id, ChatApp.AppId, ListsDrive.DriveSlug,
                     ListsDrive.DriveTypeSlug, odinContext);
             }
-            else if (drive.AppId != SystemAppConstants.ChatAppId)
+            else if (drive.AppId != ChatApp.AppId)
             {
                 return;
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            await builtinProvisioner.RestoreDeclaredGrantsAsync(SystemAppConstants.ChatAppId, [ListsDrive.TargetDrive], odinContext);
+            await provisioner.RestoreDeclaredGrantsAsync(ChatApp.AppId, [ListsDrive.TargetDrive], odinContext);
         }
 
         /// <summary>True when the Lists drive isn't Chat's and Chat's slug for it is free.</summary>
         private async Task<bool> MayMoveListsDriveToChatAsync(StorageDrive drive, IOdinContext odinContext)
         {
-            if (drive.AppId == SystemAppConstants.ChatAppId)
+            if (drive.AppId == ChatApp.AppId)
             {
                 return false;
             }
 
-            var atTheSlug = await driveManager.GetDriveBySlugAsync(SystemAppConstants.ChatAppId, ListsDrive.DriveSlug, odinContext);
+            var atTheSlug = await driveManager.GetDriveBySlugAsync(ChatApp.AppId, ListsDrive.DriveSlug, odinContext);
             if (atTheSlug != null && atTheSlug.Id != drive.Id)
             {
                 logger.LogWarning("Leaving the Lists drive {driveId} with app {appId}: Chat already has a drive at its slug",
@@ -392,13 +392,13 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
 
         private static readonly (TargetDrive Drive, DrivePermission Permission)[] ChatGrantsAdded =
         [
-            (WellKnownAppDrives.ContactDrive, ReadWriteOnly),
-            (WellKnownAppDrives.PublicPostsChannelDrive, DrivePermission.ReadWrite),
-            (WellKnownAppDrives.WebDropDrive, ReadWriteOnly),
-            (WellKnownAppDrives.VaultDrive, ReadWriteOnly),
-            (WellKnownAppDrives.EmailAppDrive, ReadWriteOnly),
-            (WellKnownAppDrives.FilesyncDrive, DrivePermission.ReadWrite),
-            (WellKnownAppDrives.PhotobaseDrive, DrivePermission.ReadWrite)
+            (ContactsApp.ContactDrive, ReadWriteOnly),
+            (FeedApp.PublicPostsChannelDrive, DrivePermission.ReadWrite),
+            (WebDropApp.WebDropDrive, ReadWriteOnly),
+            (VaultApp.VaultDrive, ReadWriteOnly),
+            (EmailApp.EmailDrive, ReadWriteOnly),
+            (FilesyncApp.FilesyncDrive, DrivePermission.ReadWrite),
+            (PhotosApp.PhotosDrive, DrivePermission.ReadWrite)
         ];
 
         private static readonly int[] ChatKeysAdded =
@@ -441,7 +441,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
                 logger.LogInformation("Letting the Photos circle {circleId} react and comment", circle.Id);
                 circle.DriveGrants = (circle.DriveGrants ?? []).Select(g =>
                 {
-                    if (g.PermissionedDrive.Drive != WellKnownAppDrives.PhotobaseDrive)
+                    if (g.PermissionedDrive.Drive != PhotosApp.PhotosDrive)
                     {
                         return g;
                     }
@@ -460,7 +460,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         /// <summary>Chat's grants and keys, added to what it holds where it lacks them.  Nothing when Chat isn't registered.</summary>
         private async Task AddChatGrantsAsync(IReadOnlySet<Guid> uninstalled, IOdinContext odinContext)
         {
-            var chat = await appRegistrationService.GetAppRegistration(SystemAppConstants.ChatAppId, odinContext);
+            var chat = await appRegistrationService.GetAppRegistration(ChatApp.AppId, odinContext);
             if (chat == null)
             {
                 return;
@@ -475,7 +475,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             {
                 var index = drives.FindIndex(d => d.Drive == target);
                 var held = index < 0 ? DrivePermission.None : drives[index].Permission;
-                if ((held & permission) == permission || BuiltinProvisioner.IsOwnedByAny(target, uninstalled) ||
+                if ((held & permission) == permission || Provisioner.IsOwnedByAny(target, uninstalled) ||
                     await DriveAtAsync(target) == null)
                 {
                     continue;
@@ -519,13 +519,13 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         /// <summary>The installed Photos circle when its grant on the Photos drive lacks React or Comment; null otherwise.</summary>
         private async Task<CircleDefinition> PhotosCircleMissingReactCommentAsync(IReadOnlySet<Guid> uninstalled)
         {
-            if (uninstalled.Contains(SystemAppConstants.PhotobaseAppId) ||
-                await circleDefinitionService.GetDeclaredCircleAsync(BuiltinCircles.PhotobaseCircle) is not { } circle)
+            if (uninstalled.Contains(PhotosApp.AppId) ||
+                await circleDefinitionService.GetDeclaredCircleAsync(PhotosApp.PhotosCircle) is not { } circle)
             {
                 return null;
             }
 
-            return (circle.DriveGrants ?? []).Any(g => g.PermissionedDrive.Drive == WellKnownAppDrives.PhotobaseDrive &&
+            return (circle.DriveGrants ?? []).Any(g => g.PermissionedDrive.Drive == PhotosApp.PhotosDrive &&
                                                (g.PermissionedDrive.Permission & ReactComment) != ReactComment)
                 ? circle
                 : null;

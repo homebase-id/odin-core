@@ -12,6 +12,7 @@ using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Drives;
 using Odin.Services.Email;
 using Odin.Services.Fingering;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Mail;
 
@@ -35,7 +36,7 @@ public class V2MailModeTests : V2Fixture
         };
 
     private static DriveSpec EmailDrive() =>
-        new(WellKnownAppDrives.EmailAppDrive, "Email", AllowAnonymousReads: false, OwnerOnly: true);
+        new(EmailApp.EmailDrive, "Email", AllowAnonymousReads: false, OwnerOnly: true);
 
     private async Task<(V2MailClient Mail, IV2Caller Caller)> EmailAppAsync()
     {
@@ -161,7 +162,7 @@ public class V2MailModeTests : V2Fixture
         Assert.That(didAfter.Service.Select(s => s.Id), Is.EqualTo(didBefore.Service.Select(s => s.Id)));
 
         var reader = new DriveReaderV2Client(caller.Identity, caller.Factory);
-        var keyring = await reader.GetFileHeaderByUniqueIdAsync(key.KeyFileUniqueId, WellKnownAppDrives.EmailAppDrive.Alias);
+        var keyring = await reader.GetFileHeaderByUniqueIdAsync(key.KeyFileUniqueId, EmailApp.EmailDrive.Alias);
         Assert.That(keyring.StatusCode, Is.EqualTo(HttpStatusCode.OK), "the keyring outlives the switch");
 
         var issued = await mail.IssueAppPasswordAsync(Address, "Apple Mail");

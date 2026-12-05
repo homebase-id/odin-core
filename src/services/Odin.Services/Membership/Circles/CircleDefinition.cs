@@ -7,6 +7,7 @@ using Odin.Core.Time;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Drives;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Membership.Circles
 {
@@ -60,7 +61,7 @@ namespace Odin.Services.Membership.Circles
         /// re-applied on every version upgrade.
         /// </summary>
         /// <remarks>
-        /// Derived at read time from <see cref="Apps.Builtin.BuiltinApps.IsTreeDeclaredCircle"/>, never
+        /// Derived at read time from <see cref="Apps.Platform.PlatformApps.IsTreeDeclaredCircle"/>, never
         /// stored -- <c>CircleDefinitionService.ToRecord</c> clears it along with the promoted columns,
         /// for a related reason: the tree changes with the build, not with the row, so a copy at rest
         /// could disagree with the catalogue it came from.

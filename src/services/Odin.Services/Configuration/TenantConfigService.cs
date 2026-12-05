@@ -8,7 +8,7 @@ using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Storage.Database.Identity.Wrappers;
 using Odin.Core.Time;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
@@ -41,7 +41,7 @@ public class TenantConfigService(
     IdentityDatabase identityDatabase,
     ShamirConfigurationService shamirConfigurationService,
     IdentityReadyStateService identityReadyState,
-    BuiltinProvisioner builtinProvisioner)
+    Provisioner provisioner)
 {
     internal const string ConfigContextKey = "b9e1c2a3-e0e0-480e-a696-ce602b052d07";
 
@@ -213,7 +213,7 @@ public class TenantConfigService(
             await registry.MarkRegistrationComplete(request.FirstRunToken.GetValueOrDefault());
         }
 
-        await builtinProvisioner.EnsureAllAsync(odinContext);
+        await provisioner.EnsureAllAsync(odinContext);
 
         foreach (var rd in request.Drives ?? new List<CreateDriveRequest>())
         {
@@ -242,11 +242,11 @@ public class TenantConfigService(
     /// <summary>
     /// Creates the drives an identity starts with.  Kept here because the version ladder calls it --
     /// <c>VersionUpgradeService</c> does a single up-front pass so migrations can assume every drive
-    /// exists, but those of an app the owner uninstalled.  The set itself comes from <see cref="BuiltinApps"/>.
+    /// exists, but those of an app the owner uninstalled.  The set itself comes from <see cref="PlatformApps"/>.
     /// </summary>
     public async Task EnsureSystemDrivesExist(IOdinContext odinContext)
     {
-        await builtinProvisioner.EnsureDrivesAsync(odinContext);
+        await provisioner.EnsureDrivesAsync(odinContext);
     }
 
     public async Task UpdateSystemFlagAsync(UpdateFlagRequest request, IOdinContext odinContext)
@@ -368,11 +368,11 @@ public class TenantConfigService(
 
     /// <summary>
     /// Registers the apps an identity starts with.  Kept here for <c>V0ToV1MigrationService</c>, which
-    /// calls it directly.  The set comes from <see cref="BuiltinApps"/>.
+    /// calls it directly.  The set comes from <see cref="PlatformApps"/>.
     /// </summary>
-    public async Task EnsureBuiltInApps(IOdinContext odinContext)
+    public async Task EnsurePlatformApps(IOdinContext odinContext)
     {
-        await builtinProvisioner.EnsureAppsAsync(odinContext);
+        await provisioner.EnsureAppsAsync(odinContext);
     }
 
 

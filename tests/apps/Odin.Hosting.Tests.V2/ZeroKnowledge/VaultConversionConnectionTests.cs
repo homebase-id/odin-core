@@ -6,7 +6,7 @@ using NUnit.Framework;
 using Odin.Core;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Auth;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Drives;
 
 using static Odin.Hosting.Tests.V2.ZeroKnowledge.ZkAppSteps;
@@ -31,7 +31,7 @@ public class VaultConversionConnectionTests : V2Fixture
         await GiveTheDrivesAnOlderIdentityHasAsync(frodo);
         var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
 
-        var send = await frodo.Connections.SendConnectionRequest(sam.Identity, [BuiltinCircles.VaultCircle.Id]);
+        var send = await frodo.Connections.SendConnectionRequest(sam.Identity, [VaultApp.VaultCircle.Id]);
         Assert.That(send.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"arrange: sending the request: {send.Error?.Content}");
 
         if (convertWhileTheRequestIsPending)

@@ -19,6 +19,7 @@ using Odin.Services.Drives.Management;
 using Odin.Services.Peer.Encryption;
 
 using static Odin.Hosting.Tests.V2.ZeroKnowledge.ZkTestFiles;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
@@ -214,7 +215,7 @@ public class KeyHeaderTransformTests : V2Fixture
         var frodo = await LoginAsOwner(Identities.Frodo);
         await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
 
-        var response = await TransformAsync(frodo, WellKnownAppDrives.ShardRecoveryDrive,
+        var response = await TransformAsync(frodo, RecoveryApp.ShardRecoveryDrive,
             new TransformKeyHeaderV2 { FileId = Guid.NewGuid(), VersionTag = Guid.NewGuid(), KeyHeader = EncryptedKeyHeader.Empty() });
 
         DriveAsserts.AssertRejected(response, OdinClientErrorCode.InvalidDrive);

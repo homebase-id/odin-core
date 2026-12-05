@@ -11,6 +11,7 @@ using Odin.Services.Base;
 using Odin.Services.DataSubscription.Follower;
 using Odin.Services.Drives;
 using Odin.Services.Drives.FileSystem.Base.Upload;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests._Universal.Feed;
 
@@ -150,11 +151,11 @@ public class UnencryptedFeedAclTests
 
     private static async Task<bool> FeedHasPost(OwnerApiClientRedux follower, GlobalTransitIdFileIdentifier post)
     {
-        await follower.DriveRedux.ProcessInbox(WellKnownAppDrives.FeedDrive);
+        await follower.DriveRedux.ProcessInbox(FeedApp.FeedDrive);
         var response = await follower.DriveRedux.QueryByGlobalTransitId(new GlobalTransitIdFileIdentifier
         {
             GlobalTransitId = post.GlobalTransitId,
-            TargetDrive = WellKnownAppDrives.FeedDrive
+            TargetDrive = FeedApp.FeedDrive
         });
 
         Assert.That(response.IsSuccessStatusCode, Is.True);

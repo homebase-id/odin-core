@@ -22,6 +22,7 @@ using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Drives.Management;
 using Odin.Hosting.UnifiedV2.Drive.Write;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.DriveRead;
 
@@ -123,9 +124,9 @@ public class BlockEnumerationTests : V2Fixture
         Assert.That(await BlocksAsync(frodo, drive), Is.False, "off");
         Assert.That(await AnonymousQueryAsync(drive), Is.EqualTo(HttpStatusCode.OK), "and listable again");
 
-        var webDrop = await frodo.Admin.TrySetBlockEnumeration(WellKnownAppDrives.WebDropDrive, false);
+        var webDrop = await frodo.Admin.TrySetBlockEnumeration(WebDropApp.WebDropDrive, false);
         Assert.That(webDrop.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "a system drive keeps its built-in definition");
-        Assert.That(await BlocksAsync(frodo, WellKnownAppDrives.WebDropDrive), Is.True, "WebDrop's drive, as provisioned");
+        Assert.That(await BlocksAsync(frodo, WebDropApp.WebDropDrive), Is.True, "WebDrop's drive, as provisioned");
     }
 
     [Test]

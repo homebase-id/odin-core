@@ -39,6 +39,7 @@ using Odin.Services.Peer;
 using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox;
 using Odin.Services.Util;
 using Refit;
+using Odin.Services.Apps.Platform;
 
 
 namespace Odin.Services.Membership.Connections.Requests
@@ -1556,7 +1557,7 @@ namespace Odin.Services.Membership.Connections.Requests
         {
             try
             {
-                if (!odinContext.PermissionsContext.HoldsDriveStorageKey(WellKnownAppDrives.ContactDrive.Alias))
+                if (!odinContext.PermissionsContext.HoldsDriveStorageKey(ContactsApp.ContactDrive.Alias))
                 {
                     // No ContactDrive storage key here (peer/introduction context). The peer's card is
                     // preserved on the ICR; an owner-keyed /sync can materialize the contact later.
@@ -1873,7 +1874,7 @@ namespace Odin.Services.Membership.Connections.Requests
                 var rawIcrKey = odinContext.PermissionsContext.GetIcrKey();
                 outgoingRequest.TempEncryptedIcrKey = new SymmetricKeyEncryptedAes(tempRawKey, rawIcrKey);
 
-                var feedDriveStorageKey = odinContext.PermissionsContext.GetDriveStorageKey(WellKnownAppDrives.FeedDrive.Alias);
+                var feedDriveStorageKey = odinContext.PermissionsContext.GetDriveStorageKey(FeedApp.FeedDrive.Alias);
                 outgoingRequest.TempEncryptedFeedDriveStorageKey = new SymmetricKeyEncryptedAes(tempRawKey, feedDriveStorageKey);
             }
 

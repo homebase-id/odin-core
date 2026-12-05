@@ -19,6 +19,7 @@ using Odin.Services.Security.Email;
 using Odin.Services.Security.Health.RiskAnalyzer;
 using Odin.Services.Security.PasswordRecovery.RecoveryPhrase;
 using Odin.Services.Security.PasswordRecovery.Shamir;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Security.Health;
 
@@ -148,7 +149,7 @@ public class OwnerSecurityHealthService(
     /// </summary>
     public async Task<PeriodicSecurityHealthCheckStatus> RunHealthCheck(IOdinContext odinContext)
     {
-        var shardDrive = await driveManager.GetDriveAsync(WellKnownAppDrives.ShardRecoveryDrive.Alias);
+        var shardDrive = await driveManager.GetDriveAsync(RecoveryApp.ShardRecoveryDrive.Alias);
         if (null == shardDrive)
         {
             logger.LogDebug("Shard recovery drive is not configured, skipping health check");

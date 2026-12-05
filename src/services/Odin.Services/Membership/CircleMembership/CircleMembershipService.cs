@@ -22,6 +22,7 @@ using Odin.Services.Base;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Membership.Connections.Requests;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Membership.CircleMembership;
 
@@ -467,7 +468,7 @@ public class CircleMembershipService(
 
         // The owner console's circles are the owner's; its token must not create them as an app.
         var appId = odinContext.Caller.OdinClientContext?.AppId?.Value;
-        if (appId == null || SystemAppConstants.IsOwnerConsole(appId))
+        if (appId == null || OwnerConsoleApp.IsOwnerConsole(appId))
         {
             throw new OdinSecurityException("Only an app can create a circle it owns");
         }
@@ -527,7 +528,7 @@ public class CircleMembershipService(
         if ((tenantContext.Settings?.HideOwnerCirclesFromApps ?? false) &&
             odinContext.Caller.OdinClientContext?.AppId != null)
         {
-            circles = circles.Where(c => !SystemAppConstants.IsOwnerConsole(c.AppId)).ToList();
+            circles = circles.Where(c => !OwnerConsoleApp.IsOwnerConsole(c.AppId)).ToList();
         }
 
         return circles;

@@ -13,6 +13,7 @@ using Odin.Services.Peer.Encryption;
 using Microsoft.Extensions.Logging;
 using Odin.Core.Storage;
 using Odin.Services.Drives.FileSystem;
+using Odin.Services.Apps.Platform;
 
 
 namespace Odin.Services.DataSubscription;
@@ -31,7 +32,7 @@ public class FeedWriter(
     public async Task WriteNewFileToFeedDriveAsync(KeyHeader keyHeader, FileMetadata fileMetadata, IOdinContext odinContext)
     {
         // Method assumes you ensured the file was unique by some other method
-        var feedDriveId = WellKnownAppDrives.FeedDrive.Alias;
+        var feedDriveId = FeedApp.FeedDrive.Alias;
         await _fileSystem.Storage.AssertCanWriteToDrive(feedDriveId, odinContext);
 
         if (fileMetadata.DataSource == null)
@@ -69,7 +70,7 @@ public class FeedWriter(
         var targetFile = new InternalDriveFileId()
         {
             FileId = fileId,
-            DriveId = WellKnownAppDrives.FeedDrive.Alias
+            DriveId = FeedApp.FeedDrive.Alias
         };
         
         await _fileSystem.Storage.AssertCanWriteToDrive(targetFile.DriveId, odinContext);
@@ -91,7 +92,7 @@ public class FeedWriter(
             header.EncryptedKeyHeader = await _fileSystem.Storage.EncryptKeyHeader(targetFile.DriveId, keyHeader, odinContext);
         }
 
-        var feedDriveId = WellKnownAppDrives.FeedDrive.Alias;
+        var feedDriveId = FeedApp.FeedDrive.Alias;
         if (targetFile.DriveId != feedDriveId)
         {
             throw new OdinSystemException("Method cannot be used on drive");
@@ -173,7 +174,7 @@ public class FeedWriter(
     {
         await _fileSystem.Storage.AssertCanWriteToDrive(file.DriveId, odinContext);
         var header = await _fileSystem.Storage.GetServerFileHeaderForWriting(file, odinContext);
-        var feedDriveId = WellKnownAppDrives.FeedDrive.Alias;
+        var feedDriveId = FeedApp.FeedDrive.Alias;
 
         if (file.DriveId != feedDriveId)
         {
