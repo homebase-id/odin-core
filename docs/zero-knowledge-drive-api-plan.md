@@ -787,6 +787,9 @@ owns (`ensureAppOwnedDrives`) **(V)**. Decided with the user 2026-10-29: in this
   (`drive/mgmt/create` with `zkKeys`), then backfills the apps' copies. A drive that fails is left for the next login.
   Creating one sets up that drive's own app and circles, in the same transaction
   (`Provisioner.EnsureAppOfBrowserMadeDriveAsync`), so the Vault app and circle arrive as before.
+- Another provisioned app declaring a grant on such a drive (Chat, on Vault, Email, Filesync and Photos) is registered
+  at setup without it, is given it when the drive is made, in that same step, and gets its copy of the drive's key
+  from the backfill that follows.
 - Until that login a new identity has no Vault. Chat asks for Vault only from its Vault onboarding ("Set up"), never
   at sign-in (chat-kmp, (V) by its agent); a grant on the missing drive is refused and Chat stays on the onboarding.
 - Identities made before keep their Server Share Vault and upgrade it (4.1).

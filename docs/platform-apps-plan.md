@@ -52,7 +52,8 @@ Odin.Services/Apps/Platform/
 │  ├─ System.cs              └─ drives: TransientTemp
 │  ├─ Chat.cs                ├─ drives: Chat, Sticker, Lists
 │  │                         ├─ circles: Chat
-│  │                         └─ grants: Feed, Contacts, Profile, Moments, Location
+│  │                         └─ grants: Feed, Public Posts, Contacts, Profile, Moments, Location, WebDrop,
+│  │                                    Vault, Email, Filesync, Photos (each once its browser makes it)
 │  ├─ Contacts.cs            ├─ drives: Contacts, Profile
 │  │                         └─ circles: Friends
 │  ├─ Feed.cs                ├─ drives: Feed, PublicPosts
@@ -114,13 +115,15 @@ These fold into the per-app files and go away: `SystemAppConstants` (the app ids
    - Email (`EmailAppId`, the zero-knowledge Email drive) isn't affected. It stays a pre-installed app.
 4. **The old Photo app is retired.** (Done in #2251.)
 5. **Chat stays core.** No server code outside Chat needs its drives or circle, so the reason is a product one: every identity always has messaging. This can change later.
+   - **Chat's grants (#2259):** Read and Write on the Contacts drive (Feed and Mail stay Read only, #1614); Read on the Profile drive, which carries its storage key, since profile edits go through the Profile attribute API (`ManageProfile`); its keys as they were, `ManageContacts` and `ManageCircleMembership` included; and its circle members get the Chat drive alone, Write and React. An existing identity keeps what it holds beyond this (Profile Write, circle-member grants on Lists and Moments): no upgrade or startup check takes them away. But nothing gives them back either: a Moments uninstall takes the members' Moments grant off Chat, and reinstalling it restores only what `ChatApp` declares.
 6. **Restructure before renaming.** The remaining "Builtin" names (`BuiltinApps`, `BuiltinDrives`, `BuiltinCircles`, `BuiltinProvisioner`, `BuiltinAppDriveGrants`, the `Apps.Builtin` namespace) go away with the restructure, not in a separate rename.
 
 ## Data changes (for the combined upgrade, #2252)
 
 - **Lists drive → Chat:** every existing Lists drive is recorded as owned by the Lists app and has to be re-assigned to Chat. Grants that named the Lists app's ownership follow it.
 - **Mail:** no data change; existing data is left alone.
-- **Contacts drive Read-only phase (#2194, in #2252):** this phase names Mail's registration. With Mail retired it must still be safe on an old identity that has a Mail registration, and on one that has none.
+- **Contacts drive Read-only phase (#2194, in #2252):** this phase names Mail's registration. With Mail retired it must still be safe on an old identity that has a Mail registration, and on one that has none. It cuts Feed and Mail to Read, not Chat.
+- **Chat's new grants, and Photos members react and comment (phase 7, in #2252):** an existing identity gets Chat's Read and Write on the Contacts drive, its grants on Public Posts, WebDrop, Vault, Email, Filesync and Photos where those drives exist, its four feed keys, and React and Comment on the Photos circle's grant. Only adds. A new identity gets the same from `ChatApp` and `PhotosApp`; a browser-made drive gives Chat its grant when it is made.
 
 ## As built
 

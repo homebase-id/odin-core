@@ -27,8 +27,8 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections;
 /// Feed and Mail hold only Read on the ContactDrive, so no client of theirs can write a contact file
 /// directly and wipe the per-app data <see cref="ContactService"/> keeps; they write through the contact API
 /// (#1614).  A new identity is registered that way, and v21 → v22 rewrites an older identity's grants.  Chat is
-/// not cut: v21 → v22 leaves its grant on the drive as it is, and adds Write where it lacks it.  Feed is
-/// given no ManageContacts here: that key also manages connections, so it is a decision of its own.
+/// the exception: it holds Read and Write, and v21 → v22 leaves its grant on the drive as it is, adding what it
+/// lacks.  Feed is given no ManageContacts here: that key also manages connections, so it is a decision of its own.
 /// </summary>
 [TestFixture]
 public class ContactDriveReadOnlyAppsTests : V2Fixture
@@ -38,16 +38,16 @@ public class ContactDriveReadOnlyAppsTests : V2Fixture
     // The retired Mail app's id: an older identity may still hold its registration
     private static readonly Guid MailAppId = Guid.Parse("6e8ecfff-7c15-40e4-94f4-d6e83bfb5857");
 
-    [TestCase("chat"), TestCase("feed")]
-    public async Task ABuiltinApp_CannotUploadToTheContactDrive(string name)
+    /// <summary>Feed's direct upload to the ContactDrive is refused; Chat, which holds Read and Write, may make one.</summary>
+    [TestCase("feed", false), TestCase("chat", true)]
+    public async Task ABuiltinApp_UploadsToTheContactDrive_OnlyWithWrite(string name, bool mayUpload)
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var app = await AppSession.ForRegisteredAppAsync(owner,
-            name == "chat" ? ChatApp.AppId : FeedApp.AppId);
+        var app = await AppSession.ForRegisteredAppAsync(owner, name == "chat" ? ChatApp.AppId : FeedApp.AppId);
 
         var upload = await app.Drives.Writer.UploadNewMetadata(ContactDrive.Alias,
             SampleMetadataData.Create(fileType: ContactService.ContactFileType));
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "a direct upload to the ContactDrive is refused");
+        Assert.That(upload.StatusCode, mayUpload ? Is.EqualTo(HttpStatusCode.OK) : Is.EqualTo(HttpStatusCode.Forbidden));
     }
 
     [Test]

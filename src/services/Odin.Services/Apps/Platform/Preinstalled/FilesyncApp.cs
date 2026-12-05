@@ -36,7 +36,7 @@ public static class FilesyncApp
         AppId = AppId,
         GrantOn = CircleGrantOn.None,
         Designation = CircleDesignation.Personal,
-        DriveGrants = [CircleGrant(FilesyncDrive, DrivePermission.Read | DrivePermission.React | DrivePermission.Comment)],
+        DriveGrants = [CircleGrant(FilesyncDrive, ReadReactComment)],
         Permissions = new PermissionSet { Keys = [] }
     };
 
@@ -48,7 +48,7 @@ public static class FilesyncApp
             // (PlatformApps.BrowserMadeDrives), never the server
             new CreateDriveRequest
             {
-                Name = "Filesync", TargetDrive = FilesyncDrive, Metadata = "",
+                Name = "Filesync", TargetDrive = FilesyncDrive, Metadata = "Files synced with your computers by Homebase Filesync",
                 AppId = AppId, DriveSlug = (OdinSlug)"filesync", DriveTypeSlug = (OdinSlug)"filesync",
                 AllowAnonymousReads = false, OwnerOnly = false, SharingModel = DriveSharingModel.SelectiveShare
             }
