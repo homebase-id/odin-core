@@ -92,22 +92,22 @@ public class CrossNodeStaleFillTests
     public async Task AnotherNodesWriteUpdatesThisNodesMemoryWithoutBlockingOnRedis()
     {
         var nodeA = StartNode().GetRequiredService<IFusionCache>();
-        CountingDistributedCache redisOnB = null!;
-        var nodeB = StartNode(redis => redisOnB = new CountingDistributedCache(redis)).GetRequiredService<IFusionCache>();
+        SyncCallRecorder redisOnB = null!;
+        var nodeB = StartNode(redis => redisOnB = new SyncCallRecorder(redis)).GetRequiredService<IFusionCache>();
 
         await nodeA.SetAsync("key", "old");
         Assert.That(await nodeB.GetOrDefaultAsync<string>("key"), Is.EqualTo("old"), "node B holds the key in memory");
         await Task.Delay(50); // the next write's timestamp is later than the entry node B holds
 
-        redisOnB.Reset();
+        redisOnB.SyncCalls.Clear();
         await nodeA.SetAsync("key", "new");
-        await Poll.UntilAsync(() => Task.FromResult(redisOnB.AsyncGets > 0 || !redisOnB.SyncCalls.IsEmpty),
-            TimeSpan.FromSeconds(10), () => "node B never read the key from Redis after node A's write");
 
-        Assert.That(redisOnB.SyncCalls, Is.Empty, "node B blocked a thread on Redis while handling the backplane message");
+        // From B's memory only: B must hold A's value, not just have dropped its own
+        var memoryOnly = new FusionCacheEntryOptions { SkipDistributedCacheRead = true };
         string? onB = null;
-        await Poll.UntilAsync(async () => (onB = await nodeB.GetOrDefaultAsync<string>("key")) == "new",
-            TimeSpan.FromSeconds(10), () => $"node B still reads {onB}");
+        await Poll.UntilAsync(async () => (onB = await nodeB.GetOrDefaultAsync<string>("key", options: memoryOnly)) == "new",
+            TimeSpan.FromSeconds(10), () => $"node B's memory still holds {onB}");
+        Assert.That(redisOnB.SyncCalls, Is.Empty, "node B blocked a thread on Redis while handling the backplane message");
     }
 
     // A node: its own FusionCache and memory cache, sharing the test's Redis for L2, the backplane and the count
@@ -121,7 +121,8 @@ public class CrossNodeStaleFillTests
             MemoryCacheSizeLimit = long.MaxValue,
             MemoryCacheCompactionPercentage = 0.25,
             Level2CacheType = Level2CacheType.Redis
-        }, wrapRedisCache: wrapRedisCache);
+        }, configureFusionCacheOptions: options => options.WaitForInitialBackplaneSubscribe = true, // hears the next write
+            wrapRedisCache: wrapRedisCache);
         var provider = services.BuildServiceProvider();
         _nodes.Add(provider);
         return provider;
@@ -137,18 +138,10 @@ public class CrossNodeStaleFillTests
             : new TenantLevel2Cache(new CacheKeyPrefix("tenant"), fusion, removals);
     }
 
-    // Counts the async reads, and names every synchronous call
-    private sealed class CountingDistributedCache(IDistributedCache inner) : IDistributedCache
+    // Names every synchronous call
+    private sealed class SyncCallRecorder(IDistributedCache inner) : IDistributedCache
     {
-        private int _asyncGets;
-        public int AsyncGets => Volatile.Read(ref _asyncGets);
         public ConcurrentQueue<string> SyncCalls { get; } = new();
-
-        public void Reset()
-        {
-            Volatile.Write(ref _asyncGets, 0);
-            SyncCalls.Clear();
-        }
 
         public byte[]? Get(string key)
         {
@@ -156,11 +149,7 @@ public class CrossNodeStaleFillTests
             return inner.Get(key);
         }
 
-        public async Task<byte[]?> GetAsync(string key, CancellationToken token = default)
-        {
-            Interlocked.Increment(ref _asyncGets);
-            return await inner.GetAsync(key, token);
-        }
+        public Task<byte[]?> GetAsync(string key, CancellationToken token = default) => inner.GetAsync(key, token);
 
         public void Set(string key, byte[] value, DistributedCacheEntryOptions options)
         {
