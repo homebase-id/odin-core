@@ -87,9 +87,9 @@ public class ContactDriveReadOnlyAppsTests : V2Fixture
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
 
         var chat = await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
-        Assert.That(ContactPermission(chat!), Is.EqualTo(DrivePermission.ReadWrite), "Chat's ContactDrive grant isn't cut");
         Assert.That(chat!.Grant.DriveGrants.Select(g => g.PermissionedDrive),
-            Is.EquivalentTo(chatBefore!.Grant.DriveGrants.Select(g => g.PermissionedDrive)), "Chat's drive grants are kept");
+            Is.EquivalentTo(chatBefore!.Grant.DriveGrants.Select(g => g.PermissionedDrive)),
+            "Chat's drive grants are kept, its ContactDrive ReadWrite included");
         Assert.That(chat.Grant.PermissionSet.Keys, Is.EquivalentTo(chatBefore.Grant.PermissionSet.Keys), "the keys are kept");
 
         var feed = await apps.GetAppRegistration(SystemAppConstants.FeedAppId, ctx);
@@ -104,7 +104,7 @@ public class ContactDriveReadOnlyAppsTests : V2Fixture
 
     /// <summary>
     /// Mail is being retired, and an identity made since it left the provisioned apps holds no Mail registration: the
-    /// phase locks Feed, leaves Chat, registers nothing for Mail, and validates.
+    /// phase locks Feed, registers nothing for Mail, and validates.
     /// </summary>
     [Test]
     public async Task TheUpgrade_WithNoMailRegistration_LocksFeed_AndRegistersNoMail()
@@ -115,14 +115,12 @@ public class ContactDriveReadOnlyAppsTests : V2Fixture
         var mailAppId = Guid.Parse("6e8ecfff-7c15-40e4-94f4-d6e83bfb5857");
         Assert.That(await apps.GetAppRegistration(mailAppId, ctx), Is.Null, "precondition: a new identity has no Mail registration");
 
-        await RewindAsync(apps, SystemAppConstants.ChatAppId, ctx);
         await RewindAsync(apps, SystemAppConstants.FeedAppId, ctx);
 
         var migration = scope.Resolve<V21ToV22VersionMigrationService>();
         await migration.LockContactDriveToReadAsync(ctx, CancellationToken.None);
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
 
-        Assert.That(ContactPermission((await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx))!), Is.EqualTo(DrivePermission.ReadWrite));
         Assert.That(ContactPermission((await apps.GetAppRegistration(SystemAppConstants.FeedAppId, ctx))!), Is.EqualTo(DrivePermission.Read));
         Assert.That(await apps.GetAppRegistration(mailAppId, ctx), Is.Null, "the upgrade registered Mail");
     }
