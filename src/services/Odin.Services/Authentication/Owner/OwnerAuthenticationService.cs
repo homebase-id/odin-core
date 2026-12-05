@@ -121,7 +121,7 @@ namespace Odin.Services.Authentication.Owner
         public async Task<bool> IsValidTokenAsync(Guid sessionTokenId)
         {
             //TODO: need to add some sort of validation that this deviceUid has not been rejected/blocked
-            var entry = await clientRegistrationStorage.GetAsync<OwnerConsoleClientRegistration>(sessionTokenId);
+            var entry = await GetSessionAsync(sessionTokenId);
             return IsAuthTokenEntryValid(entry);
         }
 
@@ -131,7 +131,7 @@ namespace Odin.Services.Authentication.Owner
         private async Task<(SensitiveByteArray, SensitiveByteArray)> GetMasterKeyAsync(Guid sessionTokenId, SensitiveByteArray clientSecret)
         {
             //TODO: need to audit who and what and why this was accessed (add justification/reason on parameters)
-            var loginToken = await clientRegistrationStorage.GetAsync<OwnerConsoleClientRegistration>(sessionTokenId);
+            var loginToken = await GetSessionAsync(sessionTokenId);
 
             if (!IsAuthTokenEntryValid(loginToken))
             {
@@ -277,15 +277,21 @@ namespace Odin.Services.Authentication.Owner
             await clientRegistrationStorage.DeleteAsync(tokenId);
         }
 
-        private bool IsAuthTokenEntryValid(OwnerConsoleClientRegistration entry)
+        /// <summary>
+        /// The owner session <paramref name="tokenId"/> names, or null.  Its row's type decides: an app's or a
+        /// domain's registration doesn't become an owner session by being read as one.
+        /// </summary>
+        private async Task<OwnerConsoleClientRegistration> GetSessionAsync(Guid tokenId)
         {
-            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var valid = null != entry &&
-                        entry.Id != Guid.Empty &&
-                        entry.ExpiryUnixTime > now;
-
-            return valid;
+            var (entry, row) = await clientRegistrationStorage.GetWithRowAsync<OwnerConsoleClientRegistration>(tokenId);
+            return row?.catType == OwnerConsoleClientRegistration.CatType ? entry : null;
         }
+
+        /// <summary>
+        /// Its expiry is its row's, which each verify (a console load, <see cref="ExtendTokenLife"/>) moves to
+        /// <see cref="OwnerConsoleClientRegistration.Lifetime"/> on: the storage drops it then.
+        /// </summary>
+        private bool IsAuthTokenEntryValid(OwnerConsoleClientRegistration entry) => entry != null && entry.Id != Guid.Empty;
 
         private void AssertTokenIsValid(OwnerConsoleClientRegistration entry)
         {

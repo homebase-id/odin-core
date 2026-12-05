@@ -47,7 +47,9 @@ namespace Odin.Core.Cryptography.Data
         }
 
         /// <summary>
-        /// Point in time the token expires
+        /// Six months from login, set then and never moved.  Not read: a session ends when its row in the client
+        /// registrations table expires, <see cref="Lifetime"/> after its last verify (a console load).  Still written, so a server from
+        /// before that rule doesn't end a new session at once.
         /// </summary>
         public Int64 ExpiryUnixTime { get; set; }
 
@@ -71,11 +73,6 @@ namespace Odin.Core.Cryptography.Data
         /// </summary>
         public byte[] ZkSessionKey { get; set; }
 
-        public void ExtendTokenLife()
-        {
-            this.ExpiryUnixTime = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + (long)TimeSpan.FromDays(30 * 6).TotalSeconds;
-        }
-        
         public void Dispose()
         {
             // TODO: How to delete ServerHalfOwnerConsoleKey ?

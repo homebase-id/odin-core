@@ -1327,3 +1327,20 @@ on the same tree, and on a clean tree (`git stash`).
 
 **Cause:** unknown. A guess, not verified: `MarkdownText` or the Markdown library initialises something shared lazily,
 and a parallel test saw it half-made.
+
+---
+
+## `Odin.Hosting.Tests.V2.Ported.Feed.AppAcceptedConnectionFeedSyncTests.AppAcceptedConnection_BackPopulatesTheFeedWithTheNewContactsSecuredPosts`
+
+**Where:** CI, `ubuntu/postgres/release`, PR #2258 commit `ca7d8377c`, run 47325426254, 2026-12-04. The
+`sqlite/release` and `windows/sqlite/debug` jobs of the same commit passed it.
+
+**Symptom:** after the app's accept, the sync job and Sam's inbox drain, Sam's feed held one post, not two
+(`Assert.That(feedSearchResults.Count, Is.EqualTo(2))`, `FeedScenario.cs` line 160): the secured post, which goes
+through the inbox, was missing.
+
+**Evidence it is not the change in flight:** the PR changes how long an owner session lasts and which rows count as
+one; Sam's session was fresh and valid throughout. The `postgres/release` job passed it on the branch's next CI run
+(`8d21902d4`, run 47487840836), and the seven runs of that workflow on `main` before it passed.
+
+**Cause:** unknown. A guess, not verified: on Postgres the inbox drain ran before the job's deposit was visible to it.

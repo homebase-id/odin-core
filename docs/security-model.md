@@ -60,6 +60,11 @@ Deeper docs: [app-circle-membership-plan.md](app-circle-membership-plan.md) (key
 | App (owner using an app) | client token | token half ⊕ server half → App Client Key → **App Key** → its drive storage keys (+ ICR key if it asked for a transit key) |
 | Guest / YouAuth domain | client token | its own grant (`AppGrants`) |
 | Guest / home-site visitor | client token (`BuiltInBrowserApp`, `XT32` cookie) | no grant of its own: what its connection (or follow) already allows (`HomeAuthenticatorService`) |
+
+An owner session (the owner cookie) lasts six months from its last verify, which the console makes each time it
+loads: the verify moves its row's expiry (`ClientRegistrationStorage.ExtendLife`, at most one write a day) and sends
+the cookie again. A device in use stays logged in, with no fixed end; logout, a password reset or six months
+unused end it **(V)**.
 | Peer (another identity) | TLS client cert + CAT | CAT → **Peer Key** → that connection's circle grants |
 | Peer's device (direct read) | the peer-notification token its own server fetched for the peer socket (`PeerNotificationSubscriber`) | no key: Read on the zero-knowledge drives that connection's circle grants reach (app circles included), nothing else, and only on the drive reads marked `[PeerDirectRead]` (header, payload, thumbnail, query) of such a drive; anywhere else the caller is anonymous (`CircleNetworkService.TryCreatePeerSubscriberReadContextAsync`, `PeerSubscriberAuthPathHandler`) **(V, tested)**. A client-locked file goes out as stored; an unencrypted one and every file's metadata as on the relay |
 | Anonymous | nothing | drives with `AllowAnonymousReads` only |
