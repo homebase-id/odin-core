@@ -23,7 +23,8 @@ public static class CoreApps
             Drives:
             [
                 BuiltinDrives.ChatDrive,
-                BuiltinDrives.StickerDrive
+                BuiltinDrives.StickerDrive,
+                BuiltinDrives.ListsDrive
             ],
             Circles: [BuiltinCircles.ChatCircle],
             Permissions: new PermissionSet(

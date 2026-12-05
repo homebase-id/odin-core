@@ -336,8 +336,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
 
         // The circle-member drive grants introduced in v9, by app. Members of the app's authorized
         // (connection) circles receive these through the app's CircleMemberPermissionGrant, mirroring
-        // SystemAppConstants. Today only the Chat app gains a grant (ListsDrive Write+React), unless the owner
-        // uninstalled Lists.
+        // SystemAppConstants. Today only the Chat app gains a grant (ListsDrive Write+React).  The ListsDrive is
+        // Chat's since v22, so the uninstalled-app guard below no longer excludes it.
         private static DriveGrantRequest[] RequiredCircleMemberDriveGrants(RedactedAppRegistration app,
             IReadOnlySet<Guid> uninstalled)
         {

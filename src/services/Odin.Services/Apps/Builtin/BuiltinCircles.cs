@@ -83,6 +83,8 @@ public static class BuiltinCircles
     };
 
     // --- Feed ---
+    // Read on every other channel drive the Feed app owns, but an owner-only or zero-knowledge one, is added as each is
+    // made, the ones before by the v21 -> v22 upgrade (FeedCircleChannelReadGrants).
     public static readonly CircleDefinition FeedCircle = new()
     {
         Id = Guid.Parse("cb29850cd326480b9c91deb0fbf061d7"),
@@ -177,21 +179,6 @@ public static class BuiltinCircles
         GrantOn = CircleGrantOn.OwnFlowConnect,
         Designation = CircleDesignation.Personal,
         DriveGrants = [],
-        Permissions = new PermissionSet { Keys = [] }
-    };
-
-    // --- Lists ---
-    public static readonly CircleDefinition ListsCircle = new()
-    {
-        Id = Guid.Parse("ff158d5eef354b4d9a7f08bd9c224b09"),
-        Name = "Lists",
-        Slug = (OdinSlug)"lists",
-        Description = "Members can add to your lists",
-        Emoji = "📋",
-        AppId = SystemAppConstants.ListsAppId,
-        GrantOn = CircleGrantOn.None,
-        Designation = CircleDesignation.Personal,
-        DriveGrants = [Grant(WellKnownAppDrives.ListsDrive, WriteReact)],
         Permissions = new PermissionSet { Keys = [] }
     };
 

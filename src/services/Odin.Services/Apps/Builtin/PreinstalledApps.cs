@@ -64,15 +64,14 @@ public static class PreinstalledApps
     ];
 
     /// <summary>
-    /// True for every app on <see cref="Apps"/>, and for Lists and Mail, which have no entry but own a drive every
-    /// identity is given (<c>BuiltinProvisioner.CarryOverDrives</c>).
+    /// True for every app on <see cref="Apps"/>, and for Mail, which has no entry but owns a drive every identity is
+    /// given (<c>BuiltinProvisioner.CarryOverDrives</c>).
     /// </summary>
     public static bool Contains(Guid appId) => AppIds.Contains(appId);
 
     private static readonly HashSet<Guid> AppIds =
     [
         ..Apps.Select(a => a.AppId),
-        SystemAppConstants.ListsAppId,
         SystemAppConstants.MailAppId,
     ];
 }
