@@ -114,7 +114,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
     public async Task AnAppThatIsNotCoreCanStillBeRevokedAndRestored()
     {
         var owner = await LoginAsOwner();
-        var appId = SystemAppConstants.MomentsAppId;
+        var appId = MomentsApp.AppId;
         await InstallAsTheOwnerHasItAsync(owner, appId);
         var byId = new GetAppRequest { AppId = appId };
         var v1 = owner.RefitFor<IRefitOwnerAppRegistration>();
@@ -136,7 +136,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
     public async Task ACoreAppRevokedEarlierCanStillBeRestored()
     {
         var owner = await LoginAsOwner();
-        var appId = SystemAppConstants.ChatAppId;
+        var appId = ChatApp.AppId;
         var byId = new GetAppRequest { AppId = appId };
         var (scope, _) = await MigrationContextAsync(owner);
         var registrations = scope.Resolve<AppRegistrationService>();
