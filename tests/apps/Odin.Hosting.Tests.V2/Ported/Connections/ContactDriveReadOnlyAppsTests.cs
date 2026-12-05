@@ -24,9 +24,10 @@ using Odin.Services.Apps.Platform;
 namespace Odin.Hosting.Tests.V2.Ported.Connections;
 
 /// <summary>
-/// Chat, Feed and Mail hold only Read on the ContactDrive, so no client of theirs can write a contact file
+/// Feed and Mail hold only Read on the ContactDrive, so no client of theirs can write a contact file
 /// directly and wipe the per-app data <see cref="ContactService"/> keeps; they write through the contact API
-/// (#1614).  A new identity is registered that way, and v21 → v22 rewrites an older identity's grants.  Feed is
+/// (#1614).  A new identity is registered that way, and v21 → v22 rewrites an older identity's grants.  Chat is
+/// not cut: v21 → v22 leaves its grant on the drive as it is, and adds Write where it lacks it.  Feed is
 /// given no ManageContacts here: that key also manages connections, so it is a decision of its own.
 /// </summary>
 [TestFixture]
@@ -63,7 +64,7 @@ public class ContactDriveReadOnlyAppsTests : V2Fixture
     }
 
     [Test]
-    public async Task TheUpgrade_LocksChatFeedAndMailToRead_AndKeepsEverythingElse()
+    public async Task TheUpgrade_LocksFeedAndMailToRead_LeavesChat_AndKeepsEverythingElse()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var (scope, ctx) = await MigrationContextAsync(owner);
@@ -83,17 +84,16 @@ public class ContactDriveReadOnlyAppsTests : V2Fixture
 
         var migration = scope.Resolve<V21ToV22VersionMigrationService>();
         Assert.ThrowsAsync<OdinSystemException>(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None),
-            "validation must not pass while an app can write the ContactDrive");
+            "validation must not pass while Feed or Mail can write the ContactDrive");
 
         await migration.LockContactDriveToReadAsync(ctx, CancellationToken.None);
         await migration.LockContactDriveToReadAsync(ctx, CancellationToken.None);
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
 
         var chat = await apps.GetAppRegistration(ChatApp.AppId, ctx);
-        Assert.That(ContactPermission(chat!), Is.EqualTo(DrivePermission.Read));
-        Assert.That(chat!.Grant.DriveGrants.Where(g => g.PermissionedDrive.Drive != ContactDrive).Select(g => g.PermissionedDrive),
-            Is.EquivalentTo(chatBefore!.Grant.DriveGrants.Where(g => g.PermissionedDrive.Drive != ContactDrive).Select(g => g.PermissionedDrive)),
-            "the other drive grants are kept");
+        Assert.That(chat!.Grant.DriveGrants.Select(g => g.PermissionedDrive),
+            Is.EquivalentTo(chatBefore!.Grant.DriveGrants.Select(g => g.PermissionedDrive)),
+            "Chat's drive grants are kept, its ContactDrive ReadWrite included");
         Assert.That(chat.Grant.PermissionSet.Keys, Is.EquivalentTo(chatBefore.Grant.PermissionSet.Keys), "the keys are kept");
 
         var feed = await apps.GetAppRegistration(FeedApp.AppId, ctx);
@@ -108,33 +108,31 @@ public class ContactDriveReadOnlyAppsTests : V2Fixture
 
     /// <summary>
     /// Mail is being retired, and an identity made since it left the provisioned apps holds no Mail registration: the
-    /// phase locks Chat and Feed, registers nothing for Mail, and validates.
+    /// phase locks Feed, registers nothing for Mail, and validates.
     /// </summary>
     [Test]
-    public async Task TheUpgrade_WithNoMailRegistration_LocksChatAndFeed_AndRegistersNoMail()
+    public async Task TheUpgrade_WithNoMailRegistration_LocksFeed_AndRegistersNoMail()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var (scope, ctx) = await MigrationContextAsync(owner);
         var apps = scope.Resolve<AppRegistrationService>();
         Assert.That(await apps.GetAppRegistration(MailAppId, ctx), Is.Null, "precondition: a new identity has no Mail registration");
 
-        await RewindAsync(apps, ChatApp.AppId, ctx);
         await RewindAsync(apps, FeedApp.AppId, ctx);
 
         var migration = scope.Resolve<V21ToV22VersionMigrationService>();
         await migration.LockContactDriveToReadAsync(ctx, CancellationToken.None);
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
 
-        Assert.That(ContactPermission((await apps.GetAppRegistration(ChatApp.AppId, ctx))!), Is.EqualTo(DrivePermission.Read));
         Assert.That(ContactPermission((await apps.GetAppRegistration(FeedApp.AppId, ctx))!), Is.EqualTo(DrivePermission.Read));
         Assert.That(await apps.GetAppRegistration(MailAppId, ctx), Is.Null, "the upgrade registered Mail");
     }
 
-    /// <summary>Puts a provisioned app back to its v21 grant: ReadWrite on the ContactDrive.</summary>
+    /// <summary>Puts a provisioned app back to a v21 grant: ReadWrite on the ContactDrive.</summary>
     private static async Task RewindAsync(AppRegistrationService apps, Guid appId, IOdinContext ctx)
     {
         var app = await apps.GetAppRegistration(appId, ctx);
-        Assert.That(ContactPermission(app!), Is.EqualTo(DrivePermission.Read), "precondition: a new identity's app holds Read");
+        Assert.That(ContactPermission(app!), Is.Not.EqualTo(DrivePermission.ReadWrite), "precondition: a new identity's app holds less");
 
         await apps.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
         {
