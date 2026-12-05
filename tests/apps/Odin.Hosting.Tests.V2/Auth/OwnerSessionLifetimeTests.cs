@@ -13,6 +13,7 @@ using Odin.Core.Time;
 using Odin.Hosting.Tests.OwnerApi.Authentication;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.YouAuth;
+using Odin.Services.Authorization.ExchangeGrants;
 using Microsoft.Net.Http.Headers;
 
 namespace Odin.Hosting.Tests.V2.Auth;
@@ -86,6 +87,29 @@ public class OwnerSessionLifetimeTests : V2Fixture
         Assert.That(expire.StatusCode, Is.EqualTo(HttpStatusCode.OK), expire.Error?.Content);
 
         var response = await VerifyAsync(ownerAuth, owner.Token.ToString());
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(await response.Content.ReadAsStringAsync(), Is.EqualTo("false"));
+        Assert.That(SignInHttp.SetCookieLine(response, SignInHttp.OwnerCookie), Is.Null, string.Join(" | ", SetCookies(response)));
+    }
+
+    [TestCase(SignInHttp.V1OwnerAuth)]
+    [TestCase(SignInHttp.V2OwnerAuth)]
+    public async Task AnAppsTokenIsNotAnOwnerSession(string ownerAuth)
+    {
+        // An app's registration has no login date: that alone used to refuse it, so the row's type must
+        var owner = await LoginAsOwner();
+        var appId = Guid.NewGuid();
+        await owner.Admin.EnsureAppRegistered(appId);
+        var (appToken, _) = await owner.Admin.RegisterAppClient(appId);
+        var asOwner = new ClientAuthenticationToken
+        {
+            Id = appToken.Id,
+            AccessTokenHalfKey = appToken.AccessTokenHalfKey,
+            ClientTokenType = ClientTokenType.Owner
+        };
+
+        var response = await VerifyAsync(ownerAuth, asOwner.ToString());
 
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         Assert.That(await response.Content.ReadAsStringAsync(), Is.EqualTo("false"));
