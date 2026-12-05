@@ -2,14 +2,17 @@
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
+using Autofac;
 using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Cryptography.Crypto;
+using Odin.Core.Cryptography.Data;
 using Odin.Core.Exceptions;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Security;
 using Odin.Hosting.Tests.OwnerApi.Authentication;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Auth;
+using Odin.Services.Authorization;
 using Odin.Services.Security.ZeroKnowledge;
 
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
@@ -359,6 +362,54 @@ public class RecoveryPhraseTests : V2Fixture
     }
 
     [Test]
+    public async Task ASessionFromBeforeSessionKeysGetsOneOnItsFirstAsk()
+    {
+        var owner = await LoginAsOwner();
+        var other = await SessionKey(await LoginAsOwner());
+        await ForgetSessionKeyAsync(owner);
+
+        var made = await SessionKey(owner);
+        Assert.That(made.FromBase64(), Has.Length.EqualTo(16));
+        Assert.That(made, Is.Not.EqualTo(other));
+        Assert.That(await SessionKey(owner), Is.EqualTo(made), "kept with the session");
+    }
+
+    [Test]
+    public async Task TabsAskingFirstAtOnceAllGetTheKeyThatWasKept()
+    {
+        var owner = await LoginAsOwner();
+        await ForgetSessionKeyAsync(owner);
+
+        var keys = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => SessionKey(owner)));
+        Assert.That(keys.Distinct(), Has.Exactly(1).Items, string.Join(", ", keys));
+        Assert.That(await SessionKey(owner), Is.EqualTo(keys[0]), "the key kept");
+    }
+
+    [Test]
+    public async Task AKeyWrittenOverAStaleRowIsRefused_AndALoggedOutSessionStaysGone()
+    {
+        var owner = await LoginAsOwner();
+        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
+        var storage = scope.Resolve<ClientRegistrationStorage>();
+        var (registration, row) = await storage.GetWithRowAsync<OwnerConsoleClientRegistration>(owner.Token.Id);
+
+        var (_, staleRow) = await storage.GetWithRowAsync<OwnerConsoleClientRegistration>(owner.Token.Id);
+        registration!.ZkSessionKey = null;
+        Assert.That(await storage.UpdateAsync(row!, registration), Is.True, "precondition: the first write lands");
+        Assert.That(await storage.UpdateAsync(staleRow!, registration), Is.False, "a row changed since its read");
+
+        // Read as it is now, so only the logout stands between this read and the write
+        var (_, current) = await storage.GetWithRowAsync<OwnerConsoleClientRegistration>(owner.Token.Id);
+        var expire = await RecoveryClient().Expire(owner.Token.Id);
+        Assert.That(expire.StatusCode, Is.EqualTo(HttpStatusCode.OK), expire.Error?.Content);
+
+        registration.ZkSessionKey = new byte[16];
+        Assert.That(await storage.UpdateAsync(current!, registration), Is.False, "a row deleted since its read");
+        var (_, after) = await storage.GetWithRowAsync<OwnerConsoleClientRegistration>(owner.Token.Id);
+        Assert.That(after, Is.Null, "the logged-out session is not made again");
+    }
+
+    [Test]
     public async Task AfterLogoutTheSessionKeyIsGone()
     {
         var owner = await LoginAsOwner();
@@ -376,6 +427,17 @@ public class RecoveryPhraseTests : V2Fixture
         var response = await ZkOwnerSteps.Client(owner).GetSessionKey();
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
         return response.Content!.SessionKey64;
+    }
+
+    /// <summary>Makes <paramref name="owner"/>'s session one from before login made a session key</summary>
+    private async Task ForgetSessionKeyAsync(OwnerSession owner)
+    {
+        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
+        var storage = scope.Resolve<ClientRegistrationStorage>();
+        var (registration, row) = await storage.GetWithRowAsync<OwnerConsoleClientRegistration>(owner.Token.Id);
+        Assert.That(registration?.ZkSessionKey, Is.Not.Null, "precondition: login made a session key");
+        registration!.ZkSessionKey = null;
+        Assert.That(await storage.UpdateAsync(row!, registration), Is.True, "the session's key forgotten");
     }
 
     private IOwnerAuthenticationClient RecoveryClient() =>

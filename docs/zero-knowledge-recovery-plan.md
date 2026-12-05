@@ -278,7 +278,8 @@ All verified by reading the code (`ShamirConfigurationService`, `ShamirRecoveryS
   - plan A's refusal of encrypted uploads (`DriveIsZeroKnowledge`) becomes "refused unless the file
     key is sealed".
 - **ZK session key:** made at login, kept with the owner token, returned to the logged-in owner,
-  dropped at logout and expiry.
+  dropped at logout and expiry.  A session from before login made one gets it on its first ask,
+  since a session is never issued again.
 - **Readiness and health** (`ShamirReadinessCheckerService.cs`, `OwnerSecurityHealthService.cs`,
   `SecurityHealthCheckJob.cs`) **(V)**: a holder is ready when its Shard Recovery drive is ZK;
   shard checks become "is the sealed file there"; the phrase check moves to the browser.
@@ -361,8 +362,8 @@ odin-core:
    waiting period; the health check compares the check value.
 6. **After an automated reset:** the console asks for the phrase once; the server compares the
    check value and stores fresh copies.
-7. **Session key:** made at login in the token record, returned to the logged-in owner, gone with
-   the record.
+7. **Session key:** made at login in the token record (or on the first ask of a session from
+   before then), returned to the logged-in owner, gone with the record.
 8. **Tests (V2):** takeover; recovery read before and after; old reset refused after; automated
    recovery and rotation after; password change keeps the phrase copies; reset deletes them;
    re-entry; session key lifetime.

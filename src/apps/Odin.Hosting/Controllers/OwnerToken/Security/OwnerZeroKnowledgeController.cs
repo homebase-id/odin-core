@@ -78,7 +78,10 @@ public class OwnerZeroKnowledgeController(
         return Ok();
     }
 
-    /// <summary>The session's half of the browser's stored zero-knowledge master key.</summary>
+    /// <summary>
+    /// The session's half of the browser's stored zero-knowledge master key; a session from before login made one
+    /// gets it on this first ask, which writes it.
+    /// </summary>
     [HttpGet("session-key")]
     public async Task<ZkSessionKeyResponse> GetSessionKey()
     {
