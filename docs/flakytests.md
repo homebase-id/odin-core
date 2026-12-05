@@ -1321,6 +1321,17 @@ its close (the broadcast removes sockets with no context; not changed by that br
   each failed only `ASharesWritesReachTheOwnersDevicesAndItsMember`, not this test. So it is not shown failing on main;
   it has failed only in full local runs on this branch, which changes nothing it touches (V: the branch diff has no
   query, tag or local-metadata code).
+- Four Odin.Hosting.Tests.V2 tests in one filtered local run (136 tests: app uninstall, app registration, owner
+  console, chat-app migrations), macOS, SQLite, Debug, 2026-12-05, branch `preinstalled-builtin-apps` (#2251) with the
+  change refusing to revoke a core app: `AppRegistrationTests.RegisterNewAppWithCorsHostNameAndPort`,
+  `V10ToV11ChatAppMigrationTests.V11_IsIdempotent`, `V11ToV12ChatAppMigrationTests.V12_IsIdempotent` and
+  `YouAuthErrorRedirectTests.YouAuth060_ADomainClientWithAKeyOnAnotherCurveIsSentBackWithAnError`. The run took
+  33 minutes with a load average of 37 from other worktrees' runs; the error messages were not kept. All four passed
+  alone straight after, and so did their three classes whole (36 tests). None of them revokes a core app through the
+  changed path (V: the two migration tests that do, `V11_SkipsRevokedChatApp_AndPreservesRevocation` and `V12_…`, use the internal
+  `MarkRevokedAsync` and passed in both runs). The `main` CI runs of 2026-12-04 and 2026-12-05 (47326686845,
+  47494383074 and their sibling jobs) passed on all three jobs (I: those runs not checked for these tests by name). Not
+  run on a clean tree, so not confirmed as pre-existing; load, most likely (I).
 
 ---
 

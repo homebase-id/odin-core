@@ -68,7 +68,8 @@ namespace Odin.Services.Authorization.Apps
         Task<List<RedactedAppRegistration>> GetAppsGrantingCircleAsync(Guid circleId, IOdinContext odinContext);
 
         /// <summary>
-        /// Removes access for a given application across all devices
+        /// Removes access for a given application across all devices.  Refused for a core app, the owner console included
+        /// (<see cref="Odin.Services.Apps.Builtin.CoreApps"/>): an <see cref="Odin.Core.Exceptions.OdinClientException"/>.
         /// </summary>
         Task RevokeAppAsync(GuidId appId, IOdinContext odinContext);
 
