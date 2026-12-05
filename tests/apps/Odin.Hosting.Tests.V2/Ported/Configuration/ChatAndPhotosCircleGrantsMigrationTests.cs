@@ -157,6 +157,28 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
     }
 
+    /// <summary>
+    /// The whole upgrade on Chat's ContactDrive grant: the ContactDrive phase leaves a v21 Chat's ReadWrite as it is, and
+    /// phase 7, finding Read and Write held, adds nothing to it.
+    /// </summary>
+    [Test]
+    public async Task AV21ChatsContactDriveReadWrite_IsKeptThroughTheUpgrade()
+    {
+        var (frodo, _) = await ZeroKnowledgeFrodoAsync();
+        var (scope, ctx) = await MigrationContextAsync(frodo);
+        var apps = scope.Resolve<AppRegistrationService>();
+        await AsBeforeV22Async(scope, ctx);
+        await SetChatGrantAsync(apps, ctx, WellKnownAppDrives.ContactDrive, DrivePermission.ReadWrite);
+
+        var migration = scope.Resolve<V21ToV22VersionMigrationService>();
+        await migration.LockContactDriveToReadAsync(ctx, CancellationToken.None);
+        await migration.AddChatAndPhotosCircleGrantsAsync(ctx, CancellationToken.None);
+
+        var chat = (await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx))!;
+        Assert.That(GrantOn(chat, WellKnownAppDrives.ContactDrive), Is.EqualTo(DrivePermission.ReadWrite));
+        Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
+    }
+
     /// <summary>A Photos circle an install of Photos made, under an id of its own, is found by its slug.</summary>
     [Test]
     public async Task APhotosCircleUnderAnotherId_IsFoundBySlug()

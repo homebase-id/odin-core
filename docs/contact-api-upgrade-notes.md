@@ -33,10 +33,11 @@
   `ManageContacts`; the feature is really about apps that **write the contact drive**. We granted it
   to every app with `ContactDrive` Write at v9 (Chat, Mail, and Feed). Mail has no chat-drive grant — confirm
   Mail is intended to be included (it should be; it manages contacts).
-- [x] **Downgrade `ContactDrive` `ReadWrite` → `Read`?** Done in v21 → v22 (#1614): the `SystemAppConstants`
-  defaults (Chat, Feed) and the migration (Chat, Feed, and Mail, which nothing registers any more) give them `Read` on the ContactDrive, so their tokens can no longer
-  write it directly. Keys were not touched: Feed holds `ManageContacts` only where v9 gave it, and the Contacts
-  app still holds `ReadWrite`.
+- [x] **Downgrade `ContactDrive` `ReadWrite` → `Read`?** Done in v21 → v22 (#1614) for Feed and Mail: the
+  `SystemAppConstants` defaults (Feed) and the migration (Feed, and Mail, which nothing registers any more) give them
+  `Read` on the ContactDrive, so their tokens can no longer write it directly. Chat is the exception, decided for it:
+  it holds `Read` and `Write` on the ContactDrive, and the migration keeps what it holds and adds what it lacks. Keys
+  were not touched: Feed holds `ManageContacts` only where v9 gave it, and the Contacts app still holds `ReadWrite`.
 - [ ] **Storage-key dependency for app writes.** `ContactService` encrypts content at rest with the
   drive storage key. `OdinContextUpgrades.UpgradeToByPassAclCheck` grants the *write permission* but
   **no storage key** — so an app can only write contacts if it already holds a grant on the

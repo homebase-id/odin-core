@@ -159,8 +159,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         /// which asserts <see cref="PermissionKeys.ManageContacts"/> and adds Write itself, so they need only Read --
         /// the Read grant carries the drive's storage key.  A new identity is registered that way
         /// (<see cref="SystemAppConstants"/>); registration runs only when the app is absent, so a stored grant is
-        /// rewritten here.  Chat is the exception, decided for it alone: it holds Read and Write on the drive, keeps
-        /// whatever it holds there, and phase 7 adds what it lacks.
+        /// rewritten here.  Chat is the exception, decided for it alone: it writes the drive, keeps whatever it holds
+        /// there, and phase 7 adds the Read and Write it lacks.
         /// </summary>
         /// <remarks>
         /// <para>
