@@ -115,7 +115,7 @@ public class V10ToV11ChatAppMigrationTests : V2Fixture
         var ctx = await BuildOwnerContextAsync(scope, owner);
         var apps = scope.Resolve<AppRegistrationService>();
 
-        await apps.RevokeAppAsync(SystemAppConstants.ChatAppId, ctx);
+        await apps.MarkRevokedAsync(SystemAppConstants.ChatAppId);
 
         var migration = scope.Resolve<V10ToV11VersionMigrationService>();
         await migration.UpgradeAsync(ctx, CancellationToken.None);

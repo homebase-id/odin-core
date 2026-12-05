@@ -331,7 +331,9 @@ without a way back. Steps 1 to 4 are built: plan A, keys and database
    same way the Shamir secret does, and the server deletes its copies.
 4. **Private drives and conversion,** Vault first (see
    [Private drives and conversion](#private-drives-and-conversion)). Vault, Email and Filesync convert from
-   their app; a new identity's Vault and Email are created Private; an app may ask for a new drive's model
+   their app; a new identity's Vault and Email are created Private, and a Filesync or Photos drive the identity
+   doesn't yet have is created Private Share, by the owner's browser at a password login (one installed earlier keeps
+   the model it has); an app may ask for a new drive's model
    (`ZkDriveConversionService`, `BuiltinDrives`, `CreateDriveRequest.SharingModel`) **(V)**.
    - Consent seals the app's zero-knowledge key to the app, which opens the keys of the zero-knowledge
      drives it is granted (see [Getting ZK drive keys to an app](#getting-zk-drive-keys-to-an-app)).
@@ -439,7 +441,7 @@ browser does at login **(I: client behaviour not read)**.
   | Shard Recovery | Private, converted by the owner's browser (at login, **I**) | Friends deposit shards |
   | Chat | Server Share; Private **(to build)** | Owner reads; others only deposit |
   | Contacts, Feed, Wallet, Mail | Server Share; whether they become Private is **Not decided** | Contacts, Feed and Wallet are `OwnerOnly` **(V)** |
-  | Photo Library, Sticker, Location, Moments | Server Share; Private Share is **Not decided**: converting a drive to Private Share may never be built ([selective-share-plan.md](selective-share-plan.md)) | Private, with chosen shares |
+  | Sticker, Location, Moments | Server Share; Private Share is **Not decided**: converting a drive to Private Share may never be built ([selective-share-plan.md](selective-share-plan.md)) | Private, with chosen shares |
   | Lists | Server Share **(V)** | marked as a community channel **(V)**, which a zero-knowledge drive can't be |
   | Homepage Config, Profile, WebDrop, Public Posts | Server Share **(V)** | public (`AllowAnonymousReads`) **(V)**, which a zero-knowledge drive can't be |
   | Community, transient temp | Server Share **(V)** | Members read everything; the transient drive stages sends |

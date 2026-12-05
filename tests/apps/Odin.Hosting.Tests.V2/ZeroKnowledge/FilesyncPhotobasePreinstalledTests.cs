@@ -1,0 +1,297 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Threading;
+using System.Threading.Tasks;
+using Autofac;
+using NUnit.Framework;
+using Odin.Core;
+using Odin.Core.Exceptions;
+using Odin.Hosting.Controllers.OwnerToken.AppManagement;
+using Odin.Hosting.Tests.OwnerApi.ApiClient.Apps;
+using Odin.Hosting.Tests.OwnerApi.ApiClient.Membership.Circles;
+using Odin.Hosting.Tests.V2.Api;
+using Odin.Hosting.Tests.V2.Peer;
+using Odin.Services.Apps;
+using Odin.Services.Apps.Builtin;
+using Odin.Services.Authorization.Apps;
+using Odin.Services.Authorization.ExchangeGrants;
+using Odin.Services.Authorization.Permissions;
+using Odin.Services.Base;
+using Odin.Services.Drives;
+using Odin.Services.Drives.Management;
+using Odin.Services.Membership.Circles;
+using Odin.Services.Membership.Connections;
+
+namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
+
+/// <summary>
+/// Filesync and Photobase are pre-installed (#2136): every identity has their apps and circles, and their SelectiveShare drives
+/// once the owner's browser makes them at a password login.  An identity that installed either first keeps what it has.
+/// The old photo-app's definitions are retired, so an identity that used it can uninstall it.
+/// </summary>
+[TestFixture]
+public class FilesyncPhotobasePreinstalledTests : V2Fixture
+{
+    protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
+
+    // CirclePermission is what each app's circle declares in chat-kmp (filesyncAppRegistration, photobaseAppRegistration)
+    private static readonly (Guid AppId, TargetDrive Drive, CircleDefinition Circle, DrivePermission CirclePermission)[] Apps =
+    [
+        (SystemAppConstants.FilesyncAppId, WellKnownAppDrives.FilesyncDrive, BuiltinCircles.FilesyncCircle,
+            DrivePermission.Read | DrivePermission.React | DrivePermission.Comment),
+        (SystemAppConstants.PhotobaseAppId, WellKnownAppDrives.PhotobaseDrive, BuiltinCircles.PhotobaseCircle,
+            DrivePermission.Read)
+    ];
+
+    [Test]
+    public async Task ANewIdentityGetsBothAppsAndCircles_AndTheirDrivesSelectiveShareAtAPasswordLogin()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        await AssertWaitingForTheirDrivesAsync(frodo);
+
+        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+
+        await AssertProvisionedAsync(frodo);
+    }
+
+    /// <summary>
+    /// The owner setup call (<c>EnsureInitialOwnerSetupAsync</c>, which runs <c>EnsureAllAsync</c>) creates no
+    /// zero-knowledge drive and the provisioner waits for one, so an existing identity gets both from
+    /// <c>missing-drives</c>, as a new one does.  The upgrade's pre-pass only creates server-made drives.
+    /// </summary>
+    [Test]
+    public async Task AnExistingIdentityWithoutThemGetsThemFromOwnerSetupThenMissingDrives()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var (scope, ctx) = await MigrationContextAsync(frodo);
+        await scope.Resolve<BuiltinProvisioner>().EnsureAllAsync(ctx);
+        await AssertWaitingForTheirDrivesAsync(frodo);
+
+        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+
+        await AssertProvisionedAsync(frodo);
+    }
+
+    /// <summary>
+    /// An identity that installed the apps, then deleted their drives: deleting a drive strips it from the app's and the
+    /// circles' grants.  Once the browser makes the drives again the app and circle hold what they declare.
+    /// </summary>
+    [Test]
+    public async Task AnInstallWhoseDrivesWereDeletedIsGrantedAgainWhenTheBrowserMakesThem()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var (scope, ctx) = await MigrationContextAsync(frodo);
+
+        foreach (var (appId, _, circle, _) in Apps)
+        {
+            var tree = PreinstalledApps.Apps.Single(a => a.AppId == appId);
+            await scope.Resolve<IAppRegistrationService>().RegisterAppAsync(new AppRegistrationRequest
+            {
+                AppId = appId,
+                Name = "installed first, drive since deleted",
+                AppSlug = tree.AppSlug,
+                // A key of its own, which the reconcile keeps
+                PermissionSet = new PermissionSet(PermissionKeys.ReadCircleMembership),
+                Drives = [],
+                Circles =
+                [
+                    new CreateAppCircleRequest
+                    {
+                        Name = circle.Name, Slug = circle.Slug, Description = circle.Description, Emoji = circle.Emoji,
+                        DriveGrants = [], Permissions = new PermissionSet(PermissionKeys.ReadCircleMembership)
+                    }
+                ]
+            }, ctx);
+        }
+
+        // The owner revoked Photos meanwhile: re-granting it must not lift that
+        await scope.Resolve<IAppRegistrationService>().RevokeAppAsync(SystemAppConstants.PhotobaseAppId, ctx);
+
+        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+
+        var circles = (await frodo.RefitFor<IRefitOwnerCircleDefinition>().GetCircleDefinitions(includeSystemCircle: true)).Content!;
+        var registrations = frodo.RefitFor<IRefitOwnerAppRegistration>();
+        foreach (var (appId, drive, _, circlePermission) in Apps)
+        {
+            var appCircle = circles.Single(c => c.AppId == appId);
+            Assert.That(appCircle.DriveGrants.Select(g => (g.PermissionedDrive.Drive, g.PermissionedDrive.Permission)),
+                Is.EqualTo(new[] { (drive, circlePermission) }), "the circle is granted the drive again");
+            var app = (await registrations.GetRegisteredApp(new GetAppRequest { AppId = appId })).Content!;
+            Assert.That(app.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(drive),
+                "the app is granted its drive again");
+            Assert.That(app.Grant.PermissionSet.Keys, Does.Contain(PermissionKeys.ReadCircleMembership), "and keeps its keys");
+            Assert.That(app.IsRevoked, Is.EqualTo(appId == SystemAppConstants.PhotobaseAppId), "a revoked app stays revoked");
+        }
+    }
+
+    /// <summary>
+    /// Installed again after an uninstall, an app may declare its tree circle with a grant on the drive the browser hasn't
+    /// made yet: that circle waits for the drive, as on a new identity, and there is then one of it (#2138).
+    /// </summary>
+    [TestCaseSource(nameof(AppIds))]
+    public async Task AReinstallDeclaringItsCircleOnItsNotYetMadeDriveSucceeds_AndTheCircleFollowsTheDrive(Guid appId)
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+        Assert.That(await frodo.Admin.Uninstall(appId, deleteOwnedCirclesAndDrives: true), Is.EqualTo(HttpStatusCode.OK));
+        await RunPurgeAsync(frodo);
+
+        var (_, drive, circle, circlePermission) = Apps.Single(a => a.AppId == appId);
+        var (scope, ctx) = await MigrationContextAsync(frodo);
+        await scope.Resolve<IAppRegistrationService>().RegisterAppAsync(new AppRegistrationRequest
+        {
+            AppId = appId,
+            Name = "installed again",
+            AppSlug = PreinstalledApps.Apps.Single(a => a.AppId == appId).AppSlug,
+            PermissionSet = new PermissionSet(),
+            Drives = [Grant(drive, DrivePermission.ReadWrite)],
+            Circles =
+            [
+                new CreateAppCircleRequest
+                {
+                    Name = circle.Name, Slug = circle.Slug, Description = circle.Description, Emoji = circle.Emoji,
+                    DriveGrants = [Grant(drive, circlePermission)], Permissions = new PermissionSet()
+                }
+            ]
+        }, ctx);
+
+        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+
+        var circles = (await frodo.RefitFor<IRefitOwnerCircleDefinition>().GetCircleDefinitions(includeSystemCircle: true)).Content!;
+        var appCircle = circles.Single(c => c.AppId == appId);
+        Assert.That(appCircle.Id.Value, Is.EqualTo(circle.Id.Value), "the tree's circle, made with the drive");
+        Assert.That(appCircle.DriveGrants.Select(g => (g.PermissionedDrive.Drive, g.PermissionedDrive.Permission)),
+            Is.EqualTo(new[] { (drive, circlePermission) }));
+    }
+
+    /// <summary>
+    /// An install from before they were pre-installed made the app's circle under an id of its own, which the tree counts as
+    /// the declared circle by its address: uninstalling the app still takes it (#2138).
+    /// </summary>
+    [TestCaseSource(nameof(AppIds))]
+    public async Task AnAppInstalledFirstUninstallsWithTheCircleItsInstallMade(Guid appId)
+    {
+        var (frodo, _) = await ZeroKnowledgeFrodoAsync();
+        var (scope, ctx) = await MigrationContextAsync(frodo);
+        var circle = Apps.Single(a => a.AppId == appId).Circle;
+        await scope.Resolve<IAppRegistrationService>().RegisterAppAsync(new AppRegistrationRequest
+        {
+            AppId = appId,
+            Name = "installed first",
+            AppSlug = PreinstalledApps.Apps.Single(a => a.AppId == appId).AppSlug,
+            PermissionSet = new PermissionSet(PermissionKeys.ReadCircleMembership),
+            Drives = [],
+            Circles =
+            [
+                new CreateAppCircleRequest
+                {
+                    Name = circle.Name, Slug = circle.Slug, Description = circle.Description, Emoji = circle.Emoji,
+                    DriveGrants = [], Permissions = new PermissionSet(PermissionKeys.ReadCircleMembership)
+                }
+            ]
+        }, ctx);
+        var installed = (await scope.Resolve<CircleDefinitionService>().GetCircleByAppSlugAsync(appId, circle.Slug))!;
+        Assert.That(installed.Id.Value, Is.Not.EqualTo(circle.Id.Value), "precondition: the install made its own circle");
+
+        Assert.That(await frodo.Admin.Uninstall(appId, deleteOwnedCirclesAndDrives: true), Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleAsync(installed.Id), Is.Null,
+            "the installed circle went with its app");
+    }
+
+    private static IEnumerable<Guid> AppIds => Apps.Select(a => a.AppId);
+
+    /// <summary>
+    /// The old photo-app (<c>32f0bdbf…</c>) was on the tree, so it couldn't be uninstalled and its circle couldn't be
+    /// deleted.  Its definitions are gone: it uninstalls like any app, and Photobase, which shares its drive slug, is
+    /// untouched.
+    /// </summary>
+    [Test]
+    public async Task TheOldPhotoAppUninstallsWithItsDriveAndCircle_AndPhotobaseIsUntouched()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+
+        var oldAppId = Guid.Parse("32f0bdbf-017f-4fc0-8004-2d4631182d1e");
+        var oldDrive = new TargetDrive
+        {
+            Alias = Guid.Parse("6483b7b1f71bd43eb6896c86148668cc"),
+            Type = Guid.Parse("2af68fe72fb84896f39f97c59d60813a")
+        };
+        var oldCircleId = Guid.Parse("d9471317728a431c94d9842118acb676");
+        await frodo.Admin.EnsureAppRegistered(oldAppId);
+        await frodo.Admin.CreateDrive(oldDrive, "Photo Library", allowAnonymousReads: false, appId: oldAppId,
+            driveSlug: new OdinSlug("photos"), driveTypeSlug: new OdinSlug("photos"));
+        await frodo.Admin.CreateCircle(oldCircleId, "Photos", new PermissionSetGrantRequest
+        {
+            Drives = [Grant(oldDrive, DrivePermission.Read)],
+            PermissionSet = new PermissionSet()
+        }, oldAppId);
+
+        // As a real one does, the old circle has a connected member, whose grant the uninstall takes away
+        var sam = await LoginAsOwner(Identities.Sam);
+        await PeerFlow.ConnectAsync(frodo, sam);
+        var enroll = await frodo.Connections.GrantCircle(oldCircleId, sam.Identity);
+        Assert.That(enroll.IsSuccessStatusCode, Is.True, enroll.Error?.Content);
+
+        // Photobase's drive comes after the old one, with the same slug "photos" under another app
+        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+        Assert.That((await frodo.Admin.GetDrives()).Any(d => d.TargetDriveInfo == WellKnownAppDrives.PhotobaseDrive), Is.True,
+            "Photobase's drive is made beside the old one");
+
+        var registrations = frodo.RefitFor<IRefitOwnerAppRegistration>();
+        Assert.That((await registrations.GetRegisteredApp(new GetAppRequest { AppId = oldAppId })).Content!.IsBuiltIn, Is.False);
+        var uninstall = await registrations.Uninstall(new UninstallAppRequest { AppId = oldAppId, DeleteOwnedCirclesAndDrives = true });
+        Assert.That(uninstall.StatusCode, Is.EqualTo(HttpStatusCode.OK), uninstall.Error?.Content);
+
+        var drives = await frodo.Admin.GetDrives();
+        Assert.That(drives.Any(d => d.TargetDriveInfo == oldDrive), Is.False, "the old drive went with its app");
+        Assert.That(drives.Any(d => d.TargetDriveInfo == WellKnownAppDrives.PhotobaseDrive), Is.True, "Photobase's drive stays");
+        var circles = (await frodo.RefitFor<IRefitOwnerCircleDefinition>().GetCircleDefinitions(includeSystemCircle: true)).Content!;
+        Assert.That(circles.Any(c => c.Id == oldCircleId), Is.False, "the old circle went with its app");
+        Assert.That(circles.Any(c => c.Id == BuiltinCircles.PhotobaseCircle.Id), Is.True, "Photobase's circle stays");
+        var samsCircles = (await frodo.Connections.GetConnectionInfo(sam.Identity)).Content!.AccessGrant.CircleGrants;
+        Assert.That(samsCircles.Any(c => c.CircleId == oldCircleId), Is.False, "Sam no longer holds the old circle");
+        Assert.That(await frodo.Admin.IsAppRegistered(SystemAppConstants.PhotobaseAppId), Is.True, "Photobase stays");
+    }
+
+    private static async Task AssertWaitingForTheirDrivesAsync(OwnerSession owner)
+    {
+        var missing = (await ZkOwnerSteps.Client(owner).GetMissingDrives()).Content!;
+        var registrations = owner.RefitFor<IRefitOwnerAppRegistration>();
+        foreach (var (appId, drive, _, _) in Apps)
+        {
+            var request = missing.SingleOrDefault(d => d.TargetDrive == drive);
+            Assert.That(request?.SharingModel, Is.EqualTo(DriveSharingModel.SelectiveShare), $"{drive.Alias} is missing, SelectiveShare");
+            Assert.That(request!.AppId, Is.EqualTo(appId));
+            var app = await registrations.GetRegisteredApp(new GetAppRequest { AppId = appId });
+            Assert.That(app.IsSuccessStatusCode && app.Content != null, Is.False, "the app waits for its drive");
+        }
+    }
+
+    private static async Task AssertProvisionedAsync(OwnerSession owner)
+    {
+        var registrations = owner.RefitFor<IRefitOwnerAppRegistration>();
+        foreach (var (appId, drive, circle, circlePermission) in Apps)
+        {
+            var created = await owner.Admin.GetDrive(drive);
+            Assert.That(created.SharingModel, Is.EqualTo(DriveSharingModel.SelectiveShare));
+            Assert.That(created.AppId, Is.EqualTo(appId));
+
+            var app = (await registrations.GetRegisteredApp(new GetAppRequest { AppId = appId })).Content;
+            Assert.That(app?.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(drive), "registered with its drive");
+            Assert.That(app!.IsBuiltIn, Is.False, "pre-installed, so one the owner may uninstall (#2138)");
+
+            var definition = await owner.Admin.GetCircleDefinition(circle.Id);
+            Assert.That(definition.AppId, Is.EqualTo(appId));
+            var grant = definition.DriveGrants.Single().PermissionedDrive;
+            Assert.That((grant.Drive, grant.Permission), Is.EqualTo((drive, circlePermission)));
+        }
+
+        Assert.That((await ZkOwnerSteps.Client(owner).GetMissingDrives()).Content, Is.Empty);
+    }
+
+    private static DriveGrantRequest Grant(TargetDrive drive, DrivePermission permission) =>
+        new() { PermissionedDrive = new PermissionedDrive { Drive = drive, Permission = permission } };
+}

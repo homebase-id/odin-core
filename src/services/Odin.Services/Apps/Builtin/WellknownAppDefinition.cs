@@ -20,6 +20,10 @@ namespace Odin.Services.Apps.Builtin;
 /// <param name="Drives">The drives this app owns.  Not the drives it is granted -- see <see cref="DriveGrants"/>.</param>
 /// <param name="Circles">The circles this app owns, drive grants included.</param>
 /// <param name="Permissions">Identity-wide permission keys the app itself holds.</param>
+/// <remarks>
+/// Whether the owner may uninstall or revoke it is the list it is on: <see cref="CoreApps"/>, never;
+/// <see cref="PreinstalledApps"/> and <see cref="KnownApps"/>, yes (#2138).
+/// </remarks>
 public sealed record WellknownAppDefinition(
     Guid AppId,
     string Name,

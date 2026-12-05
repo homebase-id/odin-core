@@ -26,7 +26,7 @@ Deeper docs: [app-circle-membership-plan.md](app-circle-membership-plan.md) (key
 - **Server Share drives are zero knowledge at rest:** the server stores the drive key locked, and opens it only in
   memory while the owner, one of the owner's apps or a member is online and calling the API **(not traced for every
   key path, inferred)**.
-- **Zero-knowledge drives** (sharing model Private or Private Share: a new identity's Vault and Email from the start
+- **Zero-knowledge drives** (sharing model Private or Private Share: a new identity's Vault and Email, and the Filesync and Photos drives the owner's browser makes for any identity that lacks them, from the start
   (`BuiltinDrives`), an older identity's Vault, Email and Filesync and every identity's Shard Recovery once the
   browser converts them (`ZkDriveConversionService.ConvertibleDrives`), and apps' own, such as Filesync's Private Share
   drive) are zero knowledge: the server never holds a key that opens them, not even in memory. They have no master-key
@@ -89,18 +89,23 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
 ### Three kinds
 
 - **System apps** have special APIs:
-  - **Contacts** owns the contact and profile drives and their circle (Friends) (`BuiltinApps.Builtin`) **(V)**.
+  - **Contacts** owns the contact and profile drives and their circle (Friends) (`CoreApps`) **(V)**.
     A Homebase with just Contacts and the system drives is viable.
   - **Recovery** is the app side of Shamir password recovery. It owns the shard drive (`ShardRecoveryDrive`), which the
     Shamir services use (`ShardRequestApprovalCollector`). Its circle, Recovery, holds the people who keep a shard: it grants
     Write only on that drive, and nobody joins it without the owner's review (`GrantOn = Review`) **(V)**.
 - **System drives** belong to the System app, which is the owner console (`SystemAppId`, e.g. the transient drive) **(V)**.
-- **Default pre-installed apps:** Chat, Email, Feed, HomePage, Location (Emergency Location Access), Mail, Community,
-  Moments, Webdrop and Vault. They are only there so the user doesn't have to install them one by one.
-  - The code's seeded list (`BuiltinApps.Builtin`) doesn't match yet: Community is only "well-known" (not seeded), and
-    Mail isn't on the tree at all, though its drive is created (`BuiltinApps` remarks) **(V)**.
+- **Core apps** (`CoreApps`): Chat, Contacts, Feed, HomePage, Recovery and System, with the owner console. Every
+  identity has them, and the owner can neither uninstall nor revoke one (`AppUninstallService.IsCore`,
+  `AppRegistrationService.RevokeAppAsync`); one revoked before that may still be restored **(V)**.
+- **Pre-installed apps** (`PreinstalledApps`): Email, Location (Emergency Location Access), Moments, Webdrop, Vault,
+  Filesync and Photos, plus Lists and Mail, which have no entry but own a drive every identity is given. They are only
+  there so the user doesn't have to install them one by one: the owner may uninstall each, with its system drives and
+  declared circles, which nothing else may delete, and an upgrade doesn't bring it back (#2138) **(V)**. The list is
+  self-contained, to move to configuration later.
+- **Known apps** (`KnownApps`): Community and Social Sync. The platform knows their drives and circles, which arrive
+  when the owner installs the app; the owner may uninstall them as a pre-installed one **(V)**.
 - **Third-party apps:** anything else the owner installs.
-- `AppUninstallService.IsBuiltIn` (the owner console + every app on the tree, plus Lists and Mail) can't be uninstalled **(V)**.
 
 ### How a client installs an app (YouAuth, `youauth-unified-authorization.md`) **(V)**
 
@@ -271,7 +276,7 @@ Not built from that design: validating the type pair at drive creation (#2007); 
 
 ## 4. Circles
 
-Circles are a consequence of apps: each pre-installed app brings its circle (Chat → Chat, Feed → Feed,
+Circles are a consequence of apps: each core or pre-installed app brings its circle (Chat → Chat, Feed → Feed,
 Location → Emergency Location Access, Contacts → Friends, …; `BuiltinApps`) **(V)**.
 
 - A circle is a set of identities plus what membership grants: `DriveGrants` and `Permissions` (`CircleDefinition.cs`) **(V)**.
