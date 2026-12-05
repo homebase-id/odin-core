@@ -409,8 +409,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         /// <summary>
         /// Chat writes contacts, posts, follows, and works with the owner's Vault, Email, WebDrop, Filesync and Photos; and
         /// the members of the Photos circle react and comment, as Filesync's do.  A new identity is given these by its app
-        /// definitions (Chat's Write on the Contacts drive once its definition carries it, #2259); an existing one gets
-        /// them here, added to what it holds and never taking anything away.
+        /// definitions; an existing one gets them here, added to what it holds and never taking anything away.
         /// </summary>
         /// <remarks>
         /// <para>
