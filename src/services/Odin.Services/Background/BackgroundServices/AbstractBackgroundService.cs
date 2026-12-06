@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -21,6 +22,10 @@ public abstract class AbstractBackgroundService(ILogger logger)
 
     // Maximum sleep duration. Sleeping too long makes Delay behave unpredictably, so cap it at some reasonable number.
     public static readonly TimeSpan MaxSleepDuration = TimeSpan.FromDays(7);
+
+    // How long to wait before running ExecuteAsync again after it throws. Tests shorten it.
+    internal TimeSpan FirstRestartDelay { get; set; } = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan MaxRestartDelay = TimeSpan.FromSeconds(60);
 
     // Override initialization logic here. BackgroundServiceManager will wait for this to complete before starting the service.
     protected virtual Task StartingAsync(CancellationToken stoppingToken)
@@ -147,20 +152,44 @@ public abstract class AbstractBackgroundService(ILogger logger)
 
     //
 
+    // Runs ExecuteAsync until it returns or the service is stopped. When it throws (e.g. the database is down for a
+    // moment), it is run again after a delay that doubles from FirstRestartDelay up to MaxRestartDelay.
     private async Task ExecuteWithCatchAllAsync(CancellationToken stoppingToken)
     {
-        try
+        var restartDelay = FirstRestartDelay;
+        while (true)
         {
-            await ExecuteAsync(stoppingToken);
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // ignore
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "BackgroundService {type} is exiting because of an unhandled exception: {error}",
-                GetType().Name, ex.Message);
+            var started = Stopwatch.GetTimestamp();
+            try
+            {
+                await ExecuteAsync(stoppingToken);
+                return;
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                // A failure after a long healthy run starts the backoff over
+                if (Stopwatch.GetElapsedTime(started) > MaxRestartDelay)
+                {
+                    restartDelay = FirstRestartDelay;
+                }
+                logger.LogError(ex, "BackgroundService {type} stopped on an unhandled exception and restarts in {delay}: {error}",
+                    GetType().Name, restartDelay, ex.Message);
+            }
+
+            try
+            {
+                // Not SleepAsync: a work notification must not cut the delay short
+                await Task.Delay(restartDelay, stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            restartDelay = restartDelay * 2 < MaxRestartDelay ? restartDelay * 2 : MaxRestartDelay;
         }
     }
 

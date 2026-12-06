@@ -50,6 +50,7 @@ public class BackgroundServiceManagerTest
 
         builder.RegisterType<ThrowingBackgroundService>().InstancePerDependency();
         builder.RegisterType<NoOpBackgroundService>().InstancePerDependency();
+        builder.RegisterType<FailsOnceBackgroundService>().InstancePerDependency();
         builder.RegisterType<LoopingBackgroundService>().InstancePerDependency();
         builder.RegisterType<NotifySiblingWhenStoppingBackgroundService>().InstancePerDependency();
         builder.RegisterType<SlowToStopBackgroundService>().InstancePerDependency();
@@ -83,7 +84,42 @@ public class BackgroundServiceManagerTest
         var logEvents = _logEventMemoryStore.GetLogEvents();
         Assert.That(logEvents[LogEventLevel.Error].Count, Is.EqualTo(1));
         LogEvents.AssertLogMessageExists(logEvents[LogEventLevel.Error],
-            "BackgroundService \"ThrowingBackgroundService\" is exiting because of an unhandled exception: \"crash and burn!\"");
+            "BackgroundService \"ThrowingBackgroundService\" stopped on an unhandled exception and restarts in 00:00:05: \"crash and burn!\"");
+    }
+
+    [Test]
+    public async Task ItShouldRestartAServiceThatThrows()
+    {
+        var manager = _container.Resolve<IBackgroundServiceManager>();
+        var service = manager.Create<FailsOnceBackgroundService>("fails-once");
+        service.FirstRestartDelay = TimeSpan.FromMilliseconds(10);
+        await manager.StartAsync(service);
+
+        await Poll.UntilAsync(() => Task.FromResult(service.DidFinish), TimeSpan.FromSeconds(10),
+            () => $"the service ran {service.Runs} time(s) and did not finish");
+
+        Assert.That(service.Runs, Is.EqualTo(2));
+        var logEvents = _logEventMemoryStore.GetLogEvents();
+        Assert.That(logEvents[LogEventLevel.Error].Select(e => e.RenderMessage()), Is.EqualTo(new[]
+        {
+            "BackgroundService \"FailsOnceBackgroundService\" stopped on an unhandled exception and restarts in 00:00:00.0100000: \"the database is down\""
+        }));
+    }
+
+    [Test]
+    public async Task ItShouldStopAServiceWaitingToRestart()
+    {
+        var manager = _container.Resolve<IBackgroundServiceManager>();
+        var service = await manager.StartAsync<ThrowingBackgroundService>("throwing-service");
+        await Poll.UntilAsync(() => Task.FromResult(_logEventMemoryStore.GetLogEvents()[LogEventLevel.Error].Count > 0),
+            TimeSpan.FromSeconds(10), () => "the service has not thrown yet");
+
+        // It now waits 5 s to restart: stopping must not wait for that
+        var sw = Stopwatch.StartNew();
+        await manager.StopAsync("throwing-service");
+
+        Assert.That(sw.Elapsed, Is.LessThan(TimeSpan.FromSeconds(2)));
+        Assert.That(service.DidShutdown, Is.True);
     }
 
     [Test]
@@ -517,7 +553,7 @@ public class BackgroundServiceManagerTest
              Assert.That(logEvents[LogEventLevel.Error].Count, Is.EqualTo(1));
          
              var error = logEvents[LogEventLevel.Error][0].RenderMessage();
-             Assert.That(error, Is.EqualTo($"BackgroundService \"BackgroundServiceWithBadSleep\" is exiting because of an unhandled exception: \"duration1 must be less than or equal to duration2\""));
+             Assert.That(error, Is.EqualTo($"BackgroundService \"BackgroundServiceWithBadSleep\" stopped on an unhandled exception and restarts in 00:00:05: \"duration1 must be less than or equal to duration2\""));
          }
      }
      
@@ -640,6 +676,22 @@ public class ThrowingBackgroundService(ILogger logger) : BaseBackgroundService(l
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
         throw new Exception("crash and burn!");
+    }
+}
+
+public class FailsOnceBackgroundService(ILogger logger) : BaseBackgroundService(logger)
+{
+    private int _runs;
+    public int Runs => Volatile.Read(ref _runs);
+
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (Interlocked.Increment(ref _runs) == 1)
+        {
+            throw new Exception("the database is down");
+        }
+        DidFinish = true;
+        return Task.CompletedTask;
     }
 }
 
