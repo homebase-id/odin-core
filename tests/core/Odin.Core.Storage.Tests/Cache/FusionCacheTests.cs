@@ -290,7 +290,7 @@ public static class FusionCacheTestServices
             .WithDistributedCache(
                 new RedisCache(new RedisCacheOptions { Configuration = connectionString })
             )
-            .WithCacheKeyPrefix();
+            .WithCacheKeyPrefixByCacheName();
 
         return services;
     }
