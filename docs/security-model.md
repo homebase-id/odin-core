@@ -372,13 +372,14 @@ The full description, today's and Private Share's, is [file-access.md](file-acce
   (`DriveAclAuthorizationService.CallerMayReadAsync`) **(V)**. A read by id, a query and a socket event all ask it **(V)**. Queries also drop
   encrypted files the caller has no storage key for (`DriveQueryServiceBase` filter) **(V)**.
 - `LocalAppMetadata` never reaches another identity. `FileMetadata.ForPeer` clears it from a feed push and from the
-  metadata a transfer, an update or a feed push brings in **(V, unit-tested)**; a transfer's own metadata is an
+  metadata a transfer, an update or a feed push brings in (`ForPeer` itself unit-tested, its calls **(V)**); a transfer's own metadata is an
   allowlist without it (`OutboxWorkerBase.PackageFileStreamsAsync`) **(V)**. Another identity gets none in a query
   answer or a socket event (`PeerAuthContexts.IsAnotherIdentity`: its server on any peer scheme, connected or not, and
   its app on a peer app subscription, socket or V2 direct read), which covers a follower's catch-up sync
   (`DriveFileUtility.RedactFileMetadata`, `FileRef.FromHeader` for the minimal shape) **(V, tested for a connected and
-  an unconnected peer's query)**. Still open: a guest or anonymous caller gets it in a read **(V)**; guests may also
-  write it, so cutting their reads is a decision of its own.
+  an unconnected peer's query)**. Still open, for anyone who isn't an identity's server or app: a guest or anonymous
+  caller gets it in a read, and a published static file carries it (`StaticFileContentService` embeds the owner's
+  header) **(V)**; guests may also write it, so cutting their reads is a decision of its own.
 
 ## 6. Comments, reactions and other special file kinds
 
