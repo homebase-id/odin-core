@@ -119,4 +119,41 @@ public class PlateRichTextParserTests
         Assert.That(html, Does.Contain("href=\"https://a.test/?q=&quot;x&quot;\""));
         Assert.That(html, Does.Contain("bad"));
     }
+
+    private static string CodeBlock(string? lang, params string[] lines) =>
+        new JsonArray(new JsonObject
+        {
+            ["type"] = "code_block",
+            ["lang"] = lang,
+            ["children"] = new JsonArray(Array.ConvertAll(lines, line => (JsonNode)new JsonObject
+            {
+                ["type"] = "code_line", ["children"] = new JsonArray(new JsonObject { ["text"] = line })
+            }))
+        }).ToJsonString();
+
+    [TestCase("react", "<p><em>Interactive block: open the page to view it.</em></p>\n")]
+    [TestCase("html id=k3f9", "<p><em>Interactive block: open the page to view it.</em></p>\n")]
+    [TestCase("mermaid", "<p><em>Diagram: open the page to view it.</em></p>\n")]
+    public void LiveCodeBlock_RendersPlaceholderOnly(string lang, string expected)
+    {
+        Assert.That(Render(CodeBlock(lang, "// don't reword", "/* secret */ <script>x</script>")), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void SvgCodeBlock_RendersAsDataUriImage()
+    {
+        var html = Render(CodeBlock("svg", "<svg onload=\"alert(1)\">", "<!-- don't reword --></svg>"))!;
+        var src = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("<svg onload=\"alert(1)\">\n<!-- don't reword --></svg>"));
+
+        Assert.That(html, Is.EqualTo($"<figure><img alt=\"\" src=\"data:image/svg+xml;base64,{src}\" /></figure>\n"));
+        Assert.That(Render(CodeBlock("svg", new string('x', HtmlSafe.MaxSvgBytes + 1))),
+            Is.EqualTo("<p><em>Drawing: open the page to view it.</em></p>\n"));
+    }
+
+    [TestCase("javascript")]
+    [TestCase(null)]
+    public void OrdinaryCodeBlock_IsEscapedSource(string? lang)
+    {
+        Assert.That(Render(CodeBlock(lang, "// keep", "<b>")), Is.EqualTo("<pre><code>// keep\n&lt;b&gt;</code></pre>\n"));
+    }
 }

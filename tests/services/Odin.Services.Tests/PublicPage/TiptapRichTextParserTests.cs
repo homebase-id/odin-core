@@ -1,6 +1,9 @@
+using System;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using NUnit.Framework;
 using Odin.Services.PublicPage.Posts;
 
@@ -259,22 +262,100 @@ public class TiptapRichTextParserTests
     }
 
     [Test]
-    public void JournalArticle_LiveBlocksAreEscapedSource()
+    public void JournalArticle_LiveBlocksRenderWithoutSource()
     {
         var html = Render(Fixture("journal-article.json"), Url)!;
 
-        Assert.That(html, Does.Contain(
-            "<pre><code class=\"language-html\">&lt;div id=&quot;app&quot;&gt;&lt;/div&gt;\n&lt;script&gt;alert(&#39;pwned&#39;)&lt;/script&gt;</code></pre>"));
-        Assert.That(html, Does.Contain("<pre><code class=\"language-react\">"));
-        Assert.That(html, Does.Contain("<pre><code class=\"language-mermaid\">graph TD; A--&gt;B</code></pre>"));
-        Assert.That(html, Does.Contain("<code class=\"language-svg\">&lt;svg onload=&quot;alert(1)&quot;&gt;"));
-        Assert.That(html, Does.Not.Contain("Interactive block"));
+        // html and react: a placeholder, and none of their source
+        Assert.That(html, Does.Contain("<p><em>Interactive block: open the page to view it.</em></p>"));
+        Assert.That(html, Does.Not.Contain("pwned"));
+        Assert.That(html, Does.Not.Contain("export default"));
+        Assert.That(html, Does.Not.Contain("language-html"));
+        Assert.That(html, Does.Not.Contain("language-react"));
+        // mermaid: the server can't draw it
+        Assert.That(html, Does.Contain("<p><em>Diagram: open the page to view it.</em></p>"));
+        Assert.That(html, Does.Not.Contain("graph TD"));
+        // svg: an img, which runs no script
+        Assert.That(html, Does.Contain(SvgImg("<svg onload=\"alert(1)\"><script>alert(2)</script></svg>")));
+        Assert.That(html, Does.Not.Contain("language-svg"));
         // the rest of the info string is not the language
         Assert.That(html, Does.Not.Contain("k3f9"));
         Assert.That(html, Does.Not.Contain("wide"));
         // a hostile language is cut down to safe class characters
         Assert.That(html, Does.Contain("<pre><code class=\"language-scriptalert1script\">evil language</code></pre>"));
         Assert.That(html, Does.Contain("<pre><code>plain code</code></pre>"));
+    }
+
+    private static string SvgImg(string svg) =>
+        $"<figure><img alt=\"\" src=\"data:image/svg+xml;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(svg))}\" /></figure>";
+
+    private static string CodeBlock(string? language, string source) =>
+        new JsonObject
+        {
+            ["type"] = "doc",
+            ["content"] = new JsonArray(new JsonObject
+            {
+                ["type"] = "codeBlock",
+                ["attrs"] = new JsonObject { ["language"] = language },
+                ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = source })
+            })
+        }.ToJsonString();
+
+    private const string CommentedSource = "// don't reword\n/* secret note */\n<!-- hidden -->\nconst x = 1;";
+
+    [TestCase("react")]
+    [TestCase("react id=k3f9")]
+    [TestCase("react wide id=k3f9")]
+    [TestCase("  React   wide ")]
+    [TestCase("html")]
+    [TestCase("html id=k3f9 wide")]
+    [TestCase("HTML")]
+    public void InteractiveLiveBlock_RendersPlaceholderOnly(string language)
+    {
+        Assert.That(Render(CodeBlock(language, CommentedSource)),
+            Is.EqualTo("<p><em>Interactive block: open the page to view it.</em></p>\n"));
+    }
+
+    [TestCase("mermaid")]
+    [TestCase("mermaid id=k3f9")]
+    [TestCase("Mermaid wide")]
+    public void MermaidLiveBlock_RendersPlaceholderOnly(string language)
+    {
+        Assert.That(Render(CodeBlock(language, "graph TD; A-->B %% don't reword")),
+            Is.EqualTo("<p><em>Diagram: open the page to view it.</em></p>\n"));
+    }
+
+    [TestCase("svg")]
+    [TestCase("svg id=k3f9")]
+    [TestCase("SVG wide id=k3f9")]
+    public void SvgLiveBlock_RendersAsDataUriImage(string language)
+    {
+        const string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><!-- don't reword --><circle r=\"4\"/></svg>";
+        var html = Render(CodeBlock(language, svg))!;
+
+        Assert.That(html, Is.EqualTo(SvgImg(svg) + "\n"));
+        Assert.That(html, Does.Not.Contain("<svg"));
+        Assert.That(html, Does.Not.Contain("reword"));
+    }
+
+    [Test]
+    public void SvgLiveBlock_OverTheCap_RendersPlaceholder()
+    {
+        var atCap = "<svg>" + new string('x', HtmlSafe.MaxSvgBytes - 11) + "</svg>";
+        Assert.That(Encoding.UTF8.GetByteCount(atCap), Is.EqualTo(HtmlSafe.MaxSvgBytes));
+        Assert.That(Render(CodeBlock("svg", atCap)), Does.StartWith("<figure><img"));
+
+        Assert.That(Render(CodeBlock("svg", atCap + " ")),
+            Is.EqualTo("<p><em>Drawing: open the page to view it.</em></p>\n"));
+    }
+
+    [TestCase("ts", "<pre><code class=\"language-ts\">// keep &lt;b&gt;</code></pre>\n")]
+    [TestCase("sh id=k3f9", "<pre><code class=\"language-sh\">// keep &lt;b&gt;</code></pre>\n")]
+    [TestCase("reactive", "<pre><code class=\"language-reactive\">// keep &lt;b&gt;</code></pre>\n")]
+    [TestCase(null, "<pre><code>// keep &lt;b&gt;</code></pre>\n")]
+    public void OrdinaryCodeBlock_IsEscapedSource(string? language, string expected)
+    {
+        Assert.That(Render(CodeBlock(language, "// keep <b>")), Is.EqualTo(expected));
     }
 
     [Test]

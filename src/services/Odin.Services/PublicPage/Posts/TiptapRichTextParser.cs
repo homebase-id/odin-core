@@ -245,17 +245,19 @@ public static class TiptapRichTextParser
 
         /// <summary>
         /// The language attr is the fence's whole info string ("html id=k3f9 wide"): its first word is the language.
-        /// Live blocks (html, react, mermaid, svg) run in Journal; here they are escaped source like any code.
+        /// Live blocks (html, react, mermaid, svg) render as their static stand-in, never as source.
         /// </summary>
         private static string RenderCodeBlock(JsonObject obj, JsonObject? attrs)
         {
-            var info = Str(attrs?["language"])?.Trim() ?? "";
-            var first = info.Split((char[]?)null, 2)[0];
-            var lang = LanguageRegex.Replace(first.ToLowerInvariant(), "");
+            var source = PlainText(obj, "content");
+            var language = CodeLanguage(Str(attrs?["language"]));
+            if (LiveBlock(language, source) is { } live) return live;
+
+            var lang = LanguageRegex.Replace(language, "");
             if (lang.Length > 32) lang = lang[..32];
 
             var cls = lang.Length == 0 ? "" : $" class=\"language-{lang}\"";
-            return $"<pre><code{cls}>{Enc(PlainText(obj, "content"))}</code></pre>\n";
+            return $"<pre><code{cls}>{Enc(source)}</code></pre>\n";
         }
 
         private static string RenderLinkPreview(JsonObject? attrs)
