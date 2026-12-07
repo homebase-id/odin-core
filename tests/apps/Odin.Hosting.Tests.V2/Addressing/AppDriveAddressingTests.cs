@@ -87,7 +87,7 @@ public class AppDriveAddressingTests : V2Fixture
         // Public Posts channel drive, so it must come back under ?type=channel and nothing else may.
         var owner = await LoginAsOwner(Identities.Frodo);
         var response = await owner.RefitFor<IAppDriveHttpClientApiV2>()
-            .GetAppDrives("feed", type: FeedApp.ChannelDriveTypeSlug.Value);
+            .GetAppDrives(FeedApp.Definition.AppSlug.Value, type: FeedApp.ChannelDriveTypeSlug.Value);
 
         Assert.That(response.IsSuccessStatusCode, Is.True, $"got {response.StatusCode}");
         Assert.That(response.Content!.All(d => d.DriveTypeSlug == FeedApp.ChannelDriveTypeSlug), Is.True);

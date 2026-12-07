@@ -18,7 +18,7 @@ Peer temporal,GET,/api/v2/peer/{odinId}/drives/{driveId}/temporal/files/{fileId}
 Peer temporal,GET,/api/v2/peer/{odinId}/drives/{driveId}/temporal/files/{fileId}/payload/{payloadKey}/thumb/{width}/{height},/api/v2/peer/{odinId}/apps/{appSlug}/drives/{driveSlug}/temporal/files/{fileId}/payload/{payloadKey}/thumb/{width}/{height},Built,No,1:1 twin
 Peer write,POST,/api/v2/peer/{odinId}/drives/{driveId}/files/send,/api/v2/peer/{odinId}/apps/{appSlug}/drives/{driveSlug}/files/send,Built,Yes (doc headline example),Route overrides body remoteTargetDrive and recipients
 Peer write,POST,/api/v2/peer/{odinId}/drives/{driveId}/files/senddeleterequest,/api/v2/peer/{odinId}/apps/{appSlug}/drives/{driveSlug}/files/senddeleterequest,Built,Yes (files shape),Route overrides body targetDrive and recipients
-Local,GET,/api/v2/drives/metadata/channel-drives (retired #2008),/api/v2/apps/{appSlug}/drives?type={typeSlug},Built,Yes,Generalizes the guid route; the guid route is retired
+Local,GET,/api/v2/drives/metadata/channel-drives (retired #2008),/api/v2/apps/{appSlug}/drives?type={typeSlug},Built,Yes,Lists only drives the app owns; GET /api/v2/drives?type={guid} lists every drive of a type
 Local,GET,(none),/api/v2/apps/{appSlug}/drives,Built,Yes,No guid equivalent existed
 Local,GET,(none),/api/v2/apps/{appSlug}/drives/{driveSlug},Built,No,ONLY GENUINELY NEW CAPABILITY - single drive metadata by address
 Local,ALL,/api/v2/drives/{driveId}/files/...,/api/v2/apps/{appSlug}/drives/{driveSlug}/files/...,NOT BUILT,Yes,Whole local file surface - upload update delete reactions by-uid by-gtid query

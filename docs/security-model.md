@@ -271,8 +271,9 @@ Why it is built this way:
 - **A circle's `AppId` is a column, not a field in its JSON**, so "delete the app's circles" and the ownership check
   on every app write are one indexed query rather than a parse of every circle.
 
-`GET /api/v2/drives/metadata/channel-drives` is retired (#2008): `GET /api/v2/apps/feed/drives?type=channel` lists
-the Feed app's channel drives. Not built from that design: validating the type pair at drive creation (#2007); the
+`GET /api/v2/drives/metadata/channel-drives` is retired (#2008). `GET /api/v2/apps/feed/drives?type=channel` lists
+the channel drives the Feed app owns; `GET /api/v2/drives?type={channel type guid}` still lists every drive of that
+type, whichever app owns it. Not built from that design: validating the type pair at drive creation (#2007); the
 feed services still read the global channel drive type rather than `AllowSubscriptions` (#2009).
 
 ## 4. Circles
