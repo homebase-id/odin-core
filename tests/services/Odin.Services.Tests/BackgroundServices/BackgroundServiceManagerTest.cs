@@ -50,6 +50,8 @@ public class BackgroundServiceManagerTest
 
         builder.RegisterType<ThrowingBackgroundService>().InstancePerDependency();
         builder.RegisterType<NoOpBackgroundService>().InstancePerDependency();
+        builder.RegisterType<FailsThenFinishesBackgroundService>().InstancePerDependency();
+        builder.RegisterType<ThrowsWhenStoppedBackgroundService>().InstancePerDependency();
         builder.RegisterType<LoopingBackgroundService>().InstancePerDependency();
         builder.RegisterType<NotifySiblingWhenStoppingBackgroundService>().InstancePerDependency();
         builder.RegisterType<SlowToStopBackgroundService>().InstancePerDependency();
@@ -78,12 +80,112 @@ public class BackgroundServiceManagerTest
     {
         var manager = _container.Resolve<IBackgroundServiceManager>();
         await manager.StartAsync<ThrowingBackgroundService>("dummy-service");
-        await Task.Delay(1);
+        await Poll.UntilAsync(() => Task.FromResult(_logEventMemoryStore.GetLogEvents()[LogEventLevel.Error].Count > 0),
+            TimeSpan.FromSeconds(10), () => "the service has not thrown yet");
+        await manager.StopAsync("dummy-service");
 
         var logEvents = _logEventMemoryStore.GetLogEvents();
         Assert.That(logEvents[LogEventLevel.Error].Count, Is.EqualTo(1));
         LogEvents.AssertLogMessageExists(logEvents[LogEventLevel.Error],
-            "BackgroundService \"ThrowingBackgroundService\" is exiting because of an unhandled exception: \"crash and burn!\"");
+            "BackgroundService \"ThrowingBackgroundService\" stopped on an unhandled exception and restarts in 00:00:05: \"crash and burn!\"");
+    }
+
+    [Test]
+    public async Task ItShouldRestartAServiceThatThrows()
+    {
+        var manager = _container.Resolve<IBackgroundServiceManager>();
+        var service = manager.Create<FailsThenFinishesBackgroundService>("fails-once");
+        service.FirstRestartDelay = TimeSpan.FromMilliseconds(10);
+        await manager.StartAsync(service);
+
+        await Poll.UntilAsync(() => Task.FromResult(service.DidFinish), TimeSpan.FromSeconds(10),
+            () => $"the service ran {service.Runs} time(s) and did not finish");
+
+        // A run that returns is not run again: give it ten restart delays to show otherwise
+        await Task.Delay(100);
+        Assert.That(service.Runs, Is.EqualTo(2));
+        var logEvents = _logEventMemoryStore.GetLogEvents();
+        Assert.That(logEvents[LogEventLevel.Error].Select(e => e.RenderMessage()), Is.EqualTo(new[]
+        {
+            "BackgroundService \"FailsThenFinishesBackgroundService\" stopped on an unhandled exception and restarts in 00:00:00.0100000: \"the database is down\""
+        }));
+    }
+
+    [Test]
+    public async Task ItShouldDoubleTheRestartDelayAndWarnWhileAServiceKeepsThrowing()
+    {
+        var manager = _container.Resolve<IBackgroundServiceManager>();
+        var service = manager.Create<FailsThenFinishesBackgroundService>("fails-three-times");
+        service.Failures = 3;
+        service.FirstRestartDelay = TimeSpan.FromMilliseconds(10);
+        await manager.StartAsync(service);
+
+        await Poll.UntilAsync(() => Task.FromResult(service.DidFinish), TimeSpan.FromSeconds(10),
+            () => $"the service ran {service.Runs} time(s) and did not finish");
+
+        // The first failure is an error, the repeats are warnings, and each wait is twice the one before
+        var logEvents = _logEventMemoryStore.GetLogEvents();
+        Assert.That(logEvents[LogEventLevel.Error].Select(e => e.RenderMessage()), Is.EqualTo(new[]
+        {
+            "BackgroundService \"FailsThenFinishesBackgroundService\" stopped on an unhandled exception and restarts in 00:00:00.0100000: \"the database is down\""
+        }));
+        Assert.That(logEvents[LogEventLevel.Warning].Select(e => e.RenderMessage()), Is.EqualTo(new[]
+        {
+            "BackgroundService \"FailsThenFinishesBackgroundService\" stopped again on an unhandled exception and restarts in 00:00:00.0200000: \"the database is down\"",
+            "BackgroundService \"FailsThenFinishesBackgroundService\" stopped again on an unhandled exception and restarts in 00:00:00.0400000: \"the database is down\""
+        }));
+    }
+
+    [Test]
+    public async Task ItShouldLogADifferentFailureAsAnErrorAgain()
+    {
+        var manager = _container.Resolve<IBackgroundServiceManager>();
+        var service = manager.Create<FailsThenFinishesBackgroundService>("fails-differently");
+        service.Failures = 2;
+        service.NewErrorEachRun = true;
+        service.FirstRestartDelay = TimeSpan.FromMilliseconds(10);
+        await manager.StartAsync(service);
+
+        await Poll.UntilAsync(() => Task.FromResult(service.DidFinish), TimeSpan.FromSeconds(10),
+            () => $"the service ran {service.Runs} time(s) and did not finish");
+
+        var logEvents = _logEventMemoryStore.GetLogEvents();
+        Assert.That(logEvents[LogEventLevel.Error].Select(e => e.RenderMessage()), Is.EqualTo(new[]
+        {
+            "BackgroundService \"FailsThenFinishesBackgroundService\" stopped on an unhandled exception and restarts in 00:00:00.0100000: \"failure 1\"",
+            "BackgroundService \"FailsThenFinishesBackgroundService\" stopped on an unhandled exception and restarts in 00:00:00.0200000: \"failure 2\""
+        }));
+        Assert.That(logEvents[LogEventLevel.Warning].Select(e => e.RenderMessage()), Is.Empty);
+    }
+
+    [Test]
+    public async Task ItShouldSayAServiceThrewWhileStopping()
+    {
+        var manager = _container.Resolve<IBackgroundServiceManager>();
+        await manager.StartAsync<ThrowsWhenStoppedBackgroundService>("throws-when-stopped");
+        await manager.StopAsync("throws-when-stopped");
+
+        var logEvents = _logEventMemoryStore.GetLogEvents();
+        Assert.That(logEvents[LogEventLevel.Error].Select(e => e.RenderMessage()), Is.EqualTo(new[]
+        {
+            "BackgroundService \"ThrowsWhenStoppedBackgroundService\" threw an exception while stopping: \"could not stop cleanly\""
+        }));
+    }
+
+    [Test]
+    public async Task ItShouldStopAServiceWaitingToRestart()
+    {
+        var manager = _container.Resolve<IBackgroundServiceManager>();
+        var service = await manager.StartAsync<ThrowingBackgroundService>("throwing-service");
+        await Poll.UntilAsync(() => Task.FromResult(_logEventMemoryStore.GetLogEvents()[LogEventLevel.Error].Count > 0),
+            TimeSpan.FromSeconds(10), () => "the service has not thrown yet");
+
+        // It now waits 5 s to restart: stopping must not wait for that
+        var sw = Stopwatch.StartNew();
+        await manager.StopAsync("throwing-service");
+
+        Assert.That(sw.Elapsed, Is.LessThan(TimeSpan.FromSeconds(2)));
+        Assert.That(service.DidShutdown, Is.True);
     }
 
     [Test]
@@ -517,8 +619,11 @@ public class BackgroundServiceManagerTest
              Assert.That(logEvents[LogEventLevel.Error].Count, Is.EqualTo(1));
          
              var error = logEvents[LogEventLevel.Error][0].RenderMessage();
-             Assert.That(error, Is.EqualTo($"BackgroundService \"BackgroundServiceWithBadSleep\" is exiting because of an unhandled exception: \"duration1 must be less than or equal to duration2\""));
+             Assert.That(error, Is.EqualTo($"BackgroundService \"BackgroundServiceWithBadSleep\" stopped on an unhandled exception and restarts in 00:00:05: \"duration1 must be less than or equal to duration2\""));
          }
+
+         // The last service waits to restart: don't leave it running after the test
+         await manager.StopAllAsync();
      }
      
      [Test]
@@ -640,6 +745,42 @@ public class ThrowingBackgroundService(ILogger logger) : BaseBackgroundService(l
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
         throw new Exception("crash and burn!");
+    }
+}
+
+public class FailsThenFinishesBackgroundService(ILogger logger) : BaseBackgroundService(logger)
+{
+    // How many runs throw before one finishes
+    public int Failures = 1;
+    // Each failing run throws an error of its own, instead of the same one
+    public bool NewErrorEachRun;
+    public volatile int Runs;
+
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        // Only the service's own task writes Runs, one run at a time
+        Runs++;
+        if (Runs <= Failures)
+        {
+            throw new Exception(NewErrorEachRun ? $"failure {Runs}" : "the database is down");
+        }
+        DidFinish = true;
+        return Task.CompletedTask;
+    }
+}
+
+public class ThrowsWhenStoppedBackgroundService(ILogger logger) : BaseBackgroundService(logger)
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await Task.Delay(Timeout.Infinite, stoppingToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw new Exception("could not stop cleanly");
+        }
     }
 }
 
