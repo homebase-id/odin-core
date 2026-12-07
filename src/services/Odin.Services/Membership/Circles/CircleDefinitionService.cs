@@ -834,8 +834,8 @@ namespace Odin.Services.Membership.Circles
         /// Against the table rather than <c>IAppRegistrationService</c>, which depends on this service
         /// through <c>ExchangeGrantService</c>.  Provisioning never reaches this: it creates its circles
         /// with <c>skipValidation</c>.  The platform exemption is for the console naming a tree app the
-        /// identity has not installed (Community before install; Mail, which owns a provisioned drive without
-        /// a tree entry) -- those may own a circle without a registration.
+        /// identity has not installed (Community before install) -- those may own a circle without a
+        /// registration.
         /// </para>
         /// </remarks>
         private async Task AssertOwningAppExistsAsync(Guid appId)

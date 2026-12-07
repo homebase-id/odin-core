@@ -99,7 +99,7 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
   identity has them, and the owner can neither uninstall nor revoke one (`AppUninstallService.IsCore`,
   `AppRegistrationService.RevokeAppAsync`); one revoked before that may still be restored **(V)**.
 - **Pre-installed apps** (`PreinstalledApps`): Email, Location (Emergency Location Access), Moments, Webdrop, Vault,
-  Filesync and Photos, plus Lists and Mail, which have no entry but own a drive every identity is given. They are only
+  Filesync and Photos. They are only
   there so the user doesn't have to install them one by one: the owner may uninstall each, with its system drives and
   declared circles, which nothing else may delete, and an upgrade doesn't bring it back (#2138) **(V)**. The list is
   self-contained, to move to configuration later.
