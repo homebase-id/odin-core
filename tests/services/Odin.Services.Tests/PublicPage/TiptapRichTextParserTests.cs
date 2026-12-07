@@ -303,26 +303,20 @@ public class TiptapRichTextParserTests
 
     private const string CommentedSource = "// don't reword\n/* secret note */\n<!-- hidden -->\nconst x = 1;";
 
-    [TestCase("react")]
-    [TestCase("react id=k3f9")]
-    [TestCase("react wide id=k3f9")]
-    [TestCase("  React   wide ")]
-    [TestCase("html")]
-    [TestCase("html id=k3f9 wide")]
-    [TestCase("HTML")]
-    public void InteractiveLiveBlock_RendersPlaceholderOnly(string language)
+    [TestCase("react", "Interactive block")]
+    [TestCase("react id=k3f9", "Interactive block")]
+    [TestCase("react wide id=k3f9", "Interactive block")]
+    [TestCase("  React   wide ", "Interactive block")]
+    [TestCase("html", "Interactive block")]
+    [TestCase("html id=k3f9 wide", "Interactive block")]
+    [TestCase("HTML", "Interactive block")]
+    [TestCase("mermaid", "Diagram")]
+    [TestCase("mermaid id=k3f9", "Diagram")]
+    [TestCase("Mermaid wide", "Diagram")]
+    public void LiveBlock_RendersPlaceholderOnly(string language, string kind)
     {
         Assert.That(Render(CodeBlock(language, CommentedSource)),
-            Is.EqualTo("<p><em>Interactive block: open the page to view it.</em></p>\n"));
-    }
-
-    [TestCase("mermaid")]
-    [TestCase("mermaid id=k3f9")]
-    [TestCase("Mermaid wide")]
-    public void MermaidLiveBlock_RendersPlaceholderOnly(string language)
-    {
-        Assert.That(Render(CodeBlock(language, "graph TD; A-->B %% don't reword")),
-            Is.EqualTo("<p><em>Diagram: open the page to view it.</em></p>\n"));
+            Is.EqualTo($"<p><em>{kind}: open the page to view it.</em></p>\n"));
     }
 
     [TestCase("svg")]
@@ -331,11 +325,7 @@ public class TiptapRichTextParserTests
     public void SvgLiveBlock_RendersAsDataUriImage(string language)
     {
         const string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><!-- don't reword --><circle r=\"4\"/></svg>";
-        var html = Render(CodeBlock(language, svg))!;
-
-        Assert.That(html, Is.EqualTo(SvgImg(svg) + "\n"));
-        Assert.That(html, Does.Not.Contain("<svg"));
-        Assert.That(html, Does.Not.Contain("reword"));
+        Assert.That(Render(CodeBlock(language, svg)), Is.EqualTo(SvgImg(svg) + "\n"));
     }
 
     [Test]

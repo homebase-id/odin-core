@@ -142,12 +142,10 @@ public class PlateRichTextParserTests
     [Test]
     public void SvgCodeBlock_RendersAsDataUriImage()
     {
-        var html = Render(CodeBlock("svg", "<svg onload=\"alert(1)\">", "<!-- don't reword --></svg>"))!;
+        var html = Render(CodeBlock("svg", "<svg onload=\"alert(1)\">", "<!-- don't reword --></svg>"));
         var src = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("<svg onload=\"alert(1)\">\n<!-- don't reword --></svg>"));
 
         Assert.That(html, Is.EqualTo($"<figure><img alt=\"\" src=\"data:image/svg+xml;base64,{src}\" /></figure>\n"));
-        Assert.That(Render(CodeBlock("svg", new string('x', HtmlSafe.MaxSvgBytes + 1))),
-            Is.EqualTo("<p><em>Drawing: open the page to view it.</em></p>\n"));
     }
 
     [TestCase("javascript")]

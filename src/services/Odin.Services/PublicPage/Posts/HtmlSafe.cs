@@ -12,7 +12,7 @@ namespace Odin.Services.PublicPage.Posts;
 /// <summary>Maps a payload key and the file it lives on (null: the post's own file) to a URL, or null when unknown</summary>
 public delegate string? PayloadUrlResolver(string key, string? fileId);
 
-/// <summary>Encoding, URL and JSON reading shared by the rich-text renderers</summary>
+/// <summary>Encoding, URL and JSON reading, and live-block stand-ins, shared by the rich-text renderers</summary>
 internal static class HtmlSafe
 {
     private static readonly Regex DomainRegex = new(
@@ -63,26 +63,17 @@ internal static class HtmlSafe
     /// Live source never reaches the page: html and react need a browser to run, mermaid a JS engine to lay out.
     /// An svg becomes an img, which runs no script and loads nothing, so it needs no sanitizer.
     /// </summary>
-    internal static string? LiveBlock(string language, string source)
+    internal static string? LiveBlock(string language, string source) => language switch
     {
-        switch (language)
-        {
-            case "html":
-            case "react":
-                return Placeholder("Interactive block");
-            case "mermaid":
-                return Placeholder("Diagram");
-            case "svg":
-                var bytes = Encoding.UTF8.GetBytes(source);
-                return bytes.Length > MaxSvgBytes
-                    ? Placeholder("Drawing")
-                    : $"<figure><img alt=\"\" src=\"data:image/svg+xml;base64,{Convert.ToBase64String(bytes)}\" /></figure>\n";
-            default:
-                return null;
-        }
+        "html" or "react" => Placeholder("Interactive block"),
+        "mermaid" => Placeholder("Diagram"),
+        "svg" => Encoding.UTF8.GetByteCount(source) > MaxSvgBytes
+            ? Placeholder("Drawing")
+            : $"<figure><img alt=\"\" src=\"data:image/svg+xml;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(source))}\" /></figure>\n",
+        _ => null
+    };
 
-        static string Placeholder(string kind) => $"<p><em>{kind}: open the page to view it.</em></p>\n";
-    }
+    private static string Placeholder(string kind) => $"<p><em>{kind}: open the page to view it.</em></p>\n";
 
     /// <param name="url">The URL as written</param>
     /// <param name="allowMailto">Whether mailto: is allowed besides http and https</param>

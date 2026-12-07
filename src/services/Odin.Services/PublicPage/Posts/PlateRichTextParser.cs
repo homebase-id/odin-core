@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Text.Json.Nodes;
 using static Odin.Services.PublicPage.Posts.HtmlSafe;
@@ -113,19 +114,9 @@ public static class PlateRichTextParser
     /// <summary>The block's source, unencoded</summary>
     private static string CodeLines(JsonObject block)
     {
-        if (block["children"] is not JsonArray lines) return Str(block["text"]) ?? "";
-
-        var sb = new StringBuilder();
-        var first = true;
-        foreach (var line in lines)
-        {
-            if (line is not JsonObject) continue;
-            if (!first) sb.Append('\n');
-            first = false;
-            sb.Append(PlainText(line, "children"));
-        }
-
-        return sb.ToString();
+        return block["children"] is JsonArray lines
+            ? string.Join('\n', lines.OfType<JsonObject>().Select(line => PlainText(line, "children")))
+            : Str(block["text"]) ?? "";
     }
 
     private static string Anchor(string? url, string inner)
