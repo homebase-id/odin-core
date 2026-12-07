@@ -79,7 +79,9 @@ public class BackgroundServiceManagerTest
     {
         var manager = _container.Resolve<IBackgroundServiceManager>();
         await manager.StartAsync<ThrowingBackgroundService>("dummy-service");
-        await Task.Delay(1);
+        await Poll.UntilAsync(() => Task.FromResult(_logEventMemoryStore.GetLogEvents()[LogEventLevel.Error].Count > 0),
+            TimeSpan.FromSeconds(10), () => "the service has not thrown yet");
+        await manager.StopAsync("dummy-service");
 
         var logEvents = _logEventMemoryStore.GetLogEvents();
         Assert.That(logEvents[LogEventLevel.Error].Count, Is.EqualTo(1));
@@ -555,6 +557,9 @@ public class BackgroundServiceManagerTest
              var error = logEvents[LogEventLevel.Error][0].RenderMessage();
              Assert.That(error, Is.EqualTo($"BackgroundService \"BackgroundServiceWithBadSleep\" stopped on an unhandled exception and restarts in 00:00:05: \"duration1 must be less than or equal to duration2\""));
          }
+
+         // The last service waits to restart: don't leave it running after the test
+         await manager.StopAllAsync();
      }
      
      [Test]
@@ -681,12 +686,13 @@ public class ThrowingBackgroundService(ILogger logger) : BaseBackgroundService(l
 
 public class FailsOnceBackgroundService(ILogger logger) : BaseBackgroundService(logger)
 {
-    private int _runs;
-    public int Runs => Volatile.Read(ref _runs);
+    public volatile int Runs;
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (Interlocked.Increment(ref _runs) == 1)
+        // Only the service's own task writes Runs, one run at a time
+        Runs++;
+        if (Runs == 1)
         {
             throw new Exception("the database is down");
         }

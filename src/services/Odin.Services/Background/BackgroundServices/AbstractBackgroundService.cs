@@ -23,9 +23,9 @@ public abstract class AbstractBackgroundService(ILogger logger)
     // Maximum sleep duration. Sleeping too long makes Delay behave unpredictably, so cap it at some reasonable number.
     public static readonly TimeSpan MaxSleepDuration = TimeSpan.FromDays(7);
 
-    // How long to wait before running ExecuteAsync again after it throws. Tests shorten it.
+    // The wait before ExecuteAsync is run again after it throws: the first one (tests shorten it), and the longest.
     internal TimeSpan FirstRestartDelay { get; set; } = TimeSpan.FromSeconds(5);
-    internal static readonly TimeSpan MaxRestartDelay = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan MaxRestartDelay = TimeSpan.FromSeconds(60);
 
     // Override initialization logic here. BackgroundServiceManager will wait for this to complete before starting the service.
     protected virtual Task StartingAsync(CancellationToken stoppingToken)
@@ -189,7 +189,11 @@ public abstract class AbstractBackgroundService(ILogger logger)
             {
                 return;
             }
-            restartDelay = restartDelay * 2 < MaxRestartDelay ? restartDelay * 2 : MaxRestartDelay;
+            restartDelay *= 2;
+            if (restartDelay > MaxRestartDelay)
+            {
+                restartDelay = MaxRestartDelay;
+            }
         }
     }
 
