@@ -19,6 +19,7 @@ using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Profile;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Circles;
 
@@ -39,7 +40,7 @@ public class ChatProfileCircleTests : V2Fixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 
-    private static readonly TargetDrive ProfileDrive = WellKnownAppDrives.ProfileDrive;
+    private static readonly TargetDrive ProfileDrive = ContactsApp.ProfileDrive;
 
     [Test]
     public async Task ChatsProfileCircle_LetsAReviewedMemberReadAnAttributeSharedOnlyWithIt()
@@ -50,7 +51,7 @@ public class ChatProfileCircleTests : V2Fixture
         var review = await new V2ConnectionNetworkClient(frodo.Identity, frodo.Factory).MarkReviewedAsync(sam.Identity);
         Assert.That(review.IsSuccessStatusCode, Is.True, $"arrange: review failed: {review.StatusCode}");
 
-        var chat = await AppSession.ForRegisteredAppAsync(frodo, SystemAppConstants.ChatAppId);
+        var chat = await AppSession.ForRegisteredAppAsync(frodo, ChatApp.AppId);
         var network = chat.RefitFor<IConnectionNetworkHttpClientApiV2>();
 
         var create = await network.CreateCircle(new CreateAppCircleRequest
@@ -63,7 +64,7 @@ public class ChatProfileCircleTests : V2Fixture
         var neighbours = create.Content;
 
         var circle = await frodo.Admin.GetCircleDefinition(neighbours);
-        Assert.That(circle.AppId, Is.EqualTo(SystemAppConstants.ChatAppId), "Chat owns the circle it made");
+        Assert.That(circle.AppId, Is.EqualTo(ChatApp.AppId), "Chat owns the circle it made");
         Assert.That(circle.Designation, Is.EqualTo(CircleDesignation.Personal));
         Assert.That(circle.IsTreeDeclared, Is.False, "a user-made circle, not one of the built-in ones");
         Assert.That(circle.GrantOn, Is.EqualTo(CircleGrantOn.None));
@@ -103,7 +104,7 @@ public class ChatProfileCircleTests : V2Fixture
     public async Task ChatCannotGrantWriteOnTheProfileDrive()
     {
         var frodo = await LoginAsOwner(Identities.Frodo);
-        var chat = await AppSession.ForRegisteredAppAsync(frodo, SystemAppConstants.ChatAppId);
+        var chat = await AppSession.ForRegisteredAppAsync(frodo, ChatApp.AppId);
 
         var create = await chat.RefitFor<IConnectionNetworkHttpClientApiV2>().CreateCircle(new CreateAppCircleRequest
         {

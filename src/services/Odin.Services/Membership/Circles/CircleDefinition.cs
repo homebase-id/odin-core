@@ -7,6 +7,7 @@ using Odin.Core.Time;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Drives;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Membership.Circles
 {
@@ -60,7 +61,7 @@ namespace Odin.Services.Membership.Circles
         /// re-applied on every version upgrade.
         /// </summary>
         /// <remarks>
-        /// Derived at read time from <see cref="Apps.Builtin.BuiltinApps.IsTreeDeclaredCircle"/>, never
+        /// Derived at read time from <see cref="Apps.Platform.PlatformApps.IsTreeDeclaredCircle"/>, never
         /// stored -- <c>CircleDefinitionService.ToRecord</c> clears it along with the promoted columns,
         /// for a related reason: the tree changes with the build, not with the row, so a copy at rest
         /// could disagree with the catalogue it came from.
@@ -98,6 +99,11 @@ namespace Odin.Services.Membership.Circles
         /// The permissions to be granted to members of this Circle
         /// </summary>
         public PermissionSet Permissions { get; set; }
+
+        /// <summary>Whether a grant here carries Read on <paramref name="drive"/>.</summary>
+        public bool GrantsRead(TargetDrive drive) =>
+            DriveGrants?.Any(g => g.PermissionedDrive.Drive == drive &&
+                                  g.PermissionedDrive.Permission.HasFlag(DrivePermission.Read)) ?? false;
 
         public bool Equals(CircleDefinition other)
         {

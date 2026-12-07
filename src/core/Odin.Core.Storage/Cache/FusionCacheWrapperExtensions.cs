@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Autofac;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Caching.StackExchangeRedis;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,7 +21,8 @@ public static class FusionCacheWrapperExtensions
         this IServiceCollection services,
         CacheConfiguration cacheConfiguration,
         IMemoryCache? memoryCache = null,
-        Action<FusionCacheOptions>? configureFusionCacheOptions = null)
+        Action<FusionCacheOptions>? configureFusionCacheOptions = null,
+        Func<IDistributedCache, IDistributedCache>? wrapRedisCache = null)
     {
         services.AddSingleton(cacheConfiguration);
 
@@ -80,10 +82,12 @@ public static class FusionCacheWrapperExtensions
                 .WithDistributedCache(sp =>
                 {
                     var multiplexer = sp.GetRequiredService<IConnectionMultiplexer>();
-                    return new RedisCache(new RedisCacheOptions
+                    var redisCache = new RedisCache(new RedisCacheOptions
                     {
                         ConnectionMultiplexerFactory = () => Task.FromResult(multiplexer)
                     });
+                    // Tests wrap it to watch the node's calls to Redis
+                    return wrapRedisCache?.Invoke(redisCache) ?? redisCache;
                 })
                 .WithBackplane(sp =>
                 {

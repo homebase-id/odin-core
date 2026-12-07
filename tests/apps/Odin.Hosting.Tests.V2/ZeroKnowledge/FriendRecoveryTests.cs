@@ -18,6 +18,7 @@ using Odin.Services.Base;
 using Odin.Services.Security.Email;
 using Odin.Services.Security.PasswordRecovery.Shamir;
 using Odin.Services.Util;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
@@ -162,7 +163,7 @@ public class FriendRecoveryTests : ShamirFixture
         await ZkOwnerSteps.ConvertShardRecoveryDriveAsync(friend, ZkMasterKeyOf(friend));
         Assert.That(await GetPlayerShardRequestAsync(config, friend), Is.Null, "a request for a dead shard goes with it");
         var shardId = config.Envelopes.Single(e => e.Player.OdinId == friend.Identity).ShardId;
-        var gone = await friend.Drives.Reader.GetFileHeaderByUniqueIdAsync(shardId, Odin.Services.Drives.WellKnownAppDrives.ShardRecoveryDrive.Alias);
+        var gone = await friend.Drives.Reader.GetFileHeaderByUniqueIdAsync(shardId, RecoveryApp.ShardRecoveryDrive.Alias);
         Assert.That(gone.StatusCode, Is.Not.EqualTo(HttpStatusCode.OK), "the dead shard is deleted");
 
         var results = (await SecurityOf(frodo).VerifyShards()).Content!.Players;

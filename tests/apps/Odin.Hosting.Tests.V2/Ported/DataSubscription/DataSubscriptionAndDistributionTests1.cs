@@ -18,6 +18,7 @@ using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.DataSubscription;
 
@@ -95,7 +96,7 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
         await frodoOwnerClient.Sync.DrainOutboxAsync();
 
         // Sam should have the same content on his feed drive since it was distributed by the backend
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var query = DataSubscriptionScenario.FeedQueryByFileType(fileType);
 
@@ -114,7 +115,7 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
         await frodoOwnerClient.Sync.DrainOutboxAsync();
 
         // Sam should have the same content on his feed drive
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         //Sam should have changes; note - we're using the same query params intentionally
         var batch2 = await DataSubscriptionScenario.QueryBatchAsync(samOwnerClient, query);
@@ -154,7 +155,7 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
             frodoOwnerClient, frodoChannelDrive, uploadedContent, fileType);
 
         // Sam should have the same content on his feed drive
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         await DataSubscriptionScenario.AssertFeedDriveHasFileAsync(samOwnerClient,
             DataSubscriptionScenario.FeedQueryByFileType(fileType), uploadedContent, standardFileUploadResult);
@@ -163,7 +164,7 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
         await frodoOwnerClient.V1.Drive.SoftDeleteFile(standardFileUploadResult.File);
 
         // Sam should have the same content on his feed drive
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         //Sam should have the file marked as deleted
         var batch2 = await DataSubscriptionScenario.QueryBatchAsync(samOwnerClient,
@@ -198,7 +199,7 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
         await frodoOwnerClient.Sync.DrainOutboxAsync();
 
         // Sam should have the same content on his feed drive
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         // Sam should have the blog post
         await DataSubscriptionScenario.AssertFeedDriveHasFileAsync(samOwnerClient,
@@ -209,7 +210,7 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
         // Upload a comment by the owner
         await UploadCommentAsync(frodoOwnerClient, frodoChannelDrive, commentFile);
 
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         // Sam should not have the comment since they are not distributed
         var commentBatch = await DataSubscriptionScenario.QueryBatchAsync(samOwnerClient,
@@ -248,7 +249,7 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
 
         await frodoOwnerClient.Sync.DrainOutboxAsync();
 
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var standardFileQuery = DataSubscriptionScenario.FeedQueryByGlobalTransitId(standardFileUploadResult);
 
@@ -262,7 +263,7 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
         // Upload a comment from frodo
         await UploadCommentAsync(frodoOwnerClient, frodoChannelDrive, commentFile);
 
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         //
         // Sam should not have the comment since they are not distributed
@@ -303,7 +304,7 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
         await frodoOwnerClient.Sync.DrainOutboxAsync();
 
         //TODO: should sam have to process transit instructions for feed items?
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var standardFileQuery = DataSubscriptionScenario.FeedQueryByGlobalTransitId(standardFileUploadResult);
 
@@ -317,7 +318,7 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
         // Upload a comment from frodo
         await UploadCommentAsync(frodoOwnerClient, frodoChannelDrive, commentFile);
 
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         //
         // Sam should not have the comment since they are not distributed
@@ -367,7 +368,7 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
 
         await frodoOwnerClient.Sync.DrainOutboxAsync();
 
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var standardFileQuery = DataSubscriptionScenario.FeedQueryByGlobalTransitId(standardFileUploadResult);
 
@@ -453,7 +454,7 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
 
         //TODO: should sam have to process transit instructions for feed items?
         // Sam should have the same content on his feed drive
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var standardFileQuery = DataSubscriptionScenario.FeedQueryByGlobalTransitId(standardFileUploadResult);
 
@@ -558,7 +559,7 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
 
         //It should be direct write
         // Sam should have the same content on his feed drive
-        // await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        // await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var theFile = await DataSubscriptionScenario.AssertFeedDriveHasFileAsync(samOwnerClient,
             DataSubscriptionScenario.FeedQueryByGlobalTransitId(uploadResult), uploadedContent, uploadResult);
@@ -594,7 +595,7 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
 
         await frodoOwnerClient.Sync.DrainOutboxAsync();
 
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         await DataSubscriptionScenario.AssertFeedDriveHasFileAsync(samOwnerClient,
             DataSubscriptionScenario.FeedQueryByGlobalTransitId(uploadResult), encryptedJsonContent64, uploadResult);
@@ -622,7 +623,7 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
         //Process the outbox since we're sending an encrypted file
         await frodoOwnerClient.Sync.DrainOutboxAsync();
 
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         await DataSubscriptionScenario.AssertFeedDriveDoesNotHaveHeaderAsync(samOwnerClient, uploadResult);
     }
@@ -658,9 +659,9 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
 
         await frodoOwnerClient.Sync.DrainOutboxAsync();
 
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
-        await pippinOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
-        await merryOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
+        await pippinOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
+        await merryOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var query = DataSubscriptionScenario.FeedQueryByGlobalTransitId(uploadResult);
 
@@ -702,9 +703,9 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
 
         await frodoOwnerClient.Sync.DrainOutboxAsync();
 
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
-        await pippinOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
-        await merryOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
+        await pippinOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
+        await merryOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var query = DataSubscriptionScenario.FeedQueryByGlobalTransitId(uploadResult);
 
@@ -730,19 +731,19 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
         //
         // Sam's feed drive no longer has the header
         //
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
         await DataSubscriptionScenario.AssertFeedDriveHasDeletedFileAsync(samOwnerClient, uploadResult);
 
         //
         // Pippin's feed drive no longer has the header
         //
-        await pippinOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await pippinOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
         await DataSubscriptionScenario.AssertFeedDriveHasDeletedFileAsync(pippinOwnerClient, uploadResult);
 
         //
         // Merry's feed drive no longer has the header
         //
-        await merryOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await merryOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
         await DataSubscriptionScenario.AssertFeedDriveHasDeletedFileAsync(merryOwnerClient, uploadResult);
     }
 
@@ -775,7 +776,7 @@ public class DataSubscriptionAndDistributionTests1 : V2Fixture
 
         await frodoOwnerClient.Sync.DrainOutboxAsync();
 
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         await DataSubscriptionScenario.AssertFeedDriveHasFileAsync(samOwnerClient,
             DataSubscriptionScenario.FeedQueryByGlobalTransitId(uploadResult), encryptedJsonContent64, uploadResult);

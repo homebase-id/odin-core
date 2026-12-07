@@ -20,6 +20,7 @@ using Odin.Services.Drives.FileSystem.Base;
 using Odin.Services.Drives.Management;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Incoming.Drive.Transfer.InboxStorage;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Peer.Incoming.Drive.Transfer
 {
@@ -366,7 +367,7 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
             var targetFile = new InternalDriveFileId()
             {
                 FileId = header.FileId,
-                DriveId = WellKnownAppDrives.FeedDrive.Alias
+                DriveId = FeedApp.FeedDrive.Alias
             };
 
             //Update the reaction preview first since the overwrite method; uses what's on disk

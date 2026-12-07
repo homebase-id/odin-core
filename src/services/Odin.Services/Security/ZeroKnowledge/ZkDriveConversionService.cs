@@ -19,6 +19,7 @@ using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Membership.Connections.Requests;
 using Odin.Services.Peer.Encryption;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Security.ZeroKnowledge;
 
@@ -193,9 +194,9 @@ public class ZkDriveConversionService(
     /// </summary>
     private static readonly HashSet<Guid> ConvertibleDrives =
     [
-        WellKnownAppDrives.VaultDrive.Alias.Value,
-        WellKnownAppDrives.FilesyncDrive.Alias.Value,
-        WellKnownAppDrives.EmailAppDrive.Alias.Value
+        VaultApp.VaultDrive.Alias.Value,
+        FilesyncApp.FilesyncDrive.Alias.Value,
+        EmailApp.EmailDrive.Alias.Value
     ];
 
     /// <summary>A drive of <see cref="ConvertibleDrives"/>, not yet zero knowledge.</summary>

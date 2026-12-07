@@ -7,6 +7,7 @@ using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Drives;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Mail;
 
@@ -35,7 +36,7 @@ public class V2MailFlowTests : V2Fixture
         };
 
     private static DriveSpec EmailDrive() =>
-        new(WellKnownAppDrives.EmailAppDrive, "Email", AllowAnonymousReads: false, OwnerOnly: true);
+        new(EmailApp.EmailDrive, "Email", AllowAnonymousReads: false, OwnerOnly: true);
 
     private async Task<V2MailClient> EmailAppAsync()
     {

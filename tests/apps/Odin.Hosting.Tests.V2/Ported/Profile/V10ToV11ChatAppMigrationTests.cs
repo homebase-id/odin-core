@@ -13,12 +13,13 @@ using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Configuration.VersionUpgrade.Version10tov11;
 using Odin.Services.Drives;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Profile;
 
 /// <summary>
-/// Verifies the v10 → v11 migration: the Chat app (<see cref="SystemAppConstants.ChatAppId"/>) is
-/// granted <see cref="DrivePermission.Write"/> on the <see cref="WellKnownAppDrives.ProfileDrive"/> and
+/// Verifies the v10 → v11 migration: the Chat app (<see cref="ChatApp.AppId"/>) is
+/// granted <see cref="DrivePermission.Write"/> on the <see cref="ContactsApp.ProfileDrive"/> and
 /// the <see cref="PermissionKeys.ManageProfile"/> permission key, so writes can funnel through
 /// <c>ProfileAttributeService</c>. Runs the migration service directly out of the tenant scope under a
 /// real owner (master-key) context, mirroring how <c>VersionUpgradeService</c> drives it in production.
@@ -35,7 +36,7 @@ public class V10ToV11ChatAppMigrationTests : V2Fixture
 
         // A pre-v11 Chat app: Read-only on the ProfileDrive, no ManageProfile, plus an unrelated drive
         // grant and permission key that must survive the migration untouched.
-        await owner.Admin.SetAppGrants(SystemAppConstants.ChatAppId, new PermissionSetGrantRequest
+        await owner.Admin.SetAppGrants(ChatApp.AppId, new PermissionSetGrantRequest
         {
             Drives = new List<DriveGrantRequest>
             {
@@ -43,7 +44,7 @@ public class V10ToV11ChatAppMigrationTests : V2Fixture
                 {
                     PermissionedDrive = new PermissionedDrive
                     {
-                        Drive = WellKnownAppDrives.ChatDrive,
+                        Drive = ChatApp.ChatDrive,
                         Permission = DrivePermission.ReadWrite
                     }
                 },
@@ -51,7 +52,7 @@ public class V10ToV11ChatAppMigrationTests : V2Fixture
                 {
                     PermissionedDrive = new PermissionedDrive
                     {
-                        Drive = WellKnownAppDrives.ProfileDrive,
+                        Drive = ContactsApp.ProfileDrive,
                         Permission = DrivePermission.Read
                     }
                 }
@@ -63,7 +64,7 @@ public class V10ToV11ChatAppMigrationTests : V2Fixture
         var ctx = await BuildOwnerContextAsync(scope, owner);
         var apps = scope.Resolve<AppRegistrationService>();
 
-        var before = await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
+        var before = await apps.GetAppRegistration(ChatApp.AppId, ctx);
         Assert.That(HasProfileDriveWrite(before!), Is.False,
             "precondition: chat app should not yet have ProfileDrive Write");
         Assert.That(HasManageProfile(before!), Is.False,
@@ -73,18 +74,18 @@ public class V10ToV11ChatAppMigrationTests : V2Fixture
         await migration.UpgradeAsync(ctx, CancellationToken.None);
         await migration.ValidateUpgradeAsync(ctx, CancellationToken.None);
 
-        var after = await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
+        var after = await apps.GetAppRegistration(ChatApp.AppId, ctx);
         Assert.That(HasProfileDriveWrite(after!), Is.True,
             "migration should grant ProfileDrive Write to the chat app");
         Assert.That(HasManageProfile(after!), Is.True,
             "migration should grant ManageProfile to the chat app");
 
-        var profileGrant = after!.Grant.DriveGrants.Single(g => g.PermissionedDrive.Drive == WellKnownAppDrives.ProfileDrive);
+        var profileGrant = after!.Grant.DriveGrants.Single(g => g.PermissionedDrive.Drive == ContactsApp.ProfileDrive);
         Assert.That(profileGrant.PermissionedDrive.Permission, Is.EqualTo(DrivePermission.ReadWrite),
             "the ProfileDrive grant should end up exactly ReadWrite, not merely carrying the Write flag");
 
         // Pre-existing drive grant and permission key are preserved.
-        Assert.That(after.Grant.DriveGrants.Any(g => g.PermissionedDrive.Drive == WellKnownAppDrives.ChatDrive), Is.True,
+        Assert.That(after.Grant.DriveGrants.Any(g => g.PermissionedDrive.Drive == ChatApp.ChatDrive), Is.True,
             "the existing ChatDrive grant must be preserved");
         Assert.That(after.Grant.PermissionSet.HasKey(PermissionKeys.ReadConnections), Is.True,
             "the existing ReadConnections key must be preserved");
@@ -95,7 +96,7 @@ public class V10ToV11ChatAppMigrationTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
 
-        await owner.Admin.SetAppGrants(SystemAppConstants.ChatAppId, new PermissionSetGrantRequest
+        await owner.Admin.SetAppGrants(ChatApp.AppId, new PermissionSetGrantRequest
         {
             Drives = new List<DriveGrantRequest>
             {
@@ -103,7 +104,7 @@ public class V10ToV11ChatAppMigrationTests : V2Fixture
                 {
                     PermissionedDrive = new PermissionedDrive
                     {
-                        Drive = WellKnownAppDrives.ProfileDrive,
+                        Drive = ContactsApp.ProfileDrive,
                         Permission = DrivePermission.Read
                     }
                 }
@@ -115,7 +116,7 @@ public class V10ToV11ChatAppMigrationTests : V2Fixture
         var ctx = await BuildOwnerContextAsync(scope, owner);
         var apps = scope.Resolve<AppRegistrationService>();
 
-        await apps.RevokeAppAsync(SystemAppConstants.ChatAppId, ctx);
+        await apps.MarkRevokedAsync(ChatApp.AppId);
 
         var migration = scope.Resolve<V10ToV11VersionMigrationService>();
         await migration.UpgradeAsync(ctx, CancellationToken.None);
@@ -125,7 +126,7 @@ public class V10ToV11ChatAppMigrationTests : V2Fixture
 
         // UpdateAppPermissionsAsync rebuilds the exchange grant, which would reset IsRevoked — the
         // migration must leave a revoked chat app untouched.
-        var after = await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
+        var after = await apps.GetAppRegistration(ChatApp.AppId, ctx);
         Assert.That(after!.IsRevoked, Is.True, "the migration must not un-revoke a revoked chat app");
         Assert.That(HasProfileDriveWrite(after), Is.False,
             "a revoked chat app must not be granted ProfileDrive Write");
@@ -138,7 +139,7 @@ public class V10ToV11ChatAppMigrationTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
 
-        await owner.Admin.SetAppGrants(SystemAppConstants.ChatAppId, new PermissionSetGrantRequest
+        await owner.Admin.SetAppGrants(ChatApp.AppId, new PermissionSetGrantRequest
         {
             Drives = new List<DriveGrantRequest>
             {
@@ -146,7 +147,7 @@ public class V10ToV11ChatAppMigrationTests : V2Fixture
                 {
                     PermissionedDrive = new PermissionedDrive
                     {
-                        Drive = WellKnownAppDrives.ProfileDrive,
+                        Drive = ContactsApp.ProfileDrive,
                         Permission = DrivePermission.Read
                     }
                 }
@@ -164,19 +165,19 @@ public class V10ToV11ChatAppMigrationTests : V2Fixture
         await migration.UpgradeAsync(ctx, CancellationToken.None);
         await migration.ValidateUpgradeAsync(ctx, CancellationToken.None);
 
-        var after = await apps.GetAppRegistration(SystemAppConstants.ChatAppId, ctx);
+        var after = await apps.GetAppRegistration(ChatApp.AppId, ctx);
         Assert.That(HasProfileDriveWrite(after!), Is.True);
         Assert.That(HasManageProfile(after!), Is.True);
 
         // The grant must not be duplicated by a repeated run.
-        Assert.That(after!.Grant.DriveGrants.Count(g => g.PermissionedDrive.Drive == WellKnownAppDrives.ProfileDrive), Is.EqualTo(1),
+        Assert.That(after!.Grant.DriveGrants.Count(g => g.PermissionedDrive.Drive == ContactsApp.ProfileDrive), Is.EqualTo(1),
             "ProfileDrive grant should appear exactly once after repeated migration runs");
     }
 
     private static bool HasProfileDriveWrite(RedactedAppRegistration app)
     {
         return app.Grant?.DriveGrants?.Any(g =>
-            g.PermissionedDrive.Drive == WellKnownAppDrives.ProfileDrive &&
+            g.PermissionedDrive.Drive == ContactsApp.ProfileDrive &&
             g.PermissionedDrive.Permission.HasFlag(DrivePermission.Write)) ?? false;
     }
 

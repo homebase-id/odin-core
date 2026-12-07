@@ -10,16 +10,17 @@ using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Drives;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Configuration.VersionUpgrade.Version10tov11
 {
     /// <summary>
-    /// v10 → v11: grants the Chat app (<see cref="SystemAppConstants.ChatAppId"/>)
-    /// <see cref="DrivePermission.Write"/> on the <see cref="WellKnownAppDrives.ProfileDrive"/> and the
+    /// v10 → v11: grants the Chat app (<see cref="ChatApp.AppId"/>)
+    /// <see cref="DrivePermission.Write"/> on the <see cref="ContactsApp.ProfileDrive"/> and the
     /// <see cref="PermissionKeys.ManageProfile"/> permission key.
     ///
     /// <para>
-    /// A fresh v11 install already ships with both — <see cref="SystemAppConstants"/> now lists the
+    /// A fresh v11 install already ships with both — the platform apps' registrations (<see cref="PlatformApps"/>) now lists the
     /// ProfileDrive with <see cref="DrivePermission.ReadWrite"/> in the Chat app's
     /// <see cref="AppRegistrationRequest.Drives"/> (it previously held only Read) and includes
     /// <see cref="PermissionKeys.ManageProfile"/> in its permission set. This migration backfills the same
@@ -43,7 +44,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version10tov11
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                if (app.AppId != SystemAppConstants.ChatAppId)
+                if (app.AppId != ChatApp.AppId)
                 {
                     continue;
                 }
@@ -72,12 +73,12 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version10tov11
 
                 // Drop the pre-existing (read-only) ProfileDrive grant so we don't emit a duplicate, then
                 // re-add it with ReadWrite.
-                drives.RemoveAll(d => d.PermissionedDrive.Drive == WellKnownAppDrives.ProfileDrive);
+                drives.RemoveAll(d => d.PermissionedDrive.Drive == ContactsApp.ProfileDrive);
                 drives.Add(new DriveGrantRequest
                 {
                     PermissionedDrive = new PermissionedDrive
                     {
-                        Drive = WellKnownAppDrives.ProfileDrive,
+                        Drive = ContactsApp.ProfileDrive,
                         Permission = DrivePermission.ReadWrite
                     }
                 });
@@ -103,7 +104,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version10tov11
             cancellationToken.ThrowIfCancellationRequested();
 
             var apps = await appRegistrationService.GetRegisteredAppsAsync(odinContext);
-            var chatApp = apps.SingleOrDefault(a => a.AppId == SystemAppConstants.ChatAppId && !a.IsRevoked);
+            var chatApp = apps.SingleOrDefault(a => a.AppId == ChatApp.AppId && !a.IsRevoked);
 
             // A revoked or never-installed Chat app has nothing to validate.
             if (chatApp == null)
@@ -127,7 +128,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version10tov11
         private static bool HasProfileDriveWrite(RedactedAppRegistration app)
         {
             return app.Grant?.DriveGrants?.Any(g =>
-                g.PermissionedDrive.Drive == WellKnownAppDrives.ProfileDrive &&
+                g.PermissionedDrive.Drive == ContactsApp.ProfileDrive &&
                 g.PermissionedDrive.Permission.HasFlag(DrivePermission.Write)) ?? false;
         }
 

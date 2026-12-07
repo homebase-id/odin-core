@@ -39,6 +39,7 @@ using Odin.Services.Peer.Outgoing.Drive;
 using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox;
 using Refit;
 using WebPush;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.AppNotifications.Push;
 
@@ -160,7 +161,7 @@ public class PushNotificationService(
     {
         await this.EnqueueNotificationInternalAsync(notification.Recipient, new AppNotificationOptions()
             {
-                AppId = SystemAppConstants.SystemAppId,
+                AppId = SystemApp.AppId,
                 TypeId = notification.NotificationTypeId,
                 TagId = notification.Recipient.ToHashId(),
                 Silent = false
@@ -172,7 +173,7 @@ public class PushNotificationService(
     {
         await this.EnqueueNotificationInternalAsync(notification.Sender, new AppNotificationOptions()
             {
-                AppId = SystemAppConstants.SystemAppId,
+                AppId = SystemApp.AppId,
                 TypeId = notification.NotificationTypeId,
                 TagId = notification.Sender.ToHashId(),
                 Silent = false
@@ -184,7 +185,7 @@ public class PushNotificationService(
     {
         await this.EnqueueNotificationInternalAsync(notification.Accessor, new AppNotificationOptions()
             {
-                AppId = SystemAppConstants.SystemAppId,
+                AppId = SystemApp.AppId,
                 TypeId = notification.NotificationTypeId,
                 TagId = notification.Accessor.ToHashId(),
                 Silent = false,
@@ -198,7 +199,7 @@ public class PushNotificationService(
     {
         await this.EnqueueNotificationInternalAsync(notification.Sender, new AppNotificationOptions()
             {
-                AppId = SystemAppConstants.SystemAppId,
+                AppId = SystemApp.AppId,
                 TypeId = notification.NotificationTypeId,
                 TagId = notification.Sender.ToHashId(),
                 Silent = false,
@@ -211,7 +212,7 @@ public class PushNotificationService(
     {
         await this.EnqueueNotificationInternalAsync(notification.Sender, new AppNotificationOptions()
             {
-                AppId = SystemAppConstants.SystemAppId,
+                AppId = SystemApp.AppId,
                 TypeId = notification.NotificationTypeId,
                 TagId = notification.Sender.ToHashId(),
                 Silent = false,
@@ -226,7 +227,7 @@ public class PushNotificationService(
         var sender = notification.OdinContext.Tenant;
         await this.EnqueueNotificationInternalAsync(sender, new AppNotificationOptions()
             {
-                AppId = SystemAppConstants.SystemAppId,
+                AppId = SystemApp.AppId,
                 TypeId = notification.NotificationTypeId,
                 TagId = sender.ToHashId(),
                 Silent = false

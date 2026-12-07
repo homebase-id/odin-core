@@ -31,6 +31,7 @@ using System.Threading.Tasks;
 using Odin.Services.Authorization.ExchangeGrants;
 
 using Odin.Services.Registry.PayloadMove;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Drives.FileSystem.Base
 {
@@ -223,7 +224,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             }
             catch (OdinFileHeaderHasCorruptPayloadException)
             {
-                if (drive.TargetDriveInfo == WellKnownAppDrives.FeedDrive)
+                if (drive.TargetDriveInfo == FeedApp.FeedDrive)
                 {
                     return null;
                 }
@@ -257,7 +258,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                 }
                 catch (Exception)
                 {
-                    if (drive.TargetDriveInfo == WellKnownAppDrives.FeedDrive)
+                    if (drive.TargetDriveInfo == FeedApp.FeedDrive)
                     {
                         return (Stream.Null, directMatchingThumb);
                     }
@@ -280,7 +281,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             }
             catch (Exception)
             {
-                if (drive.TargetDriveInfo == WellKnownAppDrives.FeedDrive)
+                if (drive.TargetDriveInfo == FeedApp.FeedDrive)
                 {
                     return (Stream.Null, nextSizeUp);
                 }
@@ -648,7 +649,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             }
             catch (Exception e)
             {
-                if (drive.TargetDriveInfo == WellKnownAppDrives.FeedDrive)
+                if (drive.TargetDriveInfo == FeedApp.FeedDrive)
                 {
                     return (Stream.Null, thumb);
                 }
@@ -861,7 +862,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             }
             catch (OdinFileHeaderHasCorruptPayloadException e)
             {
-                if (drive.TargetDriveInfo == WellKnownAppDrives.FeedDrive)
+                if (drive.TargetDriveInfo == FeedApp.FeedDrive)
                 {
                     return null;
                 }
@@ -3174,7 +3175,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             var drive = await DriveManager.GetDriveAsync(metadata.File.DriveId);
 
             // special exception *eye roll*.  really need to root this feed thing out of the core
-            if (drive.TargetDriveInfo == WellKnownAppDrives.FeedDrive)
+            if (drive.TargetDriveInfo == FeedApp.FeedDrive)
             {
                 return missingPayloads;
             }

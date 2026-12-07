@@ -32,7 +32,9 @@ using Odin.Services.Configuration.VersionUpgrade.Version17tov18;
 using Odin.Services.Configuration.VersionUpgrade.Version18tov19;
 using Odin.Services.Configuration.VersionUpgrade.Version19tov20;
 using Odin.Services.Configuration.VersionUpgrade.Version20tov21;
+using Odin.Services.Configuration.VersionUpgrade.Version21tov22;
 using Odin.Services.Membership.Connections;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Configuration.VersionUpgrade;
 
@@ -60,6 +62,7 @@ public class VersionUpgradeService(
     V18ToV19VersionMigrationService v19,
     V19ToV20VersionMigrationService v20,
     V20ToV21VersionMigrationService v21,
+    V21ToV22VersionMigrationService v22,
     IdentityDatabase db,
     OwnerAuthenticationService authService,
     CircleNetworkService circleNetworkService,
@@ -83,6 +86,16 @@ public class VersionUpgradeService(
     /// slow, and a false trip costs a retry.
     /// </remarks>
     private static readonly TimeSpan PhaseTimeout = TimeSpan.FromMinutes(20);
+
+    /// <summary>As <see cref="RunPhaseAsync"/>, with the work in a stacked transaction of its own.</summary>
+    private Task RunPhaseInTransactionAsync(string phase, Func<CancellationToken, Task> work,
+        CancellationToken cancellationToken) =>
+        RunPhaseAsync(phase, async ct =>
+        {
+            await using var tx = await db.BeginStackedTransactionAsync(cancellationToken: ct);
+            await work(ct);
+            tx.Commit();
+        }, cancellationToken);
 
     /// <summary>
     /// Runs one phase of the upgrade, saying when it starts, when it ends, and how long it took.
@@ -233,8 +246,10 @@ public class VersionUpgradeService(
             // idempotent and version-independent, so a single up-front pass lets the version ladder assume
             // the invariant — migrations that grant a (possibly newly-introduced) system drive no longer
             // each need to create it first. New drives are added by appending to EnsureSystemDrivesExist.
-            // Except the browser-made ones (BuiltinApps.BrowserMadeDrives: Vault, Email), which the server can't create
+            // Except the browser-made ones (PlatformApps.BrowserMadeDrives: Vault, Email, Filesync, Photos), which the server can't create
             // and the owner's browser does at a password login: a migration must not assume those exist.
+            // Nor the drives of an app the owner uninstalled (#2138, UninstalledApps), which the pre-pass skips:
+            // a step that touches an optional app's drive, circle or grants skips it when the owner removed that app.
             if (cancellationToken.IsCancellationRequested)
             {
                 return;
@@ -627,7 +642,7 @@ public class VersionUpgradeService(
                 // something stalled, which one phase covering all three could not.
                 //
                 // Placed here, after ensure-system-drives and well after v13->v14 ran
-                // BuiltinProvisioner.EnsureAllAsync, so the built-in circles these fill already exist.
+                // Provisioner.EnsureAllAsync, so the built-in circles these fill already exist.
                 //
                 // The stored circles are brought in line with the tree first: the Recovery pass refuses a
                 // circle whose stored GrantOn is not Review, and existing identities still store None.
@@ -733,7 +748,7 @@ public class VersionUpgradeService(
                 await RunPhaseAsync("v19->v20 builtin-circle-read-grants", async ct =>
                 {
                     await using var grantsTx = await db.BeginStackedTransactionAsync(cancellationToken: ct);
-                    await v20.GrantReadToBuiltinCirclesAsync(odinContext, ct);
+                    await v20.GrantReadToPlatformCirclesAsync(odinContext, ct);
                     grantsTx.Commit();
                 }, cancellationToken);
 
@@ -782,6 +797,43 @@ public class VersionUpgradeService(
                 await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
 
                 await v21.ValidateUpgradeAsync(odinContext, cancellationToken);
+
+                currentVersion = (await tenantConfigService.IncrementVersionAsync()).DataVersionNumber;
+
+                versionTx.Commit();
+                logger.LogInformation(LogTag + " Upgrading to v{currentVersion} successful", currentVersion);
+            }
+
+            // do this after each version upgrade
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (currentVersion == 21)
+            {
+                runState.SetRunning(true);
+                logger.LogInformation(LogTag + " Upgrading from v{currentVersion}", currentVersion);
+
+                // Seven independent phases, each its own transaction so a retry resumes past what committed
+                await RunPhaseInTransactionAsync("v21->v22 store-webdrop-block-enumeration",
+                    ct => v22.StoreWebDropBlockEnumerationAsync(odinContext, ct), cancellationToken);
+                await RunPhaseInTransactionAsync("v21->v22 adopt-installed-filesync-photos",
+                    ct => v22.AdoptInstalledFilesyncAndPhotosAsync(odinContext, ct), cancellationToken);
+                await RunPhaseInTransactionAsync("v21->v22 contact-drive-read-only",
+                    ct => v22.LockContactDriveToReadAsync(odinContext, ct), cancellationToken);
+                await RunPhaseInTransactionAsync("v21->v22 grant-feed-circle-read-on-channel-drives",
+                    ct => v22.GrantFeedCircleReadOnChannelDrivesAsync(odinContext, ct), cancellationToken);
+                await RunPhaseInTransactionAsync("v21->v22 enable-cdn-on-public-channel-drives",
+                    ct => v22.EnableCdnOnPublicChannelDrivesAsync(odinContext, ct), cancellationToken);
+                await RunPhaseInTransactionAsync("v21->v22 give-lists-drive-to-chat",
+                    ct => v22.GiveListsDriveToChatAsync(odinContext, ct), cancellationToken);
+                await RunPhaseInTransactionAsync("v21->v22 add-chat-and-photos-circle-grants",
+                    ct => v22.AddChatAndPhotosCircleGrantsAsync(odinContext, ct), cancellationToken);
+
+                await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
+
+                await v22.ValidateUpgradeAsync(odinContext, cancellationToken);
 
                 currentVersion = (await tenantConfigService.IncrementVersionAsync()).DataVersionNumber;
 

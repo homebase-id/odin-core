@@ -19,6 +19,7 @@ using Odin.Services.Authorization.Acl;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base.Upload;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.DriveWrite;
 
@@ -47,14 +48,14 @@ public class PayloadDeletePerFileTests : V2Fixture
         metadata.AllowDistribution = true;
         var post = await UploadAsync(sam, channel, metadata, local: true);
         await sam.Sync.DrainOutboxAsync();
-        await frodo.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await frodo.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var item = await DataSubscriptionScenario.AssertFeedDriveHasFileAsync(frodo,
             DataSubscriptionScenario.FeedQueryByGlobalTransitId(post), "Sam's post", post);
         Assert.That((item.FileMetadata.DataSource?.PayloadsAreRemote, item.FileMetadata.Payloads.Count()), Is.EqualTo(((bool?)true, 2)),
             "precondition: Frodo's copy lists Sam's two payloads, as remote");
 
-        await DeleteAsync(frodo, WellKnownAppDrives.FeedDrive, item.FileId, item.FileMetadata.VersionTag, delete);
+        await DeleteAsync(frodo, FeedApp.FeedDrive, item.FileId, item.FileMetadata.VersionTag, delete);
         // The fixture fails on any Error the delete logged
     }
 
@@ -96,9 +97,9 @@ public class PayloadDeletePerFileTests : V2Fixture
     public async Task DeletingAFileWithLocalPayloadsOnTheFeedDriveDeletesThem([Values] Delete delete)
     {
         var frodo = await LoginAsOwner(Identities.Frodo);
-        var file = await UploadAsync(frodo, WellKnownAppDrives.FeedDrive,
+        var file = await UploadAsync(frodo, FeedApp.FeedDrive,
             SampleMetadataData.CreateWithContent(FileType, "stored here"), local: true);
-        var stored = await StoredObjectPathsAsync(frodo, WellKnownAppDrives.FeedDrive, file.File.FileId);
+        var stored = await StoredObjectPathsAsync(frodo, FeedApp.FeedDrive, file.File.FileId);
         Assert.That(stored, Has.Count.EqualTo(4), "precondition: two payloads with a thumbnail each");
         var store = Host.GetTenantScope(frodo.Identity.DomainName).Resolve<LongTermPayloadStore>();
         foreach (var path in stored)
@@ -106,7 +107,7 @@ public class PayloadDeletePerFileTests : V2Fixture
             Assert.That(await store.ExistsAsync(path), Is.True, $"precondition: stored before the delete: {path}");
         }
 
-        await DeleteAsync(frodo, WellKnownAppDrives.FeedDrive, file.File.FileId, file.NewVersionTag, delete);
+        await DeleteAsync(frodo, FeedApp.FeedDrive, file.File.FileId, file.NewVersionTag, delete);
 
         foreach (var path in stored)
         {

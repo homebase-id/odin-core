@@ -10,6 +10,7 @@ using Odin.Services.Base;
 using Odin.Services.DataSubscription.Follower;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.DataSubscription;
 
@@ -89,7 +90,7 @@ public class DataSubscriptionAndGroupChannelDistributionTests1 : V2Fixture
         await groupIdentityOwnerClient.Sync.DrainOutboxAsync();
 
         // Sam should have the same content on his feed drive since it was distributed by the backend
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var query = DataSubscriptionScenario.FeedQueryByFileType(fileType);
 
@@ -108,7 +109,7 @@ public class DataSubscriptionAndGroupChannelDistributionTests1 : V2Fixture
         await groupIdentityOwnerClient.Sync.DrainOutboxAsync();
 
         // Sam should have the same content on his feed drive
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         //Sam should have changes; note - we're using the same query params intentionally
         var batch2 = await DataSubscriptionScenario.QueryBatchAsync(samOwnerClient, query);
@@ -180,7 +181,7 @@ public class DataSubscriptionAndGroupChannelDistributionTests1 : V2Fixture
 
         //It should be direct write
         // Sam should have the same content on his feed drive
-        // await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        // await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         await DataSubscriptionScenario.AssertFeedDriveHasFileAsync(samOwnerClient,
             DataSubscriptionScenario.FeedQueryByGlobalTransitId(uploadResult), uploadedContent, uploadResult);
@@ -212,7 +213,7 @@ public class DataSubscriptionAndGroupChannelDistributionTests1 : V2Fixture
         //Process the outbox since we're sending an encrypted file
         await frodoOwnerClient.Sync.DrainOutboxAsync();
 
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         await DataSubscriptionScenario.AssertFeedDriveHasFileAsync(samOwnerClient,
             DataSubscriptionScenario.FeedQueryByGlobalTransitId(uploadResult), encryptedJsonContent64, uploadResult);
@@ -241,7 +242,7 @@ public class DataSubscriptionAndGroupChannelDistributionTests1 : V2Fixture
         //Process the outbox since we're sending an encrypted file
         await frodoOwnerClient.Sync.DrainOutboxAsync();
 
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         await DataSubscriptionScenario.AssertFeedDriveDoesNotHaveHeaderAsync(samOwnerClient, uploadResult);
     }
@@ -279,9 +280,9 @@ public class DataSubscriptionAndGroupChannelDistributionTests1 : V2Fixture
         //Process the outbox since we're sending an encrypted file
         await frodoOwnerClient.Sync.DrainOutboxAsync();
 
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
-        await pippinOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
-        await merryOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
+        await pippinOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
+        await merryOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var query = DataSubscriptionScenario.FeedQueryByGlobalTransitId(uploadResult);
 
@@ -324,9 +325,9 @@ public class DataSubscriptionAndGroupChannelDistributionTests1 : V2Fixture
 
         await frodoOwnerClient.Sync.DrainOutboxAsync();
 
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
-        await pippinOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
-        await merryOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
+        await pippinOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
+        await merryOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var query = DataSubscriptionScenario.FeedQueryByGlobalTransitId(uploadResult);
 
@@ -352,19 +353,19 @@ public class DataSubscriptionAndGroupChannelDistributionTests1 : V2Fixture
         //
         // Sam's feed drive no longer has the header
         //
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
         await DataSubscriptionScenario.AssertFeedDriveHasDeletedFileAsync(samOwnerClient, uploadResult);
 
         //
         // Pippin's feed drive no longer has the header
         //
-        await pippinOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await pippinOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
         await DataSubscriptionScenario.AssertFeedDriveHasDeletedFileAsync(pippinOwnerClient, uploadResult);
 
         //
         // Merry's feed drive no longer has the header
         //
-        await merryOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await merryOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
         await DataSubscriptionScenario.AssertFeedDriveHasDeletedFileAsync(merryOwnerClient, uploadResult);
     }
 
@@ -394,7 +395,7 @@ public class DataSubscriptionAndGroupChannelDistributionTests1 : V2Fixture
         //Process the outbox since we're sending an encrypted file
         await frodoOwnerClient.Sync.DrainOutboxAsync();
 
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         await DataSubscriptionScenario.AssertFeedDriveHasFileAsync(samOwnerClient,
             DataSubscriptionScenario.FeedQueryByGlobalTransitId(uploadResult), encryptedJsonContent64, uploadResult);

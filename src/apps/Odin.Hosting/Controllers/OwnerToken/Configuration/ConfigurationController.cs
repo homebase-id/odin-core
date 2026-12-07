@@ -10,6 +10,7 @@ using Odin.Services.Drives;
 using Odin.Services.Util;
 using Odin.Hosting.Controllers.Base;
 using Odin.Services.Registry;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Controllers.OwnerToken.Configuration;
 
@@ -121,11 +122,11 @@ public class OwnerConfigurationController : OdinControllerBase
     {
         var d = new Dictionary<string, TargetDrive>()
         {
-            { "contact", WellKnownAppDrives.ContactDrive },
-            { "profile", WellKnownAppDrives.ProfileDrive },
-            { "wallet", WellKnownAppDrives.WalletDrive },
-            { "chat", WellKnownAppDrives.ChatDrive },
-            { "moments", WellKnownAppDrives.MomentsDrive }
+            { "contact", ContactsApp.ContactDrive },
+            { "profile", ContactsApp.ProfileDrive },
+            { "wallet", VaultApp.WalletDrive },
+            { "chat", ChatApp.ChatDrive },
+            { "moments", MomentsApp.MomentsDrive }
         };
 
         return Task.FromResult(d);

@@ -15,6 +15,7 @@ using Odin.Services.DataSubscription.Follower;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.FileSystem.Base.Upload;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Feed.GroupChannel;
 
@@ -40,7 +41,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Feed.GroupChannel;
 /// "Feed distribution should happen here" beside it — so as written the test asserts on a feed that
 /// nothing was ever asked to deliver to. Carried verbatim, commented-out line included; whoever
 /// un-ignores this will need <c>Sync.DrainOutboxAsync()</c> on the group identity followed by
-/// <c>Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive)</c> on Sam.</item>
+/// <c>Sync.ProcessInboxAsync(FeedApp.FeedDrive)</c> on Sam.</item>
 /// <item>Trailing disconnect / unfollow calls were cleanup only and are dropped — per-test reset
 /// covers them.</item>
 /// </list>
@@ -86,7 +87,7 @@ public class GroupChannelFeedDistributionTests : V2Fixture
         {
             QueryParams = new FileQueryParamsV1
             {
-                TargetDrive = WellKnownAppDrives.FeedDrive,
+                TargetDrive = FeedApp.FeedDrive,
                 GlobalTransitId = [uploadResult.GlobalTransitId.GetValueOrDefault()]
             },
             ResultOptionsRequest = new QueryBatchResultOptionsRequest

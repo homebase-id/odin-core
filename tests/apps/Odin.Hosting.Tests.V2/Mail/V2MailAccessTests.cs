@@ -6,6 +6,7 @@ using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Drives;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Mail;
 
@@ -24,7 +25,7 @@ namespace Odin.Hosting.Tests.V2.Mail;
 public class V2MailAccessTests : V2Fixture
 {
     private static DriveSpec EmailDrive() =>
-        new(WellKnownAppDrives.EmailAppDrive, "Email", AllowAnonymousReads: false, OwnerOnly: true);
+        new(EmailApp.EmailDrive, "Email", AllowAnonymousReads: false, OwnerOnly: true);
 
     public static IEnumerable<object[]> GateCases()
     {
@@ -62,7 +63,7 @@ public class V2MailAccessTests : V2Fixture
 
         // The email drive exists, so this cannot pass for the "drive missing" reason. The tree
         // provisions it now, so this only has to make sure of it, not be the one that made it.
-        await owner.Admin.EnsureDrive(WellKnownAppDrives.EmailAppDrive, "Email",
+        await owner.Admin.EnsureDrive(EmailApp.EmailDrive, "Email",
             allowAnonymousReads: false, ownerOnly: true);
 
         var otherDrive = TargetDrive.NewTargetDrive();

@@ -20,6 +20,7 @@ using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Drives;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Apps;
 
@@ -355,7 +356,7 @@ public class AppRegistrationTests : V2Fixture
 
         var response = await RefitCreator.RestServiceFor<IRawSlugRequests>(client, ss).RegisterApp(new Dictionary<string, object>
         {
-            ["appId"] = SystemAppConstants.ChatAppId,
+            ["appId"] = ChatApp.AppId,
             ["appSlug"] = appSlug,
             ["name"] = "Chat without a slug"
         });

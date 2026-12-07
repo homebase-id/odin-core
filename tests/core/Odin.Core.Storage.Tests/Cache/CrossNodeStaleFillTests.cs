@@ -1,10 +1,14 @@
 #if RUN_REDIS_TESTS
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using Odin.Core.Storage.Cache;
+using Odin.Test.Helpers;
 using StackExchange.Redis;
 using Testcontainers.Redis;
 using ZiggyCreatures.Caching.Fusion;
@@ -16,7 +20,8 @@ namespace Odin.Core.Storage.Tests.Cache;
 /// <summary>
 /// #1909 across nodes: node A misses and loads the old value; node B's write invalidates; then A's fill lands. B's
 /// remove never passes through A's wrapper, so only a remove count shared in Redis can stop A from storing what B's
-/// write replaced, in A's memory and in the Redis cache every node reads.
+/// write replaced, in A's memory and in the Redis cache every node reads.  Also: how a node takes another node's write
+/// from the backplane.
 /// </summary>
 public class CrossNodeStaleFillTests
 {
@@ -80,8 +85,33 @@ public class CrossNodeStaleFillTests
         Assert.That(onA, Is.EqualTo("new"), "node A must not keep what B's write replaced");
     }
 
+    // When another node writes a key this node holds in memory, the backplane tells it to read the key from Redis.
+    // FusionCache 2.1.0 read it synchronously on the thread delivering the message: a burst of writes starved the
+    // thread pool, and every Redis call on the node timed out. 2.2.0 made it async.
+    [Test]
+    public async Task AnotherNodesWriteUpdatesThisNodesMemoryWithoutBlockingOnRedis()
+    {
+        var nodeA = StartNode().GetRequiredService<IFusionCache>();
+        SyncCallRecorder redisOnB = null!;
+        var nodeB = StartNode(redis => redisOnB = new SyncCallRecorder(redis)).GetRequiredService<IFusionCache>();
+
+        await nodeA.SetAsync("key", "old");
+        Assert.That(await nodeB.GetOrDefaultAsync<string>("key"), Is.EqualTo("old"), "node B holds the key in memory");
+        await Task.Delay(50); // the next write's timestamp is later than the entry node B holds
+
+        redisOnB.SyncCalls.Clear();
+        await nodeA.SetAsync("key", "new");
+
+        // From B's memory only: B must hold A's value, not just have dropped its own
+        var memoryOnly = new FusionCacheEntryOptions { SkipDistributedCacheRead = true };
+        string? onB = null;
+        await Poll.UntilAsync(async () => (onB = await nodeB.GetOrDefaultAsync<string>("key", options: memoryOnly)) == "new",
+            TimeSpan.FromSeconds(10), () => $"node B's memory still holds {onB}");
+        Assert.That(redisOnB.SyncCalls, Is.Empty, "node B blocked a thread on Redis while handling the backplane message");
+    }
+
     // A node: its own FusionCache and memory cache, sharing the test's Redis for L2, the backplane and the count
-    private IFusionCacheWrapper StartNode(bool level1)
+    private ServiceProvider StartNode(Func<IDistributedCache, IDistributedCache>? wrapRedisCache = null)
     {
         var services = new ServiceCollection();
         var connection = _redis.GetConnectionString();
@@ -91,15 +121,60 @@ public class CrossNodeStaleFillTests
             MemoryCacheSizeLimit = long.MaxValue,
             MemoryCacheCompactionPercentage = 0.25,
             Level2CacheType = Level2CacheType.Redis
-        });
+        }, configureFusionCacheOptions: options => options.WaitForInitialBackplaneSubscribe = true, // hears the next write
+            wrapRedisCache: wrapRedisCache);
         var provider = services.BuildServiceProvider();
         _nodes.Add(provider);
+        return provider;
+    }
 
+    private IFusionCacheWrapper StartNode(bool level1)
+    {
+        var provider = StartNode();
         var fusion = provider.GetRequiredService<IFusionCache>();
         var removals = provider.GetRequiredService<IRemovalCounterFactory>();
         return level1
             ? new TenantLevel1Cache(new CacheKeyPrefix("tenant"), fusion, removals)
             : new TenantLevel2Cache(new CacheKeyPrefix("tenant"), fusion, removals);
+    }
+
+    // Names every synchronous call
+    private sealed class SyncCallRecorder(IDistributedCache inner) : IDistributedCache
+    {
+        public ConcurrentQueue<string> SyncCalls { get; } = new();
+
+        public byte[]? Get(string key)
+        {
+            SyncCalls.Enqueue($"Get {key}");
+            return inner.Get(key);
+        }
+
+        public Task<byte[]?> GetAsync(string key, CancellationToken token = default) => inner.GetAsync(key, token);
+
+        public void Set(string key, byte[] value, DistributedCacheEntryOptions options)
+        {
+            SyncCalls.Enqueue($"Set {key}");
+            inner.Set(key, value, options);
+        }
+
+        public Task SetAsync(string key, byte[] value, DistributedCacheEntryOptions options, CancellationToken token = default) =>
+            inner.SetAsync(key, value, options, token);
+
+        public void Refresh(string key)
+        {
+            SyncCalls.Enqueue($"Refresh {key}");
+            inner.Refresh(key);
+        }
+
+        public Task RefreshAsync(string key, CancellationToken token = default) => inner.RefreshAsync(key, token);
+
+        public void Remove(string key)
+        {
+            SyncCalls.Enqueue($"Remove {key}");
+            inner.Remove(key);
+        }
+
+        public Task RemoveAsync(string key, CancellationToken token = default) => inner.RemoveAsync(key, token);
     }
 }
 #endif

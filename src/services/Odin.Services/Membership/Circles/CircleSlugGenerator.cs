@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Odin.Core;
 using Odin.Core.Exceptions;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Base;
 
@@ -28,15 +28,15 @@ public static class CircleSlugGenerator
     private const string FallbackSlug = "circle";
     private const int MaxSuffix = 9999;
 
-    /// <summary>The circles whose slug is fixed in code: the built-in apps'.</summary>
-    private static readonly List<CircleDefinition> FixedCircles = BuiltinApps.AllCircles.ToList();
+    /// <summary>The circles whose slug is fixed in code: the platform apps'.</summary>
+    private static readonly List<CircleDefinition> FixedCircles = PlatformApps.AllCircles.ToList();
 
-    private static readonly HashSet<OdinSlug> BuiltinSlugs = FixedCircles.Select(c => c.Slug).ToHashSet();
+    private static readonly HashSet<OdinSlug> PlatformSlugs = FixedCircles.Select(c => c.Slug).ToHashSet();
 
     /// <summary>
-    /// The slugs the platform's own circles carry: the built-in apps'.
+    /// The slugs the platform's own circles carry: the platform apps'.
     /// </summary>
-    public static IEnumerable<string> BuiltinCircleSlugs() => FixedCircles.Select(c => c.Slug.Value);
+    public static IEnumerable<string> PlatformCircleSlugs() => FixedCircles.Select(c => c.Slug.Value);
 
     /// <summary>
     /// The fixed slug of a built-in circle, or null for any other circle.
@@ -52,7 +52,7 @@ public static class CircleSlugGenerator
     public static OdinSlug Generate(string? name, ISet<OdinSlug> taken)
     {
         bool IsFree(string candidate, out OdinSlug slug) =>
-            OdinSlug.TryParse(candidate, out slug) && !taken.Contains(slug) && !BuiltinSlugs.Contains(slug);
+            OdinSlug.TryParse(candidate, out slug) && !taken.Contains(slug) && !PlatformSlugs.Contains(slug);
 
         var baseSlug = AppSlugGenerator.Slugify(name) ?? FallbackSlug;
         if (IsFree(baseSlug, out var free))

@@ -12,7 +12,7 @@ namespace Odin.Services.PublicPage.Posts;
 /// <summary>Maps a payload key and the file it lives on (null: the post's own file) to a URL, or null when unknown</summary>
 public delegate string? PayloadUrlResolver(string key, string? fileId);
 
-/// <summary>Encoding, URL and JSON reading shared by the rich-text renderers</summary>
+/// <summary>Encoding, URL and JSON reading, and live-block stand-ins, shared by the rich-text renderers</summary>
 internal static class HtmlSafe
 {
     private static readonly Regex DomainRegex = new(
@@ -50,6 +50,36 @@ internal static class HtmlSafe
     }
 
     internal static string Enc(string? text) => WebUtility.HtmlEncode(text ?? "");
+
+    /// <summary>Above this many bytes of source an svg live block renders as the placeholder</summary>
+    internal const int MaxSvgBytes = 100 * 1024;
+
+    private static readonly Regex LanguageRegex = new(@"[^a-z0-9_+#.-]", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// A code block's language: the first word of its info string ("react wide id=k3f9"), lowercased and cut down to
+    /// safe class characters, as js-lib's codeLanguage reads it
+    /// </summary>
+    internal static string CodeLanguage(string? info) =>
+        LanguageRegex.Replace((info?.Trim() ?? "").Split((char[]?)null, 2)[0].ToLowerInvariant(), "");
+
+    /// <summary>
+    /// The static stand-in for a Journal live block (html, react, mermaid, svg), or null for ordinary code.
+    /// Live source never reaches the page: html and react need a browser to run, mermaid a JS engine to lay out.
+    /// An svg becomes an img, which runs no script and loads nothing, so it needs no sanitizer.
+    /// </summary>
+    internal static string? LiveBlock(string language, string source) => language switch
+    {
+        "html" or "react" => Placeholder("Interactive block"),
+        "mermaid" => Placeholder("Diagram"),
+        "svg" when string.IsNullOrWhiteSpace(source) => "",
+        "svg" => Encoding.UTF8.GetByteCount(source) > MaxSvgBytes
+            ? Placeholder("Drawing")
+            : $"<figure><img alt=\"Drawing\" src=\"data:image/svg+xml;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(source))}\" /></figure>\n",
+        _ => null
+    };
+
+    private static string Placeholder(string kind) => $"<p><em>{kind}: open the page to view it.</em></p>\n";
 
     /// <param name="url">The URL as written</param>
     /// <param name="allowMailto">Whether mailto: is allowed besides http and https</param>

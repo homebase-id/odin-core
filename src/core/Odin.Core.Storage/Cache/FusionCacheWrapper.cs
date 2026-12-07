@@ -42,8 +42,8 @@ public abstract class FusionCacheWrapper(string cacheKeyPrefix, IFusionCache cac
     // Two removes of one tag that overlap can store the earlier date last, and every entry stored after it counts as
     // live again, though the later remove expired it. So one remove of a tag runs at a time on this node, and each
     // stores a later date than the one before. Shared by every wrapper, as tags with the same prefix are one tag.
-    // Still so in FusionCache v2.9.0 (RemoveByTagAsync -> SetTagDataInternalAsync); if a later version keeps the later
-    // of the two dates itself, this can go (#2093).
+    // Still so in FusionCache v2.10.0 (RemoveByTagAsync -> SetTagDataInternalAsync; reported as FusionCache#666); if a
+    // later version keeps the later of the two dates itself, this can go (#2093).
     private static readonly KeyedAsyncLock TagRemoveTurns = new();
 
     private async ValueTask RemoveTagInTurnAsync(string prefixedTag, CancellationToken cancellationToken)

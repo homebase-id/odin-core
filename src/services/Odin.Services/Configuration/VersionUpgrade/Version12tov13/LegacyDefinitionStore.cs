@@ -13,6 +13,7 @@ using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
 using Odin.Services.Membership.Circles;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Configuration.VersionUpgrade.Version12tov13
 {
@@ -108,7 +109,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version12tov13
             // These all arrive ownerless, so they are deduplicated with the owner console's, which
             // v18 -> v19 stamps them to.  A built-in circle gets its fixed slug, which v13 -> v14 carries
             // into its app.
-            var taken = await CircleDefinitionService.SlugsHeldByAppAsync(db, SystemAppConstants.OwnerConsoleAppId);
+            var taken = await CircleDefinitionService.SlugsHeldByAppAsync(db, OwnerConsoleApp.AppId);
             foreach (var definition in legacy)
             {
                 var stored = (await db.CircleCached.GetAsync(definition.Id))?.CircleSlug
