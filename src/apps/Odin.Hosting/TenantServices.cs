@@ -96,6 +96,7 @@ using Odin.Services.Configuration.VersionUpgrade.Version17tov18;
 using Odin.Services.Configuration.VersionUpgrade.Version18tov19;
 using Odin.Services.Configuration.VersionUpgrade.Version19tov20;
 using Odin.Services.Configuration.VersionUpgrade.Version20tov21;
+using Odin.Services.Configuration.VersionUpgrade.Version21tov22;
 using Odin.Services.Security.Email;
 using Odin.Services.Security.Health;
 using Odin.Services.Security.PasswordRecovery.RecoveryPhrase;
@@ -104,7 +105,7 @@ using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.Tenant.Container;
 using Microsoft.Extensions.Logging;
 using Odin.Core.Storage.ObjectStorage;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting;
 
@@ -217,7 +218,8 @@ public static class TenantServices
             .InstancePerLifetimeScope();
 
         cb.RegisterType<IdentityReadyStateService>().AsSelf().InstancePerLifetimeScope();
-        cb.RegisterType<BuiltinProvisioner>().AsSelf().InstancePerLifetimeScope();
+        cb.RegisterType<Provisioner>().AsSelf().InstancePerLifetimeScope();
+        cb.RegisterType<UninstalledApps>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<TenantConfigService>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<TenantContext>().AsSelf().SingleInstance();
         cb.RegisterType<TenantQuotaGuard>().AsSelf().InstancePerLifetimeScope();
@@ -278,6 +280,7 @@ public static class TenantServices
         cb.RegisterType<DriveDeletionService>().InstancePerLifetimeScope();
         cb.RegisterType<DrivePurgeRegistry>().InstancePerLifetimeScope();
         cb.RegisterType<AppUninstallService>().InstancePerLifetimeScope();
+        cb.RegisterType<AppDriveService>().InstancePerLifetimeScope();
 
         // Upload: ALWAYS disk (uploads are never on S3).
         cb.Register(c => new UploadFileStore(new DiskFileStore(c.Resolve<FileReaderWriter>())))
@@ -401,6 +404,11 @@ public static class TenantServices
             .As<INotificationHandler<ReactionPreviewUpdatedNotification>>()
             .InstancePerLifetimeScope();
 
+        cb.RegisterType<FeedCircleChannelReadGrants>()
+            .AsSelf()
+            .As<INotificationHandler<DriveDefinitionAddedNotification>>()
+            .InstancePerLifetimeScope();
+
         cb.RegisterType<TransitInboxBoxStorage>().InstancePerLifetimeScope();
         cb.RegisterType<PeerOutgoingTransferService>().InstancePerLifetimeScope();
 
@@ -445,6 +453,7 @@ public static class TenantServices
         cb.RegisterType<V18ToV19VersionMigrationService>().InstancePerLifetimeScope();
         cb.RegisterType<V19ToV20VersionMigrationService>().InstancePerLifetimeScope();
         cb.RegisterType<V20ToV21VersionMigrationService>().InstancePerLifetimeScope();
+        cb.RegisterType<V21ToV22VersionMigrationService>().InstancePerLifetimeScope();
 
         cb.RegisterType<VersionUpgradeRunState>().AsSelf().SingleInstance();
         cb.RegisterType<VersionUpgradeService>().InstancePerLifetimeScope();

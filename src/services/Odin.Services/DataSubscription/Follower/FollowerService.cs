@@ -34,6 +34,7 @@ using Odin.Services.Membership.Connections;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Incoming.Drive.Query;
 using Refit;
+using Odin.Services.Apps.Platform;
 using PeerDriveQueryService = Odin.Services.Peer.Outgoing.Drive.Query.PeerDriveQueryService;
 
 namespace Odin.Services.DataSubscription.Follower
@@ -353,7 +354,7 @@ namespace Odin.Services.DataSubscription.Follower
                 throw new OdinSecurityException($"Not following {odinId}");
             }
 
-            var feedDrive = WellKnownAppDrives.FeedDrive;
+            var feedDrive = FeedApp.FeedDrive;
             var permissionSet = new PermissionSet(); //no permissions
             var sharedSecret = Guid.Empty.ToByteArray().ToSensitiveByteArray(); //TODO: what shared secret for this?
 
@@ -455,7 +456,7 @@ namespace Odin.Services.DataSubscription.Follower
             // Error line each time. The same split inbound distribution makes -- FeedDistributionPerimeterService
             // writes an unencrypted post and routes an encrypted one to the inbox for a keyed pass.
             var canWriteEncrypted = patchedContext.PermissionsContext
-                .HoldsDriveStorageKey(WellKnownAppDrives.FeedDrive.Alias);
+                .HoldsDriveStorageKey(FeedApp.FeedDrive.Alias);
             var deferredEncrypted = 0;
 
             foreach (var results in collection.Results)
@@ -507,7 +508,7 @@ namespace Odin.Services.DataSubscription.Follower
 
                 await mediator.Publish(new InboxItemReceivedNotification
                 {
-                    TargetDrive = WellKnownAppDrives.FeedDrive,
+                    TargetDrive = FeedApp.FeedDrive,
                     TransferFileType = TransferFileType.EncryptedFileForFeed,
                     FileSystemType = FileSystemType.Standard,
                 });
@@ -550,7 +551,7 @@ namespace Odin.Services.DataSubscription.Follower
                 PublicPrivateKeyType.OfflineKey,
                 OdinSystemSerializer.Serialize(feedPayload).ToUtf8ByteArray());
 
-            var feedDriveId = WellKnownAppDrives.FeedDrive.Alias;
+            var feedDriveId = FeedApp.FeedDrive.Alias;
             var file = await standardFileSystem.Storage.CreateInternalFileId(feedDriveId, odinContext);
 
             await inboxBoxStorage.AddAsync(new TransferInboxItem
@@ -643,7 +644,7 @@ namespace Odin.Services.DataSubscription.Follower
             var newFileMetadata = BuildFeedFileMetadata(identityIFollow, dsr, channelId);
 
             var existingFile = await standardFileSystem.Query.GetFileByGlobalTransitId(
-                WellKnownAppDrives.FeedDrive.Alias,
+                FeedApp.FeedDrive.Alias,
                 dsr.FileMetadata.GlobalTransitId.GetValueOrDefault(), odinContext);
             try
             {

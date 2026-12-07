@@ -45,7 +45,6 @@ public class LongTermStorageManagerTests : PayloadReaderWriterBaseTestFixture
                 TenantDataRootPath = Path.Combine(TestRootPath, "tenants"),
                 FileOperationRetryAttempts = 1,
                 FileOperationRetryDelayMs = TimeSpan.FromMilliseconds(1),
-                FileWriteChunkSizeInBytes = 4096,
             }
         };
 

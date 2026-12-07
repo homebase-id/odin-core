@@ -82,7 +82,7 @@ namespace Odin.Services.Authorization.Apps
                 AppSlug = this.AppSlug,
                 Name = this.Name,
                 IsRevoked = this.AppKeyStore.IsRevoked,
-                IsBuiltIn = AppUninstallService.IsBuiltIn(this.AppId),
+                IsBuiltIn = AppUninstallService.IsCore(this.AppId),
                 Created = this.AppKeyStore.Created,
                 AuthorizedCircles = this.AuthorizedCircles,
                 CircleMemberPermissionSetGrantRequest = this.CircleMemberPermissionGrant ?? new PermissionSetGrantRequest(),

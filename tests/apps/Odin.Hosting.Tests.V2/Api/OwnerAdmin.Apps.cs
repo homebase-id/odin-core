@@ -49,12 +49,28 @@ public sealed partial class OwnerAdmin
         return response.Content!;
     }
 
+    /// <summary>Uninstalls an app, with what it owns when asked; the status the server answered.</summary>
+    public async Task<System.Net.HttpStatusCode> Uninstall(Guid appId, bool deleteOwnedCirclesAndDrives = false) =>
+        (await _owner.RefitFor<IRefitOwnerAppRegistration>().Uninstall(new UninstallAppRequest
+        {
+            AppId = appId,
+            DeleteOwnedCirclesAndDrives = deleteOwnedCirclesAndDrives
+        })).StatusCode;
+
     public async Task<bool> IsAppRegistered(Guid appId)
     {
         var (client, ss) = _owner.NewAdminHttpClient();
         var existing = await RefitCreator.RestServiceFor<IRefitOwnerAppRegistration>(client, ss)
             .GetRegisteredApp(new GetAppRequest { AppId = appId });
         return existing.IsSuccessStatusCode && existing.Content != null;
+    }
+
+    /// <summary>Whether a registered app is revoked.</summary>
+    public async Task<bool> IsAppRevoked(Guid appId)
+    {
+        var response = await _owner.RefitFor<IRefitOwnerAppRegistration>().GetRegisteredApp(new GetAppRequest { AppId = appId });
+        EnsureSuccess(response, nameof(IsAppRevoked));
+        return response.Content!.IsRevoked;
     }
 
     /// <summary>

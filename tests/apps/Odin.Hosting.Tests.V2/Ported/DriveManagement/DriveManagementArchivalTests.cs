@@ -6,7 +6,7 @@ using NUnit.Framework;
 using Odin.Hosting.Controllers.OwnerToken.Drive;
 using Odin.Hosting.Tests._Universal.ApiClient.Owner.DriveManagement;
 using Odin.Hosting.Tests.V2.Api;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Drives;
 
 namespace Odin.Hosting.Tests.V2.Ported.DriveManagement;
@@ -148,7 +148,7 @@ public class DriveManagementArchivalTests : V2Fixture
         var driveManagement = owner.RefitFor<IRefitDriveManagement>();
 
         // Act - archive each protected system drive
-        foreach (var drive in BuiltinDrives.Protected)
+        foreach (var drive in PlatformApps.ProtectedDrives)
         {
             var setFlagResponse = await driveManagement.SetArchiveDriveFlag(new UpdateDriveArchiveFlag
             {

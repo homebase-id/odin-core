@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core.Exceptions;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Base;
 using Odin.Services.Drives.Management;
@@ -26,14 +26,14 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version13tov14
     /// migration (<c>TableDrivesMigrationV202610130807</c>, #1901) fills them at startup -- user channel
     /// drives to the feed app, everything else it cannot place to the owner console.  It does not know the
     /// tree, so this still moves each drive the tree names to the app and address the tree gives it.  The
-    /// circles the setup wizard created carry no <c>AppId</c>.  <see cref="BuiltinApps"/> says what those
+    /// circles the setup wizard created carry no <c>AppId</c>.  <see cref="PlatformApps"/> says what those
     /// values are.
     ///
     /// <para>
     /// Two halves, and they are different jobs.  <b>Stamping</b> fills in rows that already exist and is
     /// the only part that needs migration-only setters, because ownership is deliberately not
     /// reassignable through the normal write paths.  <b>Provisioning</b> then creates what is missing,
-    /// and is exactly what a new identity gets -- <see cref="BuiltinProvisioner"/>, unchanged and
+    /// and is exactly what a new identity gets -- <see cref="Provisioner"/>, unchanged and
     /// idempotent.  Stamping runs first so provisioning sees a drive that is already owned rather than
     /// trying to create one that is there.
     /// </para>
@@ -52,7 +52,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version13tov14
         DriveManager driveManager,
         IAppRegistrationService appRegistrationService,
         CircleDefinitionService circleDefinitionService,
-        BuiltinProvisioner builtinProvisioner)
+        Provisioner provisioner)
     {
         public async Task UpgradeAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {
@@ -66,22 +66,21 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version13tov14
 
             // Creates whatever is still missing: the drives and circles of apps that are built-in now but
             // were not before, and their registrations.
-            await builtinProvisioner.EnsureAllAsync(odinContext);
+            await provisioner.EnsureAllAsync(odinContext);
         }
 
         /// <summary>
         /// Gives every drive the tree names the ownership and address it would have been created with.
         /// </summary>
         /// <remarks>
-        /// Walks the whole tree, not just the built-in apps: ListsDrive belongs to an app that is not
-        /// built-in, yet exists on every identity because it was seeded before ownership existed.  That
-        /// is the reason this cannot use <see cref="BuiltinApps.Builtin"/> alone.  WalletDrive was in
+        /// Walks the whole tree, not just the provisioned apps: a known app's drive may already exist.  ListsDrive,
+        /// seeded before ownership existed, is Chat's on the tree since v22, so it is stamped Chat's here too.  WalletDrive was in
         /// the same position until Vault stopped owning it; it now keeps the owner-console address the
         /// table migration gave it.
         /// </remarks>
         private async Task StampDrivesAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {
-            foreach (var request in BuiltinApps.AllDrives)
+            foreach (var request in PlatformApps.AllDrives)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -121,7 +120,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version13tov14
         /// </remarks>
         private async Task StampCirclesAsync(CancellationToken cancellationToken)
         {
-            foreach (var def in BuiltinApps.AllCircles)
+            foreach (var def in PlatformApps.AllCircles)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -153,7 +152,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version13tov14
         /// </remarks>
         private async Task StampAppSlugsAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {
-            foreach (var app in BuiltinApps.All)
+            foreach (var app in PlatformApps.All)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -172,7 +171,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version13tov14
         {
             odinContext.Caller.AssertHasMasterKey();
 
-            foreach (var request in BuiltinApps.AllDrives)
+            foreach (var request in PlatformApps.AllDrives)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -191,7 +190,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version13tov14
                 }
             }
 
-            foreach (var def in BuiltinApps.AllCircles)
+            foreach (var def in PlatformApps.AllCircles)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -210,7 +209,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version13tov14
                 }
             }
 
-            foreach (var app in BuiltinApps.All)
+            foreach (var app in PlatformApps.All)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 

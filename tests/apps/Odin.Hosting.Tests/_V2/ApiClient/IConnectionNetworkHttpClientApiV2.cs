@@ -71,6 +71,9 @@ public interface IConnectionNetworkHttpClientApiV2
     [Post(Root + "/circles/create")]
     Task<ApiResponse<Guid>> CreateCircle([Body] CreateAppCircleRequest request);
 
+    [Post(Root + "/circles/definitions/update")]
+    Task<ApiResponse<bool>> UpdateCircleDefinition([Body] CircleDefinition definition);
+
     [Post(Root + "/circles/delete")]
     Task<ApiResponse<HttpContent>> DeleteCircle([Body] Guid circleId, [Query] bool removeMembers = false);
 

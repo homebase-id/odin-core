@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -51,7 +52,6 @@ public class FileReaderWriterTests
     [Test, Explicit("Writes 4 GiB + 1 byte to disk")]
     public async Task WriteStreamAsync_ReportsTheTrueLengthPast4GiB()
     {
-        _config.Host.FileWriteChunkSizeInBytes = 4 * 1024 * 1024;
         var rw = new FileReaderWriter(_config, new Mock<ILogger<FileReaderWriter>>().Object);
         var filePath = Path.Combine(_testRootPath, "big.bin");
         const Int64 size = 4L * 1024 * 1024 * 1024 + 1;
@@ -60,6 +60,25 @@ public class FileReaderWriterTests
 
         Assert.That(written, Is.EqualTo(size));
         Assert.That(new FileInfo(filePath).Length, Is.EqualTo(size));
+    }
+
+    /// <summary>A write over a longer file leaves exactly the new bytes (#2245).</summary>
+    [Test]
+    public async Task Writes_ReplaceALongerFile()
+    {
+        var rw = new FileReaderWriter(_config, new Mock<ILogger<FileReaderWriter>>().Object);
+        var streamPath = Path.Combine(_testRootPath, "stream.bin");
+        var bytesPath = Path.Combine(_testRootPath, "bytes.bin");
+        await File.WriteAllBytesAsync(streamPath, new byte[5000]);
+        await File.WriteAllBytesAsync(bytesPath, new byte[5000]);
+        byte[] input = [1, 2, 3];
+
+        var written = await rw.WriteStreamAsync(streamPath, new MemoryStream(input));
+        await rw.WriteAllBytesAsync(bytesPath, input);
+
+        Assert.That(written, Is.EqualTo(input.Length));
+        Assert.That(await File.ReadAllBytesAsync(streamPath), Is.EqualTo(input), "WriteStreamAsync");
+        Assert.That(await File.ReadAllBytesAsync(bytesPath), Is.EqualTo(input), "WriteAllBytesAsync");
     }
 
     /// <summary>A readable, forward-only stream with a known <c>Length</c> of <c>length</c> zero bytes that allocates nothing.</summary>
@@ -77,6 +96,14 @@ public class FileReaderWriterTests
             Array.Clear(buffer, offset, n);
             Position += n;
             return n;
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var n = (int)Math.Min(buffer.Length, length - Position);
+            buffer.Span[..n].Clear();
+            Position += n;
+            return ValueTask.FromResult(n);
         }
 
         public override void Flush() { }

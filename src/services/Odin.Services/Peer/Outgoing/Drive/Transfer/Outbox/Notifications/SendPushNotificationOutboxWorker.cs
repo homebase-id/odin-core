@@ -13,6 +13,7 @@ using Odin.Services.Authorization.Apps;
 using Odin.Services.Base;
 using Odin.Services.Drives.DriveCore.Storage;
 using Serilog;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox.Notifications;
 
@@ -103,12 +104,12 @@ public class SendPushNotificationOutboxWorker(
 
     private async Task<(bool success, string appName)> TryResolveAppName(Guid appId, IOdinContext odinContext)
     {
-        if (appId == SystemAppConstants.SystemAppId)
+        if (appId == SystemApp.AppId)
         {
             return (true, "Homebase Owner");
         }
 
-        if (appId == SystemAppConstants.FeedAppId)
+        if (appId == FeedApp.AppId)
         {
             return (true, "Homebase Feed");
         }

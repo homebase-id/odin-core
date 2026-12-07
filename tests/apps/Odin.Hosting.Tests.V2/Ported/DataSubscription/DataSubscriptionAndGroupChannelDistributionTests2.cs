@@ -7,6 +7,7 @@ using Odin.Hosting.Tests.V2.Peer;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
 using Odin.Services.Drives;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.DataSubscription;
 
@@ -95,7 +96,7 @@ public class DataSubscriptionAndGroupChannelDistributionTests2 : V2Fixture
         // The header is distributed to the feed drive of Sam
         // Sam can get the payload via transit query
         //
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
         await DataSubscriptionScenario.AssertFeedDriveHasFileAsync(samOwnerClient,
             DataSubscriptionScenario.FeedQueryByGlobalTransitId(firstUploadResult), encryptedJsonContent64, firstUploadResult);
         await DataSubscriptionScenario.AssertCanGetPayloadAsync(samOwnerClient, frodoOwnerClient, firstUploadResult,
@@ -105,11 +106,11 @@ public class DataSubscriptionAndGroupChannelDistributionTests2 : V2Fixture
         // The header is NOT distributed to the feed drive of Merry and Pippin
         // Merry and Pippin Cannot get the payload via transit query
         //
-        await pippinOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await pippinOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
         await DataSubscriptionScenario.AssertFeedDriveDoesNotHaveHeaderAsync(pippinOwnerClient, firstUploadResult);
         await DataSubscriptionScenario.AssertCanNotGetPayloadAsync(pippinOwnerClient, frodoOwnerClient, firstUploadResult);
 
-        await merryOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await merryOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
         await DataSubscriptionScenario.AssertFeedDriveDoesNotHaveHeaderAsync(merryOwnerClient, firstUploadResult);
         await DataSubscriptionScenario.AssertCanNotGetPayloadAsync(merryOwnerClient, frodoOwnerClient, firstUploadResult);
     }
@@ -165,7 +166,7 @@ public class DataSubscriptionAndGroupChannelDistributionTests2 : V2Fixture
         // The header is distributed to the feed drive of Sam
         // Sam can get the payload via transit query
         //
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
         await DataSubscriptionScenario.AssertFeedDriveHasFileAsync(samOwnerClient,
             DataSubscriptionScenario.FeedQueryByGlobalTransitId(uploadResult), encryptedJsonContent64, uploadResult);
         await DataSubscriptionScenario.AssertCanGetPayloadAsync(samOwnerClient, frodoOwnerClient, uploadResult,
@@ -185,7 +186,7 @@ public class DataSubscriptionAndGroupChannelDistributionTests2 : V2Fixture
         // Sam's feed drive no longer has the header
         // Sam can not get the payload via transit query
         //
-        await samOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await samOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
         await DataSubscriptionScenario.AssertFeedDriveHasDeletedFileAsync(samOwnerClient, uploadResult);
         await DataSubscriptionScenario.AssertPayloadIs404Async(samOwnerClient, frodoOwnerClient, uploadResult);
     }

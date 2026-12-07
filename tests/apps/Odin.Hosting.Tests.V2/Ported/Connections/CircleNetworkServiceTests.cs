@@ -4,7 +4,7 @@ using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
 using NUnit.Framework;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Core;
 using Odin.Core.Identity;
 using Odin.Hosting.Controllers;
@@ -582,7 +582,7 @@ public class CircleNetworkServiceTests : V2Fixture
 
         {
             var circleDefSvc = sam.Owner.RefitFor<IRefitOwnerCircleDefinition>();
-            var getSystemCircleDefinitionResponse = await circleDefSvc.GetCircleDefinition(BuiltinCircles.ChatCircle.Id);
+            var getSystemCircleDefinitionResponse = await circleDefSvc.GetCircleDefinition(ChatApp.ChatCircle.Id);
             Assert.That(getSystemCircleDefinitionResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
             Assert.That(getSystemCircleDefinitionResponse.Content, Is.Not.Null);
             var systemCircleDef = getSystemCircleDefinitionResponse.Content;
@@ -592,14 +592,14 @@ public class CircleNetworkServiceTests : V2Fixture
 
             var frodoAccess = frodoInfo.AccessGrant;
             var frodoAccessFromSystemCircle =
-                frodoAccess.CircleGrants.SingleOrDefault(c => c.CircleId == BuiltinCircles.ChatCircle.Id);
+                frodoAccess.CircleGrants.SingleOrDefault(c => c.CircleId == ChatApp.ChatCircle.Id);
             Assert.That(frodoAccessFromSystemCircle, Is.Not.Null);
 
             AssertAllDrivesGrantedFromCircle(systemCircleDef, frodoAccessFromSystemCircle);
 
             // Frodo should show up in the member list for each circle
             //
-            await AssertIdentityIsInCircle(sam.Owner, BuiltinCircles.ChatCircle.Id, frodo.Identity);
+            await AssertIdentityIsInCircle(sam.Owner, ChatApp.ChatCircle.Id, frodo.Identity);
         }
 
 
@@ -608,7 +608,7 @@ public class CircleNetworkServiceTests : V2Fixture
         //
         {
             var circleDefSvc = frodo.Owner.RefitFor<IRefitOwnerCircleDefinition>();
-            var getSystemCircleDefinitionResponse = await circleDefSvc.GetCircleDefinition(BuiltinCircles.ChatCircle.Id);
+            var getSystemCircleDefinitionResponse = await circleDefSvc.GetCircleDefinition(ChatApp.ChatCircle.Id);
             Assert.That(getSystemCircleDefinitionResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
             Assert.That(getSystemCircleDefinitionResponse.Content, Is.Not.Null);
             var systemCircleDef = getSystemCircleDefinitionResponse.Content;
@@ -618,14 +618,14 @@ public class CircleNetworkServiceTests : V2Fixture
 
             var samAccess = samInfo.AccessGrant;
             var samAccessFromSystemCircle =
-                samAccess.CircleGrants.SingleOrDefault(c => c.CircleId == BuiltinCircles.ChatCircle.Id);
+                samAccess.CircleGrants.SingleOrDefault(c => c.CircleId == ChatApp.ChatCircle.Id);
             Assert.That(samAccessFromSystemCircle, Is.Not.Null);
 
             AssertAllDrivesGrantedFromCircle(systemCircleDef, samAccessFromSystemCircle);
 
             // Frodo should show up in the member list for each circle
             //
-            await AssertIdentityIsInCircle(frodo.Owner, BuiltinCircles.ChatCircle.Id, sam.Identity);
+            await AssertIdentityIsInCircle(frodo.Owner, ChatApp.ChatCircle.Id, sam.Identity);
         }
 
         await DisconnectIdentities(frodo, sam);

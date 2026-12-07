@@ -65,17 +65,28 @@ public class CreateAppCircleRequest
     /// </summary>
     public void AssertKind(bool readsConnections)
     {
-        if (Designation is not (CircleDesignation.Personal or CircleDesignation.Individual))
+        AssertDesignation(Designation);
+        AssertGrantOn(GrantOn, readsConnections);
+    }
+
+    /// <summary>The designation half of <see cref="AssertKind"/>, for an update that changes it.</summary>
+    public static void AssertDesignation(CircleDesignation designation)
+    {
+        if (designation is not (CircleDesignation.Personal or CircleDesignation.Individual))
         {
-            throw new OdinClientException($"An app's circle is Personal or Individual, not {Designation}", OdinClientErrorCode.ArgumentError);
+            throw new OdinClientException($"An app's circle is Personal or Individual, not {designation}", OdinClientErrorCode.ArgumentError);
+        }
+    }
+
+    /// <summary>The enrolment half of <see cref="AssertKind"/>, for an update that changes it.</summary>
+    public static void AssertGrantOn(CircleGrantOn grantOn, bool readsConnections)
+    {
+        if (grantOn is not (CircleGrantOn.None or CircleGrantOn.Connect))
+        {
+            throw new OdinClientException($"An app's circle enrols by hand or on connect, not {grantOn}", OdinClientErrorCode.ArgumentError);
         }
 
-        if (GrantOn is not (CircleGrantOn.None or CircleGrantOn.Connect))
-        {
-            throw new OdinClientException($"An app's circle enrols by hand or on connect, not {GrantOn}", OdinClientErrorCode.ArgumentError);
-        }
-
-        if (GrantOn == CircleGrantOn.Connect && !readsConnections)
+        if (grantOn == CircleGrantOn.Connect && !readsConnections)
         {
             throw new OdinSecurityException("An app's circle every connection joins lists them all, so the app needs ReadConnections");
         }

@@ -14,6 +14,7 @@ using Odin.Services.Apps;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Drives;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Feed;
 
@@ -112,7 +113,7 @@ public class AppAcceptedConnectionFeedSyncTests : V2Fixture
 
         // Draining is what a feed-capable caller does -- the Feed app opening, or the owner. Not the
         // owner console specifically: the deposit is sealed under the server-held offline key.
-        await sam.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await sam.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         // Both posts, from a connection an app accepted and an inbox pass completed.
         await FeedScenario.AssertHasAllExpectedFeedFilesAsync(sam, FeedScenario.FeedQuery(fileType), frodoFiles);

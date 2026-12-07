@@ -47,6 +47,8 @@ public static class AppCircles
         Assert.That(add.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"adding {identity} to circle {circleId}: {add.Error?.Content}");
     }
 
-    public static DriveGrantRequest WriteOn(TargetDrive drive) =>
-        new() { PermissionedDrive = new PermissionedDrive { Drive = drive, Permission = DrivePermission.Write } };
+    public static DriveGrantRequest WriteOn(TargetDrive drive) => On(drive, DrivePermission.Write);
+
+    public static DriveGrantRequest On(TargetDrive drive, DrivePermission permission) =>
+        new() { PermissionedDrive = new PermissionedDrive { Drive = drive, Permission = permission } };
 }

@@ -11,6 +11,7 @@ using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Standard;
 using Odin.Services.Peer.Encryption;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Security.PasswordRecovery.Shamir.ShardCollection;
 
@@ -23,7 +24,7 @@ public class PlayerShardCollector(StandardFileSystem fileSystem)
 
     public async Task SavePlayerShard(PlayerEncryptedShard shard, IOdinContext odinContext)
     {
-        var driveId = WellKnownAppDrives.ShardRecoveryDrive.Alias;
+        var driveId = RecoveryApp.ShardRecoveryDrive.Alias;
         var uid = shard.Id;
         
         var existingFile = await fileSystem.Query.GetFileByClientUniqueIdForWriting(driveId, uid, odinContext);
@@ -40,7 +41,7 @@ public class PlayerShardCollector(StandardFileSystem fileSystem)
 
     public async Task<List<PlayerEncryptedShard>> GetCollectShards(IOdinContext odinContext)
     {
-        var byPassAclCheckContext = OdinContextUpgrades.UpgradeToByPassAclCheck(WellKnownAppDrives.ShardRecoveryDrive,
+        var byPassAclCheckContext = OdinContextUpgrades.UpgradeToByPassAclCheck(RecoveryApp.ShardRecoveryDrive,
             DrivePermission.Read, odinContext);
         var files = await GetShardFiles(byPassAclCheckContext);
         return files.Select(ToPlayerCollectedShard).ToList();
@@ -52,12 +53,12 @@ public class PlayerShardCollector(StandardFileSystem fileSystem)
     public async Task DeleteCollectedShards(IOdinContext odinContext)
     {
         var byPassAclCheckContext = OdinContextUpgrades.UpgradeToByPassAclCheck(
-            WellKnownAppDrives.ShardRecoveryDrive,
+            RecoveryApp.ShardRecoveryDrive,
             DrivePermission.ReadWrite,
             odinContext);
 
         var files = await GetShardFiles(byPassAclCheckContext);
-        var driveId = WellKnownAppDrives.ShardRecoveryDrive.Alias;
+        var driveId = RecoveryApp.ShardRecoveryDrive.Alias;
         foreach (var f in files)
         {
             var file = new InternalDriveFileId(driveId, f.FileId);
@@ -68,12 +69,12 @@ public class PlayerShardCollector(StandardFileSystem fileSystem)
     private async Task<List<SharedSecretEncryptedFileHeader>> GetShardFiles(IOdinContext odinContext)
     {
         var byPassAclCheckContext = OdinContextUpgrades.UpgradeToByPassAclCheck(
-            WellKnownAppDrives.ShardRecoveryDrive,
+            RecoveryApp.ShardRecoveryDrive,
             DrivePermission.Read,
             odinContext);
 
 
-        var driveId = WellKnownAppDrives.ShardRecoveryDrive.Alias;
+        var driveId = RecoveryApp.ShardRecoveryDrive.Alias;
 
         var qp = new FileQueryParamsV1()
         {
@@ -95,10 +96,10 @@ public class PlayerShardCollector(StandardFileSystem fileSystem)
 
     private async Task WriteNewFile(PlayerEncryptedShard shard, IOdinContext odinContext)
     {
-        var byPassAclCheckContext = OdinContextUpgrades.UpgradeToByPassAclCheck(WellKnownAppDrives.ShardRecoveryDrive,
+        var byPassAclCheckContext = OdinContextUpgrades.UpgradeToByPassAclCheck(RecoveryApp.ShardRecoveryDrive,
             DrivePermission.Write, odinContext);
 
-        var driveId = WellKnownAppDrives.ShardRecoveryDrive.Alias;
+        var driveId = RecoveryApp.ShardRecoveryDrive.Alias;
         var file = await fileSystem.Storage.CreateInternalFileId(driveId, odinContext);
 
         var keyHeader = KeyHeader.Empty();
@@ -131,10 +132,10 @@ public class PlayerShardCollector(StandardFileSystem fileSystem)
     private async Task OverwriteFile(PlayerEncryptedShard shard, Guid existingFileId,
         IOdinContext odinContext)
     {
-        var byPassAclCheckContext = OdinContextUpgrades.UpgradeToByPassAclCheck(WellKnownAppDrives.ShardRecoveryDrive,
+        var byPassAclCheckContext = OdinContextUpgrades.UpgradeToByPassAclCheck(RecoveryApp.ShardRecoveryDrive,
             DrivePermission.Write, odinContext);
 
-        var driveId = WellKnownAppDrives.ShardRecoveryDrive.Alias;
+        var driveId = RecoveryApp.ShardRecoveryDrive.Alias;
         var file = new InternalDriveFileId()
         {
             FileId = existingFileId,

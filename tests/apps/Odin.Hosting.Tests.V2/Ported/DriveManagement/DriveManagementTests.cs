@@ -9,7 +9,7 @@ using Odin.Core;
 using Odin.Hosting.Controllers.OwnerToken.Drive;
 using Odin.Hosting.Tests._Universal.ApiClient.Owner.DriveManagement;
 using Odin.Hosting.Tests.V2.Api;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 
@@ -30,7 +30,7 @@ namespace Odin.Hosting.Tests.V2.Ported.DriveManagement;
 /// <c>CanSetDriveReadMode</c> and <c>CanSetDriveAllowSubscriptionsFlag</c> were called
 /// <c>CanSetSystemDrive*</c> in the original although both operate on a freshly-created ordinary
 /// drive; renamed to match what they do. <c>FailToSetSystemDriveReadMode</c> is the one that
-/// genuinely uses <see cref="BuiltinDrives.Protected"/>.
+/// genuinely uses <see cref="PlatformApps.ProtectedDrives"/>.
 ///
 /// <c>SetupCallerWithOwner</c> is not used (no caller matrix — an <c>OwnerApi</c> fixture), so the
 /// create-then-build ordering caveat in the porting rules does not apply.

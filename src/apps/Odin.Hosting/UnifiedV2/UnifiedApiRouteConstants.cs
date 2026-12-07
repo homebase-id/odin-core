@@ -39,6 +39,9 @@ public static class UnifiedApiRouteConstants
 
     // The owner console's management APIs, and what it publishes and reads alongside them
     public const string DriveManagement = BasePath + "/drive-management";
+
+    // An app's own drives: creating one, and changing one it owns (#2248)
+    public const string AppDriveManagement = BasePath + "/app-drive-management";
     public const string AppManagement = BasePath + "/app-management";
     public const string Configuration = BasePath + "/config";
     public const string YouAuthDomains = BasePath + "/youauth-domains";

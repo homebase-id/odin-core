@@ -18,6 +18,7 @@ using Odin.Core.Storage.Database.Identity.Wrappers;
 using Odin.Core.Time;
 using Odin.Services.Authorization;
 using Odin.Services.Authorization.Acl;
+using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
@@ -56,7 +57,8 @@ namespace Odin.Services.Authentication.Owner
         OdinContextCache cache,
         ICallerLogContext callerLogContext,
         ITenantProvider tenantProvider,
-        ClientRegistrationStorage clientRegistrationStorage)
+        ClientRegistrationStorage clientRegistrationStorage,
+        AppDriveService appDriveService)
         : INotificationHandler<DriveDefinitionAddedNotification>
     {
         private const string FirstRunContextKey = "c05d8c71-e75f-4998-ad74-7e94d8752b56";
@@ -81,7 +83,7 @@ namespace Odin.Services.Authentication.Owner
 
             var issuedTo = (OdinId)tenantProvider.GetCurrentTenant()?.Name;
             var (clientToken, serverToken) = OwnerConsoleTokenManager.CreateToken(issuedTo, noncePackage, reply, keys);
-            serverToken.ZkSessionKey = ByteArrayUtil.GetRndByteArray(16);
+            serverToken.ZkSessionKey = NewZkSessionKey();
             await clientRegistrationStorage.SaveAsync(serverToken);
 
             // TODO: audit login some where, or in helper class below
@@ -119,7 +121,7 @@ namespace Odin.Services.Authentication.Owner
         public async Task<bool> IsValidTokenAsync(Guid sessionTokenId)
         {
             //TODO: need to add some sort of validation that this deviceUid has not been rejected/blocked
-            var entry = await clientRegistrationStorage.GetAsync<OwnerConsoleClientRegistration>(sessionTokenId);
+            var entry = await GetSessionAsync(sessionTokenId);
             return IsAuthTokenEntryValid(entry);
         }
 
@@ -129,7 +131,7 @@ namespace Odin.Services.Authentication.Owner
         private async Task<(SensitiveByteArray, SensitiveByteArray)> GetMasterKeyAsync(Guid sessionTokenId, SensitiveByteArray clientSecret)
         {
             //TODO: need to audit who and what and why this was accessed (add justification/reason on parameters)
-            var loginToken = await clientRegistrationStorage.GetAsync<OwnerConsoleClientRegistration>(sessionTokenId);
+            var loginToken = await GetSessionAsync(sessionTokenId);
 
             if (!IsAuthTokenEntryValid(loginToken))
             {
@@ -207,6 +209,19 @@ namespace Odin.Services.Authentication.Owner
 
                 dotYouContext.SetAuthContext(OwnerAuthConstants.SchemeName);
 
+                // The master key is here: a drive an app created gets its owner's copy before the owner's grants are
+                // built from those copies (#2248).  A new drive resets this cache (Handle below), so the next owner
+                // request after an app creates one comes through here.  Never a reason to refuse the owner: a drive
+                // still waiting is reachable through its app, and the next session tries again.
+                try
+                {
+                    await appDriveService.EnsureOwnerKeyCopiesAsync(dotYouContext);
+                }
+                catch (Exception e)
+                {
+                    logger.LogError(e, "Could not make the owner's copies of the keys of drives apps created");
+                }
+
                 var permissionContext = await GetPermissionContextAsync(masterKey, clientSharedSecret, dotYouContext);
                 dotYouContext.SetPermissionContext(permissionContext);
 
@@ -219,9 +234,8 @@ namespace Odin.Services.Authentication.Owner
         }
 
         /// <summary>
-        /// The calling session's half of the browser's stored zero-knowledge master key, made at login.  A
-        /// session from before then has none, and neither has the browser's other half: the next login
-        /// makes both.
+        /// The calling session's half of the browser's stored zero-knowledge master key, made at login.  A session
+        /// from before then gets it on its first ask, saved to its record: a session is never issued again.
         /// </summary>
         public async Task<byte[]> GetZkSessionKeyAsync(IOdinContext odinContext)
         {
@@ -229,10 +243,29 @@ namespace Odin.Services.Authentication.Owner
             var tokenId = odinContext.Caller.OdinClientContext?.AccessRegistrationId?.Value
                           ?? throw new OdinSecurityException("No owner session");
 
-            var registration = await GetValidatedEntryAsync(tokenId);
-            return registration.ZkSessionKey ?? throw new OdinClientException(
-                "This session has no zero-knowledge session key; log in again", OdinClientErrorCode.PasswordLoginRequired);
+            // A write is refused when the row changed since its read: another tab's first ask wrote a key, which the
+            // next read returns, or the session was logged out, which it refuses
+            for (var attempt = 1; attempt <= 3; attempt++)
+            {
+                var (registration, row) =
+                    await clientRegistrationStorage.GetWithRowAsync<OwnerConsoleClientRegistration>(tokenId);
+                AssertTokenIsValid(registration);
+                if (registration.ZkSessionKey != null)
+                {
+                    return registration.ZkSessionKey;
+                }
+
+                registration.ZkSessionKey = NewZkSessionKey();
+                if (await clientRegistrationStorage.UpdateAsync(row, registration))
+                {
+                    return registration.ZkSessionKey;
+                }
+            }
+
+            throw new OdinSystemException("The session's key could not be saved");
         }
+
+        private static byte[] NewZkSessionKey() => ByteArrayUtil.GetRndByteArray(16);
 
         /// <summary>
         /// Expires the <paramref name="tokenId"/> thus making it invalid.  This can be used when a user
@@ -244,22 +277,21 @@ namespace Odin.Services.Authentication.Owner
             await clientRegistrationStorage.DeleteAsync(tokenId);
         }
 
-        private async Task<OwnerConsoleClientRegistration> GetValidatedEntryAsync(Guid tokenId)
+        /// <summary>
+        /// The owner session <paramref name="tokenId"/> names, or null.  Its row's type decides: an app's or a
+        /// domain's registration doesn't become an owner session by being read as one.
+        /// </summary>
+        private async Task<OwnerConsoleClientRegistration> GetSessionAsync(Guid tokenId)
         {
-            var entry = await clientRegistrationStorage.GetAsync<OwnerConsoleClientRegistration>(tokenId);
-            AssertTokenIsValid(entry);
-            return entry;
+            var (entry, row) = await clientRegistrationStorage.GetWithRowAsync<OwnerConsoleClientRegistration>(tokenId);
+            return row?.catType == OwnerConsoleClientRegistration.CatType ? entry : null;
         }
 
-        private bool IsAuthTokenEntryValid(OwnerConsoleClientRegistration entry)
-        {
-            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var valid = null != entry &&
-                        entry.Id != Guid.Empty &&
-                        entry.ExpiryUnixTime > now;
-
-            return valid;
-        }
+        /// <summary>
+        /// Its expiry is its row's, which each verify (a console load, <see cref="ExtendTokenLife"/>) moves to
+        /// <see cref="OwnerConsoleClientRegistration.Lifetime"/> on: the storage drops it then.
+        /// </summary>
+        private bool IsAuthTokenEntryValid(OwnerConsoleClientRegistration entry) => entry != null && entry.Id != Guid.Empty;
 
         private void AssertTokenIsValid(OwnerConsoleClientRegistration entry)
         {

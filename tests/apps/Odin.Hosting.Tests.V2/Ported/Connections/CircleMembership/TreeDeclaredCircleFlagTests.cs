@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Hosting.Tests.V2.Api;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
@@ -37,7 +37,7 @@ public class TreeDeclaredCircleFlagTests : V2Fixture
     {
         var frodo = await LoginAsOwner(Identities.Frodo);
 
-        var moments = await frodo.Admin.GetCircleDefinition(BuiltinCircles.MomentsCircle.Id);
+        var moments = await frodo.Admin.GetCircleDefinition(MomentsApp.MomentsCircle.Id);
 
         Assert.That(moments.IsTreeDeclared, Is.True,
             "Moments is declared in the app tree, so its rule is re-applied on every upgrade");

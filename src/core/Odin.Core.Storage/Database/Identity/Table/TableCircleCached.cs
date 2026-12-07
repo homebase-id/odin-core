@@ -63,50 +63,25 @@ public class TableCircleCached(TableCircle table, IIdentityTransactionalCacheFac
 
     //
 
-    public async Task<int> InsertAsync(CircleRecord item)
-    {
-        var result = await table.InsertAsync(item);
-
-        await InvalidateAsync(item);
-
-        return result;
-
-    }
+    public Task<int> InsertAsync(CircleRecord item) =>
+        WriteAsync(() => table.InsertAsync(item), () => InvalidateAsync(item));
 
     //
 
-    public async Task<int> UpsertAsync(CircleRecord item)
-    {
-        var result = await table.UpsertAsync(item);
-
-        await InvalidateAsync(item);
-
-        return result;
-    }
+    public Task<int> UpsertAsync(CircleRecord item) =>
+        WriteAsync(() => table.UpsertAsync(item), () => InvalidateAsync(item));
 
     //
 
     /// <summary>Sets the circle's share key once (<see cref="TableCircle.SetShareKeyAsync"/>).</summary>
-    public async Task<int> SetShareKeyAsync(Guid circleId, byte[] appKeyLockedShareKey)
-    {
-        var result = await table.SetShareKeyAsync(circleId, appKeyLockedShareKey);
-
-        await InvalidateAsync(circleId);
-
-        return result;
-    }
+    public Task<int> SetShareKeyAsync(Guid circleId, byte[] appKeyLockedShareKey) =>
+        WriteAsync(() => table.SetShareKeyAsync(circleId, appKeyLockedShareKey), () => InvalidateAsync(circleId));
 
     //
 
     /// <summary>Clears the circle's share key (<see cref="TableCircle.ClearShareKeyAsync"/>).</summary>
-    public async Task<int> ClearShareKeyAsync(Guid circleId)
-    {
-        var result = await table.ClearShareKeyAsync(circleId);
-
-        await InvalidateAsync(circleId);
-
-        return result;
-    }
+    public Task<int> ClearShareKeyAsync(Guid circleId) =>
+        WriteAsync(() => table.ClearShareKeyAsync(circleId), () => InvalidateAsync(circleId));
 
     //
 
@@ -150,14 +125,8 @@ public class TableCircleCached(TableCircle table, IIdentityTransactionalCacheFac
 
     //
 
-    public async Task<int> DeleteAsync(Guid circleId)
-    {
-        var result = await table.DeleteAsync(circleId);
-
-        await InvalidateAsync(circleId);
-
-        return result;
-    }
+    public Task<int> DeleteAsync(Guid circleId) =>
+        WriteAsync(() => table.DeleteAsync(circleId), () => InvalidateAsync(circleId));
 
     //
 

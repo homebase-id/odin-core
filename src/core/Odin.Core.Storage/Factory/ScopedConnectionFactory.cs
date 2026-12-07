@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
+using System.Linq;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -119,6 +120,7 @@ public interface IScopedConnectionFactory
 
     DatabaseType DatabaseType { get; }
     bool HasTransaction { get; }
+    void AddPreCommitAction(Func<Task> action);
     void AddPostCommitAction(Func<Task> action);
     void AddPostRollbackAction(Func<Task> action);
 }
@@ -191,6 +193,10 @@ public class ScopedConnectionFactory<T>(
     private readonly ILogger<ScopedConnectionFactory<T>> _logger = logger;
     private readonly T _connectionFactory = connectionFactory;
     private readonly DatabaseCounters _counters = counters;
+    // Low: the write lock is held while they run, and the post-commit actions run as well
+    private static readonly TimeSpan PreCommitActionsLimit = TimeSpan.FromMilliseconds(100);
+    private bool _runningPreCommitActions;
+    private readonly List<Func<Task>> _preCommitActions = [];
     private readonly List<Func<Task>> _postCommitActions = [];
     private readonly List<Func<Task>> _postRollbackActions = [];
     private int _parallelDetectionRefCount;
@@ -246,28 +252,26 @@ public class ScopedConnectionFactory<T>(
 
     //
 
+    /// <summary>
+    /// Runs just before the outermost transaction's COMMIT, and only if it commits. For work that must be done before
+    /// other connections can see the commit, which on SQLite can be well before <c>CommitAsync</c> returns (a WAL
+    /// checkpoint runs inside it). It must not touch the database. The actions run together, as the write lock is
+    /// held while they do, and the commit waits for them at most 100 ms. A failure is logged and the commit goes on.
+    /// They run while the transaction is being disposed, so one that adds an action or begins a transaction throws.
+    /// </summary>
+    public void AddPreCommitAction(Func<Task> action)
+    {
+        using var _ = NoParallelism(nameof(AddPreCommitAction));
+        AssertCanAddAction("pre-commit");
+        _preCommitActions.Add(action);
+    }
+
+    //
+
     public void AddPostCommitAction(Func<Task> action)
     {
         using var _ = NoParallelism(nameof(AddPostCommitAction));
-
-        // Sanity #1
-        if (_transaction == null)
-        {
-            const string message = "Must be in a transaction to add a post transaction commit action";
-            LogError(message);
-            throw new OdinDatabaseException(DatabaseType, message);
-        }
-
-        // Sanity #2
-        if (_transactionRefCount == 0)
-        {
-            const string message =
-                "Transaction ref count is zero. " +
-                "Probably you tried to add a post transaction commit while the transaction is being disposed.";
-            LogError(message);
-            throw new OdinDatabaseException(DatabaseType, message);
-        }
-
+        AssertCanAddAction("post-commit");
         _postCommitActions.Add(action);
     }
 
@@ -276,11 +280,33 @@ public class ScopedConnectionFactory<T>(
     public void AddPostRollbackAction(Func<Task> action)
     {
         using var _ = NoParallelism(nameof(AddPostRollbackAction));
+        AssertCanAddAction("post-rollback");
+        _postRollbackActions.Add(action);
+    }
+
+    //
+
+    // The state the pre-commit actions run in is half torn down (see the transaction wrapper's DisposeAsync)
+    private void AssertNotInPreCommitActions(string what)
+    {
+        if (_runningPreCommitActions)
+        {
+            var message = $"{what} in a pre-commit action: they must not touch the database or add actions";
+            LogError(message);
+            throw new OdinDatabaseException(DatabaseType, message);
+        }
+    }
+
+    //
+
+    private void AssertCanAddAction(string kind)
+    {
+        AssertNotInPreCommitActions($"Adding a {kind} action");
 
         // Sanity #1
         if (_transaction == null)
         {
-            const string message = "Must be in a transaction to add a post transaction rollback action";
+            var message = $"Must be in a transaction to add a {kind} action";
             LogError(message);
             throw new OdinDatabaseException(DatabaseType, message);
         }
@@ -288,14 +314,12 @@ public class ScopedConnectionFactory<T>(
         // Sanity #2
         if (_transactionRefCount == 0)
         {
-            const string message =
+            var message =
                 "Transaction ref count is zero. " +
-                "Probably you tried to add a post transaction rollback while the transaction is being disposed.";
+                $"Probably you tried to add a {kind} action while the transaction is being disposed.";
             LogError(message);
             throw new OdinDatabaseException(DatabaseType, message);
         }
-
-        _postRollbackActions.Add(action);
     }
 
     //
@@ -323,6 +347,7 @@ public class ScopedConnectionFactory<T>(
             [CallerLineNumber] int lineNumber = 0)
         {
             using var _ = instance.NoParallelism(nameof(BeginStackedTransactionAsync));
+            instance.AssertNotInPreCommitActions("Beginning a transaction");
 
             if (instance._connection == null)
             {
@@ -617,6 +642,7 @@ public class ScopedConnectionFactory<T>(
                     {
                         instance.LogTrace("Committing transaction");
                         await instance.OnTransactionCommittingAsync(instance._connection!, instance._transaction!);
+                        await RunPreCommitActionsAsync();
                         await instance._transaction!.CommitAsync();
                     }
                     else
@@ -629,6 +655,7 @@ public class ScopedConnectionFactory<T>(
                 {
                     await instance._transaction!.DisposeAsync();
 
+                    instance._preCommitActions.Clear();
                     instance._postCommitActions.Clear();
                     instance._postRollbackActions.Clear();
                     instance._transaction = null!;
@@ -642,15 +669,7 @@ public class ScopedConnectionFactory<T>(
                 // A throwing commit or rollback skips these, as it did when they ran inside the try.
                 foreach (var action in actions)
                 {
-                    try
-                    {
-                        instance.LogTrace(commit ? "Running post-commit action" : "Running post-rollback action");
-                        await action();
-                    }
-                    catch (Exception e)
-                    {
-                        instance.LogException(commit ? "Post-commit action failed" : "Post-rollback action failed", e);
-                    }
+                    await RunActionAsync(action, commit ? "post-commit" : "post-rollback");
                 }
 
                 instance.LogTrace("Disposed transaction");
@@ -662,6 +681,47 @@ public class ScopedConnectionFactory<T>(
                 const string message = "Transaction stacking is negative. This should never happen.";
                 instance.LogError(message);
                 throw new OdinDatabaseException(instance.DatabaseType, message);
+            }
+        }
+
+        // Together, and for at most PreCommitActionsLimit, as the write lock is held while they run: ones still running
+        // then finish after the commit
+        private async Task RunPreCommitActionsAsync()
+        {
+            if (instance._preCommitActions.Count == 0)
+            {
+                return;
+            }
+
+            instance._runningPreCommitActions = true;
+            try
+            {
+                await Task.WhenAll(instance._preCommitActions.Select(a => RunActionAsync(a, "pre-commit")))
+                    .WaitAsync(PreCommitActionsLimit);
+            }
+            catch (TimeoutException)
+            {
+                instance._logger.LogWarning(
+                    "Pre-commit actions took more than {limit} ms; committing while they finish", PreCommitActionsLimit.TotalMilliseconds);
+            }
+            finally
+            {
+                instance._runningPreCommitActions = false;
+            }
+        }
+
+        // A failing action is logged as a Warning (a cache remove that failed leaves a stale entry), and doesn't stop the
+        // others
+        private async Task RunActionAsync(Func<Task> action, string kind)
+        {
+            try
+            {
+                instance.LogTrace($"Running {kind} action");
+                await action();
+            }
+            catch (Exception e)
+            {
+                instance._logger.LogWarning(e, "{kind} action failed: {message}", kind, e.Message);
             }
         }
 

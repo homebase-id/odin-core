@@ -1213,6 +1213,11 @@ on that branch (SQLite). #2224 changes only direct-write peer transfers; this te
 same symptom). It passed 5 of 5 runs alone right after. The branch adds a wait of about 1 ms after each identity
 transaction takes its write lock; whether that makes the race more likely is not known.
 
+**Seen again:** CI, `ubuntu/postgres/release`, PR #2247 (`write-chunk-64k`, commit `58600723f`), run 46705779550,
+2026-12-01: the same symptom ("Sam: the file, with his share: no FileModified matched; seen:" empty, 10 s, from line 152).
+`ubuntu/sqlite/release` and `windows/sqlite/debug` passed the same commit. #2247 changes only how a payload stream is
+copied to disk; the share write and its socket events don't go through that copy (inferred from the diff).
+
 ## `Odin.Hosting.Tests._Universal.AppNotifications.ConnectionChangeNotificationTests`
 
 - `Disconnect_PushesConnectionChanged`
@@ -1321,6 +1326,29 @@ its close (the broadcast removes sockets with no context; not changed by that br
   The `App` and `Guest` cases of the same test passed in that job, the `postgres/release` and `windows/sqlite/debug`
   jobs of the same commit passed, and all three cases pass locally on the branch. The branch only changes feed
   distribution for channel drives, which this test does not touch. Undiagnosed.
+  **Again 2026-11-27, locally (macOS, SQLite, Release):** the `(App[Write],OK)` case, in a full `Odin.Hosting.Tests.V2`
+  run on branch `uninstall-optional-builtin-apps-2138` (#2138), which changes app uninstall and built-in provisioning,
+  not tags or queries. All three cases passed when rerun alone straight after, and the previous full run on the
+  branch passed it. Undiagnosed.
+  **And again** in the next full run on the same branch: `(App[Write],OK)` and `(Guest[Read],OK)`. The whole
+  `V1TagTests` class (23 tests) then passed three times in a row alone. The test queries `QueryModified` with no
+  `MinDate`, straight after setting the tags, so a timing window is the likelier cause than the branch (I: not traced).
+  **Clean tree:** on `origin/main` `ec8a85a38` (the branch's base) in a separate worktree, `V1TagTests` passed 5 of 5
+  runs alone. The four failed `main` CI runs since 2026-11-23 (45809837040, 45703175142, 45569517207, 45245045988)
+  each failed only `ASharesWritesReachTheOwnersDevicesAndItsMember`, not this test. So it is not shown failing on main;
+  it has failed only in full local runs on this branch, which changes nothing it touches (V: the branch diff has no
+  query, tag or local-metadata code).
+- Four Odin.Hosting.Tests.V2 tests in one filtered local run (136 tests: app uninstall, app registration, owner
+  console, chat-app migrations), macOS, SQLite, Debug, 2026-12-05, branch `preinstalled-builtin-apps` (#2251) with the
+  change refusing to revoke a core app: `AppRegistrationTests.RegisterNewAppWithCorsHostNameAndPort`,
+  `V10ToV11ChatAppMigrationTests.V11_IsIdempotent`, `V11ToV12ChatAppMigrationTests.V12_IsIdempotent` and
+  `YouAuthErrorRedirectTests.YouAuth060_ADomainClientWithAKeyOnAnotherCurveIsSentBackWithAnError`. The run took
+  33 minutes with a load average of 37 from other worktrees' runs; the error messages were not kept. All four passed
+  alone straight after, and so did their three classes whole (36 tests). None of them revokes a core app through the
+  changed path (V: the two migration tests that do, `V11_SkipsRevokedChatApp_AndPreservesRevocation` and `V12_…`, use the internal
+  `MarkRevokedAsync` and passed in both runs). The `main` CI runs of 2026-12-04 and 2026-12-05 (47326686845,
+  47494383074 and their sibling jobs) passed on all three jobs (I: those runs not checked for these tests by name). Not
+  run on a clean tree, so not confirmed as pre-existing; load, most likely (I).
 
 ---
 
@@ -1339,3 +1367,20 @@ on the same tree, and on a clean tree (`git stash`).
 
 **Cause:** unknown. A guess, not verified: `MarkdownText` or the Markdown library initialises something shared lazily,
 and a parallel test saw it half-made.
+
+---
+
+## `Odin.Hosting.Tests.V2.Ported.Feed.AppAcceptedConnectionFeedSyncTests.AppAcceptedConnection_BackPopulatesTheFeedWithTheNewContactsSecuredPosts`
+
+**Where:** CI, `ubuntu/postgres/release`, PR #2258 commit `ca7d8377c`, run 47325426254, 2026-12-04. The
+`sqlite/release` and `windows/sqlite/debug` jobs of the same commit passed it.
+
+**Symptom:** after the app's accept, the sync job and Sam's inbox drain, Sam's feed held one post, not two
+(`Assert.That(feedSearchResults.Count, Is.EqualTo(2))`, `FeedScenario.cs` line 160): the secured post, which goes
+through the inbox, was missing.
+
+**Evidence it is not the change in flight:** the PR changes how long an owner session lasts and which rows count as
+one; Sam's session was fresh and valid throughout. The `postgres/release` job passed it on the branch's next CI run
+(`8d21902d4`, run 47487840836), and the seven runs of that workflow on `main` before it passed.
+
+**Cause:** unknown. A guess, not verified: on Postgres the inbox drain ran before the job's deposit was visible to it.

@@ -14,7 +14,7 @@ using Odin.Hosting.Tests._Universal.ApiClient.Owner.DriveManagement;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Auth;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
@@ -181,31 +181,37 @@ public class ZkDriveCreationTests : V2Fixture
         // The server can't make a Private drive, so a new identity starts without Vault, its app or its circle
         var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         Assert.That((await frodo.Admin.GetDrives()).Any(d => d.TargetDriveInfo == Vault), Is.False);
-        Assert.That(await BuiltinAppAsync(frodo, SystemAppConstants.VaultAppId), Is.Null, "the Vault app waits for its drive");
+        Assert.That(await BuiltinAppAsync(frodo, VaultApp.AppId), Is.Null, "the Vault app waits for its drive");
 
-        // At setup or a password login the browser creates each missing private drive with its keys: Vault and Email
+        // At setup or a password login the browser creates each missing zero-knowledge drive with its keys: Vault and Email
+        // private, and Filesync and Photobase SelectiveShare (#2136)
         var client = ZkOwnerSteps.Client(frodo);
         var missing = (await client.GetMissingDrives()).Content!;
-        Assert.That(missing.Select(d => d.TargetDrive), Is.EquivalentTo(new[] { Vault, WellKnownAppDrives.EmailAppDrive }));
-        Assert.That(missing.Select(d => d.SharingModel), Is.All.EqualTo(DriveSharingModel.Private));
+        Assert.That(missing.Select(d => (d.TargetDrive, d.SharingModel)), Is.EquivalentTo(new[]
+        {
+            (Vault, DriveSharingModel.Private),
+            (EmailApp.EmailDrive, DriveSharingModel.Private),
+            (FilesyncApp.FilesyncDrive, DriveSharingModel.SelectiveShare),
+            (PhotosApp.PhotosDrive, DriveSharingModel.SelectiveShare)
+        }));
         var driveKeys = await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
 
         var drive = await frodo.Admin.GetDrive(Vault);
         Assert.That(drive.SharingModel, Is.EqualTo(DriveSharingModel.Private));
         Assert.That(ZkBrowser.Open(drive.ZkMasterKeyEncryptedStorageKey, zkMasterKey), Is.EqualTo(driveKeys[VaultId].DriveKey));
         Assert.That(drive.WriteOnlyPublicKeyJwk, Is.EqualTo(driveKeys[VaultId].WriteOnlyPublicKeyJwk), "the browser's key pair");
-        Assert.That(drive.AppId, Is.EqualTo(SystemAppConstants.VaultAppId), "owned by the Vault app, as before");
-        var email = await frodo.Admin.GetDrive(WellKnownAppDrives.EmailAppDrive);
+        Assert.That(drive.AppId, Is.EqualTo(VaultApp.AppId), "owned by the Vault app, as before");
+        var email = await frodo.Admin.GetDrive(EmailApp.EmailDrive);
         Assert.That(email.SharingModel, Is.EqualTo(DriveSharingModel.Private));
-        Assert.That(email.WriteOnlyPublicKeyJwk, Is.EqualTo(driveKeys[WellKnownAppDrives.EmailAppDrive.Alias].WriteOnlyPublicKeyJwk));
+        Assert.That(email.WriteOnlyPublicKeyJwk, Is.EqualTo(driveKeys[EmailApp.EmailDrive.Alias].WriteOnlyPublicKeyJwk));
 
         // Each app is registered with its grant once its drive exists
-        Assert.That((await BuiltinAppAsync(frodo, SystemAppConstants.VaultAppId))?.Grant.DriveGrants
+        Assert.That((await BuiltinAppAsync(frodo, VaultApp.AppId))?.Grant.DriveGrants
             .Select(g => g.PermissionedDrive.Drive), Does.Contain(Vault));
-        Assert.That((await BuiltinAppAsync(frodo, SystemAppConstants.EmailAppId))?.Grant.DriveGrants
-            .Select(g => g.PermissionedDrive.Drive), Does.Contain(WellKnownAppDrives.EmailAppDrive));
-        Assert.That((await frodo.Admin.GetCircleDefinition(BuiltinCircles.VaultCircle.Id)).Id,
-            Is.EqualTo(BuiltinCircles.VaultCircle.Id));
+        Assert.That((await BuiltinAppAsync(frodo, EmailApp.AppId))?.Grant.DriveGrants
+            .Select(g => g.PermissionedDrive.Drive), Does.Contain(EmailApp.EmailDrive));
+        Assert.That((await frodo.Admin.GetCircleDefinition(VaultApp.VaultCircle.Id)).Id,
+            Is.EqualTo(VaultApp.VaultCircle.Id));
         Assert.That((await client.GetMissingDrives()).Content, Is.Empty);
     }
 

@@ -26,6 +26,7 @@ using Odin.Services.Drives.Management;
 using Odin.Services.PublicPage.PersonMetadata;
 using Odin.Services.Mediator;
 using Odin.Services.Optimization.Cdn;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Profile;
 
@@ -65,8 +66,8 @@ public class ProfilePublishService(
     private const int ChannelDefinitionFileType = 103;
     private const string DefaultPayloadKey = "dflt_key";
 
-    private static readonly TargetDrive ProfileDrive = WellKnownAppDrives.ProfileDrive;
-    private static readonly TargetDrive HomePageConfigDrive = WellKnownAppDrives.HomePageConfigDrive;
+    private static readonly TargetDrive ProfileDrive = ContactsApp.ProfileDrive;
+    private static readonly TargetDrive HomePageConfigDrive = HomePageApp.HomePageConfigDrive;
 
     // odin-js HomePageAttributes.Theme = toGuidId("theme_attribute"); not part of BuiltInProfileAttributes
     // since Theme attributes live on the HomePageConfigDrive, not the ProfileDrive, and are out of scope

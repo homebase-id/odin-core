@@ -9,7 +9,7 @@ using Odin.Hosting.Tests.OwnerApi.ApiClient.Membership.Circles;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Drives;
 using Odin.Services.Membership.Circles;
@@ -139,7 +139,7 @@ public class CircleSlugTests : V2Fixture
     public async Task ABuiltinCircleCarriesItsFixedSlug()
     {
         var owner = await LoginAsOwner();
-        var chat = await owner.Admin.GetCircleDefinition(BuiltinCircles.ChatCircle.Id);
+        var chat = await owner.Admin.GetCircleDefinition(ChatApp.ChatCircle.Id);
         Assert.That(chat.Slug, Is.EqualTo("chat"));
     }
 
@@ -161,7 +161,7 @@ public class CircleSlugTests : V2Fixture
 
         var refused = await SetOwningApp(owner, second.Id, appId);
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
-        Assert.That((await owner.Admin.GetCircleDefinition(second.Id)).AppId, Is.EqualTo(SystemAppConstants.OwnerConsoleAppId),
+        Assert.That((await owner.Admin.GetCircleDefinition(second.Id)).AppId, Is.EqualTo(OwnerConsoleApp.AppId),
             "the refused call must not have moved it");
     }
 

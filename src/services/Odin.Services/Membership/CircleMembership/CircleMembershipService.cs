@@ -22,6 +22,7 @@ using Odin.Services.Base;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Membership.Connections.Requests;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Membership.CircleMembership;
 
@@ -87,11 +88,12 @@ public class CircleMembershipService(
     
     /// <summary>
     /// Removes a drive from every circle definition, circle-member grant (identity or YouAuth domain) and app grant.
-    /// These rows are where connections hold their circle and app grants, so this covers them too.
+    /// These rows are where connections hold their circle and app grants, so this covers them too.  For the owner console,
+    /// or the app that owns the drive deleting it (DriveDeletionService checks which first, #2248).
     /// </summary>
     public async Task RemoveDriveFromAllGrantsAsync(Guid driveId, IOdinContext odinContext)
     {
-        odinContext.Caller.AssertHasMasterKey();
+        odinContext.Caller.AssertCallerIsOwner();
 
         await using var tx = await db.BeginStackedTransactionAsync();
 
@@ -466,7 +468,7 @@ public class CircleMembershipService(
 
         // The owner console's circles are the owner's; its token must not create them as an app.
         var appId = odinContext.Caller.OdinClientContext?.AppId?.Value;
-        if (appId == null || SystemAppConstants.IsOwnerConsole(appId))
+        if (appId == null || OwnerConsoleApp.IsOwnerConsole(appId))
         {
             throw new OdinSecurityException("Only an app can create a circle it owns");
         }
@@ -481,16 +483,7 @@ public class CircleMembershipService(
             }
         }
 
-        var notHeld = (request.Permissions?.Keys ?? [])
-            .Where(key => !odinContext.PermissionsContext.HasPermission(key))
-            .ToList();
-        if (notHeld.Count > 0)
-        {
-            throw new OdinSecurityException(
-                $"App {appId} cannot grant permission keys it does not hold: {string.Join(", ", notHeld)}");
-        }
-
-        await circleDefinitionService.AssertAppMayGrantDrivesAsync(request.DriveGrants, appId.Value, odinContext);
+        await AssertAppMayGrantAsync(appId.Value, request.Permissions, request.DriveGrants, odinContext);
 
         var create = CreateCircleRequest.ForApp(appId.Value, request);
         try
@@ -535,7 +528,7 @@ public class CircleMembershipService(
         if ((tenantContext.Settings?.HideOwnerCirclesFromApps ?? false) &&
             odinContext.Caller.OdinClientContext?.AppId != null)
         {
-            circles = circles.Where(c => !SystemAppConstants.IsOwnerConsole(c.AppId)).ToList();
+            circles = circles.Where(c => !OwnerConsoleApp.IsOwnerConsole(c.AppId)).ToList();
         }
 
         return circles;
@@ -552,25 +545,92 @@ public class CircleMembershipService(
         await circleDefinitionService.AssertValidDriveGrantsAsync(driveGrants);
     }
 
-    public async Task UpdateAsync(CircleDefinition circleDef, IOdinContext odinContext)
+    /// <summary>
+    /// What an app may put on a circle of its own, created or updated: permission keys it holds, and drive access as
+    /// <see cref="CircleDefinitionService.AssertAppMayGrantDrivesAsync"/> bounds it.
+    /// </summary>
+    private async Task AssertAppMayGrantAsync(Guid appId, PermissionSet permissions, IEnumerable<DriveGrantRequest> driveGrants,
+        IOdinContext odinContext)
     {
-        odinContext.Caller.AssertHasMasterKey();
+        var notHeld = (permissions?.Keys ?? [])
+            .Where(key => !odinContext.PermissionsContext.HasPermission(key))
+            .ToList();
+        if (notHeld.Count > 0)
+        {
+            throw new OdinSecurityException(
+                $"App {appId} cannot grant permission keys it does not hold: {string.Join(", ", notHeld)}");
+        }
 
-        await circleDefinitionService.UpdateAsync(circleDef);
+        await circleDefinitionService.AssertAppMayGrantDrivesAsync(driveGrants, appId, odinContext);
+    }
+
+    /// <summary>
+    /// Throws unless this caller may write <paramref name="update"/> over the circle it names: the owner console any
+    /// circle; an app only one it owns (#2243), and only with what it could create one with
+    /// (<see cref="CreateAppCircleAsync"/>).
+    /// </summary>
+    /// <remarks>
+    /// Bounded when the definition is written, as at creation, for the confused-deputy reason
+    /// (docs/security-model.md, "No confused deputy"): the owner's next grant mints whatever the definition says with
+    /// the master key in scope.  The whole definition is bounded, not only what changes: the app re-grants every
+    /// member out of what it holds, so a circle the owner adopted into the app
+    /// (<c>CircleNetworkService.SetCircleOwningAppAsync</c>) granting more than the app holds stays the owner's to
+    /// change, even to rename.
+    /// <para>
+    /// Its kind changes only between kinds an app can create, so an adopted circle keeps one the owner chose (Recovery
+    /// enrols at the review so nobody unvetted joins it), and a circle the app tree declares keeps the tree's.
+    /// </para>
+    /// </remarks>
+    public async Task AssertCallerMayUpdateAsync(CircleDefinition update, IOdinContext odinContext)
+    {
+        OdinValidationUtils.AssertNotNull(update, nameof(update));
+        if (odinContext.Caller.HasMasterKey)
+        {
+            return;
+        }
+
+        // The circle names the calling app once this returns
+        var existing = CircleDefinitionService.FromRecord(await GetCircleCallerMayManageAsync(update.Id, "update", odinContext));
+
+        if (existing.Designation != update.Designation || existing.GrantOn != update.GrantOn)
+        {
+            if (existing.IsTreeDeclared)
+            {
+                throw new OdinSecurityException($"An app cannot change the kind of circle {update.Id}; the app tree declares it");
+            }
+
+            // Each half only when it changes: an unchanged Connect needs no ReadConnections to keep
+            if (existing.Designation != update.Designation)
+            {
+                CreateAppCircleRequest.AssertDesignation(existing.Designation);
+                CreateAppCircleRequest.AssertDesignation(update.Designation);
+            }
+
+            if (existing.GrantOn != update.GrantOn)
+            {
+                CreateAppCircleRequest.AssertGrantOn(existing.GrantOn, readsConnections: true);
+                CreateAppCircleRequest.AssertGrantOn(update.GrantOn,
+                    odinContext.PermissionsContext.HasPermission(PermissionKeys.ReadConnections));
+            }
+        }
+
+        await AssertAppMayGrantAsync(existing.AppId!.Value, update.Permissions, update.DriveGrants, odinContext);
     }
 
     /// <summary>
     /// Deletes a circle even though it has members: every member row goes -- identity and YouAuth domain --
     /// and then the definition. Grants a member holds through the circle on its connection record are the
-    /// caller's to remove first (<c>CircleNetworkService.RemoveAppFromAllConnectionsAsync</c>).
+    /// caller's to remove first (<c>CircleNetworkService.RemoveAppFromAllConnectionsAsync</c>).  Part of
+    /// uninstalling <paramref name="uninstallingAppId"/>, so a built-in circle goes only with its own app
+    /// (<see cref="CircleDefinitionService.AssertDeletableAsync(GuidId, Guid?)"/>).
     /// </summary>
-    public async Task DeleteCircleAndMembersAsync(GuidId circleId, IOdinContext odinContext)
+    public async Task DeleteCircleAndMembersAsync(GuidId circleId, Guid uninstallingAppId, IOdinContext odinContext)
     {
         odinContext.Caller.AssertHasMasterKey();
 
         await using var tx = await db.BeginStackedTransactionAsync();
         await DeleteAllMembersOfCircleAsync(circleId);
-        await circleDefinitionService.DeleteAsync(circleId);
+        await circleDefinitionService.DeleteAsync(circleId, uninstallingAppId);
         tx.Commit();
     }
 
@@ -695,21 +755,13 @@ public class CircleMembershipService(
         return circle;
     }
 
-    private static Guid CallingAppId(GuidId circleId, string action, IOdinContext odinContext)
-    {
-        odinContext.Caller.AssertCallerIsOwner();
-
-        return odinContext.Caller.OdinClientContext?.AppId?.Value
-               ?? throw new OdinSecurityException($"Caller cannot {action} circle {circleId}; it is not an app");
-    }
+    private static Guid CallingAppId(GuidId circleId, string action, IOdinContext odinContext) =>
+        CallingApp.Id(odinContext, $"Caller cannot {action} circle {circleId}; it is not an app");
 
     internal static void AssertCircleIsTheApps(GuidId circleId, Guid? circleAppId, Guid callerAppId, string action)
     {
-        // Both tests are about the circle; the caller is already known to be an app (no master key).
-        // A circle the owner owns is never an app's.  That is not implied by the AppId comparison:
-        // owner-owned circles are tagged SystemAppId, and System is a registered app a client token can
-        // be minted for, so its token would match every owner-owned circle.
-        if (SystemAppConstants.IsOwnerConsole(circleAppId) || circleAppId != callerAppId)
+        // The caller is already known to be an app (no master key); an owner circle is never an app's (CallingApp.Owns)
+        if (!CallingApp.Owns(circleAppId, callerAppId))
         {
             throw new OdinSecurityException(
                 $"App {callerAppId} cannot {action} circle {circleId}; it belongs to {circleAppId?.ToString() ?? "the owner"}");

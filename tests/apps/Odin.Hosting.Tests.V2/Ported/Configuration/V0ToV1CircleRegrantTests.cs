@@ -9,7 +9,7 @@ using Odin.Core;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Peer;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Configuration;
@@ -57,7 +57,7 @@ public class V0ToV1CircleRegrantTests : V2Fixture
 
         var (scope, ctx) = await MigrationContextAsync(sam);
         var storage = scope.Resolve<CircleNetworkStorage>();
-        var chatId = BuiltinCircles.ChatCircle.Id;
+        var chatId = ChatApp.ChatCircle.Id;
 
         var icrBefore = (await storage.GetAsync(frodo.Identity))!;
         var before = icrBefore.PeerKeyStore.CircleGrants;
@@ -70,7 +70,7 @@ public class V0ToV1CircleRegrantTests : V2Fixture
         var chat = await definitions.GetCircleAsync(chatId);
         chat!.DriveGrants = chat.DriveGrants.Append(new DriveGrantRequest
         {
-            PermissionedDrive = new PermissionedDrive { Drive = WellKnownAppDrives.ProfileDrive, Permission = DrivePermission.Read }
+            PermissionedDrive = new PermissionedDrive { Drive = ContactsApp.ProfileDrive, Permission = DrivePermission.Read }
         }).ToList();
         await definitions.UpdateAsync(chat, skipValidation: true);
 
@@ -78,7 +78,7 @@ public class V0ToV1CircleRegrantTests : V2Fixture
 
         var after = (await storage.GetAsync(frodo.Identity))!.PeerKeyStore.CircleGrants;
         var profileGrant = after[chatId.Value].KeyStoreKeyEncryptedDriveGrants
-            .SingleOrDefault(g => g.PermissionedDrive.Drive == WellKnownAppDrives.ProfileDrive);
+            .SingleOrDefault(g => g.PermissionedDrive.Drive == ContactsApp.ProfileDrive);
 
         Assert.That(profileGrant, Is.Not.Null, "the auto-connected contact's Chat grant should have been re-minted");
         Assert.That(profileGrant!.KeyStoreKeyEncryptedStorageKey, Is.Not.Null, "re-minted with the master key, key included");
@@ -144,7 +144,7 @@ public class V0ToV1CircleRegrantTests : V2Fixture
 
         // An app authorized for that circle -- Mail, on the identity where this was seen -- so the reconcile
         // has to visit frodo.
-        var chat = (await scope.Resolve<IAppRegistrationService>().GetAppRegistration(SystemAppConstants.ChatAppId, ctx))!;
+        var chat = (await scope.Resolve<IAppRegistrationService>().GetAppRegistration(ChatApp.AppId, ctx))!;
         chat.AuthorizedCircles = [circleId];
 
         Assert.DoesNotThrowAsync(() => scope.Resolve<CircleNetworkService>()

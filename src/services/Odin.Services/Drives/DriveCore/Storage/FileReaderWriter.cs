@@ -16,34 +16,6 @@ public sealed class FileReaderWriter(
 {
     //
 
-    public async Task WriteStringAsync(string filePath, string data)
-    {
-        try
-        {
-            await TryRetry.Create()
-                .WithAttempts(odinConfiguration.Host.FileOperationRetryAttempts)
-                .WithDelay(odinConfiguration.Host.FileOperationRetryDelayMs)
-                .ExecuteAsync(async () =>
-                {
-                    try
-                    {
-                        await File.WriteAllTextAsync(filePath, data);
-                    }
-                    catch (Exception e)
-                    {
-                        logger.LogDebug(e, "WriteString (TryRetry) {message}", e.Message);
-                        throw;
-                    }
-                });
-        }
-        catch (TryRetryException e)
-        {
-            throw e.InnerException!;
-        }
-    }
-
-    //
-
     public async Task WriteAllBytesAsync(string filePath, byte[] bytes, CancellationToken cancellationToken = default)
     {
         try
@@ -55,7 +27,9 @@ public sealed class FileReaderWriter(
                 {
                     try
                     {
-                        await File.WriteAllBytesAsync(filePath, bytes, cancellationToken);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        await using var output = OpenForWriting(filePath);
+                        await output.WriteAsync(bytes, cancellationToken);
                     }
                     catch (Exception e)
                     {
@@ -108,53 +82,6 @@ public sealed class FileReaderWriter(
         }
 
         return bytesWritten;
-    }
-
-    //
-    
-    public void MoveFile(string sourceFilePath, string destinationFilePath)
-    {
-        AssertFileExists(sourceFilePath);
-
-        try
-        {
-            TryRetry.Create()
-                .WithAttempts(odinConfiguration.Host.FileOperationRetryAttempts)
-                .WithDelay(odinConfiguration.Host.FileOperationRetryDelayMs)
-                .Execute(() =>
-                {
-                    try
-                    {
-                        File.Move(sourceFilePath, destinationFilePath, true);
-                    }
-                    catch (Exception e)
-                    {
-                        logger.LogDebug(e, "MoveFile (TryRetry) {message}", e.Message);
-                        throw;
-                    }
-                });
-        }
-        catch (TryRetryException e)
-        {
-            throw e.InnerException!;
-        }
-
-        if (!File.Exists(destinationFilePath))
-        {
-            throw new OdinSystemException(
-                $"Error during file move operation.  FileMove reported success but destination file does not exist. [source file: {sourceFilePath}] [destination: {destinationFilePath}]");
-        }
-
-        if (File.Exists(sourceFilePath))
-        {
-            DeleteFile(sourceFilePath);
-
-            if (File.Exists(sourceFilePath))
-            {
-                throw new OdinSystemException(
-                    $"Error during file move operation.  FileMove reported success but source file is still on disk [source file: {sourceFilePath}] [destination: {destinationFilePath}]");
-            }
-        }
     }
 
     /// <summary>
@@ -303,19 +230,37 @@ public sealed class FileReaderWriter(
 
     //
 
+    /// <summary>
+    /// Opens <paramref name="filePath"/> for writing, emptying a file that has content. Not <see cref="FileMode.Create"/>:
+    /// that truncates even a new file, and ext4 (auto_da_alloc) then writes the whole file to disk before close()
+    /// returns (#2245). OpenOrCreate takes the same exclusive lock without truncating; only a file that has content
+    /// is emptied, and its close still pays that flush.
+    /// </summary>
+    private static FileStream OpenForWriting(string filePath)
+    {
+        var output = new FileStream(filePath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        try
+        {
+            if (output.Length > 0)
+            {
+                output.SetLength(0);
+            }
+
+            return output;
+        }
+        catch
+        {
+            output.Dispose();
+            throw;
+        }
+    }
+
+    //
+
     private async Task<Int64> WriteStreamInternalAsync(string filePath, Stream stream)
     {
-        var chunkSize = odinConfiguration.Host.FileWriteChunkSizeInBytes;
-        var buffer = new byte[chunkSize];
-
-        await using var output = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
-        int bytesRead;
-        do
-        {
-            bytesRead = await stream.ReadAsync(buffer);
-            await output.WriteAsync(buffer.AsMemory(0, bytesRead));
-        } while (bytesRead > 0);
-
+        await using var output = OpenForWriting(filePath);
+        await stream.CopyToAsync(output);
         return output.Length;
     }
 

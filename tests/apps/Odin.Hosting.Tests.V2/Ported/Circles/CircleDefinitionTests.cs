@@ -7,7 +7,7 @@ using NUnit.Framework;
 using Odin.Core.Exceptions;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Membership.Circles;
 using Odin.Hosting.Tests.V2.Api;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
@@ -545,7 +545,7 @@ public class CircleDefinitionTests : V2Fixture
     {
         var owner = await LoginAsOwner();
         var svc = owner.RefitFor<IRefitOwnerCircleDefinition>();
-        var circleId = BuiltinCircles.ChatCircle.Id.Value;
+        var circleId = ChatApp.ChatCircle.Id.Value;
 
         var response = await svc.DeleteCircleDefinition(circleId);
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));

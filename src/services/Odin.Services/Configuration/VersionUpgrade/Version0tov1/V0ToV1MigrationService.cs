@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using System.Linq;
 using Odin.Core.Exceptions;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Apps;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Base;
@@ -24,6 +25,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version0tov1
         CircleNetworkService circleNetworkService,
         TenantConfigService tenantConfigService,
         PublicPrivateKeyService publicPrivateKeyService,
+        Provisioner provisioner,
         IdentityDatabase db)
     {
         public async Task UpgradeAsync(IOdinContext odinContext, CancellationToken cancellationToken)
@@ -65,7 +67,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version0tov1
             //
             logger.LogDebug("Verifying system apps have new circles and permissions...");
             // Mail is not updated or verified: the app is retired and a current identity does not register it.
-            await VerifyApp(SystemAppConstants.ChatAppRegistrationRequest, odinContext);
+            await VerifyApp(await provisioner.WithoutAbsentDrivesAsync(ChatApp.Definition.Registration),
+                odinContext);
             logger.LogDebug("Verifying system apps have new circles and permissions - OK");
             cancellationToken.ThrowIfCancellationRequested();
         }
@@ -145,7 +148,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version0tov1
             // Ensure all system apps (for older identities)
             //
             logger.LogDebug("Ensuring all system apps exist");
-            await tenantConfigService.EnsureBuiltInApps(odinContext);
+            await tenantConfigService.EnsurePlatformApps(odinContext);
             cancellationToken.ThrowIfCancellationRequested();
 
             // Creating the system circles and re-granting Confirmed used to happen here.  Both circles are
@@ -155,7 +158,9 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version0tov1
             // Update the apps that use the new circle
             //
             logger.LogDebug("Updating system apps with new circles and permissions");
-            await UpdateApp(SystemAppConstants.ChatAppRegistrationRequest, odinContext);
+            // Without its grants on drives that aren't there: an uninstalled app's (#2138), or a browser-made one still to come.
+            await UpdateApp(await provisioner.WithoutAbsentDrivesAsync(ChatApp.Definition.Registration),
+                odinContext);
             cancellationToken.ThrowIfCancellationRequested();
         }
 

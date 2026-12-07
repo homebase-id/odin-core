@@ -13,6 +13,7 @@ using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Standard;
 using Odin.Services.Peer.Encryption;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Security.PasswordRecovery.Shamir.ShardRequestApproval;
 
@@ -34,7 +35,7 @@ public class ShardRequestApprovalCollector(StandardFileSystem fileSystem, IMedia
     /// <param name="odinContext"></param>
     public async Task SaveRequest(ShardApprovalRequest request, IOdinContext odinContext)
     {
-        var targetDrive = WellKnownAppDrives.ShardRecoveryDrive;
+        var targetDrive = RecoveryApp.ShardRecoveryDrive;
         var driveId = targetDrive.Alias;
         var shardId = request.ShardId;
 
@@ -88,16 +89,16 @@ public class ShardRequestApprovalCollector(StandardFileSystem fileSystem, IMedia
             return;
         }
 
-        var file = new InternalDriveFileId(WellKnownAppDrives.ShardRecoveryDrive.Alias, header.FileId);
+        var file = new InternalDriveFileId(RecoveryApp.ShardRecoveryDrive.Alias, header.FileId);
         await fileSystem.Storage.HardDeleteLongTermFile(file, odinContext);
     }
 
     private async Task<SharedSecretEncryptedFileHeader> GetRequestFile(Guid shardId, IOdinContext odinContext) =>
-        await fileSystem.Query.GetSingleFileByTag(WellKnownAppDrives.ShardRecoveryDrive.Alias, shardId, odinContext);
+        await fileSystem.Query.GetSingleFileByTag(RecoveryApp.ShardRecoveryDrive.Alias, shardId, odinContext);
 
     private async Task<List<SharedSecretEncryptedFileHeader>> GetShardRequestFiles(IOdinContext odinContext)
     {
-        var driveId = WellKnownAppDrives.ShardRecoveryDrive.Alias;
+        var driveId = RecoveryApp.ShardRecoveryDrive.Alias;
 
         var qp = new FileQueryParamsV1()
         {
@@ -119,7 +120,7 @@ public class ShardRequestApprovalCollector(StandardFileSystem fileSystem, IMedia
 
     private async Task WriteNewFile(ShardApprovalRequest request, IOdinContext odinContext)
     {
-        var driveId = WellKnownAppDrives.ShardRecoveryDrive.Alias;
+        var driveId = RecoveryApp.ShardRecoveryDrive.Alias;
         var file = await fileSystem.Storage.CreateInternalFileId(driveId, odinContext);
 
         var keyHeader = KeyHeader.Empty();
@@ -156,7 +157,7 @@ public class ShardRequestApprovalCollector(StandardFileSystem fileSystem, IMedia
 
     private async Task OverwriteFile(ShardApprovalRequest shardApproval, Guid existingFileId, IOdinContext odinContext)
     {
-        var driveId = WellKnownAppDrives.ShardRecoveryDrive.Alias;
+        var driveId = RecoveryApp.ShardRecoveryDrive.Alias;
         var file = new InternalDriveFileId()
         {
             FileId = existingFileId,

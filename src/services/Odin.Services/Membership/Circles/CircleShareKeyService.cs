@@ -13,6 +13,7 @@ using Odin.Services.Base;
 using Odin.Services.Util;
 using Odin.Services.Membership.CircleMembership;
 using Odin.Services.Membership.Connections;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Membership.Circles;
 
@@ -212,7 +213,7 @@ public class CircleShareKeyService(IdentityDatabase db, CircleMembershipService 
         IOdinContext odinContext)
     {
         var circle = await circleMembershipService.GetCircleCallerMayManageAsync(circleId, action, odinContext);
-        if (SystemAppConstants.IsOwnerConsole(circle.AppId))
+        if (OwnerConsoleApp.IsOwnerConsole(circle.AppId))
         {
             throw new OdinSecurityException($"Cannot {action} circle {circleId}: an owner circle has no share key");
         }

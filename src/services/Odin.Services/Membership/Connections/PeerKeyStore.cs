@@ -61,6 +61,13 @@ public class PeerKeyStore
     [JsonIgnore]
     public bool HasPendingDeposits => DepositedGrants?.Count > 0;
 
+    /// <summary>
+    /// Deposits for circles the member is not in yet.  A <see cref="DepositedGrant.Regrant"/> is left out: its circle
+    /// is held already, so it is not a pending membership.
+    /// </summary>
+    [JsonIgnore]
+    public IEnumerable<DepositedGrant> PendingDeposits => DepositedGrants?.Where(d => !d.Regrant) ?? [];
+
     [JsonIgnore]
     public bool HasPendingEnrollments => PendingEnrollments?.Count > 0;
 
@@ -160,7 +167,7 @@ public class PeerKeyStore
             IsRevoked = this.IsRevoked,
             CircleGrants = this.CircleGrants.Values.Select(cg => cg.Redacted()).ToList(),
             AppGrants = this.AppGrants.ToDictionary(k => k.Key, pair => pair.Value.Values.Select(v => v.Redacted())),
-            PendingCircleIds = this.DepositedGrants.Select(d => d.CircleId.Value).ToList(),
+            PendingCircleIds = this.PendingDeposits.Select(d => d.CircleId.Value).ToList(),
             // Ids only here; the names need lookups this type has no business doing. CircleNetworkService
             // fills them in on the way out.
             AwaitingApps = (this.PendingEnrollments ?? [])

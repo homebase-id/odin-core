@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Autofac;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,8 +15,12 @@ using Odin.Core.Identity;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Hosting;
 using Odin.Services.Authentication.Owner;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Base;
+using Odin.Core.Cryptography.Crypto;
+using Odin.Services.Configuration;
+using Odin.Services.Configuration.VersionUpgrade;
+using Odin.Services.JobManagement;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.Management;
@@ -327,6 +332,26 @@ public abstract class V2Fixture
     }
 
     /// <summary>
+    /// Changes <paramref name="owner"/>'s row of client registration <paramref name="tokenId"/>, then forgets the cached
+    /// contexts so the next request reads the row again: standing months on without a clock to fake.
+    /// </summary>
+    protected static async Task ChangeClientRegistrationRowAsync(OwnerSession owner, Guid tokenId,
+        Action<ClientRegistrationsRecord> change)
+    {
+        var tenant = owner.Host.GetTenantScope(owner.Identity.DomainName);
+        await using (var scope = tenant.BeginLifetimeScope())
+        {
+            var table = scope.Resolve<TableClientRegistrations>();
+            var row = await table.GetAsync(tokenId);
+            Assert.That(row, Is.Not.Null, $"precondition: token {tokenId} has a row in the client-registrations table");
+            change(row!);
+            await table.UpsertAsync(row!);
+        }
+
+        await tenant.Resolve<OdinContextCache>().ResetAsync();
+    }
+
+    /// <summary>
     /// Puts <paramref name="peer"/> back to unreviewed on <paramref name="owner"/>'s side.
     /// </summary>
     /// <remarks>
@@ -506,28 +531,32 @@ public abstract class V2Fixture
 
     /// <summary>
     /// The protected built-in drives a new identity has before its owner's browser has run: all but the ones the
-    /// browser creates zero knowledge (Vault, Email), which the server leaves out at setup.
+    /// browser creates zero knowledge (Vault, Email, Filesync, Photos), which the server leaves out at setup.
     /// </summary>
     protected static List<TargetDrive> ProtectedDrivesMadeAtSetup =>
-        BuiltinDrives.Protected
-            .Where(d => BuiltinApps.BrowserMadeDrives.All(b => b.TargetDrive != d)).ToList();
+        PlatformApps.ProtectedDrives
+            .Where(d => PlatformApps.BrowserMadeDrives.All(b => b.TargetDrive != d)).ToList();
 
     /// <summary>The seeded circles setup makes: those whose app has no browser-made drive to wait for.</summary>
     protected static List<CircleDefinition> CirclesMadeAtSetup =>
-        BuiltinApps.Builtin
-            .Where(a => !a.Drives.Any(d => BuiltinApps.BrowserMadeDrives.Contains(d)))
+        PlatformApps.Provisioned
+            .Where(a => !a.Drives.Any(d => PlatformApps.BrowserMadeDrives.Contains(d)))
             .SelectMany(a => a.Circles).ToList();
 
     /// <summary>
     /// The Vault and Email drives an identity made before they were created private (docs/zero-knowledge-drive-api-plan.md,
-    /// 4.7, 4.8) has: Collaborative, created by the server at setup, with their built-in apps and circles.  What the
-    /// upgrade tests start from; an identity made now has neither until the owner's browser creates them.
+    /// 4.7, 4.8) has: Collaborative, created by the server at setup, with their provisioned apps and circles.  What the
+    /// upgrade tests start from; an identity made now has neither until the owner's browser creates them.  Not Filesync's
+    /// or Photobase's: an older identity has those only if the owner installed the app, which
+    /// <paramref name="installedApp"/> names.
     /// </summary>
-    protected async Task GiveTheDrivesAnOlderIdentityHasAsync(OwnerSession owner)
+    protected async Task GiveTheDrivesAnOlderIdentityHasAsync(OwnerSession owner, Guid? installedApp = null)
     {
         var (scope, odinContext) = await MigrationContextAsync(owner);
         var driveManager = scope.Resolve<IDriveManager>();
-        foreach (var drive in BuiltinApps.BrowserMadeDrives)
+        foreach (var drive in PlatformApps.BrowserMadeDrives.Where(d =>
+                     d.TargetDrive == VaultApp.VaultDrive || d.TargetDrive == EmailApp.EmailDrive ||
+                     d.AppId == installedApp))
         {
             await driveManager.CreateDriveAsync(new CreateDriveRequest
             {
@@ -537,9 +566,61 @@ public abstract class V2Fixture
             }, odinContext);
         }
 
-        var provisioner = scope.Resolve<BuiltinProvisioner>();
+        var provisioner = scope.Resolve<Provisioner>();
         await provisioner.EnsureCirclesAsync(odinContext);
         await provisioner.EnsureAppsAsync(odinContext);
+    }
+
+    /// <summary>
+    /// Runs the version upgrade from the identity's stored version, and fails unless it reached the release version.
+    /// </summary>
+    protected async Task RunUpgradeAsync(OwnerSession owner)
+    {
+        var (scope, _) = await MigrationContextAsync(owner);
+        var (iv, encryptedToken) = AesCbc.Encrypt(owner.Token.ToPortableBytes(),
+            scope.Resolve<TenantContext>().TemporalEncryptionKey);
+        await scope.Resolve<VersionUpgradeService>().UpgradeAsync(new VersionUpgradeJobData
+        {
+            Tenant = owner.Identity,
+            Iv = iv,
+            EncryptedToken = encryptedToken
+        }, CancellationToken.None);
+
+        // UpgradeAsync records a failure rather than throwing it; the log names the phase.
+        var config = scope.Resolve<TenantConfigService>();
+        var failure = await config.GetVersionFailureInfoAsync();
+        Assert.That(failure, Is.Null, $"the upgrade failed at v{failure?.FailedDataVersionNumber}; see the log");
+        Assert.That((await config.GetVersionInfoAsync()).DataVersionNumber, Is.EqualTo(Odin.Services.Version.DataVersionNumber));
+    }
+
+    protected IJobManager Jobs => Host.Server.Services.GetRequiredService<IJobManager>();
+
+    protected Guid IdentityId(string domain) =>
+        Host.GetTenantScope(domain).Resolve<TenantContext>().DotYouRegistryId;
+
+    /// <summary>
+    /// Runs the owner's drive purge jobs until none is left -- the test host does not run jobs on its own -- or for
+    /// <paramref name="maxRuns"/> rounds, and returns how many rounds it took. A finished purge job deletes itself.
+    /// </summary>
+    protected async Task<int> RunPurgeAsync(OwnerSession owner, int maxRuns = 20)
+    {
+        for (var runs = 0; runs < maxRuns; runs++)
+        {
+            var jobs = (await Jobs.GetJobsByIdentityIdAsync(IdentityId(owner.Identity.DomainName)))
+                .Where(j => j.jobType == DrivePurgeJob.JobTypeId.ToString())
+                .ToList();
+            if (jobs.Count == 0)
+            {
+                return runs;
+            }
+
+            foreach (var job in jobs)
+            {
+                await Jobs.RunJobNowAsync(job.id, CancellationToken.None);
+            }
+        }
+
+        return maxRuns;
     }
 
     /// <summary>

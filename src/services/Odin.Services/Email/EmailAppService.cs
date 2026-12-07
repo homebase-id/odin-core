@@ -17,6 +17,7 @@ using Odin.Core.Time;
 using Odin.Services.Email.Dkim;
 using Odin.Services.Email.Mailbox;
 using Odin.Services.Registry.Registration;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Email;
 
@@ -28,7 +29,7 @@ namespace Odin.Services.Email;
 /// <c>/api/owner/v1/mail</c> are unchanged and remain the owner console's surface.
 ///
 /// Authorization is the caller's access to the Email app's drive: an app that holds Read and
-/// Write on <see cref="WellKnownAppDrives.EmailAppDrive"/> is the identity's email app, and
+/// Write on <see cref="EmailApp.EmailDrive"/> is the identity's email app, and
 /// nothing else is. Mail is an external system rather than a Homebase feature, so there is no
 /// mail permission key to grant; the drive the app already had to be granted is the signal.
 /// </summary>
@@ -318,7 +319,7 @@ public class EmailAppService(
     /// </summary>
     public async Task AssertEmailDriveAccessAsync(IOdinContext odinContext)
     {
-        var driveId = WellKnownAppDrives.EmailAppDrive.Alias;
+        var driveId = EmailApp.EmailDrive.Alias;
 
         // OdinClientException(InvalidDrive) -> 400
         await driveManager.GetDriveAsync(driveId, failIfInvalid: true);
@@ -342,7 +343,7 @@ public class EmailAppService(
     /// </summary>
     private async Task<bool> HasEmailDriveAccessAsync(IOdinContext odinContext)
     {
-        var driveId = WellKnownAppDrives.EmailAppDrive.Alias;
+        var driveId = EmailApp.EmailDrive.Alias;
 
         var drive = await driveManager.GetDriveAsync(driveId);
         if (drive == null)

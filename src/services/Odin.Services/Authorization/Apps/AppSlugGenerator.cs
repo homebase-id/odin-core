@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Odin.Core;
 using Odin.Core.Exceptions;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Authorization.Apps
 {
@@ -34,7 +34,7 @@ namespace Odin.Services.Authorization.Apps
         /// (<c>/apps/chat/drives/messages</c>), so they are assigned rather than derived.
         /// </summary>
         /// <remarks>
-        /// Read from <see cref="BuiltinApps.All"/> rather than restated here.  The tree is what
+        /// Read from <see cref="PlatformApps.All"/> rather than restated here.  The tree is what
         /// provisioning registers and what the v13-&gt;v14 stamp enforces, so a second list could only
         /// ever disagree with it -- and disagreeing means coining an address that a later upgrade
         /// rewrites, after other identities may already resolve against it.  An app the tree names but
@@ -55,7 +55,7 @@ namespace Odin.Services.Authorization.Apps
         {
             var result = new Dictionary<Guid, string>();
 
-            foreach (var app in BuiltinApps.All)
+            foreach (var app in PlatformApps.All)
             {
                 if (!app.AppSlug.HasValue)
                 {

@@ -6,6 +6,7 @@ using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Drives;
 using Odin.Services.Email;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Mail;
 
@@ -94,7 +95,7 @@ public class V2MailStatusTests : V2Fixture
     public async Task StatusReportsTheDriveOnceTheAppCanUseIt()
     {
         var caller = await SetupCaller(CallerSpec.App(
-            new DriveSpec(WellKnownAppDrives.EmailAppDrive, "Email", AllowAnonymousReads: false, OwnerOnly: true),
+            new DriveSpec(EmailApp.EmailDrive, "Email", AllowAnonymousReads: false, OwnerOnly: true),
             DrivePermission.ReadWrite));
 
         var response = await new V2MailClient(caller.Identity, caller.Factory).GetStatusAsync();
@@ -115,7 +116,7 @@ public class V2MailStatusTests : V2Fixture
     public async Task StatusDoesNotReportTheDriveOnAPartialGrant()
     {
         var caller = await SetupCaller(CallerSpec.App(
-            new DriveSpec(WellKnownAppDrives.EmailAppDrive, "Email", AllowAnonymousReads: false, OwnerOnly: true),
+            new DriveSpec(EmailApp.EmailDrive, "Email", AllowAnonymousReads: false, OwnerOnly: true),
             DrivePermission.Read));
 
         var response = await new V2MailClient(caller.Identity, caller.Factory).GetStatusAsync();

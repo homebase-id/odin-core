@@ -12,6 +12,7 @@ using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.DataSubscription.Follower;
 using Odin.Services.Drives;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Feed;
 
@@ -56,7 +57,7 @@ public class Feed_Post_Tests : V2Fixture
     // The original's live row was the AppSpecifyDriveAccess one built inline below. Its one
     // commented-out sibling, kept verbatim:
     //   GuestWriteOnlyAccessToDrive -> HttpStatusCode.Forbidden
-    // …alongside a commented-out OwnerClientContext(WellKnownAppDrives.FeedDrive) -> HttpStatusCode.OK
+    // …alongside a commented-out OwnerClientContext(FeedApp.FeedDrive) -> HttpStatusCode.OK
     [Test]
     public async Task CanDistributeFeedFileToConnectedIdentity_OnPublicChannel_WhenFileAclTargetsCircle_And_RecipientCanDecrypt()
     {
@@ -86,7 +87,7 @@ public class Feed_Post_Tests : V2Fixture
                 {
                     PermissionedDrive = new PermissionedDrive
                     {
-                        Drive = WellKnownAppDrives.PublicPostsChannelDrive,
+                        Drive = FeedApp.PublicPostsChannelDrive,
                         Permission = DrivePermission.Read
                     }
                 }
@@ -107,7 +108,7 @@ public class Feed_Post_Tests : V2Fixture
         //
         // Using the feed app, Sam posts to public channel with encrypted file having ACL of friends circle
         //
-        var feedAppSpec = CallerSpec.App(new DriveSpec(WellKnownAppDrives.PublicPostsChannelDrive),
+        var feedAppSpec = CallerSpec.App(new DriveSpec(FeedApp.PublicPostsChannelDrive),
             DrivePermission.ReadWrite, PermissionKeys.All.ToArray());
         var driveApiAsFeedApp = (await feedAppSpec.Build(ownerSam)).V1.Drive;
 
@@ -121,14 +122,14 @@ public class Feed_Post_Tests : V2Fixture
         friendsFile.AllowDistribution = true;
 
         var (friendsFileUploadResponse, encryptedJsonContent64) = await driveApiAsFeedApp.UploadNewEncryptedMetadata(
-            WellKnownAppDrives.PublicPostsChannelDrive,
+            FeedApp.PublicPostsChannelDrive,
             friendsFile);
 
         Assert.That(friendsFileUploadResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
         await ownerSam.Sync.DrainOutboxAsync();
 
-        await ownerFrodo.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await ownerFrodo.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         //
         // Validation - check that frodo has 1 file in feed; from sam and he can decrypt it
@@ -183,7 +184,7 @@ public class Feed_Post_Tests : V2Fixture
                 {
                     PermissionedDrive = new()
                     {
-                        Drive = WellKnownAppDrives.PublicPostsChannelDrive,
+                        Drive = FeedApp.PublicPostsChannelDrive,
                         Permission = DrivePermission.Read
                     }
                 }
@@ -200,7 +201,7 @@ public class Feed_Post_Tests : V2Fixture
         //
         // Using the feed app, Sam posts to public channel with encrypted file having ACL of friends circle
         //
-        var feedAppSpec = CallerSpec.App(new DriveSpec(WellKnownAppDrives.PublicPostsChannelDrive),
+        var feedAppSpec = CallerSpec.App(new DriveSpec(FeedApp.PublicPostsChannelDrive),
             DrivePermission.ReadWrite, PermissionKeys.All.ToArray());
         var driveApiAsFeedApp = (await feedAppSpec.Build(ownerSam)).V1.Drive;
 
@@ -214,7 +215,7 @@ public class Feed_Post_Tests : V2Fixture
         friendsFile.AllowDistribution = true;
 
         var (friendsFileUploadResponse, encryptedJsonContent64) = await driveApiAsFeedApp.UploadNewEncryptedMetadata(
-            WellKnownAppDrives.PublicPostsChannelDrive,
+            FeedApp.PublicPostsChannelDrive,
             friendsFile);
         Assert.That(friendsFileUploadResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
@@ -223,7 +224,7 @@ public class Feed_Post_Tests : V2Fixture
         //validate sam can see his file
 
         var fileOnPublicDriveBatchRequest =
-            FeedScenario.DriveQuery(WellKnownAppDrives.PublicPostsChannelDrive, [fileType]);
+            FeedScenario.DriveQuery(FeedApp.PublicPostsChannelDrive, [fileType]);
 
         //
         // First validate sam can see the file on his public drive
@@ -233,10 +234,10 @@ public class Feed_Post_Tests : V2Fixture
         Assert.That(samFile, Is.Not.Null, "sam cannot see his own file");
         Assert.That(samFile.FileMetadata.AppData.FileType, Is.EqualTo(fileType));
 
-        await ownerFrodo.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await ownerFrodo.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         // Login to Frodo's identity as Sam
-        var frodoCallerContextOnSam = CallerSpec.Guest(new DriveSpec(WellKnownAppDrives.PublicPostsChannelDrive),
+        var frodoCallerContextOnSam = CallerSpec.Guest(new DriveSpec(FeedApp.PublicPostsChannelDrive),
             DrivePermission.Read | DrivePermission.React | DrivePermission.Comment);
 
         var guestDrive = (await frodoCallerContextOnSam.Build(ownerSam)).V1.Drive;

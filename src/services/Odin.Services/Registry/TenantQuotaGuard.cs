@@ -3,6 +3,9 @@ using System.IO;
 using System.Net;
 using System.Threading.Tasks;
 using Odin.Core.Exceptions;
+using Odin.Core.Identity;
+using Odin.Core.Storage.Cache;
+using Odin.Core.Time;
 using Odin.Core.Util;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Services.Base;
@@ -45,17 +48,35 @@ public record HostingProviderInfo(string DisplayName, string? UpgradeUrl);
 /// retry later and keep the item in their outbox; see the outbox retry-later handling.
 ///
 /// A soft limit: an upload's size is not known until it has been read, so this asks "is the identity
-/// already full", not "would this fit", and the usage it reads may be up to a minute old. An upload or two
-/// can go over, and freeing space can take a minute to count.
+/// already full", not "would this fit". An upload or two can go over.
+///
+/// The usage is the identity's last <c>SUM(byteCount)</c> plus the sizes its header writes have written since
+/// (<see cref="IAddedBytesCounter"/>), so an upload doesn't wait for the sum (#2253). That over-counts: an
+/// overwrite adds its file's whole size, and a delete takes nothing off. So it sums when it has no sum (a cold
+/// start without Redis, the cache flushed, or a week on); at once when only the count says out of quota, so the
+/// over-count refuses no one; when the sum itself says out of quota and is <see cref="SumAgainAfter"/> old, so a full
+/// identity's retries don't each run it; and for the plan (<see cref="GetPlanAsync"/>) whenever its sum is that
+/// old, so freed space shows.
 /// </remarks>
 public class TenantQuotaGuard(
     IIdentityRegistry identityRegistry,
     TenantContext tenantContext,
     OdinConfiguration configuration,
-    TableDriveMainIndexCached driveMainIndex)
+    OdinIdentity identity,
+    TableDriveMainIndexCached driveMainIndex,
+    IAddedBytesCounter addedBytes,
+    ITenantLevel2Cache<TenantQuotaGuard> cache)
 {
-    // How stale the usage behind the quota may be; see GetTotalSizeAllDrivesForQuotaAsync
-    private static readonly TimeSpan UsageMaxAge = TimeSpan.FromMinutes(1);
+    /// <summary>Where the <see cref="UsageSum"/> is kept in the tenant's cache; public for tests that set it</summary>
+    public const string UsageKey = "usage";
+    private static readonly TimeSpan UsageTtl = TimeSpan.FromDays(7);
+    private static readonly TimeSpan UncountedUsageTtl = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan SumAgainAfter = TimeSpan.FromMinutes(10);
+
+    /// <param name="SumBytes">The identity's <c>SUM(byteCount)</c></param>
+    /// <param name="AddedBeforeSum">The <see cref="IAddedBytesCounter"/> count read just before the sum; null when it
+    /// couldn't be read, and then the sum is kept only <see cref="UncountedUsageTtl"/>, as the writes after it aren't added</param>
+    public sealed record UsageSum(long SumBytes, long? AddedBeforeSum, UnixTimeUtc SummedAt);
 
     /// <summary>
     /// <paramref name="payload"/>, refused with a 400 (<see cref="OdinClientErrorCode.MaxContentLengthExceeded"/>) as
@@ -78,7 +99,7 @@ public class TenantQuotaGuard(
         var quota = Quota(registration);
 
         // Read usage only when it can matter: not when the status already decides
-        var used = registration?.Status == TenantStatus.OutOfQuota ? 0 : await UsedBytesAsync();
+        var used = registration?.Status == TenantStatus.OutOfQuota ? 0 : await UsedBytesAsync(sumAgainFrom: quota);
         if (IsOverQuota(registration, used, quota))
         {
             throw new OdinRetryLaterException(
@@ -92,7 +113,10 @@ public class TenantQuotaGuard(
     {
         var registration = Registration();
         var quota = Quota(registration);
-        var used = await UsedBytesAsync();
+
+        // Shown to the owner and the hosting provider, so freed space must show: a sum SumAgainAfter old is taken
+        // again under the quota too
+        var used = await UsedBytesAsync(sumAgainFrom: 0);
         return new IdentityPlan(
             registration?.PlanId,
             registration?.EnablePublicWebPresence ?? false,
@@ -109,7 +133,77 @@ public class TenantQuotaGuard(
     private long Quota(IdentityRegistration? registration) =>
         configuration.HostingProvider.QuotaFor(registration?.QuotaBytes);
 
-    private Task<long> UsedBytesAsync() => driveMainIndex.GetTotalSizeAllDrivesForQuotaAsync(UsageMaxAge);
+    /// <param name="sumAgainFrom">The usage from which it may sum again</param>
+    private async Task<long> UsedBytesAsync(long sumAgainFrom)
+    {
+        var cached = await cache.TryGetAsync<UsageSum>(UsageKey);
+        if (!cached.HasValue)
+        {
+            return await SumAsync();
+        }
+
+        var sum = cached.Value;
+        var used = await UsedSinceSumAsync(sum);
+        if (used == null)
+        {
+            return await SumAsync();
+        }
+
+        if (used < sumAgainFrom)
+        {
+            return used.Value;
+        }
+
+        // Over only because of the count, which over-counts: sum now
+        if (sum.SumBytes < sumAgainFrom)
+        {
+            return await SumAsync();
+        }
+
+        // Over by the sum itself: sum again only once it is SumAgainAfter old, so a full identity's retries don't
+        // each run the sum
+        if (UnixTimeUtc.Now() - sum.SummedAt < SumAgainAfter)
+        {
+            return used.Value;
+        }
+
+        return await SumAsync();
+    }
+
+    // The kept sum plus what the count added since; null when only a new sum can say
+    private async Task<long?> UsedSinceSumAsync(UsageSum sum)
+    {
+        if (sum.AddedBeforeSum == null)
+        {
+            return sum.SumBytes;
+        }
+
+        var now = await addedBytes.GetAsync(identity.IdentityId);
+        if (now == null)
+        {
+            // The count can't be read: the sum alone, while it's as young as one kept without its count
+            return UnixTimeUtc.Now() - sum.SummedAt < UncountedUsageTtl ? sum.SumBytes : null;
+        }
+
+        if (now < sum.AddedBeforeSum)
+        {
+            return null; // the count went back (Redis lost it)
+        }
+
+        return sum.SumBytes + now - sum.AddedBeforeSum;
+    }
+
+    private async Task<long> SumAsync()
+    {
+        // The count before the sum: a write that commits between them is counted twice, never missed
+        var before = await addedBytes.GetAsync(identity.IdentityId);
+        var sumBytes = await driveMainIndex.GetTotalSizeAllDrivesUncachedAsync();
+
+        await cache.SetAsync(UsageKey, new UsageSum(sumBytes, before, UnixTimeUtc.Now()),
+            before.HasValue ? UsageTtl : UncountedUsageTtl);
+
+        return sumBytes;
+    }
 
     // The same in-memory lookup the multi-tenant middleware uses, so a status set on another node takes
     // effect here as soon as it has been announced
