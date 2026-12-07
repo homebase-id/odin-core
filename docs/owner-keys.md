@@ -61,7 +61,7 @@ its 16-byte tag **(V)**. The shorthand doesn't tell them apart; the tables say w
 
 | Shorthand | Name | What it is | Made by | Kept where |
 |---|---|---|---|---|
-| `SessK` | session key | 16 random bytes per owner session | the server, at login | the server's session record; released only to a request carrying the HttpOnly cookie |
+| `SessK` | session key | 16 random bytes per owner session | the server, at login, or on the first ask of a session from before login made one | the server's session record; released only to a request carrying the HttpOnly cookie |
 
 ### Drive keys
 
@@ -90,7 +90,7 @@ its 16-byte tag **(V)**. The shorthand doesn't tell them apart; the tables say w
 | `EncDrvK_ksk` | `aes(KSK, DrvK)`, where `KSK` is the key store key of a grant | `DriveGrant.KeyStoreKeyEncryptedStorageKey` **(V)** | with `KSK`: the grantee's token opens it, and the owner's `MK` opens an app's (`KeyStore.MasterKeyEncryptedKeyStoreKey`) | grant made |
 | `EncDrvK_app` | `aes(KSK_app, DrvK)`, the app's key store key | `StorageDrive.AppKeyEncryptedStorageKey` (the drive's details) **(V)** | with the app's token, or with `MK` through the app's `KeyStore.MasterKeyEncryptedKeyStoreKey` | a drive an app creates (#2248), at creation; until the owner's next session, the server's only way to the drive's key besides the app's grant |
 | `EncZKMK` | `aes(ZKMK-KEK, ZKMK)` | `ZkKeyRecord.ZkKekEncryptedZkMasterKey` **(V)** | no | first login; re-locked at password change |
-| `ZKMK` in the browser | `aes(SessK, ZKMK)` | localStorage `ZKMK` **(V)** | no (no localStorage); the browser alone has no `SessK` | every password login |
+| `ZKMK` in the browser | `aes(SessK, ZKMK)` | localStorage `ZKMK` **(V)** | no (no localStorage); the browser alone has no `SessK` | every password login, or the first ask of a session from before session keys |
 | `EncDrvK_zk` | `aes(ZKMK, DrvK)` | `StorageDrive.ZkMasterKeyEncryptedStorageKey` **(V)** | no | drive created zero knowledge (a new identity's Vault and Email, an app's Private or Private Share drive) or converted (Shard Recovery; an older identity's Vault, Email and Filesync, `ZkDriveConversionService.ConvertibleDrives`) |
 | `EncAppZkK` | `aes(ZKMK, AppZkK)` | the app registration | no | first sign-in or conversion that needs it; kept at a reset with today's master key, though only the app's devices still open it |
 | `EncDrvK_app` | `aes(AppZkK, DrvK)`, one per zero-knowledge drive the app is granted reading | the app registration | no | drive converted, or granted to the app, in the browser |

@@ -524,7 +524,7 @@ public static class HostExtensions
         {
             var multiplexer = services.GetRequiredService<IConnectionMultiplexer>();
             var subscriber = multiplexer.GetSubscriber();
-            var responseTime = subscriber.PingAsync().Result;
+            var responseTime = subscriber.Ping();
             logger.LogInformation("Redis is up, ping: {ms}ms", responseTime.TotalMilliseconds);
         }
 

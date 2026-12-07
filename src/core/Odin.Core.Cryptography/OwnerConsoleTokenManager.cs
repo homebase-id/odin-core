@@ -53,10 +53,9 @@ namespace Odin.Core.Cryptography
             {
                 Id = SequentialGuid.CreateGuid(),
                 SharedSecret = Convert.FromBase64String(sharedsecret64),
-                IssuedTo = issuedTo
+                IssuedTo = issuedTo,
+                ExpiryUnixTime = DateTimeOffset.UtcNow.Add(OwnerConsoleClientRegistration.Lifetime).ToUnixTimeSeconds()
             };
-            
-            serverToken.ExtendTokenLife();
 
             var kek = new SensitiveByteArray(Convert.FromBase64String(kek64)); // TODO: using
             serverToken.TokenEncryptedKek = new SymmetricKeyEncryptedXor(kek, out var clientToken);
