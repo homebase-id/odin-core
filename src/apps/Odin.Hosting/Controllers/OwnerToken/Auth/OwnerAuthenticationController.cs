@@ -31,7 +31,9 @@ namespace Odin.Hosting.Controllers.OwnerToken.Auth
         ILogger<OwnerAuthenticationController> logger)
         : OdinControllerBase
     {
+        // Its answer may carry the owner cookie
         [HttpGet("verifyToken")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<IActionResult> VerifyCookieBasedToken()
         {
             var value = Request.Cookies[OwnerAuthConstants.CookieName];
@@ -65,6 +67,8 @@ namespace Odin.Hosting.Controllers.OwnerToken.Auth
             if (isValid)
             {
                 await authService.ExtendTokenLife(token.Id);
+                // The browser's cookie slides too: set at login, it would expire six months on, in use or not
+                AuthenticationCookieUtil.SetCookie(Response, OwnerAuthConstants.CookieName, token);
                 await AddUpgradeRequiredHeaderAsync();
             }
 

@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Text.Json.Nodes;
 using static Odin.Services.PublicPage.Posts.HtmlSafe;
@@ -62,7 +63,10 @@ public static class PlateRichTextParser
             case "lic":
                 return Kids();
             case "code_block":
-                return $"<pre><code>{CodeLines(obj)}</code></pre>\n";
+            {
+                var source = CodeLines(obj);
+                return LiveBlock(CodeLanguage(Str(obj["lang"])), source) ?? $"<pre><code>{Enc(source)}</code></pre>\n";
+            }
             case "a":
                 return Anchor(Str(obj["url"]), Kids());
             case "link":
@@ -107,21 +111,12 @@ public static class PlateRichTextParser
     private static string ParseLeaf(JsonObject leaf) =>
         WrapMarks(Enc(Str(leaf["text"])).Replace("\n", "<br/>"), mark => Bool(leaf[mark]));
 
+    /// <summary>The block's source, unencoded</summary>
     private static string CodeLines(JsonObject block)
     {
-        if (block["children"] is not JsonArray lines) return Enc(Str(block["text"]));
-
-        var sb = new StringBuilder();
-        var first = true;
-        foreach (var line in lines)
-        {
-            if (line is not JsonObject) continue;
-            if (!first) sb.Append('\n');
-            first = false;
-            sb.Append(Enc(PlainText(line, "children")));
-        }
-
-        return sb.ToString();
+        return block["children"] is JsonArray lines
+            ? string.Join('\n', lines.OfType<JsonObject>().Select(line => PlainText(line, "children")))
+            : Str(block["text"]) ?? "";
     }
 
     private static string Anchor(string? url, string inner)
