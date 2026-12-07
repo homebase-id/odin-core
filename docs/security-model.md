@@ -184,7 +184,7 @@ Later:
 |---|---|
 | `OwnerOnly` | every file must carry the Owner ACL (`FileSystemStreamWriterBase`, `FileSystemUpdateWriterBase`); can't be combined with anonymous reads or subscriptions (`DriveManager`) |
 | `AllowAnonymousReads` | anyone may read files whose ACL allows it, without the drive's Read; a narrowed caller (a peer's direct-read token, a follower) still needs that Read (`PermissionContext.ReadsPublicDrives`, [file-access.md](file-access.md#special-cases), #2130); also relaxes the comment checks (section 6) |
-| `AllowSubscriptions` | followers may subscribe (feed); a drive marked as a community channel needs it |
+| `AllowSubscriptions` | followers may subscribe (feed); a drive marked as a community channel needs it. Only a drive the feed app owns sends its files to followers: a community channel turns the option on too, and its owner, not the type, keeps it out of the feed (`FeedDriveDistributionRouter.SupportsSubscription`, #2009) |
 | `AllowCdn` | the CDN may read payloads (`IsCdnEnabled`); anonymous drives are reachable anyway |
 | `RequirePayloadHashes` | every payload must carry client hashes |
 | `BlockEnumeration` | only the owner, the owner's apps and the server may list or count its files (every query, the drive size; a collection's section answers as a drive the caller can't read) (`DriveQueryServiceBase.DriveToListAsync`, `StorageDrive.MayBeListedBy`), or hear of them on a socket (`DriveEventMessage.VisibleToAsync`); anyone else reaches a file only by an address they were given, a WebDrop link's unique id. For anyone but the owner, its apps and the server, `expire-now` works only on such a drive (`HastenExpiryAsync`). Can't be combined with `AllowSubscriptions`. Absent = listable. A system drive has what its built-in definition says, whatever is stored (`BuiltinDrives.BlockEnumerationOf`): WebDrop's blocks it **(V, tested)** |
@@ -267,7 +267,12 @@ Why it is built this way:
   on every app write are one indexed query rather than a parse of every circle.
 
 Not built from that design: validating the type pair at drive creation (#2007); retiring `metadata/channel-drives`
-(#2008); the feed services still read the global channel drive type rather than `AllowSubscriptions` (#2009).
+(#2008).
+
+**A feed channel is a drive the feed app owns**, not a drive of the channel type (#2009): following, accepting a
+follow, distributing to followers, a follower's history sync (the peer route `drive/metadata/by-app`) and the feed's
+push notifications all ask the drive's `AppId`, never the type a remote names **(V)**. The Feed drive is the feed
+app's too, and owner-only, so no follower reaches it.
 
 ## 4. Circles
 

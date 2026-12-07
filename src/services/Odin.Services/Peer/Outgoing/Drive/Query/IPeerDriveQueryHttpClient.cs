@@ -48,6 +48,10 @@ namespace Odin.Services.Peer.Outgoing.Drive.Query
         Task<ApiResponse<DrivePublicKeyResponse>> GetDriveWriteOnlyPublicKey([Body] ResolveDriveAddressRequest request,
             CancellationToken cancellationToken = default);
 
+        [Post(DriveRoot + "/metadata/by-app")]
+        Task<ApiResponse<IEnumerable<PerimeterDriveData>>> GetDrivesByApp([Body] GetDrivesByAppRequest request,
+            CancellationToken cancellationToken = default);
+
         [Post(DriveRoot + "/metadata/type")]
         Task<ApiResponse<IEnumerable<PerimeterDriveData>>> GetDrives([Body] GetDrivesByTypeRequest request,
             CancellationToken cancellationToken = default);

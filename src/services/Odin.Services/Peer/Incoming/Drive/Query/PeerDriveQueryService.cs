@@ -219,6 +219,22 @@ namespace Odin.Services.Peer.Incoming.Drive.Query
             };
         }
 
+        /// <summary>
+        /// The drives <paramref name="appId"/> owns here that the caller may read; a follower's feed sync asks for the
+        /// feed app's, its channels.
+        /// </summary>
+        public async Task<IEnumerable<PerimeterDriveData>> GetDrivesByAppAsync(Guid appId, IOdinContext odinContext)
+        {
+            var drives = await driveManager.GetDrivesByAppIdAsync(appId, odinContext);
+            var perms = odinContext.PermissionsContext;
+            return drives.Where(drive => perms.HasDrivePermission(drive.Id, DrivePermission.Read))
+                .Select(drive => new PerimeterDriveData()
+                {
+                    TargetDrive = drive.TargetDriveInfo,
+                    Attributes = drive.Attributes
+                });
+        }
+
         public async Task<IEnumerable<PerimeterDriveData>> GetDrivesAsync(Guid driveType, IOdinContext odinContext)
         {
             //filter drives by only returning those the caller can see

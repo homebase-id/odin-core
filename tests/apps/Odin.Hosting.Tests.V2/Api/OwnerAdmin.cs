@@ -137,7 +137,7 @@ public sealed partial class OwnerAdmin
 
             // The server requires both slugs (#1901); a test that does not care what the drive is
             // called gets a unique one.
-            AppId = appId,
+            AppId = TestDriveApp.For(drive, appId),
             DriveSlug = driveSlug.HasValue ? driveSlug : TestSlug.New(),
             DriveTypeSlug = driveTypeSlug.HasValue ? driveTypeSlug : TestSlug.DriveType,
         });

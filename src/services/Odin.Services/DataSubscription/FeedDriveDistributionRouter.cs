@@ -303,12 +303,7 @@ namespace Odin.Services.DataSubscription
             //
             // Get followers for this drive and merge with followers who want everything
             //
-            var td = new TargetDrive()
-            {
-                Alias = driveId,
-                Type = SystemDriveConstants.ChannelDriveType
-            };
-            var driveFollowers = await _followerService.GetFollowersAsync(td, maxRecords, cursor: "", odinContext);
+            var driveFollowers = await _followerService.GetFollowersAsync(driveId, maxRecords, cursor: "", odinContext);
             var allDriveFollowers = await _followerService.GetFollowersOfAllNotificationsAsync(maxRecords, cursor: "", odinContext);
 
             var recipients = new List<OdinId>();
@@ -379,7 +374,9 @@ namespace Odin.Services.DataSubscription
         private async Task<bool> SupportsSubscription(Guid driveId)
         {
             var drive = await _driveManager.GetDriveAsync(driveId);
-            return drive.AllowSubscriptions && drive.TargetDriveInfo.Type == SystemDriveConstants.ChannelDriveType;
+            // Both: a drive marked as a community channel turns on AllowSubscriptions too, for its members'
+            // notifications, and must not reach followers
+            return drive.AllowSubscriptions && FollowerService.IsFeedChannel(drive);
         }
 
         private async Task AddToFeedOutbox(OdinId recipient, FeedDistributionItem distroItem, DataSource dataSourceOverride)

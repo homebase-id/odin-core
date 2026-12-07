@@ -122,11 +122,8 @@ namespace Odin.Services.DataSubscription.Follower
 
                 if (request.NotificationType == FollowerNotificationType.SelectedChannels)
                 {
-                    if (request.Channels.Any(c => c.Type != SystemDriveConstants.ChannelDriveType))
-                    {
-                        throw new OdinClientException("Only drives of type channel can be followed",
-                            OdinClientErrorCode.InvalidTargetDrive);
-                    }
+                    // Whether each is a channel is the followed identity's to say, and it has: it accepted the follow
+                    // (FollowerPerimeterService.AcceptFollowerAsync)
 
                     //use the alias because we don't most likely will not have the channel on the callers identity
                     foreach (var channel in request.Channels)
@@ -237,17 +234,12 @@ namespace Odin.Services.DataSubscription.Follower
         /// <summary>
         /// Gets a list of identities that follow me
         /// </summary>
-        public async Task<CursoredResult<OdinId>> GetFollowersAsync(TargetDrive targetDrive, int max, string cursor,
+        public async Task<CursoredResult<OdinId>> GetFollowersAsync(Guid channelDriveId, int max, string cursor,
             IOdinContext odinContext)
         {
             odinContext.PermissionsContext.AssertHasPermission(PermissionKeys.ReadMyFollowers);
 
-            if (targetDrive.Type != SystemDriveConstants.ChannelDriveType)
-            {
-                throw new OdinClientException("Invalid Drive Type", OdinClientErrorCode.InvalidTargetDrive);
-            }
-
-            var (dbResults, nextCursor) = await db.FollowsMeCached.GetFollowersAsync(DefaultMax(max), targetDrive.Alias, cursor);
+            var (dbResults, nextCursor) = await db.FollowsMeCached.GetFollowersAsync(DefaultMax(max), channelDriveId, cursor);
             var result = new CursoredResult<OdinId>
             {
                 Cursor = nextCursor,
@@ -297,7 +289,7 @@ namespace Odin.Services.DataSubscription.Follower
             odinContext.PermissionsContext.AssertHasPermission(PermissionKeys.ReadWhoIFollow);
 
             var drive = await driveManager.GetDriveAsync(driveAlias, true);
-            if (drive.TargetDriveInfo.Type != SystemDriveConstants.ChannelDriveType)
+            if (!IsFeedChannel(drive))
             {
                 throw new OdinClientException("Invalid Drive Type", OdinClientErrorCode.InvalidTargetDrive);
             }
@@ -680,7 +672,8 @@ namespace Odin.Services.DataSubscription.Follower
         private async Task<IEnumerable<PerimeterDriveData>> GetChannelsIFollow(OdinId odinId, IOdinContext odinContext,
             FollowerDefinition definition)
         {
-            var channelDrives = await peerDriveQueryService.GetDrivesByTypeAsync(odinId, SystemDriveConstants.ChannelDriveType,
+            // The feed app's drives there that I may read: its channels (the Feed drive itself is owner-only)
+            var channelDrives = await peerDriveQueryService.GetDrivesByAppAsync(odinId, SystemAppConstants.FeedAppId,
                 FileSystemType.Standard, odinContext);
 
             if (null == channelDrives)
@@ -692,11 +685,18 @@ namespace Odin.Services.DataSubscription.Follower
             //filter the drives to those I want to see
             if (definition.NotificationType == FollowerNotificationType.SelectedChannels)
             {
-                channelDrives = channelDrives.IntersectBy(definition.Channels, d => d.TargetDrive);
+                // By alias: a follow stores only that, and the type it is returned with is made up here
+                channelDrives = channelDrives.IntersectBy(definition.Channels.Select(c => c.Alias), d => d.TargetDrive.Alias);
             }
 
             return channelDrives;
         }
+
+        /// <summary>
+        /// A feed channel is a drive the feed app owns, not a drive of a type: the type is the app's own vocabulary
+        /// (#2009). The Feed drive is the app's too, but owner-only, so no follower can read or follow it.
+        /// </summary>
+        internal static bool IsFeedChannel(StorageDrive drive) => drive.AppId == SystemAppConstants.FeedAppId;
 
         private int DefaultMax(int max)
         {

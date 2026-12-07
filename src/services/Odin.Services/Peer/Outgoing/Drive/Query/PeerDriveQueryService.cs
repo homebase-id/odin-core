@@ -567,8 +567,26 @@ public class PeerDriveQueryService(
         }
     }
 
-    public async Task<IEnumerable<PerimeterDriveData>> GetDrivesByTypeAsync(OdinId odinId, Guid driveType, FileSystemType fileSystemType,
+    public Task<IEnumerable<PerimeterDriveData>> GetDrivesByTypeAsync(OdinId odinId, Guid driveType, FileSystemType fileSystemType,
         IOdinContext odinContext)
+    {
+        return GetDrivesAsync(odinId, fileSystemType,
+            httpClient => httpClient.GetDrives(new GetDrivesByTypeRequest() { DriveType = driveType }), odinContext);
+    }
+
+    /// <summary>
+    /// The drives <paramref name="appId"/> owns on <paramref name="odinId"/> that this identity may read there; null when
+    /// the remote answers 404.
+    /// </summary>
+    public Task<IEnumerable<PerimeterDriveData>> GetDrivesByAppAsync(OdinId odinId, Guid appId, FileSystemType fileSystemType,
+        IOdinContext odinContext)
+    {
+        return GetDrivesAsync(odinId, fileSystemType,
+            httpClient => httpClient.GetDrivesByApp(new GetDrivesByAppRequest() { AppId = appId }), odinContext);
+    }
+
+    private async Task<IEnumerable<PerimeterDriveData>> GetDrivesAsync(OdinId odinId, FileSystemType fileSystemType,
+        Func<IPeerDriveQueryHttpClient, Task<ApiResponse<IEnumerable<PerimeterDriveData>>>> send, IOdinContext odinContext)
     {
         odinContext.PermissionsContext.AssertCanUsePeer(PeerAccess.Read);
 
@@ -580,13 +598,7 @@ public class PeerDriveQueryService(
             await TryRetry.Create()
                 .WithAttempts(odinConfiguration.Host.PeerOperationMaxAttempts)
                 .WithDelay(odinConfiguration.Host.PeerOperationDelayMs)
-                .ExecuteAsync(async () =>
-                {
-                    response = await httpClient.GetDrives(new GetDrivesByTypeRequest()
-                    {
-                        DriveType = driveType
-                    });
-                });
+                .ExecuteAsync(async () => { response = await send(httpClient); });
 
             if (response.StatusCode == HttpStatusCode.NotFound)
             {

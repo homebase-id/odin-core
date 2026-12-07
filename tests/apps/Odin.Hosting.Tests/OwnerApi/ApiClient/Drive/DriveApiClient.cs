@@ -56,6 +56,7 @@ public class DriveApiClient
             {
                 DriveSlug = TestSlug.New(),
                 DriveTypeSlug = TestSlug.DriveType,
+                AppId = TestDriveApp.For(targetDrive, null),
                 TargetDrive = targetDrive,
                 Name = name,
                 Metadata = metadata,

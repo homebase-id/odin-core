@@ -189,6 +189,14 @@ namespace Odin.Hosting.Controllers.PeerIncoming.Drive
             return key == null ? NotFound() : key;
         }
 
+        /// <summary>The drives an app owns here that the caller may read.</summary>
+        [HttpPost("metadata/by-app")]
+        public async Task<IEnumerable<PerimeterDriveData>> GetDrivesByApp([FromBody] GetDrivesByAppRequest request)
+        {
+            var perimeterService = GetPerimeterService();
+            return await perimeterService.GetDrivesByAppAsync(request.AppId, WebOdinContext);
+        }
+
         [HttpPost("metadata/type")]
         public async Task<IEnumerable<PerimeterDriveData>> GetDrives([FromBody] GetDrivesByTypeRequest request)
         {

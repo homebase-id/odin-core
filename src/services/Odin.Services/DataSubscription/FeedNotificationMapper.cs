@@ -124,8 +124,8 @@ namespace Odin.Services.DataSubscription
                 return false;
             }
 
-            return drive.TargetDriveInfo.Type == SystemDriveConstants.ChannelDriveType ||
-                   drive.TargetDriveInfo == WellKnownAppDrives.FeedDrive;
+            // The feed app's drives: its channels and the Feed drive
+            return drive.AppId == SystemAppConstants.FeedAppId;
         }
     }
 }
