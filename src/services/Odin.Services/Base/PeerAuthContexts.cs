@@ -3,8 +3,9 @@ using System;
 namespace Odin.Services.Base;
 
 /// <summary>
-/// The <see cref="IOdinContext.AuthContext"/> of another identity's server calling this one; Hosting's authentication
-/// schemes of the same name (<c>PeerAuthConstants</c>) are these
+/// The <see cref="IOdinContext.AuthContext"/>s through which another identity reaches this one: its server on each peer
+/// scheme (Hosting's authentication schemes of the same name, <c>PeerAuthConstants</c>, are these), and its app on a peer
+/// app subscription, a socket or a V2 direct read
 /// </summary>
 public static class PeerAuthContexts
 {
