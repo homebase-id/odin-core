@@ -157,6 +157,7 @@ public abstract class AbstractBackgroundService(ILogger logger)
     private async Task ExecuteWithCatchAllAsync(CancellationToken stoppingToken)
     {
         var restartDelay = FirstRestartDelay;
+        var lastError = "";
         while (true)
         {
             var started = Stopwatch.GetTimestamp();
@@ -184,9 +185,12 @@ public abstract class AbstractBackgroundService(ILogger logger)
                     restartDelay = FirstRestartDelay;
                 }
 
-                // The first failure is an error. While it keeps failing, the repeats are warnings without the stack trace,
-                // so a service that can't recover doesn't fill the log with errors
-                if (restartDelay == FirstRestartDelay)
+                // The first failure is an error. While it keeps failing the same way, the repeats are warnings without the
+                // stack trace, so a service that can't recover doesn't fill the log with errors
+                var error = $"{ex.GetType().Name}: {ex.Message}";
+                var isRepeat = restartDelay != FirstRestartDelay && error == lastError;
+                lastError = error;
+                if (!isRepeat)
                 {
                     logger.LogError(ex, "BackgroundService {type} stopped on an unhandled exception and restarts in {delay}: {error}",
                         GetType().Name, restartDelay, ex.Message);
