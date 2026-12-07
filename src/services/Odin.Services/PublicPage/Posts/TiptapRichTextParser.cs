@@ -17,8 +17,6 @@ namespace Odin.Services.PublicPage.Posts;
 /// </summary>
 public static class TiptapRichTextParser
 {
-    private static readonly Regex LanguageRegex = new(@"[^a-z0-9_+#.-]", RegexOptions.CultureInvariant);
-
     private static readonly Regex IdUnsafeRegex = new(@"[^\w-]", RegexOptions.CultureInvariant);
 
     /// <summary>Nodes that are their children in one tag; block tags end the line</summary>
@@ -245,17 +243,18 @@ public static class TiptapRichTextParser
 
         /// <summary>
         /// The language attr is the fence's whole info string ("html id=k3f9 wide"): its first word is the language.
-        /// Live blocks (html, react, mermaid, svg) run in Journal; here they are escaped source like any code.
+        /// Live blocks (html, react, mermaid, svg) render as their static stand-in, never as source.
         /// </summary>
         private static string RenderCodeBlock(JsonObject obj, JsonObject? attrs)
         {
-            var info = Str(attrs?["language"])?.Trim() ?? "";
-            var first = info.Split((char[]?)null, 2)[0];
-            var lang = LanguageRegex.Replace(first.ToLowerInvariant(), "");
+            var source = PlainText(obj, "content");
+            var lang = CodeLanguage(Str(attrs?["language"]));
+            if (LiveBlock(lang, source) is { } live) return live;
+
             if (lang.Length > 32) lang = lang[..32];
 
             var cls = lang.Length == 0 ? "" : $" class=\"language-{lang}\"";
-            return $"<pre><code{cls}>{Enc(PlainText(obj, "content"))}</code></pre>\n";
+            return $"<pre><code{cls}>{Enc(source)}</code></pre>\n";
         }
 
         private static string RenderLinkPreview(JsonObject? attrs)
