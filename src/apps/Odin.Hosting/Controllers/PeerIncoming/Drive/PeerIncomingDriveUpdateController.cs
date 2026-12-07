@@ -150,7 +150,7 @@ namespace Odin.Hosting.Controllers.PeerIncoming.Drive
         {
             var metadataSection = await reader.ReadNextSectionAsync();
             AssertIsPart(metadataSection, MultipartHostTransferParts.Metadata);
-            var metadata = await BoundedRead.DeserializeAsync<FileMetadata>(metadataSection!.Body);
+            var metadata = (await BoundedRead.DeserializeAsync<FileMetadata>(metadataSection!.Body))?.ForPeer();
 
             _fileUpdateService = GetPerimeterService(_fileSystem);
             await _fileUpdateService.InitializeIncomingTransfer(updateInstructionSet, metadata, WebOdinContext);

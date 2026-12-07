@@ -5,7 +5,9 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Hosting.Controllers;
 using Odin.Hosting.Tests._Universal.ApiClient.Owner;
+using Odin.Hosting.Tests._Universal.AppNotifications;
 using Odin.Hosting.Tests._Universal.DriveTests;
+using Odin.Services.AppNotifications.WebSocket;
 using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
@@ -18,8 +20,9 @@ using Odin.Services.Drives.FileSystem.Base.Update;
 namespace Odin.Hosting.Tests._Universal.Feed;
 
 /// <summary>
-/// LocalAppMetadata never leaves the identity (#2187): not in a feed push to a follower, and not in a peer's query of
-/// the post, which is also what a follower's catch-up sync reads.
+/// LocalAppMetadata never leaves the identity (#2187): not in a feed push to a follower (the follower's socket would
+/// show it, though its database never stores it), and not in a peer's query of the post, which is also what a
+/// follower's catch-up sync reads.
 /// </summary>
 public class FeedLocalAppDataTests
 {
@@ -73,6 +76,7 @@ public class FeedLocalAppDataTests
         await Connect(frodo, sam, readersCircleId);
         await sam.Follower.FollowIdentity(frodo.OdinId, FollowerNotificationType.AllNotifications);
 
+        var samsSocket = new ReactionNotificationSocketHandler();
         try
         {
             const string localContent = "frodo's own note";
@@ -80,6 +84,10 @@ public class FeedLocalAppDataTests
             var upload = await frodo.DriveRedux.UploadNewMetadata(channel, metadata);
             Assert.That(upload.IsSuccessStatusCode, Is.True);
             var post = upload.Content.File;
+            var gtid = upload.Content.GlobalTransitIdFileIdentifier.GlobalTransitId;
+            await frodo.DriveRedux.WaitForFeedOutboxDistribution(channel);
+            await sam.DriveRedux.ProcessInbox(FeedApp.FeedDrive);
+            await samsSocket.ConnectAsync(sam, FeedApp.FeedDrive);
 
             var setLocal = await frodo.DriveRedux.UpdateLocalAppMetadataContent(new UpdateLocalMetadataContentRequest
             {
@@ -94,6 +102,10 @@ public class FeedLocalAppDataTests
             Assert.That(edit.IsSuccessStatusCode, Is.True);
             await frodo.DriveRedux.WaitForFeedOutboxDistribution(channel);
 
+            var pushed = await samsSocket.WaitForNotification(ClientNotificationType.FileModified, gtid, TimeSpan.FromSeconds(30));
+            Assert.That(pushed, Is.Not.Null, "the edit's push reached the follower's feed");
+            AssertNoLocalAppDataFromFrodo(pushed.Header.FileMetadata, "the follower's socket event for the push");
+
             var ownersCopy = await frodo.DriveRedux.GetFileHeader(post);
             Assert.That(ownersCopy.Content.FileMetadata.LocalAppData?.Content, Is.EqualTo(localContent),
                 "the owner still sees their own local app data");
@@ -101,7 +113,7 @@ public class FeedLocalAppDataTests
             await sam.DriveRedux.ProcessInbox(FeedApp.FeedDrive);
             var feed = await sam.DriveRedux.QueryByGlobalTransitId(new GlobalTransitIdFileIdentifier
             {
-                GlobalTransitId = upload.Content.GlobalTransitIdFileIdentifier.GlobalTransitId,
+                GlobalTransitId = gtid,
                 TargetDrive = FeedApp.FeedDrive
             });
             Assert.That(feed.IsSuccessStatusCode, Is.True);
@@ -119,6 +131,7 @@ public class FeedLocalAppDataTests
         }
         finally
         {
+            await samsSocket.DisconnectAsync();
             await sam.Follower.UnfollowIdentity(frodo.OdinId);
             await frodo.Connections.DisconnectFrom(sam.OdinId);
             await sam.Connections.DisconnectFrom(frodo.OdinId);

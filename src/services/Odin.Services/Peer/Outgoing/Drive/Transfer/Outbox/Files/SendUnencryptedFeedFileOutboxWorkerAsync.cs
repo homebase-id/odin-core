@@ -186,7 +186,7 @@ public class SendUnencryptedFeedFileOutboxWorkerAsync(
                 TargetDrive = FeedApp.FeedDrive
             },
             UniqueId = header.FileMetadata.AppData.UniqueId,
-            FileMetadata = header.FileMetadata,
+            FileMetadata = header.FileMetadata.ForPeer(),
             FeedDistroType = distroItem.FeedDistroType,
             EncryptedPayload = distroItem.EncryptedPayload
         };

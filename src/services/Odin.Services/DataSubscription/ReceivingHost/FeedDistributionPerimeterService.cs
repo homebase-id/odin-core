@@ -41,6 +41,7 @@ namespace Odin.Services.DataSubscription.ReceivingHost
             logger.LogDebug("AcceptUpdatedFileMetadata called");
             await followerService.AssertTenantFollowsTheCallerAsync(odinContext);
             var sender = odinContext.GetCallerOdinIdOrFail();
+            request.FileMetadata?.ForPeer();
 
             // The lookup uses one id and the stored metadata carries the other; they must be the same file
             if (request.FileMetadata.GlobalTransitId != request.FileId.GlobalTransitId)
