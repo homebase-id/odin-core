@@ -900,8 +900,9 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// conditional on the tag read here, which closes the gap between this check and the write. When not set, the
         /// file is deleted at whatever version it is: a write that lands in that gap makes it read the file again.</param>
         /// <param name="tombstoneOptions">What the tombstone keeps beyond the default; null is the default</param>
-        /// <returns>The tombstone's times; null when the delete failed. A delete of a file that is already a tombstone, or
-        /// one without a version that loses to another delete, writes nothing, raises no event, and answers the tombstone
+        /// <returns>The tombstone's times; null when the delete failed. A delete of a file that is already a tombstone (when it
+        /// names a version, only the tombstone's own: any other answers versionTagMismatch), or one without a version that
+        /// loses to another delete, writes nothing, raises no event, and answers the tombstone
         /// there, which keeps what its own delete asked for, not <paramref name="tombstoneOptions"/> (#2230). A retry answers fileNotFound when the write it lost to hid the
         /// file from the caller, and versionTagMismatch when that write took the caller's write rights, or when it loses
         /// <see cref="RacingWriteAttempts"/> times in a row.</returns>
