@@ -21,7 +21,7 @@ using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests._Universal.ApiClient.Owner.DriveManagement;
 using Odin.Hosting.Tests.V2.Peer;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
@@ -374,7 +374,7 @@ public class AppCircleDefinitionTests : V2Fixture
     public async Task RemoveMembersOnABuiltInCircleRemovesNobody()
     {
         var owner = await LoginAsOwner();
-        var friends = BuiltinCircles.FriendsCircle.Id.Value;
+        var friends = ContactsApp.FriendsCircle.Id.Value;
         await GrantAsync(owner, friends, Identities.Sam);
 
         var response = await owner.RefitFor<IRefitOwnerCircleDefinition>()

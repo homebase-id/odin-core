@@ -5,6 +5,7 @@ using NUnit.Framework;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.DataSubscription.Follower;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Feed;
 
@@ -23,7 +24,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Feed;
 /// <c>TestPeerHttpClientFactory</c> replaces in-process. No drain or inbox processing is needed, and
 /// the originals had none either.</item>
 /// <item>The original's <c>TestCases()</c> had one live row,
-/// <c>OwnerClientContext(WellKnownAppDrives.FeedDrive)</c>, with two commented-out siblings kept
+/// <c>OwnerClientContext(FeedApp.FeedDrive)</c>, with two commented-out siblings kept
 /// verbatim below. One row is not a matrix, so these are plain <c>[Test]</c>s and the always-true
 /// <c>if (expectedStatusCode == OK)</c> guard is gone.</item>
 /// <item>Sam's and Frodo's <c>Prepare…IdentityWithChannelsAndPosts</c> helpers were copy-paste twins
@@ -43,7 +44,7 @@ public class FeedBackPopulationTests_ConnectedFollowers : V2Fixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 
-    // The original's live row was [OwnerClientContext(WellKnownAppDrives.FeedDrive), HttpStatusCode.OK]
+    // The original's live row was [OwnerClientContext(FeedApp.FeedDrive), HttpStatusCode.OK]
     // — one row, so these are plain [Test]s. Its two commented-out siblings, kept verbatim:
     //   GuestWriteOnlyAccessToDrive -> HttpStatusCode.Forbidden
     //   AppReadOnlyAccessToDrive    -> HttpStatusCode.NotFound

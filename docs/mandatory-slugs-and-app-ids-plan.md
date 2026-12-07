@@ -12,7 +12,7 @@ than left to mislead; what remains is the rules, and the items still outstanding
 3. **Every drive has a `DriveSlug` and a `DriveTypeSlug`.** Always, named by the caller: the server never
    derives one, and a missing, whitespace-only or malformed slug is a 400 (#1901).  The columns are
    `NOT NULL`.
-4. **Owner-console drives and circles are owned by the System app** (`SystemAppConstants.SystemAppId`).
+4. **Owner-console drives and circles are owned by the System app** (`SystemApp.AppId`).
    That covers the wallet drive, ad-hoc drives the owner creates, user circles, and the two system circles.
 5. **An app registration must carry an app slug.** No deriving one from the name.
 
@@ -21,7 +21,7 @@ than left to mislead; what remains is the rules, and the items still outstanding
 1. **Drive create** — `DriveManager.CreateDriveAsync`, owner `drive/mgmt/create`, setup wizard:
    - `AppId` required, and **taken on trust — the app does not have to be registered yet**. It cannot be:
      a registration is granted its drives and `ExchangeGrantService` refuses a grant naming a drive that
-     does not exist, so an app's drives are created before the app is registered (`BuiltinProvisioner`
+     does not exist, so an app's drives are created before the app is registered (`Provisioner`
      and the owner console both do this). Requiring a registration here made the two rules mutually
      exclusive and left a third-party app that asks for a new drive impossible to register. The check
      lives on `set-owner` / `reassign-owner` instead, where the drive already exists and the ordering
@@ -39,7 +39,7 @@ than left to mislead; what remains is the rules, and the items still outstanding
    YouAuth requires `as` only when the app still needs registering (so an already-registered app signing
    in is unaffected, and the parameter is deliberately not `[Required]`). `AppSlugGenerator` stays for
    migrations.
-4. **Reserve built-in app slugs**: refuse a slug that `BuiltinApps` assigns to a different `AppId`.
+4. **Reserve built-in app slugs**: refuse a slug that `PlatformApps` assigns to a different `AppId`.
 5. **Migration (v18 → v19)**: stamp the System app id on every circle with a null `AppId`, including the
    two system circles, and assert afterwards that none is left null. Drives moved out of v19 (#1901): the
    `Drives` NOT NULL table migration (`TableDrivesMigrationV202610130807`) fills every drive's owner and
@@ -103,7 +103,7 @@ Extend the existing fixtures:
    and `main.wasm.kt`. Not needed while Chat is built-in and always registered, but it makes the request
    complete.
 2. Add `driveSlug`/`driveTypeSlug` to `TargetDriveAccessRequest` (`ds`/`ts`) and set them on every drive in
-   `AppConfig`, matching `BuiltinDrives`: chat `chat/chat`, stickers `stickers/sticker`, contacts
+   `AppConfig`, matching the app definitions in `Apps/Platform/`: chat `chat/chat`, stickers `stickers/sticker`, contacts
    `contacts/contact`, profile `profile/profile`, feed `feed/feed`, public channel `posts/channel`, email
    `email/email`, location `location/location`, moments `moments/list`, vault `vault/vault`, webdrop
    `webdrop/webdrop`. Same for the extend params.

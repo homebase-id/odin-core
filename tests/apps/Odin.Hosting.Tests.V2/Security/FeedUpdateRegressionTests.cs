@@ -18,6 +18,7 @@ using Odin.Services.Drives.FileSystem.Base.Update;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Outgoing.Drive;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Security;
 
@@ -211,11 +212,11 @@ public class FeedUpdateRegressionTests : V2Fixture
 
     private static async Task<SharedSecretEncryptedFileHeader> SingleFeedItemAsync(OwnerSession owner, Guid gtid)
     {
-        await owner.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await owner.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
         return await TransitScenario.SingleByGlobalTransitIdAsync(owner, new GlobalTransitIdFileIdentifier
         {
             GlobalTransitId = gtid,
-            TargetDrive = WellKnownAppDrives.FeedDrive
+            TargetDrive = FeedApp.FeedDrive
         });
     }
 

@@ -26,8 +26,8 @@ Deeper docs: [app-circle-membership-plan.md](app-circle-membership-plan.md) (key
 - **Server Share drives are zero knowledge at rest:** the server stores the drive key locked, and opens it only in
   memory while the owner, one of the owner's apps or a member is online and calling the API **(not traced for every
   key path, inferred)**.
-- **Zero-knowledge drives** (sharing model Private or Private Share: a new identity's Vault and Email from the start
-  (`BuiltinDrives`), an older identity's Vault, Email and Filesync and every identity's Shard Recovery once the
+- **Zero-knowledge drives** (sharing model Private or Private Share: a new identity's Vault and Email, and the Filesync and Photos drives the owner's browser makes for any identity that lacks them, from the start
+  (the app definitions in `Apps/Platform/`), an older identity's Vault, Email and Filesync and every identity's Shard Recovery once the
   browser converts them (`ZkDriveConversionService.ConvertibleDrives`), and apps' own, such as Filesync's Private Share
   drive) are zero knowledge: the server never holds a key that opens them, not even in memory. They have no master-key
   copy of their key: the only copy is locked by the owner's zero-knowledge master key, which only the browser opens
@@ -89,18 +89,23 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
 ### Three kinds
 
 - **System apps** have special APIs:
-  - **Contacts** owns the contact and profile drives and their circle (Friends) (`BuiltinApps.Builtin`) **(V)**.
+  - **Contacts** owns the contact and profile drives and their circle (Friends) (`CoreApps`) **(V)**.
     A Homebase with just Contacts and the system drives is viable.
   - **Recovery** is the app side of Shamir password recovery. It owns the shard drive (`ShardRecoveryDrive`), which the
     Shamir services use (`ShardRequestApprovalCollector`). Its circle, Recovery, holds the people who keep a shard: it grants
     Write only on that drive, and nobody joins it without the owner's review (`GrantOn = Review`) **(V)**.
 - **System drives** belong to the System app, which is the owner console (`SystemAppId`, e.g. the transient drive) **(V)**.
-- **Default pre-installed apps:** Chat, Email, Feed, HomePage, Location (Emergency Location Access), Mail, Community,
-  Moments, Webdrop and Vault. They are only there so the user doesn't have to install them one by one.
-  - The code's seeded list (`BuiltinApps.Builtin`) doesn't match yet: Community is only "well-known" (not seeded), and
-    Mail isn't on the tree at all, though its drive is created (`BuiltinApps` remarks) **(V)**.
+- **Core apps** (`CoreApps`): Chat, Contacts, Feed, HomePage, Recovery and System, with the owner console. Every
+  identity has them, and the owner can neither uninstall nor revoke one (`AppUninstallService.IsCore`,
+  `AppRegistrationService.RevokeAppAsync`); one revoked before that may still be restored **(V)**.
+- **Pre-installed apps** (`PreinstalledApps`): Email, Location (Emergency Location Access), Moments, Webdrop, Vault,
+  Filesync and Photos. They are only
+  there so the user doesn't have to install them one by one: the owner may uninstall each, with its system drives and
+  declared circles, which nothing else may delete, and an upgrade doesn't bring it back (#2138) **(V)**. The list is
+  self-contained, to move to configuration later.
+- **Known apps** (`KnownApps`): Community and Social Sync. The platform knows their drives and circles, which arrive
+  when the owner installs the app; the owner may uninstall them as a pre-installed one **(V)**.
 - **Third-party apps:** anything else the owner installs.
-- `AppUninstallService.IsBuiltIn` (the owner console + every app on the tree, plus Lists and Mail) can't be uninstalled **(V)**.
 
 ### How a client installs an app (YouAuth, `youauth-unified-authorization.md`) **(V)**
 
@@ -130,8 +135,8 @@ Later:
 - **Drives an app creates** (#2248, `POST /api/v2/app-drive-management/create`, `AppDriveService`) **(V, tested)**:
   without the owner console. The drive is the calling app's, with a slug unique within the app; its settings follow
   the owner console's rules; a zero-knowledge model (its only copy is the owner's browser's), a system drive's alias
-  (`BuiltinDrives.Protected`, which covers Vault and Email before the browser makes them) and another well-known
-  app's drive (`BuiltinApps.All`) are refused. The server makes the drive key and locks it with the app's key store
+  (`PlatformApps.ProtectedDrives`, which covers Vault and Email before the browser makes them) and another well-known
+  app's drive (`PlatformApps.All`) are refused. The server makes the drive key and locks it with the app's key store
   key, which the app's own request opens (`PermissionContext.GetKeyStoreKey`). That copy is kept on the drive
   (`StorageDrive.AppKeyEncryptedStorageKey`, in its details), so no change to the app's grant can lose it, and on the
   app's grant (`DrivePermission.All`), in the same transaction. The drive is written with no master-key copy
@@ -148,7 +153,7 @@ Later:
 - **Managing an app's own drives** (#2248, `/api/v2/app-drive-management/…`) **(V, tested)**: an app may change
   every setting, the metadata and attributes of a drive it owns, archive, empty and delete it, with no master key
   and no permission key: owning the drive is its authority, as for its circles. Never a system drive
-  (`BuiltinDrives.Protected`), its own included, nor an owner-console drive (`DriveManager.AssertCallerMayManage`,
+  (`PlatformApps.ProtectedDrives`), its own included, nor an owner-console drive (`DriveManager.AssertCallerMayManage`,
   also checked by `DriveDeletionService`). The owner console may change any drive. Moving a drive to another app and
   zero-knowledge conversion stay the owner console's.
 - **Owned circles at runtime:** an app may create circles, but only granting permission keys and drive access it holds
@@ -187,13 +192,13 @@ Later:
 | `AllowSubscriptions` | followers may subscribe (feed); a drive marked as a community channel needs it |
 | `AllowCdn` | the CDN may read payloads (`IsCdnEnabled`); anonymous drives are reachable anyway |
 | `RequirePayloadHashes` | every payload must carry client hashes |
-| `BlockEnumeration` | only the owner, the owner's apps and the server may list or count its files (every query, the drive size; a collection's section answers as a drive the caller can't read) (`DriveQueryServiceBase.DriveToListAsync`, `StorageDrive.MayBeListedBy`), or hear of them on a socket (`DriveEventMessage.VisibleToAsync`); anyone else reaches a file only by an address they were given, a WebDrop link's unique id. For anyone but the owner, its apps and the server, `expire-now` works only on such a drive (`HastenExpiryAsync`). Can't be combined with `AllowSubscriptions`. Absent = listable. A system drive has what its built-in definition says, whatever is stored (`BuiltinDrives.BlockEnumerationOf`): WebDrop's blocks it **(V, tested)** |
+| `BlockEnumeration` | only the owner, the owner's apps and the server may list or count its files (every query, the drive size; a collection's section answers as a drive the caller can't read) (`DriveQueryServiceBase.DriveToListAsync`, `StorageDrive.MayBeListedBy`), or hear of them on a socket (`DriveEventMessage.VisibleToAsync`); anyone else reaches a file only by an address they were given, a WebDrop link's unique id. For anyone but the owner, its apps and the server, `expire-now` works only on such a drive (`HastenExpiryAsync`). Can't be combined with `AllowSubscriptions`. Absent = listable. A system drive has what its built-in definition says, whatever is stored (`PlatformApps.BlockEnumerationOf`): WebDrop's blocks it **(V, tested)** |
 | `IsReadonly` | documented "owner only, in owner auth". **No write path reads it** (grep) **(V)**, so it's not enforced |
 | `IsArchived` | non-owner callers are refused (`AssertDriveIsNotArchived`) |
 | `WriteOnlyKeyPair` | per-drive ECC-384 key: seal a deposit without being able to read; private half under the storage key. Its public half is served to any identity, with whether the asker may write (`CallerMayWrite`); a deposit still needs Write |
 | Attribute `IsCollaborativeChannel` | marks the drive as a **community channel** (`IsCollaborationDrive`): members may change each other's posts, and posts keep the sender's ACL ([file-access.md](file-access.md#drives-marked-as-a-community-channel)) |
 
-- System drives (`BuiltinDrives.Protected`) can't be deleted **(V)**.
+- System drives (`PlatformApps.ProtectedDrives`) can't be deleted **(V)**.
 - **A zero-knowledge drive allows neither anonymous reads, the CDN nor subscriptions,** and may not be marked as a
   community channel, which needs the server to hold the key; a Private Share drive can't be `OwnerOnly` either, which
   would leave it nothing to share. One rule (`DriveSettings`), by the drive's model: every setting at
@@ -271,8 +276,8 @@ Not built from that design: validating the type pair at drive creation (#2007); 
 
 ## 4. Circles
 
-Circles are a consequence of apps: each pre-installed app brings its circle (Chat → Chat, Feed → Feed,
-Location → Emergency Location Access, Contacts → Friends, …; `BuiltinApps`) **(V)**.
+Circles are a consequence of apps: each core or pre-installed app brings its circle (Chat → Chat, Feed → Feed,
+Location → Emergency Location Access, Contacts → Friends, …; `PlatformApps`) **(V)**.
 
 - A circle is a set of identities plus what membership grants: `DriveGrants` and `Permissions` (`CircleDefinition.cs`) **(V)**.
 - A connected caller's rights are the union of their enabled circles' grants. A disabled circle grants nothing **(V)**.
@@ -287,6 +292,8 @@ Location → Emergency Location Access, Contacts → Friends, …; `BuiltinApps`
   grant on a zero-knowledge drive, carry no key material (`CircleNetworkService.RequiresPeerKeyAsync`, which asks
   `StorageDrive.GrantCarriesStorageKey`) **(V)**. So an app *deposits* a read grant (`DepositedGrant`), and it converts to a real
   grant next time the Peer Key is in scope **(V)**.
+- **The Feed circle reads every channel:** Read with the storage key on every channel drive the Feed app owns but an
+  owner-only or zero-knowledge one, added as each is created (`FeedCircleChannelReadGrants`) **(V, tested)**. Each post's ACL still decides who gets and reads it.
 - **No confused deputy:** an app can't plant a circle naming a drive it can't read, which the owner's next grant would
   otherwise make work ([archive/drive-addressing.md](archive/drive-addressing.md#circles)). Creation and update are bounded by what the app holds (section 2), checked when the
   definition is written. Updating a circle needs the master key unless the circle is the calling app's own: an app
@@ -561,4 +568,4 @@ How they bypass **(V)**:
 - `IsReadonly` is not enforced anywhere **(V)**.
 - On anonymous drives the comment file system skips the `Comment` check **(V)**; the impact is **(?)**.
 - `CommentFileStorageService.CanWriteToDrive` checks `Write` while `AssertCanWriteToDrive` checks `Comment` **(V)**.
-- `BuiltinApps` says "Nothing reads this yet" while `BuiltinProvisioner` walks it: one of the two is stale **(V)**.
+- `PlatformApps` says "Nothing reads this yet" while `Provisioner` walks it: one of the two is stale **(V)**.

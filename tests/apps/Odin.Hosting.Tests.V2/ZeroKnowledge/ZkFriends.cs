@@ -14,7 +14,7 @@ using Odin.Core.Serialization;
 using Odin.Hosting.Controllers.OwnerToken.Security;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Security;
 using Odin.Hosting.Tests.V2.Api;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Drives;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Incoming.Drive.Query;
@@ -123,7 +123,7 @@ internal static class ZkFriends
     {
         var (client, ss) = dealer.NewAdminHttpClient();
         var response = await RefitCreator.RestServiceFor<IPeerAppDriveHttpClientApiV2>(client, ss)
-            .GetDriveWriteOnlyPublicKey(holder.DomainName, "recovery", BuiltinDrives.ShardRecoveryDrive.DriveSlug.ToString());
+            .GetDriveWriteOnlyPublicKey(holder.DomainName, "recovery", PlatformApps.DriveDefinition(RecoveryApp.ShardRecoveryDrive).DriveSlug.ToString());
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
         return response.Content!;
     }
@@ -151,7 +151,7 @@ internal static class ZkFriends
         var writeOnlyPrivateKey = ZkBrowser.OpenWriteOnlyPrivateKey(drive.ZkMasterKeyEncryptedStorageKey,
             drive.ZkStorageKeyEncryptedWriteOnlyPrivateKey, holderZkMasterKey);
 
-        var file = await holder.Drives.Reader.GetFileHeaderByUniqueIdAsync(shardId, WellKnownAppDrives.ShardRecoveryDrive.Alias);
+        var file = await holder.Drives.Reader.GetFileHeaderByUniqueIdAsync(shardId, RecoveryApp.ShardRecoveryDrive.Alias);
         Assert.That(file.StatusCode, Is.EqualTo(HttpStatusCode.OK), file.Error?.Content);
         var json = ZkBrowser.OpenDeposit(file.Content!, writeOnlyPrivateKey).ToStringFromUtf8Bytes();
         return OdinSystemSerializer.DeserializeOrThrow<PlayerEncryptedShard>(json);

@@ -3,7 +3,7 @@ using Odin.Core.Cryptography.Crypto;
 using Odin.Core.Cryptography.Data;
 using Odin.Core.Exceptions;
 using Odin.Core.Time;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Base;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base;
@@ -56,11 +56,11 @@ public sealed class StorageDrive(TenantPathManager tenantPathManager, StorageDri
 
     /// <summary>
     /// Only the owner, the owner's apps and the server may list it. See <see cref="StorageDriveDetails"/>.  A system drive
-    /// has what its built-in definition says (<see cref="BuiltinDrives.BlockEnumerationOf"/>), whatever is stored.
+    /// has what its built-in definition says (<see cref="PlatformApps.BlockEnumerationOf"/>), whatever is stored.
     /// </summary>
     public bool BlockEnumeration
     {
-        get => BuiltinDrives.BlockEnumerationOf(TargetDriveInfo) ?? Data.BlockEnumeration;
+        get => PlatformApps.BlockEnumerationOf(TargetDriveInfo) ?? Data.BlockEnumeration;
         set => Data.BlockEnumeration = value;
     }
 
@@ -162,7 +162,7 @@ public sealed class StorageDrive(TenantPathManager tenantPathManager, StorageDri
     /// names (ShamirBaseService.CanReleaseAsync), and a converted key header names none.  It goes once Shamir keeps its own
     /// record of a shard's key (#2075).
     /// </summary>
-    public bool ShardsStaySealed => Id == WellKnownAppDrives.ShardRecoveryDrive.Alias.Value;
+    public bool ShardsStaySealed => Id == RecoveryApp.ShardRecoveryDrive.Alias.Value;
 
     /// <summary>
     /// Whether a grant with <paramref name="permission"/> carries the drive's storage key: reading

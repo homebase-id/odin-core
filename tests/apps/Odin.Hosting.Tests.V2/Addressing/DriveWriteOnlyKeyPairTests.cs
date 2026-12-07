@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using Autofac;
 using NUnit.Framework;
 using Odin.Hosting.Tests.V2.Api;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Core;
 using Odin.Core.Cryptography.Data;
 using Odin.Services.Drives;
@@ -240,7 +240,7 @@ public class DriveWriteOnlyKeyPairTests : V2Fixture
         // Asked one drive at a time: the paged read needs a caller context to filter on, and this
         // assertion is about storage, not visibility.
         var missing = new System.Collections.Generic.List<string>();
-        foreach (var seeded in BuiltinApps.DrivesMadeAtSetup)
+        foreach (var seeded in PlatformApps.DrivesMadeAtSetup)
         {
             var stored = await driveManager.GetDriveAsync(seeded.TargetDrive.Alias, failIfInvalid: true);
             if (stored.WriteOnlyKeyPair == null)

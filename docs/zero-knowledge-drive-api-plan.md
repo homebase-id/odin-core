@@ -465,7 +465,7 @@ complete, whatever was defined before step 3:
 - **No `AppZkK` yet:** the browser makes one and posts `EncAppZkK = aes(ZKMK, AppZkK)` with the consent.
 - **A zero-knowledge drive granted to the app without a locked copy** (the Shard Recovery drive, converted
   before step 3; a grant made later without the browser, such as built-in provisioning at a version upgrade,
-  `BuiltinProvisioner` **(V)**): the browser opens `DrvK` from the drive's `aes(ZKMK, DrvK)`
+  `Provisioner` **(V)**): the browser opens `DrvK` from the drive's `aes(ZKMK, DrvK)`
   (`StorageDrive.ZkMasterKeyEncryptedStorageKey` **(V)**), locks it with `AppZkK`, and posts it with the
   consent.
 - The server hands the page what it needs: the app's `EncAppZkK` (if any), and for each zero-knowledge
@@ -643,7 +643,7 @@ Names are proposals until the server PR; the shapes are what the clients build a
   with the model its app asks for, never created and converted.
 - Vault gets its drive through the chat app's registration (a permission extension,
   `AppConfig.kt`) **(V)**; the built-in "Homebase - Vault" app and the Vault circle also hold ReadWrite
-  grants on it (`SystemAppConstants`, `BuiltinCircles.VaultCircle`) **(V)**, and lose the key with every
+  grants on it (the app definitions in `Apps/Platform/`, `VaultApp.VaultCircle`) **(V)**, and lose the key with every
   other grant. `OwnerOnly` doesn't stop the circle's grant (`CircleDefinitionService.cs:609-614`) **(V)**.
 - The conversion takes the drive and its model as parameters, so Chat and others reuse it later; refusing every
   other drive for now is one check.
@@ -679,7 +679,7 @@ on 2026-10-29 (odin-core, odin-js main e3808e2e, chat-kmp main b7e8ebf60, filesy
 - **All three repos merge together.**
 
 ### 4.1 Upgrading Filesync's existing drive (built)
-- The conversion (3.3) also takes the Filesync drive (`WellKnownAppDrives.FilesyncDrive`, alias
+- The conversion (3.3) also takes the Filesync drive (`FilesyncApp.FilesyncDrive`, alias
   `cfceb937-b868-496b-91cb-3402f18320f8`, filesync `app.rs:48`) **(V)**.
 - The request names the model, `SharingModel`: Private or SelectiveShare, and nothing else
   (`DriveSharingModel.IsZeroKnowledgeDrive()`). The owner console sends what the app's banner asked for.
@@ -776,17 +776,20 @@ key: such a device gets nothing from the drive until it signs in again (3.4).
   accepted this.
 
 ### 4.7 A new identity's Vault, created Private
-Vault is a built-in drive: the server created it at setup with its own key (`BuiltinApps.Builtin`,
-`BuiltinProvisioner.EnsureDrivesAsync`) **(V)**, so every new identity started with a Server Share Vault, and an
+Vault is a built-in drive: the server created it at setup with its own key (`PreinstalledApps`,
+`Provisioner.EnsureDrivesAsync`) **(V)**, so every new identity started with a Server Share Vault, and an
 app's `sm` couldn't help: the drive already existed, and the console doesn't create a drive another well-known app
 owns (`ensureAppOwnedDrives`) **(V)**. Decided with the user 2026-10-29: in this round.
-- `BuiltinDrives.VaultDrive` says Private. Setup leaves such a drive out (`BuiltinApps.BrowserMadeDrives`), and holds
+- `PlatformApps.DriveDefinition(VaultApp.VaultDrive)` says Private. Setup leaves such a drive out (`PlatformApps.BrowserMadeDrives`), and holds
   back its app's registration and circles, whose grants need the drive.
 - Right after first-run setup, and again at each password login, once the zero-knowledge keys are open, the console
   asks for the missing ones (`GET security/zk/missing-drives`) and creates each with keys it makes
   (`drive/mgmt/create` with `zkKeys`), then backfills the apps' copies. A drive that fails is left for the next login.
   Creating one sets up that drive's own app and circles, in the same transaction
-  (`BuiltinProvisioner.EnsureAppOfBrowserMadeDriveAsync`), so the Vault app and circle arrive as before.
+  (`Provisioner.EnsureAppOfBrowserMadeDriveAsync`), so the Vault app and circle arrive as before.
+- Another provisioned app declaring a grant on such a drive (Chat, on Vault, Email, Filesync and Photos) is registered
+  at setup without it, is given it when the drive is made, in that same step, and gets its copy of the drive's key
+  from the backfill that follows.
 - Until that login a new identity has no Vault. Chat asks for Vault only from its Vault onboarding ("Set up"), never
   at sign-in (chat-kmp, (V) by its agent); a grant on the missing drive is refused and Chat stays on the onboarding.
 - Identities made before keep their Server Share Vault and upgrade it (4.1).

@@ -10,6 +10,7 @@ using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Core.Storage.Database.Identity.Migrations;
 using Odin.Core.Storage.Factory;
 using Odin.Services.Drives;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Core.Storage.Tests.Database.Identity.Migrations;
 
@@ -22,8 +23,8 @@ public class DriveSharingModelMigrationTests : IocTestBase
 {
     private const long VersionBeforeSharingModel = 202610140701;
 
-    private static readonly Guid VaultDrive = WellKnownAppDrives.VaultDrive.Alias.Value;
-    private static readonly Guid ShardRecoveryDrive = WellKnownAppDrives.ShardRecoveryDrive.Alias.Value;
+    private static readonly Guid VaultDrive = VaultApp.VaultDrive.Alias.Value;
+    private static readonly Guid ShardRecoveryDrive = RecoveryApp.ShardRecoveryDrive.Alias.Value;
 
     [Test]
     [TestCase(DatabaseType.Sqlite)]

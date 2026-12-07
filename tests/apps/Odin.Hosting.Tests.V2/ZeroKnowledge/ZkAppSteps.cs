@@ -21,6 +21,7 @@ using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Security.ZeroKnowledge;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
@@ -30,7 +31,7 @@ namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 /// </summary>
 internal static class ZkAppSteps
 {
-    public static readonly TargetDrive Vault = WellKnownAppDrives.VaultDrive;
+    public static readonly TargetDrive Vault = VaultApp.VaultDrive;
     public static Guid VaultId => Vault.Alias.Value;
 
     public sealed record Converted(byte[] DriveKey, byte[] WriteOnlyPrivateKey, Dictionary<Guid, byte[]> AppKeys);

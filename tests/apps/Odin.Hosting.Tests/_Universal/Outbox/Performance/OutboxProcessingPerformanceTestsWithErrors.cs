@@ -15,6 +15,7 @@ using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer;
 using Odin.Services.Peer.Outgoing.Drive;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests._Universal.Outbox.Performance
 {
@@ -262,19 +263,19 @@ namespace Odin.Hosting.Tests._Universal.Outbox.Performance
 
         private async Task WaitForEmptyOutboxes(OwnerApiClientRedux sender, OwnerApiClientRedux recipient, TimeSpan timeout)
         {
-            var senderWaitTime = await sender.DriveRedux.WaitForEmptyOutbox(WellKnownAppDrives.ChatDrive, timeout);
+            var senderWaitTime = await sender.DriveRedux.WaitForEmptyOutbox(ChatApp.ChatDrive, timeout);
             Console.WriteLine($"Sender Outbox Wait time: {senderWaitTime.TotalSeconds}sec");
 
-            var recipientWaitTime = await recipient.DriveRedux.WaitForEmptyOutbox(WellKnownAppDrives.ChatDrive, timeout);
+            var recipientWaitTime = await recipient.DriveRedux.WaitForEmptyOutbox(ChatApp.ChatDrive, timeout);
             Console.WriteLine($"Sender Outbox Wait time: {recipientWaitTime.TotalSeconds}sec");
         }
 
         private async Task WaitForEmptyInboxes(OwnerApiClientRedux sender, OwnerApiClientRedux recipient, TimeSpan timeout)
         {
-            var senderWaitTime = await sender.DriveRedux.WaitForEmptyInbox(WellKnownAppDrives.ChatDrive, timeout);
+            var senderWaitTime = await sender.DriveRedux.WaitForEmptyInbox(ChatApp.ChatDrive, timeout);
             Console.WriteLine($"Sender Inbox Wait time: {senderWaitTime.TotalSeconds}sec");
 
-            var recipientWaitTime = await recipient.DriveRedux.WaitForEmptyInbox(WellKnownAppDrives.ChatDrive, timeout);
+            var recipientWaitTime = await recipient.DriveRedux.WaitForEmptyInbox(ChatApp.ChatDrive, timeout);
             Console.WriteLine($"Sender Inbox Wait time: {recipientWaitTime.TotalSeconds}sec");
         }
 
@@ -297,7 +298,7 @@ namespace Odin.Hosting.Tests._Universal.Outbox.Performance
 
             var storageOptions = new StorageOptions()
             {
-                Drive = WellKnownAppDrives.ChatDrive
+                Drive = ChatApp.ChatDrive
             };
 
             var transitOptions = new TransitOptions()

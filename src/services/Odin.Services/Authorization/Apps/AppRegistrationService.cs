@@ -11,9 +11,10 @@ using Odin.Core.Cryptography.Data;
 using Odin.Core.Exceptions;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Database.Identity;
+using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
@@ -41,7 +42,10 @@ namespace Odin.Services.Authorization.Apps
         LegacyDefinitionStore legacyStore,
         OdinContextCache cache,
         CircleDefinitionService circleDefinitionService,
-        IDriveManager driveManager)
+        IDriveManager driveManager,
+        Lazy<Provisioner> provisioner,
+        UninstalledApps uninstalledApps,
+        ScopedIdentityConnectionFactory scopedConnectionFactory)
         : IAppRegistrationService
     {
 
@@ -54,7 +58,12 @@ namespace Odin.Services.Authorization.Apps
                 AppUtil.AssertValidCorsHeader(request.CorsHostName);
             }
 
-            var appSlug = await AssignSlugAsync(request.AppId, request.AppSlug);
+            // An app the owner uninstalled is being installed again (#2138), at the address the tree gives it, as the
+            // provisioner registers it: peers build /apps/{slug} from the tree.
+            var reinstalling = PlatformApps.IsPreinstalledOrKnown(request.AppId) && await uninstalledApps.ContainsAsync(request.AppId);
+            var treeSlug = PlatformApps.All.FirstOrDefault(a => a.AppId == request.AppId)?.AppSlug;
+            var appSlug = await AssignSlugAsync(request.AppId,
+                reinstalling && treeSlug is { } slug ? slug : request.AppSlug);
 
             // Registering again would replace the app's keys and cut off its devices (#2039).  Changing what it may do
             // has its own calls, and starting over with new keys is uninstalling it first.
@@ -63,50 +72,82 @@ namespace Odin.Services.Authorization.Apps
                 throw AlreadyRegistered(request.AppId);
             }
 
-            var masterKey = odinContext.Caller.GetMasterKey();
-            var keyStoreKey = ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray();
-            var (drives, icrKey) = await GrantInputsAsync(request.PermissionSet, request.Drives, odinContext);
-
-            // Before anything is written: the install screen is shown once, so a declared circle refused after
-            // the save would never be offered again (#1939).
-            var declaredCircles = request.Circles ?? [];
-            await circleDefinitionService.AssertDeclaredCirclesAsync(declaredCircles, request.AppId, drives,
-                request.PermissionSet!);
-            await AssertCirclesExistAsync(request.AuthorizedCircles);
-
-            var appGrant = await exchangeGrantService.CreateExchangeGrantAsync(
-                keyStoreKey, request.PermissionSet!, drives, new MasterKeyStorageKeySource(masterKey), masterKey, icrKey);
-
-            //TODO: add check to ensure app name is unique
-
-            var appReg = new AppRegistration()
-            {
-                AppId = request.AppId,
-                AppSlug = appSlug,
-                Name = request.Name,
-                AppKeyStore = appGrant,
-
-                CorsHostName = request.CorsHostName,
-                CircleMemberPermissionGrant = request.CircleMemberPermissionGrant,
-                AuthorizedCircles = request.AuthorizedCircles
-            };
-
+            // Reinstalling: it comes off the list and its drives and circles come back first, so it can be granted
+            // them, all in one transaction with the save, so a refused install leaves it as it was; the notifications
+            // below come after its commit.  Grants on its browser-made drives wait for the browser to make them.
+            // Lazy: the provisioner registers the provisioned apps through this service.
+            AppRegistration appReg;
             List<Guid> createdCircles;
-            await using (var tx = await db.BeginStackedTransactionAsync())
+            await using (var reinstallTx = reinstalling ? await db.BeginStackedTransactionAsync() : null)
             {
-                // Insert only: a registration made since the checks above is refused by the database, not replaced.
-                // Either unique key refuses it, so say which.
-                if (!await db.AppRegistrations.TryInsertAsync(ToRecord(appReg)))
+                var notYetMade = reinstalling
+                    ? await provisioner.Value.PrepareReinstallAsync(request.AppId, odinContext)
+                    : [];
+                var requestedDrives = request.Drives?.Where(g => !notYetMade.Contains(g.PermissionedDrive.Drive)).ToList();
+                var circleMemberGrant = request.CircleMemberPermissionGrant == null || notYetMade.Count == 0
+                    ? request.CircleMemberPermissionGrant
+                    : new PermissionSetGrantRequest
+                    {
+                        PermissionSet = request.CircleMemberPermissionGrant.PermissionSet,
+                        Drives = request.CircleMemberPermissionGrant.Drives?
+                            .Where(g => !notYetMade.Contains(g.PermissionedDrive.Drive)).ToList()
+                    };
+
+                var masterKey = odinContext.Caller.GetMasterKey();
+                var keyStoreKey = ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray();
+                var (drives, icrKey) = await GrantInputsAsync(request.PermissionSet, requestedDrives, odinContext);
+
+                // Before anything is written: the install screen is shown once, so a declared circle refused after
+                // the save would never be offered again (#1939).
+                // But the app's own tree circles while its browser-made drive is still to come: the provisioner makes
+                // them with the drive, which their grants need (Provisioner.EnsureAppOfBrowserMadeDriveAsync)
+                var heldBack = notYetMade.Count == 0
+                    ? []
+                    : PlatformApps.All.FirstOrDefault(a => a.AppId == request.AppId)?.Circles.Select(c => c.Slug).ToHashSet() ?? [];
+                var declaredCircles = (request.Circles ?? []).Where(c => !heldBack.Contains(c.Slug)).ToList();
+                await circleDefinitionService.AssertDeclaredCirclesAsync(declaredCircles, request.AppId, drives,
+                    request.PermissionSet!);
+                await AssertCirclesExistAsync(request.AuthorizedCircles);
+
+                var appGrant = await exchangeGrantService.CreateExchangeGrantAsync(
+                    keyStoreKey, request.PermissionSet!, drives, new MasterKeyStorageKeySource(masterKey), masterKey, icrKey);
+
+                //TODO: add check to ensure app name is unique
+
+                appReg = new AppRegistration()
                 {
-                    throw await GetAppRegistrationInternalAsync(request.AppId) != null
-                        ? AlreadyRegistered(request.AppId)
-                        : new OdinClientException($"The app slug '{appSlug}' was just taken by another app",
-                            OdinClientErrorCode.IdAlreadyExists);
+                    AppId = request.AppId,
+                    AppSlug = appSlug,
+                    Name = request.Name,
+                    AppKeyStore = appGrant,
+
+                    CorsHostName = request.CorsHostName,
+                    CircleMemberPermissionGrant = circleMemberGrant,
+                    AuthorizedCircles = request.AuthorizedCircles
+                };
+
+                await using (var tx = await db.BeginStackedTransactionAsync())
+                {
+                    // Insert only: a registration made since the checks above is refused by the database, not replaced.
+                    // Either unique key refuses it, so say which.
+                    if (!await db.AppRegistrations.TryInsertAsync(ToRecord(appReg)))
+                    {
+                        throw await GetAppRegistrationInternalAsync(request.AppId) != null
+                            ? AlreadyRegistered(request.AppId)
+                            : new OdinClientException($"The app slug '{appSlug}' was just taken by another app",
+                                OdinClientErrorCode.IdAlreadyExists);
+                    }
+
+                    // After the save: a circle's owning app must exist.
+                    createdCircles = await circleDefinitionService.CreateDeclaredCirclesAsync(declaredCircles, request.AppId);
+                    tx.Commit();
                 }
 
-                // After the save: a circle's owning app must exist.
-                createdCircles = await circleDefinitionService.CreateDeclaredCirclesAsync(declaredCircles, request.AppId);
-                tx.Commit();
+                if (reinstallTx != null)
+                {
+                    await provisioner.Value.RestoreOtherAppsGrantsOnItsDrivesAsync(request.AppId, odinContext);
+                    reinstallTx.Commit();
+                }
             }
 
             foreach (var circleId in createdCircles)
@@ -156,14 +197,6 @@ namespace Odin.Services.Authorization.Apps
             if (null == oldRegistration)
             {
                 throw new OdinClientException("Invalid AppId", OdinClientErrorCode.AppNotRegistered);
-            }
-
-            if (request.AppId == SystemAppConstants.FeedAppId)
-            {
-                foreach (var cid in SystemAppConstants.FeedAppRegistrationRequest.AuthorizedCircles)
-                {
-                    request.AuthorizedCircles.EnsureItem(cid);
-                }
             }
 
             // Only the circles this request adds: a registration may already hold one that is gone (a retired
@@ -606,7 +639,24 @@ namespace Odin.Services.Authorization.Apps
             return allApps.Where(reg => reg.AuthorizedCircles?.Any(c => c == circleId) ?? false).ToList();
         }
 
+        /// <summary>
+        /// The owner revokes an app; never a core app (<see cref="CoreApps"/>).
+        /// </summary>
         public async Task RevokeAppAsync(GuidId appId, IOdinContext odinContext)
+        {
+            if (CoreApps.Contains(appId))
+            {
+                throw new OdinClientException("A core app cannot be revoked");
+            }
+
+            await MarkRevokedAsync(appId);
+        }
+
+        /// <summary>
+        /// Revokes an app, core or not.  Not the owner's: for keeping a revocation that is already there, which rewriting
+        /// an app's grant lifts (<see cref="Provisioner"/>, the version upgrades).
+        /// </summary>
+        internal async Task MarkRevokedAsync(Guid appId)
         {
             var appReg = await this.GetAppRegistrationInternalAsync(appId);
             if (null == appReg)
@@ -891,14 +941,14 @@ namespace Odin.Services.Authorization.Apps
         private async Task<OdinSlug> AssignSlugAsync(Guid appId, OdinSlug requested)
         {
             // Required for every app, built-ins included (#1901): missing or malformed is a client error.
-            // A built-in's slug is defined in the tree (WellknownAppDefinition.AppSlug) and
-            // BuiltinProvisioner sends it like any other caller.
+            // A built-in's slug is defined in the tree (AppDefinition.AppSlug) and
+            // Provisioner sends it like any other caller.
             var requestedSlug = OdinSlug.Required(requested, nameof(AppRegistrationRequest.AppSlug));
 
             // The tree's slugs belong to the apps it names, registered or not: "chat" resolving to
             // whoever asked for it first would put another app at the address every client already
             // builds.
-            var reservedBy = BuiltinApps.All.FirstOrDefault(
+            var reservedBy = PlatformApps.All.FirstOrDefault(
                 a => a.AppId != appId && a.AppSlug == requestedSlug);
             if (reservedBy != null)
             {
@@ -1057,6 +1107,13 @@ namespace Odin.Services.Authorization.Apps
         private async Task ResetAppPermissionContextCacheAsync()
         {
             await cache.ResetAsync();
+
+            // In a transaction (a reinstall restoring Chat's grants, a browser-made drive's app): a context rebuilt
+            // before the commit would be cached with the old grants, so again once it's committed
+            if (scopedConnectionFactory.HasTransaction)
+            {
+                scopedConnectionFactory.AddPostCommitAction(cache.ResetAsync);
+            }
         }
 
         /// <summary>

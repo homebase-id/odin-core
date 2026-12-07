@@ -13,6 +13,7 @@ using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Configuration.VersionUpgrade.Version18tov19;
 using Odin.Services.Membership.Circles;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 
@@ -49,7 +50,7 @@ public class OwnershipMigrationTests : V2Fixture
         Assert.That(stamped, Is.GreaterThanOrEqualTo(1));
 
         var after = await scope.Resolve<CircleDefinitionService>().GetCircleAsync(circleId);
-        Assert.That(after!.AppId, Is.EqualTo(SystemAppConstants.OwnerConsoleAppId));
+        Assert.That(after!.AppId, Is.EqualTo(OwnerConsoleApp.AppId));
     }
 
     [Test]

@@ -17,6 +17,7 @@ using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Peer.Outgoing.Drive.Query;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Contacts;
 
@@ -115,7 +116,7 @@ public class ContactEnrichmentService(
         {
             QueryParams = new FileQueryParamsV1
             {
-                TargetDrive = WellKnownAppDrives.ProfileDrive,
+                TargetDrive = ContactsApp.ProfileDrive,
                 FileType = [ContactProfileAttributes.AttributeFileType],
                 TagsMatchAtLeastOne = ContactProfileAttributes.QueryTypes
             },

@@ -215,7 +215,7 @@ snapshot value** that we can read whole.
 - `OdinClientContext.AppId` is on a widely-cloned type — keep it a plain nullable field; confirm
   `Clone()` copies it.
 - `channelKey` = a per-share-session `Guid` the app generates; only participants know it. Chat AppId
-  is `2d781401-3804-4b57-b4aa-d8e4e2ef39f4` (`SystemAppConstants.ChatAppId`).
+  is `2d781401-3804-4b57-b4aa-d8e4e2ef39f4` (`ChatApp.AppId`).
 
 ---
 

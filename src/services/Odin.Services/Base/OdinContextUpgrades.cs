@@ -7,6 +7,7 @@ using Odin.Services.Authorization.Acl;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Drives;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Base;
 
@@ -118,10 +119,10 @@ public static class OdinContextUpgrades
         // Upgrade access briefly to perform functions
         var feedDriveGrant = new DriveGrant()
         {
-            DriveId = WellKnownAppDrives.FeedDrive.Alias,
+            DriveId = FeedApp.FeedDrive.Alias,
             PermissionedDrive = new()
             {
-                Drive = WellKnownAppDrives.FeedDrive,
+                Drive = FeedApp.FeedDrive,
                 Permission = DrivePermission.ReadWrite
             },
             KeyStoreKeyEncryptedStorageKey = encryptedFeedDriveStorageKey

@@ -17,6 +17,7 @@ using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer;
 using Odin.Services.Peer.Outgoing.Drive;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests._Universal.DriveTests.Query.Performance
 {
@@ -94,7 +95,7 @@ namespace Odin.Hosting.Tests._Universal.DriveTests.Query.Performance
             {
                 QueryParams = new()
                 {
-                    TargetDrive = WellKnownAppDrives.ChatDrive,
+                    TargetDrive = ChatApp.ChatDrive,
                     FileType = [ChatMessageFileType],
                 },
                 ResultOptionsRequest = new QueryBatchResultOptionsRequest()
@@ -149,7 +150,7 @@ namespace Odin.Hosting.Tests._Universal.DriveTests.Query.Performance
             {
                 QueryParams = new()
                 {
-                    TargetDrive = WellKnownAppDrives.ChatDrive,
+                    TargetDrive = ChatApp.ChatDrive,
                     FileType = [ChatMessageFileType],
                     TagsMatchAtLeastOne = [ChatMessageTag]
                 },
@@ -201,22 +202,22 @@ namespace Odin.Hosting.Tests._Universal.DriveTests.Query.Performance
 
         private async Task WaitForEmptyOutboxes(OwnerApiClientRedux sender, OwnerApiClientRedux recipient, TimeSpan timeout)
         {
-            var senderWaitTime = await sender.DriveRedux.WaitForEmptyOutbox(WellKnownAppDrives.ChatDrive, timeout);
+            var senderWaitTime = await sender.DriveRedux.WaitForEmptyOutbox(ChatApp.ChatDrive, timeout);
             Console.WriteLine($"Sender Outbox Wait time: {senderWaitTime.TotalSeconds}sec");
 
-            var recipientWaitTime = await recipient.DriveRedux.WaitForEmptyOutbox(WellKnownAppDrives.ChatDrive, timeout);
+            var recipientWaitTime = await recipient.DriveRedux.WaitForEmptyOutbox(ChatApp.ChatDrive, timeout);
             Console.WriteLine($"Recipient Outbox Wait time: {recipientWaitTime.TotalSeconds}sec");
         }
 
         private async Task WaitForEmptyInboxes(OwnerApiClientRedux sender, OwnerApiClientRedux recipient, TimeSpan timeout)
         {
-            _ = sender.DriveRedux.ProcessInbox(WellKnownAppDrives.ChatDrive, ProcessInboxBatchSize);
-            _ = recipient.DriveRedux.ProcessInbox(WellKnownAppDrives.ChatDrive, ProcessInboxBatchSize);
+            _ = sender.DriveRedux.ProcessInbox(ChatApp.ChatDrive, ProcessInboxBatchSize);
+            _ = recipient.DriveRedux.ProcessInbox(ChatApp.ChatDrive, ProcessInboxBatchSize);
 
-            var senderWaitTime = await sender.DriveRedux.WaitForEmptyInbox(WellKnownAppDrives.ChatDrive, timeout);
+            var senderWaitTime = await sender.DriveRedux.WaitForEmptyInbox(ChatApp.ChatDrive, timeout);
             Console.WriteLine($"Sender Inbox Wait time: {senderWaitTime.TotalSeconds}sec");
 
-            var recipientWaitTime = await recipient.DriveRedux.WaitForEmptyInbox(WellKnownAppDrives.ChatDrive, timeout);
+            var recipientWaitTime = await recipient.DriveRedux.WaitForEmptyInbox(ChatApp.ChatDrive, timeout);
             Console.WriteLine($"Recipient Inbox Wait time: {recipientWaitTime.TotalSeconds}sec");
         }
 
@@ -239,7 +240,7 @@ namespace Odin.Hosting.Tests._Universal.DriveTests.Query.Performance
 
             var storageOptions = new StorageOptions()
             {
-                Drive = WellKnownAppDrives.ChatDrive
+                Drive = ChatApp.ChatDrive
             };
 
             var transitOptions = new TransitOptions()

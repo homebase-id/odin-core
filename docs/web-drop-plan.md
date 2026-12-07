@@ -7,7 +7,7 @@
 | **Part 1 — generic file TTL** (`FileMetadata.Ttl`, expiry/reap jobs, peer transit, cache clamp) | **Implemented** — PR #1692 |
 | Part 2 — non-enumerable drives (built as `BlockEnumeration`) | **Implemented** — see *Capability needed* below; WebDrop's built-in drive has it, existing ones included (a system drive's option comes from its definition) |
 | `expire-now` (anonymous destroy button, server side) | **Implemented** on PR #1692 — see *Expire-now* below; works only on a drive that blocks enumeration |
-| Part 2 — `WebDropDrive` system drive + migration | **Implemented** — `BuiltinDrives.WebDropDrive` (built-in); no migration: a system drive's `BlockEnumeration` comes from its definition |
+| Part 2 — `WebDropDrive` system drive + migration | **Implemented** — `PlatformApps.DriveDefinition(WebDropApp.WebDropDrive)` (built-in); no migration: a system drive's `BlockEnumeration` comes from its definition |
 | Viewer web app | UX prototype only, in odin-js (`packages/apps/web-drop-app`) — no decryption, no drive; see *Viewer UX* |
 | Writer — chat-kmp WebDrop add-on (Home-tile app, no toolbar icon) | **Implemented** on chat-kmp branch `webdrop-app`: multi-file drops, owner-encrypted receipts, Waiting/Opened/Removed list, revoke. Drive bootstraps via extend-permissions `allowAnonymousRead` |
 
@@ -297,16 +297,16 @@ Constraints, all verified:
 
 ## Drive definition
 
-**Since then a built-in drive:** `BuiltinDrives.WebDropDrive` (`WellKnownAppDrives.WebDropDrive`), seeded with
+**Since then a built-in drive:** `PlatformApps.DriveDefinition(WebDropApp.WebDropDrive)` (`WebDropApp.WebDropDrive`), seeded with
 `BlockEnumeration = true`; the original decision follows. The chat-kmp app requests the drive through the extend-permissions
 flow with `allowAnonymousRead = true` (the YouAuth drive-request `r` param — WebDrop is its first
-user), and the owner console creates it on consent, exactly as `WellKnownAppDrives.cs` documents for
+user), and the owner console creates it on consent, exactly as the app files under `Apps/Platform/` documents for
 the Email drive. Alias `6d1711af-8b93-43ef-b798-b84d51f25828`, type
 `edee430a-73d4-49ae-a9ae-2d3091957702` (chat-kmp `AppConfig.webDropLabeledDrive`); mirror them in
-`WellKnownAppDrives.cs` when server-side authorization needs to name the drive.
+the app files under `Apps/Platform/` when server-side authorization needs to name the drive.
 
 Done: the built-in definition sets `BlockEnumeration`, and a system drive has what its definition says whatever is
-stored (`BuiltinDrives.BlockEnumerationOf`), so WebDrop drives made before it block enumeration too, with no migration.
+stored (`PlatformApps.BlockEnumerationOf`), so WebDrop drives made before it block enumeration too, with no migration.
 
 **Expire-now.** The viewer's *"I'm done — destroy it now"* button calls
 `POST /api/v2/drives/{driveId}/files/by-uid/{uid}/expire-now` (anonymous, no shared secret), which

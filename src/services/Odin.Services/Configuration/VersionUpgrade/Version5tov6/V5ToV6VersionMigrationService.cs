@@ -9,6 +9,7 @@ using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Connections;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Configuration.VersionUpgrade.Version5tov6
 {
@@ -35,7 +36,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version5tov6
 
         public async Task ValidateUpgradeAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {
-            var shardDrive = await driveManager.GetDriveAsync(WellKnownAppDrives.ShardRecoveryDrive.Alias, false);
+            var shardDrive = await driveManager.GetDriveAsync(RecoveryApp.ShardRecoveryDrive.Alias, false);
 
             if (shardDrive == null)
             {
