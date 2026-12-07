@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Hosting.Controllers;
+using Odin.Hosting.Controllers.Base.Transit;
 using Odin.Hosting.Tests._Universal.AppNotifications;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Services.AppNotifications.WebSocket;
@@ -12,6 +13,7 @@ using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.DataSubscription.Follower;
 using Odin.Services.Drives;
+using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.FileSystem.Base.Update;
 
 namespace Odin.Hosting.Tests._Universal.Feed;
@@ -125,6 +127,17 @@ public class FeedLocalAppDataTests
             });
             Assert.That(peerHeader.IsSuccessStatusCode, Is.True);
             AssertNoLocalAppDataFromFrodo(peerHeader.Content.FileMetadata, "a peer's query of the post");
+
+            var peerRefs = await sam.PeerQuery.GetBatch(new PeerQueryBatchRequest
+            {
+                OdinId = frodo.OdinId,
+                QueryParams = new FileQueryParamsV1 { TargetDrive = channel, GlobalTransitId = [gtid] },
+                ResultOptionsRequest = new QueryBatchResultOptionsRequest { MaxRecords = 10, ResultShape = FileResultShape.Minimal }
+            });
+            Assert.That(peerRefs.IsSuccessStatusCode, Is.True);
+            var peerRef = peerRefs.Content.FileRefs?.SingleOrDefault();
+            Assert.That(peerRef, Is.Not.Null, "a peer's minimal query finds the post");
+            Assert.That(peerRef!.LocalVersionTag, Is.Null, "a peer's minimal query of the post carries Frodo's local version tag");
         }
         finally
         {

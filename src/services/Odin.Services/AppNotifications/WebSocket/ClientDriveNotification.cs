@@ -56,9 +56,8 @@ public class ClientDriveNotification
 
         if (shape == FileResultShape.Minimal)
         {
-            var withVersionUpdated = DriveFileUtility.AnswersVersionUpdated(deviceOdinContext);
-            notification.FileRef = header == null ? null : FileRef.FromHeader(header, withVersionUpdated);
-            notification.PreviousFileRef = previousHeader == null ? null : FileRef.FromHeader(previousHeader, withVersionUpdated);
+            notification.FileRef = header == null ? null : FileRef.FromHeader(header, deviceOdinContext);
+            notification.PreviousFileRef = previousHeader == null ? null : FileRef.FromHeader(previousHeader, deviceOdinContext);
             return notification;
         }
 

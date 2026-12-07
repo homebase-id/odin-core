@@ -371,11 +371,11 @@ The full description, today's and Private Share's, is [file-access.md](file-acce
   outside caller's live share decides instead, and opens a client-locked file to them too
   (`DriveAclAuthorizationService.CallerMayReadAsync`) **(V)**. A read by id, a query and a socket event all ask it **(V)**. Queries also drop
   encrypted files the caller has no storage key for (`DriveQueryServiceBase` filter) **(V)**.
-- `LocalAppMetadata` never leaves the identity: `FileMetadata.ForPeer` clears it from a feed push and from the
-  metadata a transfer, an update or a feed push brings in (a transfer's own metadata is an allowlist without it,
-  `OutboxWorkerBase.PackageFileStreamsAsync`); a peer's server gets none in a query answer, which is also what a
-  follower's catch-up sync reads (`DriveFileUtility.RedactFileMetadata`) **(V, tested)**. A guest or anonymous caller
-  still gets it in a read **(V)**.
+- `LocalAppMetadata` never leaves the identity: `FileMetadata.ForPeer` clears it from a feed push **(V, tested)** and
+  from the metadata a transfer, an update or a feed push brings in **(V)** (a transfer's own metadata is an allowlist
+  without it, `OutboxWorkerBase.PackageFileStreamsAsync` **(V)**); a peer's server gets none in a query answer, which
+  is also what a follower's catch-up sync reads (`DriveFileUtility.RedactFileMetadata` **(V, tested for a header)**,
+  `FileRef.FromHeader` for the minimal shape **(V, tested)**). A guest or anonymous caller still gets it in a read **(V)**.
 
 ## 6. Comments, reactions and other special file kinds
 

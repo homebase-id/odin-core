@@ -1,6 +1,7 @@
 using System;
 using System.Text.Json.Serialization;
 using Odin.Core.Time;
+using Odin.Services.Base;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base;
 
@@ -65,12 +66,15 @@ public class FileRef
 
     public long FileByteCount { get; init; }
 
-    /// <param name="withVersionUpdated">Whether the caller is answered <see cref="VersionUpdated"/>
-    /// (<see cref="FileSystem.Base.DriveFileUtility.AnswersVersionUpdated"/>)</param>
-    public static FileRef FromHeader(ServerFileHeader header, bool withVersionUpdated)
+    /// <summary>
+    /// The file for <paramref name="odinContext"/>'s caller: <see cref="VersionUpdated"/> if they are answered it
+    /// (<see cref="FileSystem.Base.DriveFileUtility.AnswersVersionUpdated"/>), and no <see cref="LocalVersionTag"/> for a
+    /// peer's server, as LocalAppMetadata never leaves the identity (#2187)
+    /// </summary>
+    public static FileRef FromHeader(ServerFileHeader header, IOdinContext odinContext)
     {
         var metadata = header.FileMetadata;
-        var localVersionTag = metadata.LocalAppData?.VersionTag;
+        var localVersionTag = PeerAuthContexts.IsPeerServer(odinContext) ? null : metadata.LocalAppData?.VersionTag;
         return new FileRef
         {
             FileId = metadata.File.FileId,
@@ -86,7 +90,7 @@ public class FileRef
             UserDate = metadata.AppData?.UserDate,
             Created = metadata.Created,
             Updated = metadata.Updated,
-            VersionUpdated = withVersionUpdated ? DriveFileUtility.VersionUpdatedOf(metadata) : null,
+            VersionUpdated = DriveFileUtility.VersionUpdatedIfAnswered(metadata, odinContext),
             SenderOdinId = string.IsNullOrEmpty(metadata.SenderOdinId) ? null : metadata.SenderOdinId,
             FileByteCount = header.ServerMetadata?.FileByteCount ?? 0
         };
