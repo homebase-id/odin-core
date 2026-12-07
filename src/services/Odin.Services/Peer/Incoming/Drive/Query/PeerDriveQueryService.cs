@@ -225,7 +225,18 @@ namespace Odin.Services.Peer.Incoming.Drive.Query
         /// </summary>
         public async Task<IEnumerable<PerimeterDriveData>> GetDrivesByAppAsync(Guid appId, IOdinContext odinContext)
         {
-            var drives = await driveManager.GetDrivesByAppIdAsync(appId, odinContext);
+            return Readable(await driveManager.GetDrivesByAppIdAsync(appId, odinContext), odinContext);
+        }
+
+        public async Task<IEnumerable<PerimeterDriveData>> GetDrivesAsync(Guid driveType, IOdinContext odinContext)
+        {
+            var allDrives = await driveManager.GetDrivesAsync(driveType, PageOptions.All, odinContext);
+            return Readable(allDrives.Results, odinContext);
+        }
+
+        /// <summary>Only the drives the caller may read.</summary>
+        private static IEnumerable<PerimeterDriveData> Readable(IEnumerable<StorageDrive> drives, IOdinContext odinContext)
+        {
             var perms = odinContext.PermissionsContext;
             return drives.Where(drive => perms.HasDrivePermission(drive.Id, DrivePermission.Read))
                 .Select(drive => new PerimeterDriveData()
@@ -233,19 +244,6 @@ namespace Odin.Services.Peer.Incoming.Drive.Query
                     TargetDrive = drive.TargetDriveInfo,
                     Attributes = drive.Attributes
                 });
-        }
-
-        public async Task<IEnumerable<PerimeterDriveData>> GetDrivesAsync(Guid driveType, IOdinContext odinContext)
-        {
-            //filter drives by only returning those the caller can see
-            var allDrives = await driveManager.GetDrivesAsync(driveType, PageOptions.All, odinContext);
-            var perms = odinContext.PermissionsContext;
-            var readableDrives = allDrives.Results.Where(drive => perms.HasDrivePermission(drive.Id, DrivePermission.Read));
-            return readableDrives.Select(drive => new PerimeterDriveData()
-            {
-                TargetDrive = drive.TargetDriveInfo,
-                Attributes = drive.Attributes
-            });
         }
     }
 }

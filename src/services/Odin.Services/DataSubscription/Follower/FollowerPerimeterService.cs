@@ -9,6 +9,7 @@ using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Services.AppNotifications.ClientNotifications;
 using Odin.Services.Base;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Util;
@@ -61,17 +62,12 @@ namespace Odin.Services.DataSubscription.Follower
 
                 // After the read check, so a caller learns nothing of a drive it can't read. By the drive here, not the
                 // type the request carries: what is a channel is this identity's to say
+                var followsMeRecords = new List<FollowsMeRecord>();
                 foreach (var channel in request.Channels)
                 {
                     var drive = await driveManager.GetDriveAsync(channel.Alias);
-                    OdinValidationUtils.AssertIsTrue(drive != null && FollowerService.IsFeedChannel(drive),
+                    OdinValidationUtils.AssertIsTrue(drive != null && FeedApp.OwnsDrive(drive),
                         $"Drive {channel.Alias} is not a feed channel");
-                }
-
-                var followsMeRecords = new List<FollowsMeRecord>();
-
-                foreach (var channel in request.Channels)
-                {
                     followsMeRecords.Add(new FollowsMeRecord() { identity = request.OdinId, driveId = channel.Alias });
                 }
 

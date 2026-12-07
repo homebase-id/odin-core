@@ -125,8 +125,7 @@ namespace Odin.Services.DataSubscription
                 return false;
             }
 
-            // The feed app's drives: its channels and the Feed drive
-            return drive.AppId == FeedApp.AppId;
+            return FeedApp.OwnsDrive(drive);
         }
     }
 }

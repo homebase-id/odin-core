@@ -8,7 +8,7 @@ using Odin.Services.Drives;
 namespace Odin.Hosting.Tests.V2.Ported.DataSubscription;
 
 /// <summary>
-/// A feed channel is a drive the feed app owns, not a drive of the channel type (#2009): the owner decides whether a
+/// A feed channel is a drive the feed app owns, not a drive of the channel type: the owner decides whether a
 /// post reaches followers, and the type is never asked.
 /// </summary>
 [TestFixture]

@@ -14,6 +14,13 @@ public static class FeedApp
     // The ids first: other apps' definitions read them while this one may still be being made
     public static readonly Guid AppId = Guid.Parse("5f887d80-0132-4294-ba40-bda79155551d");
 
+    /// <summary>
+    /// One of the feed app's drives: its channels and the Feed drive.  A feed channel is a drive the feed app owns, not a
+    /// drive of a type: the type is the app's own vocabulary, which any app or peer can put on a drive.  The Feed drive is
+    /// owner-only, so no follower can read or follow it.
+    /// </summary>
+    public static bool OwnsDrive(StorageDrive drive) => drive.AppId == AppId;
+
     // DO NOT CHANGE A DRIVE'S ALIAS OR TYPE: the drive exists on identities, and its alias is its storage id.
     public static readonly TargetDrive FeedDrive = new()
     {

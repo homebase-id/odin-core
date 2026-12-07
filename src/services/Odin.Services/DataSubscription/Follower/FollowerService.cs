@@ -123,9 +123,6 @@ namespace Odin.Services.DataSubscription.Follower
 
                 if (request.NotificationType == FollowerNotificationType.SelectedChannels)
                 {
-                    // Whether each is a channel is the followed identity's to say, and it has: it accepted the follow
-                    // (FollowerPerimeterService.AcceptFollowerAsync)
-
                     //use the alias because we don't most likely will not have the channel on the callers identity
                     foreach (var channel in request.Channels)
                     {
@@ -290,7 +287,7 @@ namespace Odin.Services.DataSubscription.Follower
             odinContext.PermissionsContext.AssertHasPermission(PermissionKeys.ReadWhoIFollow);
 
             var drive = await driveManager.GetDriveAsync(driveAlias, true);
-            if (!IsFeedChannel(drive))
+            if (!FeedApp.OwnsDrive(drive))
             {
                 throw new OdinClientException("Invalid Drive Type", OdinClientErrorCode.InvalidTargetDrive);
             }
@@ -692,12 +689,6 @@ namespace Odin.Services.DataSubscription.Follower
 
             return channelDrives;
         }
-
-        /// <summary>
-        /// A feed channel is a drive the feed app owns, not a drive of a type: the type is the app's own vocabulary
-        /// (#2009). The Feed drive is the app's too, but owner-only, so no follower can read or follow it.
-        /// </summary>
-        internal static bool IsFeedChannel(StorageDrive drive) => drive.AppId == FeedApp.AppId;
 
         private int DefaultMax(int max)
         {

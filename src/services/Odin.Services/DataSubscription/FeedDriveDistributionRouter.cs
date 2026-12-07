@@ -93,7 +93,7 @@ namespace Odin.Services.DataSubscription
 
             var isCollaborationChannel = drive.IsCollaborationDrive();
             
-            if (await ShouldDistribute(notification, isCollaborationChannel))
+            if (ShouldDistribute(notification, drive, isCollaborationChannel))
             {
                 _logger.LogDebug("FeedDriveDistributionRouter should distribute is true. IsCollabChannel: {collabDrive} ",
                     isCollaborationChannel);
@@ -185,7 +185,7 @@ namespace Odin.Services.DataSubscription
             }
         }
 
-        private async Task<bool> ShouldDistribute(IDriveNotification notification, bool isCollaborationChannel)
+        private bool ShouldDistribute(IDriveNotification notification, StorageDrive drive, bool isCollaborationChannel)
         {
             if (notification.IgnoreFeedDistribution)
             {
@@ -217,12 +217,7 @@ namespace Odin.Services.DataSubscription
                 return false;
             }
 
-            if (!await SupportsSubscription(serverFileHeader.FileMetadata!.File.DriveId))
-            {
-                return false;
-            }
-
-            return true;
+            return SupportsSubscription(drive);
         }
 
         private async Task DistributeToCollaborativeChannelMembers(IDriveNotification notification,
@@ -372,12 +367,11 @@ namespace Odin.Services.DataSubscription
             }
         }
 
-        private async Task<bool> SupportsSubscription(Guid driveId)
+        private static bool SupportsSubscription(StorageDrive drive)
         {
-            var drive = await _driveManager.GetDriveAsync(driveId);
             // Both: a drive marked as a community channel turns on AllowSubscriptions too, for its members'
             // notifications, and must not reach followers
-            return drive.AllowSubscriptions && FollowerService.IsFeedChannel(drive);
+            return drive.AllowSubscriptions && FeedApp.OwnsDrive(drive);
         }
 
         private async Task AddToFeedOutbox(OdinId recipient, FeedDistributionItem distroItem, DataSource dataSourceOverride)
