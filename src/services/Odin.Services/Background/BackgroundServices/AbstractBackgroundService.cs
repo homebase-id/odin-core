@@ -171,13 +171,31 @@ public abstract class AbstractBackgroundService(ILogger logger)
             }
             catch (Exception ex)
             {
+                if (stoppingToken.IsCancellationRequested)
+                {
+                    logger.LogError(ex, "BackgroundService {type} threw an exception while stopping: {error}",
+                        GetType().Name, ex.Message);
+                    return;
+                }
+
                 // A failure after a long healthy run starts the backoff over
                 if (Stopwatch.GetElapsedTime(started) > MaxRestartDelay)
                 {
                     restartDelay = FirstRestartDelay;
                 }
-                logger.LogError(ex, "BackgroundService {type} stopped on an unhandled exception and restarts in {delay}: {error}",
-                    GetType().Name, restartDelay, ex.Message);
+
+                // The first failure is an error. While it keeps failing, the repeats are warnings without the stack trace,
+                // so a service that can't recover doesn't fill the log with errors
+                if (restartDelay == FirstRestartDelay)
+                {
+                    logger.LogError(ex, "BackgroundService {type} stopped on an unhandled exception and restarts in {delay}: {error}",
+                        GetType().Name, restartDelay, ex.Message);
+                }
+                else
+                {
+                    logger.LogWarning("BackgroundService {type} stopped again on an unhandled exception and restarts in {delay}: {error}",
+                        GetType().Name, restartDelay, ex.Message);
+                }
             }
 
             try

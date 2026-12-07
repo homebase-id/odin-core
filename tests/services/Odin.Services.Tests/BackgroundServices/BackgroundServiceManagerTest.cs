@@ -50,7 +50,7 @@ public class BackgroundServiceManagerTest
 
         builder.RegisterType<ThrowingBackgroundService>().InstancePerDependency();
         builder.RegisterType<NoOpBackgroundService>().InstancePerDependency();
-        builder.RegisterType<FailsOnceBackgroundService>().InstancePerDependency();
+        builder.RegisterType<FailsThenFinishesBackgroundService>().InstancePerDependency();
         builder.RegisterType<LoopingBackgroundService>().InstancePerDependency();
         builder.RegisterType<NotifySiblingWhenStoppingBackgroundService>().InstancePerDependency();
         builder.RegisterType<SlowToStopBackgroundService>().InstancePerDependency();
@@ -93,7 +93,7 @@ public class BackgroundServiceManagerTest
     public async Task ItShouldRestartAServiceThatThrows()
     {
         var manager = _container.Resolve<IBackgroundServiceManager>();
-        var service = manager.Create<FailsOnceBackgroundService>("fails-once");
+        var service = manager.Create<FailsThenFinishesBackgroundService>("fails-once");
         service.FirstRestartDelay = TimeSpan.FromMilliseconds(10);
         await manager.StartAsync(service);
 
@@ -104,7 +104,32 @@ public class BackgroundServiceManagerTest
         var logEvents = _logEventMemoryStore.GetLogEvents();
         Assert.That(logEvents[LogEventLevel.Error].Select(e => e.RenderMessage()), Is.EqualTo(new[]
         {
-            "BackgroundService \"FailsOnceBackgroundService\" stopped on an unhandled exception and restarts in 00:00:00.0100000: \"the database is down\""
+            "BackgroundService \"FailsThenFinishesBackgroundService\" stopped on an unhandled exception and restarts in 00:00:00.0100000: \"the database is down\""
+        }));
+    }
+
+    [Test]
+    public async Task ItShouldDoubleTheRestartDelayAndWarnWhileAServiceKeepsThrowing()
+    {
+        var manager = _container.Resolve<IBackgroundServiceManager>();
+        var service = manager.Create<FailsThenFinishesBackgroundService>("fails-three-times");
+        service.Failures = 3;
+        service.FirstRestartDelay = TimeSpan.FromMilliseconds(10);
+        await manager.StartAsync(service);
+
+        await Poll.UntilAsync(() => Task.FromResult(service.DidFinish), TimeSpan.FromSeconds(10),
+            () => $"the service ran {service.Runs} time(s) and did not finish");
+
+        // The first failure is an error, the repeats are warnings, and each wait is twice the one before
+        var logEvents = _logEventMemoryStore.GetLogEvents();
+        Assert.That(logEvents[LogEventLevel.Error].Select(e => e.RenderMessage()), Is.EqualTo(new[]
+        {
+            "BackgroundService \"FailsThenFinishesBackgroundService\" stopped on an unhandled exception and restarts in 00:00:00.0100000: \"the database is down\""
+        }));
+        Assert.That(logEvents[LogEventLevel.Warning].Select(e => e.RenderMessage()), Is.EqualTo(new[]
+        {
+            "BackgroundService \"FailsThenFinishesBackgroundService\" stopped again on an unhandled exception and restarts in 00:00:00.0200000: \"the database is down\"",
+            "BackgroundService \"FailsThenFinishesBackgroundService\" stopped again on an unhandled exception and restarts in 00:00:00.0400000: \"the database is down\""
         }));
     }
 
@@ -684,15 +709,17 @@ public class ThrowingBackgroundService(ILogger logger) : BaseBackgroundService(l
     }
 }
 
-public class FailsOnceBackgroundService(ILogger logger) : BaseBackgroundService(logger)
+public class FailsThenFinishesBackgroundService(ILogger logger) : BaseBackgroundService(logger)
 {
+    // How many runs throw before one finishes
+    public int Failures = 1;
     public volatile int Runs;
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Only the service's own task writes Runs, one run at a time
         Runs++;
-        if (Runs == 1)
+        if (Runs <= Failures)
         {
             throw new Exception("the database is down");
         }

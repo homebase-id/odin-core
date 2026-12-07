@@ -158,8 +158,8 @@ public sealed class StunResponderBackgroundService(
             }
             catch (Exception e)
             {
-                // ExecuteWithCatchAllAsync would log this and let the service die; a responder that
-                // stays up matters more than one bad packet.
+                // ExecuteWithCatchAllAsync would log this and restart the service after a delay; a responder
+                // that stays up matters more than one bad packet.
                 logger.LogError(e, "STUN responder failed to handle a datagram: {message}", e.Message);
                 await SleepAsync(TimeSpan.FromSeconds(1), stoppingToken);
             }
