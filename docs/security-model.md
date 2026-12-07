@@ -371,7 +371,11 @@ The full description, today's and Private Share's, is [file-access.md](file-acce
   outside caller's live share decides instead, and opens a client-locked file to them too
   (`DriveAclAuthorizationService.CallerMayReadAsync`) **(V)**. A read by id, a query and a socket event all ask it **(V)**. Queries also drop
   encrypted files the caller has no storage key for (`DriveQueryServiceBase` filter) **(V)**.
-- `LocalAppMetadata` never leaves the identity.
+- `LocalAppMetadata` never leaves the identity. It is not part of `FileMetadata`'s JSON (`[JsonIgnore]`), which is what a
+  transfer, a feed push and an inbox row carry, so it is neither sent nor taken from a sender that still sends it; and
+  a peer's server gets none in a query answer, which is also what a follower's catch-up sync reads
+  (`DriveFileUtility.RedactFileMetadata`) **(V, tested)**. A guest or anonymous caller still gets it in a read
+  **(V)**.
 
 ## 6. Comments, reactions and other special file kinds
 

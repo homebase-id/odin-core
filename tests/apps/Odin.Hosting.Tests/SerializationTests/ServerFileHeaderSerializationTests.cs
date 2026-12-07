@@ -243,6 +243,8 @@ namespace Odin.Hosting.Tests.SerializationTests
             var json = OdinSystemSerializer.Serialize(header);
             ClassicAssert.IsNotNull(json);
             ClassicAssert.IsTrue(json.Length > 0);
+            ClassicAssert.IsFalse(json.Contains("localAppData", StringComparison.OrdinalIgnoreCase),
+                "LocalAppData never leaves the identity, so it is never in the JSON");
 
             var roundTrip = OdinSystemSerializer.Deserialize<ServerFileHeader>(json);
             ClassicAssert.IsNotNull(roundTrip);
@@ -320,11 +322,8 @@ namespace Odin.Hosting.Tests.SerializationTests
             // AppData
             AssertAppFileMetaDataEqual(e.AppData, a.AppData);
 
-            // LocalAppData
-            if (e.LocalAppData is null)
-                ClassicAssert.IsNull(a.LocalAppData);
-            else
-                AssertLocalAppMetadataEqual(e.LocalAppData, a.LocalAppData!);
+            // LocalAppData never leaves the identity, so it is never part of the JSON (#2187)
+            ClassicAssert.IsNull(a.LocalAppData);
 
             // Payloads
             if (e.Payloads is null)
@@ -417,25 +416,6 @@ namespace Odin.Hosting.Tests.SerializationTests
                 AssertThumbnailDescriptorEqual(e.PreviewThumbnail, a.PreviewThumbnail!);
 
             // Tags
-            if (e.Tags is null) ClassicAssert.IsNull(a.Tags);
-            else
-            {
-                ClassicAssert.IsNotNull(a.Tags);
-                ClassicAssert.AreEqual(e.Tags!.Count, a.Tags!.Count);
-                for (int i = 0; i < e.Tags!.Count; i++)
-                    ClassicAssert.AreEqual(e.Tags[i], a.Tags![i]);
-            }
-        }
-
-        private static void AssertLocalAppMetadataEqual(LocalAppMetadata e, LocalAppMetadata a)
-        {
-            ClassicAssert.IsNotNull(e);
-            ClassicAssert.IsNotNull(a);
-
-            ClassicAssert.AreEqual(e.VersionTag, a.VersionTag);
-            AssertByteArrayEqual(e.Iv, a.Iv);
-            ClassicAssert.AreEqual(e.Content, a.Content);
-
             if (e.Tags is null) ClassicAssert.IsNull(a.Tags);
             else
             {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Serialization;
 using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Core.Serialization;
@@ -118,6 +119,13 @@ namespace Odin.Services.Drives.DriveCore.Storage
 
         public AppFileMetaData AppData { get; set; }
 
+        /// <summary>
+        /// The owner's own data about the file; it never leaves the identity.  It is stored in a column of its own, so this
+        /// object's JSON is only ever what crosses to a peer (a transfer, a feed push, an inbox row): leaving it out of the
+        /// JSON keeps every sender from sending it and every receiver from taking one an older sender still sends (#2187).
+        /// The owner's clients get it through <see cref="Odin.Services.Apps.ClientFileMetadata"/>.
+        /// </summary>
+        [JsonIgnore]
         public LocalAppMetadata LocalAppData { get; set; }
 
         public List<PayloadDescriptor> Payloads { get; set; }
