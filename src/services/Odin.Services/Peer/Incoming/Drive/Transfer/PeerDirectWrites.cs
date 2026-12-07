@@ -23,7 +23,7 @@ internal static class PeerDirectWrites
         FileSystemType fileSystemType, IOdinContext odinContext)
     {
         //HACK: if it's not a connected token
-        if (!IsPeerToken(odinContext))
+        if (!PeerAuthContexts.IsPeerServer(odinContext))
         {
             return false;
         }
@@ -42,8 +42,4 @@ internal static class PeerDirectWrites
 
         return false;
     }
-
-    internal static bool IsPeerToken(IOdinContext odinContext) =>
-        string.Equals(odinContext.AuthContext, PeerAuthContexts.TransitCapi, StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(odinContext.AuthContext, PeerAuthContexts.AutomatedIdentity, StringComparison.OrdinalIgnoreCase);
 }

@@ -1,3 +1,5 @@
+using System;
+
 namespace Odin.Services.Base;
 
 /// <summary>
@@ -11,4 +13,9 @@ public static class PeerAuthContexts
 
     /// <summary>Another identity's server authenticated by Hosting's automated-identity scheme</summary>
     public const string AutomatedIdentity = "AutomatedIdentityAuthScheme";
+
+    /// <summary>Whether <paramref name="odinContext"/>'s caller is another identity's server</summary>
+    public static bool IsPeerServer(IOdinContext odinContext) =>
+        string.Equals(odinContext.AuthContext, TransitCapi, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(odinContext.AuthContext, AutomatedIdentity, StringComparison.OrdinalIgnoreCase);
 }

@@ -19,7 +19,6 @@ using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.Shares;
 using Odin.Services.Mediator;
 using Odin.Services.Peer.Encryption;
-using Odin.Services.Peer.Incoming.Drive.Transfer;
 using Odin.Services.Util;
 
 namespace Odin.Services.Drives.FileSystem.Base;
@@ -223,7 +222,7 @@ public static class DriveFileUtility
 
             AppData = fileMetadata.AppData,
             // LocalAppMetadata never leaves the identity: a peer's server, querying or syncing its feed, gets none (#2187)
-            LocalAppData = PeerDirectWrites.IsPeerToken(odinContext) ? null : fileMetadata.LocalAppData,
+            LocalAppData = PeerAuthContexts.IsPeerServer(odinContext) ? null : fileMetadata.LocalAppData,
 
             GlobalTransitId = fileMetadata.GlobalTransitId,
             IsEncrypted = fileMetadata.IsEncrypted,

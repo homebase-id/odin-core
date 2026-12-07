@@ -4,15 +4,12 @@ using System.Reflection;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Hosting.Controllers;
-using Odin.Hosting.Tests._Universal.ApiClient.Owner;
 using Odin.Hosting.Tests._Universal.AppNotifications;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Services.AppNotifications.WebSocket;
 using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
-using Odin.Services.Authorization.ExchangeGrants;
-using Odin.Services.Base;
 using Odin.Services.DataSubscription.Follower;
 using Odin.Services.Drives;
 using Odin.Services.Drives.FileSystem.Base.Update;
@@ -72,8 +69,8 @@ public class FeedLocalAppDataTests
         Assert.That(createDrive.IsSuccessStatusCode, Is.True);
 
         var readersCircleId = Guid.NewGuid();
-        await frodo.Network.CreateCircle(readersCircleId, "Readers", ReadGrant(channel));
-        await Connect(frodo, sam, readersCircleId);
+        await frodo.Network.CreateCircle(readersCircleId, "Readers", UnencryptedFeedAclTests.ReadGrant(channel));
+        await UnencryptedFeedAclTests.Connect(frodo, sam, readersCircleId);
         await sam.Follower.FollowIdentity(frodo.OdinId, FollowerNotificationType.AllNotifications);
 
         var samsSocket = new ReactionNotificationSocketHandler();
@@ -142,35 +139,5 @@ public class FeedLocalAppDataTests
     {
         Assert.That(metadata.LocalAppData?.Content, Is.Null, $"{what} carries Frodo's local app data");
         Assert.That(metadata.LocalAppData?.VersionTag ?? Guid.Empty, Is.EqualTo(Guid.Empty), $"{what} carries Frodo's local version tag");
-    }
-
-    private static async Task Connect(OwnerApiClientRedux owner, OwnerApiClientRedux reader, Guid circleId)
-    {
-        var send = await reader.Connections.SendConnectionRequest(owner.OdinId);
-        Assert.That(send.IsSuccessStatusCode, Is.True);
-
-        var accept = await owner.Connections.AcceptConnectionRequest(reader.OdinId, [circleId]);
-        Assert.That(accept.IsSuccessStatusCode, Is.True);
-
-        var review = await owner.Network.MarkReviewed(reader.OdinId);
-        Assert.That(review.IsSuccessStatusCode, Is.True);
-    }
-
-    private static PermissionSetGrantRequest ReadGrant(TargetDrive drive)
-    {
-        return new PermissionSetGrantRequest
-        {
-            Drives =
-            [
-                new DriveGrantRequest
-                {
-                    PermissionedDrive = new PermissionedDrive
-                    {
-                        Drive = drive,
-                        Permission = DrivePermission.Read
-                    }
-                }
-            ]
-        };
     }
 }
