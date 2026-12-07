@@ -310,6 +310,8 @@ public class TiptapRichTextParserTests
     [TestCase("html", "Interactive block")]
     [TestCase("html id=k3f9 wide", "Interactive block")]
     [TestCase("HTML", "Interactive block")]
+    [TestCase("html!", "Interactive block")]
+    [TestCase("\"react\" wide", "Interactive block")]
     [TestCase("mermaid", "Diagram")]
     [TestCase("mermaid id=k3f9", "Diagram")]
     [TestCase("Mermaid wide", "Diagram")]
@@ -326,6 +328,12 @@ public class TiptapRichTextParserTests
     {
         const string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><!-- don't reword --><circle r=\"4\"/></svg>";
         Assert.That(Render(CodeBlock(language, svg)), Is.EqualTo(SvgImg(svg) + "\n"));
+    }
+
+    [Test]
+    public void SvgLiveBlock_Blank_RendersNothing()
+    {
+        Assert.That(Render(CodeBlock("svg", " \n ")), Is.EqualTo(""));
     }
 
     [Test]

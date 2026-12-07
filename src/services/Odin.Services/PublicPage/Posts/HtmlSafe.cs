@@ -54,9 +54,14 @@ internal static class HtmlSafe
     /// <summary>Above this many bytes of source an svg live block renders as the placeholder</summary>
     internal const int MaxSvgBytes = 100 * 1024;
 
-    /// <summary>A code block's language: the first word of its info string ("react wide id=k3f9"), lowercased</summary>
+    private static readonly Regex LanguageRegex = new(@"[^a-z0-9_+#.-]", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// A code block's language: the first word of its info string ("react wide id=k3f9"), lowercased and cut down to
+    /// safe class characters, as js-lib's codeLanguage reads it
+    /// </summary>
     internal static string CodeLanguage(string? info) =>
-        (info?.Trim() ?? "").Split((char[]?)null, 2)[0].ToLowerInvariant();
+        LanguageRegex.Replace((info?.Trim() ?? "").Split((char[]?)null, 2)[0].ToLowerInvariant(), "");
 
     /// <summary>
     /// The static stand-in for a Journal live block (html, react, mermaid, svg), or null for ordinary code.
@@ -67,6 +72,7 @@ internal static class HtmlSafe
     {
         "html" or "react" => Placeholder("Interactive block"),
         "mermaid" => Placeholder("Diagram"),
+        "svg" when string.IsNullOrWhiteSpace(source) => "",
         "svg" => Encoding.UTF8.GetByteCount(source) > MaxSvgBytes
             ? Placeholder("Drawing")
             : $"<figure><img alt=\"\" src=\"data:image/svg+xml;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(source))}\" /></figure>\n",

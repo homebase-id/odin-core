@@ -17,8 +17,6 @@ namespace Odin.Services.PublicPage.Posts;
 /// </summary>
 public static class TiptapRichTextParser
 {
-    private static readonly Regex LanguageRegex = new(@"[^a-z0-9_+#.-]", RegexOptions.CultureInvariant);
-
     private static readonly Regex IdUnsafeRegex = new(@"[^\w-]", RegexOptions.CultureInvariant);
 
     /// <summary>Nodes that are their children in one tag; block tags end the line</summary>
@@ -250,10 +248,9 @@ public static class TiptapRichTextParser
         private static string RenderCodeBlock(JsonObject obj, JsonObject? attrs)
         {
             var source = PlainText(obj, "content");
-            var language = CodeLanguage(Str(attrs?["language"]));
-            if (LiveBlock(language, source) is { } live) return live;
+            var lang = CodeLanguage(Str(attrs?["language"]));
+            if (LiveBlock(lang, source) is { } live) return live;
 
-            var lang = LanguageRegex.Replace(language, "");
             if (lang.Length > 32) lang = lang[..32];
 
             var cls = lang.Length == 0 ? "" : $" class=\"language-{lang}\"";
