@@ -6,6 +6,7 @@ using Odin.Core.Storage;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Peer.Encryption;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Tests.Drives;
 
@@ -37,7 +38,7 @@ public class DepositRulesTests
         Assert.That(ServerShare(allowSubscriptions: true).CanHoldDeposits, Is.True, "followers get only the owner's posts");
         Assert.That(ServerShare(communityChannel: true).CanHoldDeposits, Is.False, "it sends a member's post on as it lands");
         Assert.That(ServerShare(withKeyPair: false).CanHoldDeposits, Is.False, "nothing a sender could seal to");
-        Assert.That(ServerShare(id: WellKnownAppDrives.ShardRecoveryDrive.Alias.Value).CanHoldDeposits, Is.False,
+        Assert.That(ServerShare(id: RecoveryApp.ShardRecoveryDrive.Alias.Value).CanHoldDeposits, Is.False,
             "shards stay sealed");
     }
 

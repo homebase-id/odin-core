@@ -2,7 +2,7 @@ using System;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Hosting.Tests.V2.Api;
-using Odin.Services.Apps;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Drives;
 
 namespace Odin.Hosting.Tests.V2.Ported.DataSubscription;
@@ -19,7 +19,7 @@ public class FeedChannelIsTheFeedAppsDriveTests : V2Fixture
     [Test]
     public async Task A_FeedAppDrive_OfAnyType_ReachesFollowers()
     {
-        var count = await PostAndCountOnFollowersFeedAsync(TargetDrive.NewTargetDrive(), SystemAppConstants.FeedAppId);
+        var count = await PostAndCountOnFollowersFeedAsync(TargetDrive.NewTargetDrive(), FeedApp.AppId);
         Assert.That(count, Is.EqualTo(1), "a feed app drive is a channel whatever its type");
     }
 
@@ -27,7 +27,7 @@ public class FeedChannelIsTheFeedAppsDriveTests : V2Fixture
     public async Task A_ChannelTypedDrive_NotOwnedByTheFeedApp_DoesNotReachFollowers()
     {
         var count = await PostAndCountOnFollowersFeedAsync(TargetDrive.NewTargetDrive(SystemDriveConstants.ChannelDriveType),
-            SystemAppConstants.OwnerConsoleAppId);
+            OwnerConsoleApp.AppId);
         Assert.That(count, Is.EqualTo(0), "the channel type alone does not make a drive a channel");
     }
 
@@ -43,7 +43,7 @@ public class FeedChannelIsTheFeedAppsDriveTests : V2Fixture
 
         await DataSubscriptionScenario.UploadStandardUnencryptedFileToChannelAsync(frodo, drive, "a post", fileType);
         await frodo.Sync.DrainOutboxAsync();
-        await sam.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await sam.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var onFeed = await DataSubscriptionScenario.QueryBatchAsync(sam, DataSubscriptionScenario.FeedQueryByFileType(fileType));
         return onFeed.Count;

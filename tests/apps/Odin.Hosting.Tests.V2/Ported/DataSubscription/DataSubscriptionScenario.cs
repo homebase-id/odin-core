@@ -20,6 +20,7 @@ using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer.Encryption;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.DataSubscription;
 
@@ -58,11 +59,12 @@ internal static class DataSubscriptionScenario
         OwnerSession owner,
         bool allowAnonymousReads = false,
         string name = "A Channel Drive",
-        Dictionary<string, string> attributes = null)
+        Dictionary<string, string> attributes = null,
+        Guid? appId = null)
     {
         var channelDrive = TargetDrive.NewTargetDrive(SystemDriveConstants.ChannelDriveType);
         await owner.Admin.CreateDrive(channelDrive, name, allowAnonymousReads: allowAnonymousReads,
-            ownerOnly: false, allowSubscriptions: true, attributes: attributes);
+            ownerOnly: false, allowSubscriptions: true, attributes: attributes, appId: appId);
         return channelDrive;
     }
 
@@ -98,7 +100,7 @@ internal static class DataSubscriptionScenario
     public static QueryBatchRequest FeedQueryByGlobalTransitId(UploadResult uploadResult) => FeedQuery(
         new FileQueryParamsV1
         {
-            TargetDrive = WellKnownAppDrives.FeedDrive,
+            TargetDrive = FeedApp.FeedDrive,
             GlobalTransitId = [uploadResult.GlobalTransitId.GetValueOrDefault()]
         });
 

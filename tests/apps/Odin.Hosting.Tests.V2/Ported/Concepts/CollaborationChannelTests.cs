@@ -23,6 +23,7 @@ using Odin.Services.Drives.FileSystem.Base.Upload.Attachments;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Outgoing.Drive;
 using Refit;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Concepts;
 
@@ -232,8 +233,8 @@ public class CollaborationChannelTests : V2Fixture
         // Update the file via pippin's identity
         //
 
-        await member1OwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
-        await member2OwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await member1OwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
+        await member2OwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var remoteTargetFile = response.Content!.RemoteGlobalTransitIdFileIdentifier.ToFileIdentifier();
         var caller = await callerContext.Build(member1OwnerClient);
@@ -285,11 +286,11 @@ public class CollaborationChannelTests : V2Fixture
         var globalTransitIdFileIdentifier = new GlobalTransitIdFileIdentifier()
         {
             GlobalTransitId = header.FileMetadata.GlobalTransitId.GetValueOrDefault(),
-            TargetDrive = WellKnownAppDrives.FeedDrive
+            TargetDrive = FeedApp.FeedDrive
         };
 
         await collabChannelOwnerClient.Sync.DrainOutboxAsync(); //waiting for distribution to occur
-        await member2OwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await member2OwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var theFileOnFeedDrive = await TransitScenario.SingleByGlobalTransitIdAsync(
             member2OwnerClient, globalTransitIdFileIdentifier);
@@ -387,11 +388,11 @@ public class CollaborationChannelTests : V2Fixture
     private static async Task AssertHasFileInFeed(
         OwnerSession recipient, Guid globalTransitId, UploadFileMetadata expectedFileMetadata)
     {
-        await recipient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await recipient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
         var fileOnFeed = new FileIdentifier()
         {
             GlobalTransitId = globalTransitId,
-            TargetDrive = WellKnownAppDrives.FeedDrive
+            TargetDrive = FeedApp.FeedDrive
         };
 
         // The list form rather than SingleByGlobalTransitIdAsync so the count assertion can still name

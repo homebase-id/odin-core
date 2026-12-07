@@ -1,4 +1,4 @@
-using Odin.Services.Apps;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Drives;
 
 namespace Odin.Test.Helpers;
@@ -14,5 +14,5 @@ public static class TestDriveApp
     /// to the owner console.
     /// </summary>
     public static Guid? For(TargetDrive drive, Guid? appId) =>
-        appId ?? (drive?.Type == SystemDriveConstants.ChannelDriveType ? SystemAppConstants.FeedAppId : null);
+        appId ?? (drive?.Type == SystemDriveConstants.ChannelDriveType ? FeedApp.AppId : null);
 }

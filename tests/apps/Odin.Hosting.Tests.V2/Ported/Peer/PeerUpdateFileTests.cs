@@ -21,6 +21,7 @@ using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base.Update;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer.Encryption;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Peer;
 
@@ -289,8 +290,8 @@ public class PeerUpdateFileTests : V2Fixture
         await collabChannelOwnerClient.Sync.ProcessInboxAsync(collabChannelDrive, int.MaxValue);
         await collabChannelOwnerClient.Sync.DrainOutboxAsync();
 
-        await member1_OwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
-        await member2_OwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await member1_OwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
+        await member2_OwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var remoteTargetFile = response.Content.RemoteGlobalTransitIdFileIdentifier.ToFileIdentifier();
 
@@ -343,10 +344,10 @@ public class PeerUpdateFileTests : V2Fixture
         var globalTransitIdFileIdentifier = new GlobalTransitIdFileIdentifier()
         {
             GlobalTransitId = remoteTargetFile.GlobalTransitId.GetValueOrDefault(),
-            TargetDrive = WellKnownAppDrives.FeedDrive
+            TargetDrive = FeedApp.FeedDrive
         };
 
-        await member2_OwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await member2_OwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var channelOnMembersFeedDrive = await member2_OwnerClient.V1.Drive.QueryByGlobalTransitId(globalTransitIdFileIdentifier);
         Assert.That(channelOnMembersFeedDrive.StatusCode, Is.EqualTo(HttpStatusCode.OK));
@@ -411,8 +412,8 @@ public class PeerUpdateFileTests : V2Fixture
         // Update the file via pippin's identity
         //
 
-        await member1_OwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
-        await member2_OwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await member1_OwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
+        await member2_OwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var remoteTargetFile = response.Content.RemoteGlobalTransitIdFileIdentifier.ToFileIdentifier();
 
@@ -481,10 +482,10 @@ public class PeerUpdateFileTests : V2Fixture
         var globalTransitIdFileIdentifier = new GlobalTransitIdFileIdentifier()
         {
             GlobalTransitId = header.FileMetadata.GlobalTransitId.GetValueOrDefault(),
-            TargetDrive = WellKnownAppDrives.FeedDrive
+            TargetDrive = FeedApp.FeedDrive
         };
 
-        await member2_OwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive, int.MaxValue);
+        await member2_OwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive, int.MaxValue);
 
         var channelOnMembersFeedDrive = await member2_OwnerClient.V1.Drive.QueryByGlobalTransitId(globalTransitIdFileIdentifier);
         Assert.That(channelOnMembersFeedDrive.StatusCode, Is.EqualTo(HttpStatusCode.OK));

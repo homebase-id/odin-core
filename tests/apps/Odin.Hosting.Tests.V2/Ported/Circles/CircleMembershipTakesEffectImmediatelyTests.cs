@@ -18,6 +18,7 @@ using Odin.Services.Contacts;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Profile;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Circles;
 
@@ -144,7 +145,7 @@ public class CircleMembershipTakesEffectImmediatelyTests : V2Fixture
         Assert.That(review.IsSuccessStatusCode, Is.True, $"arrange: review failed: {review.StatusCode}");
 
         Guid? owningAppId = appOwned
-            ? (await AppSession.SetupAsync(frodo, WellKnownAppDrives.ProfileDrive, DrivePermission.Read)).AppId
+            ? (await AppSession.SetupAsync(frodo, ContactsApp.ProfileDrive, DrivePermission.Read)).AppId
             : null;
 
         var circleId = Guid.NewGuid();
@@ -154,7 +155,7 @@ public class CircleMembershipTakesEffectImmediatelyTests : V2Fixture
             [
                 new DriveGrantRequest
                 {
-                    PermissionedDrive = new PermissionedDrive { Drive = WellKnownAppDrives.ProfileDrive, Permission = DrivePermission.Read }
+                    PermissionedDrive = new PermissionedDrive { Drive = ContactsApp.ProfileDrive, Permission = DrivePermission.Read }
                 }
             ]
         }, appId: owningAppId);
@@ -170,7 +171,7 @@ public class CircleMembershipTakesEffectImmediatelyTests : V2Fixture
         Assert.That(attribute.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"arrange: setting the attribute failed: {attribute.StatusCode}");
         var uniqueId = attribute.Content!.Id;
         var fileType = (await new DriveReaderV2Client(frodo.Identity, frodo.Factory)
-            .GetFileHeaderByUniqueIdAsync(uniqueId, WellKnownAppDrives.ProfileDrive.Alias)).Content!.FileMetadata.AppData.FileType;
+            .GetFileHeaderByUniqueIdAsync(uniqueId, ContactsApp.ProfileDrive.Alias)).Content!.FileMetadata.AppData.FileType;
 
         return (frodo, sam, circleId, fileType, uniqueId);
     }
@@ -180,7 +181,7 @@ public class CircleMembershipTakesEffectImmediatelyTests : V2Fixture
         var response = await sam.RefitFor<IUniversalRefitPeerQuery>().GetBatch(new PeerQueryBatchRequest
         {
             OdinId = frodo.Identity,
-            QueryParams = new FileQueryParamsV1 { TargetDrive = WellKnownAppDrives.ProfileDrive, FileType = [fileType] },
+            QueryParams = new FileQueryParamsV1 { TargetDrive = ContactsApp.ProfileDrive, FileType = [fileType] },
             ResultOptionsRequest = QueryBatchResultOptionsRequest.Default
         });
         Assert.That(response.IsSuccessStatusCode, Is.True, $"peer query failed: {response.StatusCode}");

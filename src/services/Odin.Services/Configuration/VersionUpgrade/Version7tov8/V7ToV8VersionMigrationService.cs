@@ -1,3 +1,6 @@
+using System.Linq;
+using Odin.Services.Apps;
+using Odin.Services.Apps.Platform;
 using System.Data;
 using System.Threading;
 using System.Threading.Tasks;
@@ -21,7 +24,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version7tov8
         CircleNetworkService circleNetworkService,
         AppRegistrationService appRegistrationService,
         IdentityDatabase db,
-        IDriveManager driveManager)
+        IDriveManager driveManager,
+        UninstalledApps uninstalledApps)
     {
         public async Task UpgradeAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {
@@ -40,8 +44,9 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version7tov8
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var momentsDrive = await driveManager.GetDriveAsync(WellKnownAppDrives.MomentsDrive.Alias, false);
-            if (momentsDrive == null)
+            // Not made when the owner uninstalled Moments (#2138).
+            var momentsDrive = await driveManager.GetDriveAsync(MomentsApp.MomentsDrive.Alias, false);
+            if (momentsDrive == null && !await uninstalledApps.ContainsAsync(MomentsApp.AppId))
             {
                 throw new OdinSystemException("Moments drive not created");
             }

@@ -19,6 +19,7 @@ using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Outgoing.Drive;
 using NUnit.Framework;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
@@ -28,7 +29,7 @@ namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 /// </summary>
 internal static class ZkTestFiles
 {
-    public static readonly TargetDrive Drive = WellKnownAppDrives.ShardRecoveryDrive;
+    public static readonly TargetDrive Drive = RecoveryApp.ShardRecoveryDrive;
 
     public static UploadFileMetadata Metadata(Guid uniqueId, string content, Guid? versionTag = null, int fileType = 100)
     {

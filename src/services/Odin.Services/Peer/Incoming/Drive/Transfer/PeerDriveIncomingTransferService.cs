@@ -31,6 +31,7 @@ using Odin.Services.Peer.Outgoing.Drive;
 using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox;
 using Odin.Services.Registry;
 using Odin.Services.Util;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Peer.Incoming.Drive.Transfer
 {
@@ -170,7 +171,7 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                 //Feed hack (again): into one of the feed app's drives, the Feed drive or a channel. By the drive here,
                 //not the type the sender named
                 var targetDrive = await driveManager.GetDriveAsync(_transferState.TransferInstructionSet.TargetDrive.Alias);
-                if (targetDrive?.AppId == SystemAppConstants.FeedAppId)
+                if (targetDrive?.AppId == FeedApp.AppId)
                 {
                     //Note: we say new feed item here because comments are never pushed into the feed drive; so any
                     //item going into the feed is new content (i.e. post/image, etc.)

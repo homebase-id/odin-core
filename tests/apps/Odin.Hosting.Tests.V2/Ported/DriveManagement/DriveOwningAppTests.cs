@@ -13,7 +13,7 @@ using Odin.Hosting.Tests.OwnerApi.ApiClient.Apps;
 using Odin.Hosting.Tests._Universal.ApiClient.Owner.DriveManagement;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Apps;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
 using Odin.Services.Drives;
@@ -44,7 +44,7 @@ public class DriveOwningAppTests : V2Fixture
         await owner.Admin.CreateDrive(drive, "Field Notes", allowAnonymousReads: false);
 
         var before = await owner.Admin.GetDrive(drive);
-        Assert.That(before.AppId, Is.EqualTo(SystemAppConstants.OwnerConsoleAppId),
+        Assert.That(before.AppId, Is.EqualTo(OwnerConsoleApp.AppId),
             "a drive created without an app belongs to the owner console");
         Assert.That(before.DriveSlug.HasValue, Is.True, "and is addressed from the start");
 
@@ -106,7 +106,7 @@ public class DriveOwningAppTests : V2Fixture
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
 
         var secondAfter = await owner.Admin.GetDrive(second);
-        Assert.That(secondAfter.AppId, Is.EqualTo(SystemAppConstants.OwnerConsoleAppId),
+        Assert.That(secondAfter.AppId, Is.EqualTo(OwnerConsoleApp.AppId),
             "the refused call must leave the drive with the owner, and so still adoptable");
     }
 
@@ -166,7 +166,7 @@ public class DriveOwningAppTests : V2Fixture
 
         var appId = await owner.Admin.RegisterBareApp();
 
-        var systemDrive = BuiltinDrives.Protected.First();
+        var systemDrive = PlatformApps.ProtectedDrives.First();
 
         var response = await SetOwningApp(owner, systemDrive, appId);
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
@@ -185,7 +185,7 @@ public class DriveOwningAppTests : V2Fixture
         var response = await SetOwningApp(owner, drive, Guid.NewGuid());
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
 
-        Assert.That((await owner.Admin.GetDrive(drive)).AppId, Is.EqualTo(SystemAppConstants.OwnerConsoleAppId),
+        Assert.That((await owner.Admin.GetDrive(drive)).AppId, Is.EqualTo(OwnerConsoleApp.AppId),
             "the drive must still be the owner's, and so still adoptable");
     }
 
@@ -208,7 +208,7 @@ public class DriveOwningAppTests : V2Fixture
         var response = await SetOwningApp(owner, drive, appId, driveSlug, driveTypeSlug);
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
 
-        Assert.That((await owner.Admin.GetDrive(drive)).AppId, Is.EqualTo(SystemAppConstants.OwnerConsoleAppId),
+        Assert.That((await owner.Admin.GetDrive(drive)).AppId, Is.EqualTo(OwnerConsoleApp.AppId),
             "the refused call must leave the drive with the owner");
     }
 
@@ -368,7 +368,7 @@ public class DriveOwningAppTests : V2Fixture
 
         var appId = await owner.Admin.RegisterBareApp();
 
-        var response = await ReassignOwningApp(owner, BuiltinDrives.Protected.First(), appId, "anything");
+        var response = await ReassignOwningApp(owner, PlatformApps.ProtectedDrives.First(), appId, "anything");
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
     }
 

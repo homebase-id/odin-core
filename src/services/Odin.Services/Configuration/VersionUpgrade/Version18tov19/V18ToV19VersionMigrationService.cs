@@ -9,6 +9,7 @@ using Odin.Core.Exceptions;
 using Odin.Services.Apps;
 using Odin.Services.Base;
 using Odin.Services.Membership.Circles;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Configuration.VersionUpgrade.Version18tov19
 {
@@ -18,7 +19,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version18tov19
     /// <remarks>
     /// Nothing is ownerless from here on.  A circle the owner made for themselves -- one named in the
     /// console, the two system circles -- belongs to the owner console,
-    /// <see cref="SystemAppConstants.OwnerConsoleAppId"/>, rather than to nobody.
+    /// <see cref="OwnerConsoleApp.AppId"/>, rather than to nobody.
     ///
     /// <para>
     /// This used to finish every drive's owner and address too.  That moved into the Drives NOT NULL

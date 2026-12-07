@@ -11,7 +11,7 @@ using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Auth;
 using Odin.Hosting.Tests.V2.ZeroKnowledge;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Base;
 using Odin.Services.Configuration.VersionUpgrade.Version17tov18;
 using Odin.Services.Membership.Circles;
@@ -59,7 +59,7 @@ public class CircleBackfillMigrationTests : V2Fixture
         var enrolled = await RunMomentsAsync(frodo);
 
         Assert.That(enrolled, Is.EqualTo(1));
-        Assert.That(await HoldsAsync(frodo, sam.Identity, BuiltinCircles.MomentsCircle.Id), Is.True);
+        Assert.That(await HoldsAsync(frodo, sam.Identity, MomentsApp.MomentsCircle.Id), Is.True);
     }
 
     [Test]
@@ -76,7 +76,7 @@ public class CircleBackfillMigrationTests : V2Fixture
         var enrolled = await RunMomentsAsync(frodo);
 
         Assert.That(enrolled, Is.EqualTo(0));
-        Assert.That(await HoldsAsync(frodo, sam.Identity, BuiltinCircles.MomentsCircle.Id), Is.False);
+        Assert.That(await HoldsAsync(frodo, sam.Identity, MomentsApp.MomentsCircle.Id), Is.False);
     }
 
     [Test]
@@ -93,7 +93,7 @@ public class CircleBackfillMigrationTests : V2Fixture
         var enrolled = await RunChatAsync(frodo);
 
         Assert.That(enrolled, Is.EqualTo(1));
-        Assert.That(await HoldsAsync(frodo, sam.Identity, BuiltinCircles.ChatCircle.Id), Is.True);
+        Assert.That(await HoldsAsync(frodo, sam.Identity, ChatApp.ChatCircle.Id), Is.True);
     }
 
     [Test]
@@ -158,7 +158,7 @@ public class CircleBackfillMigrationTests : V2Fixture
         var enrolled = await RunRecoveryAsync(frodo);
 
         Assert.That(enrolled, Is.EqualTo(0));
-        Assert.That(await HoldsAsync(frodo, sam.Identity, BuiltinCircles.RecoveryCircle.Id), Is.False);
+        Assert.That(await HoldsAsync(frodo, sam.Identity, RecoveryApp.RecoveryCircle.Id), Is.False);
     }
 
     [Test]
@@ -186,11 +186,11 @@ public class CircleBackfillMigrationTests : V2Fixture
         Assert.That(enrolled, Is.EqualTo(players.Count));
         foreach (var player in players)
         {
-            Assert.That(await HoldsAsync(frodo, player, BuiltinCircles.RecoveryCircle.Id), Is.True,
+            Assert.That(await HoldsAsync(frodo, player, RecoveryApp.RecoveryCircle.Id), Is.True,
                 $"{player} holds a shard and should be in the Recovery circle");
         }
 
-        Assert.That(await HoldsAsync(frodo, tom.Identity, BuiltinCircles.RecoveryCircle.Id), Is.False,
+        Assert.That(await HoldsAsync(frodo, tom.Identity, RecoveryApp.RecoveryCircle.Id), Is.False,
             "a reviewed contact who holds no shard gets no shard-drive grant");
     }
 
@@ -216,7 +216,7 @@ public class CircleBackfillMigrationTests : V2Fixture
 
         var (scope, ctx) = await MigrationContextAsync(frodo);
         var db = scope.Resolve<IdentityDatabase>();
-        var record = await db.CircleCached.GetAsync(BuiltinCircles.RecoveryCircle.Id);
+        var record = await db.CircleCached.GetAsync(RecoveryApp.RecoveryCircle.Id);
         Assert.That(record, Is.Not.Null, "precondition: the Recovery circle is provisioned");
         record!.GrantOn = (int)CircleGrantOn.None;
         await db.CircleCached.UpsertAsync(record);
@@ -224,12 +224,12 @@ public class CircleBackfillMigrationTests : V2Fixture
         var migration = scope.Resolve<V17ToV18VersionMigrationService>();
         await migration.UpgradeAsync(ctx, CancellationToken.None);
 
-        var circle = await scope.Resolve<CircleDefinitionService>().GetCircleAsync(BuiltinCircles.RecoveryCircle.Id);
+        var circle = await scope.Resolve<CircleDefinitionService>().GetCircleAsync(RecoveryApp.RecoveryCircle.Id);
         Assert.That(circle!.GrantOn, Is.EqualTo(CircleGrantOn.Review), "the stored circle should now match the tree");
 
         foreach (var player in players)
         {
-            Assert.That(await HoldsAsync(frodo, player, BuiltinCircles.RecoveryCircle.Id), Is.True,
+            Assert.That(await HoldsAsync(frodo, player, RecoveryApp.RecoveryCircle.Id), Is.True,
                 $"{player} holds a shard and should be in the Recovery circle");
         }
 
@@ -262,9 +262,9 @@ public class CircleBackfillMigrationTests : V2Fixture
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None),
             "one connection left out must be reported, not fail the upgrade");
 
-        Assert.That(await HoldsAsync(frodo, sam.Identity, BuiltinCircles.ChatCircle.Id), Is.True,
+        Assert.That(await HoldsAsync(frodo, sam.Identity, ChatApp.ChatCircle.Id), Is.True,
             "the healthy connection still lands in Chat");
-        Assert.That(await HoldsAsync(frodo, merry.Identity, BuiltinCircles.ChatCircle.Id), Is.False,
+        Assert.That(await HoldsAsync(frodo, merry.Identity, ChatApp.ChatCircle.Id), Is.False,
             "the broken connection is skipped");
     }
 
@@ -336,7 +336,7 @@ public class CircleBackfillMigrationTests : V2Fixture
     private static async Task MakeLegacyAsync(OwnerSession owner, OdinId target)
     {
         var revoked = await new V2ConnectionNetworkClient(owner.Identity, owner.Factory)
-            .RevokeCircleAsync(BuiltinCircles.ChatCircle.Id.Value, target);
+            .RevokeCircleAsync(ChatApp.ChatCircle.Id.Value, target);
         Assert.That(revoked.IsSuccessStatusCode, Is.True, $"revoking Chat failed: {revoked.StatusCode}");
     }
 

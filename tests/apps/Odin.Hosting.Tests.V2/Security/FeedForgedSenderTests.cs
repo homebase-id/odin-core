@@ -15,6 +15,7 @@ using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.EncryptionKeyService;
 using Odin.Services.Peer.Encryption;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Security;
 
@@ -64,7 +65,7 @@ public class FeedForgedSenderTests : V2Fixture
             EncryptedPayload = await SealCollaborativeClaimAsync(merry, frodo)
         });
 
-        await frodo.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await frodo.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         await AssertItemIsStillSamsAsync(frodo, sam, $"Merry's update was answered {response}");
     }
@@ -81,7 +82,7 @@ public class FeedForgedSenderTests : V2Fixture
 
         var upload = await DataSubscriptionScenario.UploadStandardUnencryptedFileToChannelAsync(sam, channel, SamsContent, FileType);
         await sam.Sync.DrainOutboxAsync();
-        await frodo.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await frodo.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var item = await DataSubscriptionScenario.AssertFeedDriveHasFileAsync(frodo,
             DataSubscriptionScenario.FeedQueryByGlobalTransitId(upload), SamsContent, upload);
@@ -119,7 +120,7 @@ public class FeedForgedSenderTests : V2Fixture
     private static GlobalTransitIdFileIdentifier FeedFile(Guid gtid) => new()
     {
         GlobalTransitId = gtid,
-        TargetDrive = WellKnownAppDrives.FeedDrive
+        TargetDrive = FeedApp.FeedDrive
     };
 
     private static FileMetadata ForgedMetadata(Guid gtid, OwnerSession merry, bool isEncrypted) => new()

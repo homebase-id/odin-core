@@ -1,7 +1,7 @@
 using System.Linq;
 using NUnit.Framework;
 using Odin.Services.Drives;
-using Odin.Services.Apps.Builtin;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Mail;
 
@@ -12,7 +12,7 @@ namespace Odin.Hosting.Tests.V2.Mail;
 /// drive that does not exist, so the drive is now seeded.
 ///
 /// What is worth guarding is what replaced it: seeded and immutable are the same set. Anything
-/// <c>EnsureSystemDrivesExist</c> creates must be in <see cref="BuiltinDrives.Protected"/>, or
+/// <c>EnsureSystemDrivesExist</c> creates must be in <see cref="PlatformApps.ProtectedDrives"/>, or
 /// the owner can archive a drive the system depends on -- in this case one holding the OpenPGP secret
 /// keyrings.
 /// </summary>
@@ -22,7 +22,7 @@ public class WellKnownAppDrivesTests
     public void EmailAppDriveIsProtectedFromOwnerModification()
     {
         Assert.That(
-            BuiltinDrives.Protected.Contains(WellKnownAppDrives.EmailAppDrive),
+            PlatformApps.ProtectedDrives.Contains(EmailApp.EmailDrive),
             Is.True,
             "EmailAppDrive is seeded, so it must also be immutable — DriveManager guards on this list");
     }
@@ -33,15 +33,15 @@ public class WellKnownAppDrivesTests
         // The alias IS the drive id (DriveManager.CreateDriveAsync), so a collision would not be a
         // naming clash — it would be the same storage.
         Assert.That(
-            BuiltinDrives.Protected.Count(d => d.Alias == WellKnownAppDrives.EmailAppDrive.Alias),
+            PlatformApps.ProtectedDrives.Count(d => d.Alias == EmailApp.EmailDrive.Alias),
             Is.EqualTo(1));
     }
 
     [Test]
     public void EmailAppDriveIsFullyPopulated()
     {
-        Assert.That(WellKnownAppDrives.EmailAppDrive.Alias.Value, Is.Not.EqualTo(System.Guid.Empty));
-        Assert.That(WellKnownAppDrives.EmailAppDrive.Type.Value, Is.Not.EqualTo(System.Guid.Empty));
-        Assert.That(WellKnownAppDrives.EmailAppDrive.Alias, Is.Not.EqualTo(WellKnownAppDrives.EmailAppDrive.Type));
+        Assert.That(EmailApp.EmailDrive.Alias.Value, Is.Not.EqualTo(System.Guid.Empty));
+        Assert.That(EmailApp.EmailDrive.Type.Value, Is.Not.EqualTo(System.Guid.Empty));
+        Assert.That(EmailApp.EmailDrive.Alias, Is.Not.EqualTo(EmailApp.EmailDrive.Type));
     }
 }

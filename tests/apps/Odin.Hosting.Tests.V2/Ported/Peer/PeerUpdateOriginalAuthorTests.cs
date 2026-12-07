@@ -16,6 +16,7 @@ using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base.Update;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer.Encryption;
+using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests.V2.Ported.Peer;
 
@@ -137,16 +138,16 @@ public class PeerUpdateOriginalAuthorTests : V2Fixture
         // Update the file via merry's identity (the secondary author)
         //
 
-        await originalAuthor_OwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
-        await secondaryAuthor_OwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
-        await member2_OwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await originalAuthor_OwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
+        await secondaryAuthor_OwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
+        await member2_OwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var remoteTargetFile = originalFileUpload.Content.RemoteGlobalTransitIdFileIdentifier.ToFileIdentifier();
 
         var globalTransitIdFileIdentifierOnFeed = new GlobalTransitIdFileIdentifier()
         {
             GlobalTransitId = remoteTargetFile.GlobalTransitId.GetValueOrDefault(),
-            TargetDrive = WellKnownAppDrives.FeedDrive
+            TargetDrive = FeedApp.FeedDrive
         };
 
         //
@@ -154,7 +155,7 @@ public class PeerUpdateOriginalAuthorTests : V2Fixture
         //
 
         await collabChannelOwnerClient.Sync.DrainOutboxAsync();
-        await member2_OwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await member2_OwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var member2FileOnFeedBeforeUpdateResponse =
             await member2_OwnerClient.V1.Drive.QueryByGlobalTransitId(globalTransitIdFileIdentifierOnFeed);
@@ -214,18 +215,18 @@ public class PeerUpdateOriginalAuthorTests : V2Fixture
         await secondaryAuthor_OwnerClient.Sync.DrainOutboxAsync();
 
         await collabChannelOwnerClient.Sync.ProcessInboxAsync(collabChannelDrive, int.MaxValue);
-        await collabChannelOwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await collabChannelOwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
         //waiting for distribution to occur
         await collabChannelOwnerClient.Sync.DrainOutboxAsync();
 
-        await member2_OwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive);
+        await member2_OwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
         var tempTempDriveStatus = await member2_OwnerClient.V1.Drive.GetDriveStatus(SystemDriveConstants.TransientTempDrive);
         Assert.That(tempTempDriveStatus.Content, Is.Not.Null);
         Assert.That(tempTempDriveStatus.Content.Outbox.TotalItems, Is.EqualTo(0));
         Assert.That(tempTempDriveStatus.Content.Inbox.TotalItems, Is.EqualTo(0));
 
-        var feedDriveStatus = await member2_OwnerClient.V1.Drive.GetDriveStatus(WellKnownAppDrives.FeedDrive);
+        var feedDriveStatus = await member2_OwnerClient.V1.Drive.GetDriveStatus(FeedApp.FeedDrive);
         Assert.That(feedDriveStatus.Content, Is.Not.Null);
         Assert.That(feedDriveStatus.Content.Outbox.TotalItems, Is.EqualTo(0));
         Assert.That(feedDriveStatus.Content.Inbox.TotalItems, Is.EqualTo(0));
@@ -366,11 +367,11 @@ public class PeerUpdateOriginalAuthorTests : V2Fixture
         var globalTransitIdFileIdentifier = new GlobalTransitIdFileIdentifier()
         {
             GlobalTransitId = header.FileMetadata.GlobalTransitId.GetValueOrDefault(),
-            TargetDrive = WellKnownAppDrives.FeedDrive
+            TargetDrive = FeedApp.FeedDrive
         };
 
         await collabChannelOwnerClient.Sync.DrainOutboxAsync(); //waiting for distribution to occur
-        await member2_OwnerClient.Sync.ProcessInboxAsync(WellKnownAppDrives.FeedDrive, int.MaxValue);
+        await member2_OwnerClient.Sync.ProcessInboxAsync(FeedApp.FeedDrive, int.MaxValue);
 
         var channelOnMembersFeedDrive = await member2_OwnerClient.V1.Drive.QueryByGlobalTransitId(globalTransitIdFileIdentifier);
         Assert.That(channelOnMembersFeedDrive.StatusCode, Is.EqualTo(HttpStatusCode.OK));
