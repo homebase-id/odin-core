@@ -17,35 +17,34 @@ public class FeedChannelIsTheFeedAppsDriveTests : V2Fixture
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 
     [Test]
-    public async Task A_FeedAppDrive_OfAnyType_ReachesFollowers()
+    public async Task A_FeedAppDrive_OfAnyType_ReachesFollowers_AndAChannelTypedDriveAnotherAppOwns_DoesNot()
     {
-        var count = await PostAndCountOnFollowersFeedAsync(TargetDrive.NewTargetDrive(), FeedApp.AppId);
-        Assert.That(count, Is.EqualTo(1), "a feed app drive is a channel whatever its type");
-    }
-
-    [Test]
-    public async Task A_ChannelTypedDrive_NotOwnedByTheFeedApp_DoesNotReachFollowers()
-    {
-        var count = await PostAndCountOnFollowersFeedAsync(TargetDrive.NewTargetDrive(SystemDriveConstants.ChannelDriveType),
-            OwnerConsoleApp.AppId);
-        Assert.That(count, Is.EqualTo(0), "the channel type alone does not make a drive a channel");
-    }
-
-    private async Task<int> PostAndCountOnFollowersFeedAsync(TargetDrive drive, Guid appId)
-    {
-        const int fileType = 2091;
         var frodo = await LoginAsOwner(Identities.Frodo);
         var sam = await LoginAsOwner(Identities.Sam);
 
-        await frodo.Admin.CreateDrive(drive, "A drive with subscriptions", allowAnonymousReads: false, ownerOnly: false,
-            allowSubscriptions: true, appId: appId);
+        var feedAppDrive = await CreateDriveWithSubscriptionsAsync(frodo, TargetDrive.NewTargetDrive(), FeedApp.AppId);
+        var otherAppsChannel = await CreateDriveWithSubscriptionsAsync(frodo,
+            TargetDrive.NewTargetDrive(SystemDriveConstants.ChannelDriveType), OwnerConsoleApp.AppId);
         await DataSubscriptionScenario.FollowAsync(sam, frodo);
 
-        await DataSubscriptionScenario.UploadStandardUnencryptedFileToChannelAsync(frodo, drive, "a post", fileType);
+        // Both posted in the same pass, so the one that arrives shows the follow, the outbox and the inbox all worked
+        const int feedAppFileType = 2091;
+        const int otherAppFileType = 2092;
+        await DataSubscriptionScenario.UploadStandardUnencryptedFileToChannelAsync(frodo, feedAppDrive, "a post", feedAppFileType);
+        await DataSubscriptionScenario.UploadStandardUnencryptedFileToChannelAsync(frodo, otherAppsChannel, "a post", otherAppFileType);
         await frodo.Sync.DrainOutboxAsync();
         await sam.Sync.ProcessInboxAsync(FeedApp.FeedDrive);
 
-        var onFeed = await DataSubscriptionScenario.QueryBatchAsync(sam, DataSubscriptionScenario.FeedQueryByFileType(fileType));
-        return onFeed.Count;
+        var fromFeedApp = await DataSubscriptionScenario.QueryBatchAsync(sam, DataSubscriptionScenario.FeedQueryByFileType(feedAppFileType));
+        var fromOtherApp = await DataSubscriptionScenario.QueryBatchAsync(sam, DataSubscriptionScenario.FeedQueryByFileType(otherAppFileType));
+        Assert.That(fromFeedApp.Count, Is.EqualTo(1), "a feed app drive is a channel whatever its type");
+        Assert.That(fromOtherApp.Count, Is.EqualTo(0), "the channel type alone does not make a drive a channel");
+    }
+
+    private static async Task<TargetDrive> CreateDriveWithSubscriptionsAsync(OwnerSession owner, TargetDrive drive, Guid appId)
+    {
+        await owner.Admin.CreateDrive(drive, "A drive with subscriptions", allowAnonymousReads: false, ownerOnly: false,
+            allowSubscriptions: true, appId: appId);
+        return drive;
     }
 }

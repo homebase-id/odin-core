@@ -369,8 +369,8 @@ namespace Odin.Services.DataSubscription
 
         private static bool SupportsSubscription(StorageDrive drive)
         {
-            // Both: a drive marked as a community channel turns on AllowSubscriptions too, for its members'
-            // notifications, and must not reach followers
+            // Only a drive the feed app owns goes to followers, whatever its type or attributes; AllowSubscriptions
+            // alone isn't enough, since other apps' drives turn it on too
             return drive.AllowSubscriptions && FeedApp.OwnsDrive(drive);
         }
 
