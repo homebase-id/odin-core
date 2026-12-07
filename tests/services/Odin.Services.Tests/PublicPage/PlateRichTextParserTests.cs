@@ -145,7 +145,7 @@ public class PlateRichTextParserTests
         var html = Render(CodeBlock("svg", "<svg onload=\"alert(1)\">", "<!-- don't reword --></svg>"));
         var src = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("<svg onload=\"alert(1)\">\n<!-- don't reword --></svg>"));
 
-        Assert.That(html, Is.EqualTo($"<figure><img alt=\"\" src=\"data:image/svg+xml;base64,{src}\" /></figure>\n"));
+        Assert.That(html, Is.EqualTo($"<figure><img alt=\"Drawing\" src=\"data:image/svg+xml;base64,{src}\" /></figure>\n"));
     }
 
     [TestCase("javascript")]

@@ -287,7 +287,7 @@ public class TiptapRichTextParserTests
     }
 
     private static string SvgImg(string svg) =>
-        $"<figure><img alt=\"\" src=\"data:image/svg+xml;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(svg))}\" /></figure>";
+        $"<figure><img alt=\"Drawing\" src=\"data:image/svg+xml;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(svg))}\" /></figure>";
 
     private static string CodeBlock(string? language, string source) =>
         new JsonObject

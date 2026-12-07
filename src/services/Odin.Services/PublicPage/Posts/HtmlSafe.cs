@@ -75,7 +75,7 @@ internal static class HtmlSafe
         "svg" when string.IsNullOrWhiteSpace(source) => "",
         "svg" => Encoding.UTF8.GetByteCount(source) > MaxSvgBytes
             ? Placeholder("Drawing")
-            : $"<figure><img alt=\"\" src=\"data:image/svg+xml;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(source))}\" /></figure>\n",
+            : $"<figure><img alt=\"Drawing\" src=\"data:image/svg+xml;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(source))}\" /></figure>\n",
         _ => null
     };
 
