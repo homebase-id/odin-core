@@ -32,7 +32,7 @@ public class FeedLocalAppDataTests
     {
         string folder = MethodBase.GetCurrentMethod()!.DeclaringType!.Name;
         _scaffold = new WebScaffold(folder);
-        _scaffold.RunBeforeAnyTests(testIdentities: [TestIdentities.Frodo, TestIdentities.Samwise]);
+        _scaffold.RunBeforeAnyTests(testIdentities: [TestIdentities.Frodo, TestIdentities.Samwise, TestIdentities.Merry]);
     }
 
     [OneTimeTearDown]
@@ -146,6 +146,61 @@ public class FeedLocalAppDataTests
             await frodo.Connections.DisconnectFrom(sam.OdinId);
             await sam.Connections.DisconnectFrom(frodo.OdinId);
         }
+    }
+
+    [Test]
+    public async Task UnconnectedPeerQuery_GetsNoLocalAppDataOfAPublicPost()
+    {
+        // Merry isn't connected to Frodo, so his server queries without a token of Frodo's: the public-transit scheme,
+        // as an unconnected follower's catch-up sync does
+        var frodo = _scaffold.CreateOwnerApiClientRedux(TestIdentities.Frodo);
+        var merry = _scaffold.CreateOwnerApiClientRedux(TestIdentities.Merry);
+
+        var channel = new TargetDrive
+        {
+            Alias = Guid.NewGuid(),
+            Type = SystemDriveConstants.ChannelDriveType
+        };
+
+        var createDrive = await frodo.DriveManager.CreateDrive(channel, "Public local app data channel", "", allowAnonymousReads: true,
+            allowSubscriptions: true);
+        Assert.That(createDrive.IsSuccessStatusCode, Is.True);
+
+        var metadata = SampleMetadataData.Create(fileType: 100, acl: AccessControlList.Anonymous);
+        var upload = await frodo.DriveRedux.UploadNewMetadata(channel, metadata);
+        Assert.That(upload.IsSuccessStatusCode, Is.True);
+        var post = upload.Content.File;
+
+        var setLocal = await frodo.DriveRedux.UpdateLocalAppMetadataContent(new UpdateLocalMetadataContentRequest
+        {
+            File = post,
+            LocalVersionTag = Guid.Empty,
+            Content = "frodo's own note"
+        });
+        Assert.That(setLocal.IsSuccessStatusCode, Is.True);
+
+        var peerHeader = await merry.PeerQuery.GetFileHeader(new TransitExternalFileIdentifier
+        {
+            OdinId = frodo.OdinId,
+            File = post
+        });
+        Assert.That(peerHeader.IsSuccessStatusCode, Is.True, peerHeader.StatusCode.ToString());
+        AssertNoLocalAppDataFromFrodo(peerHeader.Content.FileMetadata, "an unconnected peer's query of the post");
+
+        var peerRefs = await merry.PeerQuery.GetBatch(new PeerQueryBatchRequest
+        {
+            OdinId = frodo.OdinId,
+            QueryParams = new FileQueryParamsV1
+            {
+                TargetDrive = channel,
+                GlobalTransitId = [upload.Content.GlobalTransitIdFileIdentifier.GlobalTransitId]
+            },
+            ResultOptionsRequest = new QueryBatchResultOptionsRequest { MaxRecords = 10, ResultShape = FileResultShape.Minimal }
+        });
+        Assert.That(peerRefs.IsSuccessStatusCode, Is.True);
+        var peerRef = peerRefs.Content.FileRefs?.SingleOrDefault();
+        Assert.That(peerRef, Is.Not.Null, "an unconnected peer's minimal query finds the post");
+        Assert.That(peerRef!.LocalVersionTag, Is.Null, "an unconnected peer's minimal query carries Frodo's local version tag");
     }
 
     private static void AssertNoLocalAppDataFromFrodo(ClientFileMetadata metadata, string what)

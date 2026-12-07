@@ -68,13 +68,13 @@ public class FileRef
 
     /// <summary>
     /// The file for <paramref name="odinContext"/>'s caller: <see cref="VersionUpdated"/> if they are answered it
-    /// (<see cref="FileSystem.Base.DriveFileUtility.AnswersVersionUpdated"/>), and no <see cref="LocalVersionTag"/> for a
-    /// peer's server, as LocalAppMetadata never leaves the identity (#2187)
+    /// (<see cref="FileSystem.Base.DriveFileUtility.AnswersVersionUpdated"/>), and no <see cref="LocalVersionTag"/> for
+    /// another identity, as LocalAppMetadata never leaves the identity (#2187)
     /// </summary>
     public static FileRef FromHeader(ServerFileHeader header, IOdinContext odinContext)
     {
         var metadata = header.FileMetadata;
-        var localVersionTag = PeerAuthContexts.IsPeerServer(odinContext) ? null : metadata.LocalAppData?.VersionTag;
+        var localVersionTag = PeerAuthContexts.IsAnotherIdentity(odinContext) ? null : metadata.LocalAppData?.VersionTag;
         return new FileRef
         {
             FileId = metadata.File.FileId,

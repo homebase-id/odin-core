@@ -221,8 +221,9 @@ public static class DriveFileUtility
             TransitUpdated = fileMetadata.TransitUpdated,
 
             AppData = fileMetadata.AppData,
-            // LocalAppMetadata never leaves the identity: a peer's server, querying or syncing its feed, gets none (#2187)
-            LocalAppData = PeerAuthContexts.IsPeerServer(odinContext) ? null : fileMetadata.LocalAppData,
+            // LocalAppMetadata never leaves the identity: another identity's server, querying or syncing its feed, or its app
+            // gets none (#2187)
+            LocalAppData = PeerAuthContexts.IsAnotherIdentity(odinContext) ? null : fileMetadata.LocalAppData,
 
             GlobalTransitId = fileMetadata.GlobalTransitId,
             IsEncrypted = fileMetadata.IsEncrypted,

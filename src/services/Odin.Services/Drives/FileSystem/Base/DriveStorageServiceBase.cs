@@ -1200,6 +1200,8 @@ namespace Odin.Services.Drives.FileSystem.Base
 
             newMetadata.FileState = existingServerHeader.FileMetadata.FileState;
             newMetadata.ReactionPreview = existingServerHeader.FileMetadata.ReactionPreview;
+            // Not written here (a column of its own), but the event this write raises shows the file's own (#2187)
+            newMetadata.LocalAppData = existingServerHeader.FileMetadata.LocalAppData;
             ApplyShortenOnlyTtl(existingServerHeader.FileMetadata, newMetadata);
 
             newMetadata.File = existingServerHeader.FileMetadata.File;
