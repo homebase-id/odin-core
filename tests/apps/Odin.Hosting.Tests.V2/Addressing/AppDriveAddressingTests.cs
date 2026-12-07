@@ -81,6 +81,21 @@ public class AppDriveAddressingTests : V2Fixture
     }
 
     [Test]
+    public async Task ListsTheFeedAppsChannelDrives()
+    {
+        // The route that replaced GET /api/v2/drives/metadata/channel-drives (#2008): Feed ships the
+        // Public Posts channel drive, so it must come back under ?type=channel and nothing else may.
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var response = await owner.RefitFor<IAppDriveHttpClientApiV2>()
+            .GetAppDrives("feed", type: FeedApp.ChannelDriveTypeSlug.Value);
+
+        Assert.That(response.IsSuccessStatusCode, Is.True, $"got {response.StatusCode}");
+        Assert.That(response.Content!.All(d => d.DriveTypeSlug == FeedApp.ChannelDriveTypeSlug), Is.True);
+        Assert.That(response.Content.Select(d => d.TargetDrive), Does.Contain(FeedApp.PublicPostsChannelDrive));
+        Assert.That(response.Content.Select(d => d.TargetDrive), Does.Not.Contain(FeedApp.FeedDrive));
+    }
+
+    [Test]
     public async Task UnknownTypeSlugReturnsEmptyRatherThanEverything()
     {
         // A filter nobody matches must return nothing, not fall back to unfiltered -- the failure
