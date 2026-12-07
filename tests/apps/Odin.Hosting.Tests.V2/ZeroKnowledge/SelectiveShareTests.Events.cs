@@ -193,6 +193,33 @@ public partial class SelectiveShareTests
     }
 
     [Test]
+    public async Task DeletingATombstoneAgainRaisesNoSecondEvent()
+    {
+        // #2230: a second delete event would run the delete handlers again and show the file deleted twice
+        var s = await ArrangeAsync();
+        var (fileId, _, _) = await s.UploadClientLockedAsync();
+        await using var sockets = await ShareSockets.OpenAsync(s);
+
+        var first = await s.Frodo.Drives.Writer.SoftDeleteFile(s.Drive.Alias, fileId);
+        Assert.That(first.StatusCode, Is.EqualTo(HttpStatusCode.OK), first.Error?.Content);
+        await sockets.Owner.WaitForAsync("Frodo's device: the delete", ClientNotificationType.FileDeleted, h => h.FileId == fileId);
+        var tombstone = await s.HeaderAsync(fileId);
+
+        var v2 = await s.Frodo.Drives.Writer.SoftDeleteFile(s.Drive.Alias, fileId);
+        var v1 = await s.Frodo.V1.Drive.SoftDeleteFile(new ExternalFileIdentifier { FileId = fileId, TargetDrive = s.Drive });
+        Assert.That((v2.StatusCode, v1.StatusCode), Is.EqualTo((HttpStatusCode.OK, HttpStatusCode.OK)), v2.Error?.Content + v1.Error?.Content);
+
+        // A later event bounds the wait: the deletes' events, had they any, went out before it
+        var (later, _, _) = await s.UploadClientLockedAsync();
+        await sockets.Owner.WaitForAsync("Frodo's device: a later upload", ClientNotificationType.FileAdded, h => h.FileId == later);
+        Assert.That(sockets.Owner.Seen.Count(e => e.Type == ClientNotificationType.FileDeleted && e.Header?.FileId == fileId), Is.EqualTo(1),
+            "one delete event");
+        var after = await s.HeaderAsync(fileId);
+        Assert.That((after.FileMetadata.VersionTag, after.FileMetadata.Updated),
+            Is.EqualTo((tombstone.FileMetadata.VersionTag, tombstone.FileMetadata.Updated)), "one tombstone");
+    }
+
+    [Test]
     public async Task AMembersNewFileReachesEveryone()
     {
         var s = await ArrangeAsync();
