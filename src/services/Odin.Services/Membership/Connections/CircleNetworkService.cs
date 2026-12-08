@@ -1278,15 +1278,14 @@ namespace Odin.Services.Membership.Connections
                     await using (var tx = await db.BeginStackedTransactionAsync())
                     {
                         tx.AddPostCommitAction(() => odinContextCache.ResetAsync());
+                        tx.AddPostCommitAction(() => mediator.Publish(new CircleDefinitionChangedNotification
+                        {
+                            OdinContext = odinContext,
+                            CircleId = circleDef.Id.Value,
+                            Change = CircleDefinitionChangeType.Updated,
+                        }));
                         tx.Commit();
                     }
-
-                    await mediator.Publish(new CircleDefinitionChangedNotification
-                    {
-                        OdinContext = odinContext,
-                        CircleId = circleDef.Id.Value,
-                        Change = CircleDefinitionChangeType.Updated,
-                    });
                 }
             }
 
@@ -1472,19 +1471,18 @@ namespace Odin.Services.Membership.Connections
             // stamped, nobody). The circle is an app's now, so they are the app's to complete.
             var entriesRepointed = await RepointPendingEnrollmentsAsync(circleId, appId, odinContext);
 
+            tx.AddPostCommitAction(() => mediator.Publish(new CircleDefinitionChangedNotification
+            {
+                OdinContext = odinContext,
+                CircleId = circleId.Value,
+                Change = CircleDefinitionChangeType.Updated,
+            }));
             tx.Commit();
 
             logger.LogInformation(
                 "Circle {circleId} adopted by app {appName} ({appId}); {granted} drive grant(s) added, " +
                 "{entriesRepointed} pending enrollment(s) re-pointed",
                 circleId, app.Name, appId, granted.Count, entriesRepointed);
-
-            await mediator.Publish(new CircleDefinitionChangedNotification
-            {
-                OdinContext = odinContext,
-                CircleId = circleId.Value,
-                Change = CircleDefinitionChangeType.Updated,
-            });
         }
 
 
@@ -2071,19 +2069,18 @@ namespace Odin.Services.Membership.Connections
 
             var entriesRepointed = await RepointPendingEnrollmentsAsync(circleId, appId, odinContext);
 
+            tx.AddPostCommitAction(() => mediator.Publish(new CircleDefinitionChangedNotification
+            {
+                OdinContext = odinContext,
+                CircleId = circleId.Value,
+                Change = CircleDefinitionChangeType.Updated,
+            }));
             tx.Commit();
 
             logger.LogInformation(
                 "Circle {circleId} moved from app {previousAppId} to {appName} ({appId}); " +
                 "{entriesRepointed} pending enrollment(s) re-pointed",
                 circleId, previousAppId, app.Name, appId, entriesRepointed);
-
-            await mediator.Publish(new CircleDefinitionChangedNotification
-            {
-                OdinContext = odinContext,
-                CircleId = circleId.Value,
-                Change = CircleDefinitionChangeType.Updated,
-            });
 
             return entriesRepointed;
         }
@@ -2621,15 +2618,14 @@ namespace Odin.Services.Membership.Connections
             // carried forward from a stale in-memory copy and lost.
             await StampReviewedIfUnsetAsync(odinId);
 
-            tx.Commit();
-
             // After the commit, never before: an app told to come and do work that a rollback then erased
             // would arrive to find nothing, and the queue is what makes this safe to send late.
-            await PublishPendingEnrollmentNotificationsAsync(odinId, alreadyQueued, odinContext);
+            tx.AddPostCommitAction(() => PublishPendingEnrollmentNotificationsAsync(odinId, alreadyQueued, odinContext));
 
             // Peer contexts are cached for an hour keyed on the caller's token; without this the contact
             // keeps running under their pre-review grants long after the owner acted.
-            await odinContextCache.ResetAsync();
+            tx.AddPostCommitAction(() => odinContextCache.ResetAsync());
+            tx.Commit();
         }
 
         /// <summary>

@@ -87,11 +87,16 @@ public class DriveShareService(
             throw new OdinClientException($"No file {missingFile} on the drive", OdinClientErrorCode.InvalidFile);
         }
 
-        tx.Commit();
-        foreach (var fileId in shares!.Select(s => s.FileId).Distinct())
+        // After the COMMIT, which runs when the outermost transaction is disposed: a member's socket reads their share
+        // rows on another connection, and before the COMMIT would find none (#2076)
+        tx.AddPostCommitAction(async () =>
         {
-            await PublishChangedAsync(new InternalDriveFileId(drive.Id, fileId), odinContext);
-        }
+            foreach (var fileId in shares!.Select(s => s.FileId).Distinct())
+            {
+                await PublishChangedAsync(new InternalDriveFileId(drive.Id, fileId), odinContext);
+            }
+        });
+        tx.Commit();
     }
 
     /// <summary>

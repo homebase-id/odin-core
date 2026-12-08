@@ -1198,6 +1198,12 @@ sockets (inferred from its diff).
 **Cause, a hypothesis:** the member's event is dropped, not late: the publish side reads the member's share rows before
 the new row is visible to it, or the test socket's registration races the first event. Filed as #2076.
 
+**Cause, verified by reading code:** `DriveShareService.WriteSharesAsync` published the events inside its transaction's
+`using`, so before the COMMIT (`ScopedConnectionFactory`: `Commit()` only marks it; the COMMIT runs on dispose). #2076
+reproduced the dropped event on a two-node PostgreSQL set. Fixed by publishing through `tx.AddPostCommitAction`; after the
+fix the test passed 10 of 10 runs alone and the whole fixture passed, locally on SQLite only (2026-12-08). Not yet rerun
+on PostgreSQL, and the socket-registration race named above isn't ruled out by this.
+
 **Seen again:** locally, 2026-11-07, branch `member-writes-by-gtid`, once in a full `SelectiveShareTests` run (10 s, the
 same symptom), which changes the share rows a member's socket event carries (all of theirs, not the lowest only). It
 passed alone, and the whole fixture passed 3 of 3 runs after. Not run on a clean tree for this sighting; the evidence
