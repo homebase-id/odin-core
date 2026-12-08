@@ -219,17 +219,31 @@ namespace Odin.Services.Peer.Incoming.Drive.Query
             };
         }
 
+        /// <summary>
+        /// The drives <paramref name="appId"/> owns here that the caller may read; a follower's feed sync asks for the
+        /// feed app's, its channels.
+        /// </summary>
+        public async Task<IEnumerable<PerimeterDriveData>> GetDrivesByAppAsync(Guid appId, IOdinContext odinContext)
+        {
+            return Readable(await driveManager.GetDrivesByAppIdAsync(appId, odinContext), odinContext);
+        }
+
         public async Task<IEnumerable<PerimeterDriveData>> GetDrivesAsync(Guid driveType, IOdinContext odinContext)
         {
-            //filter drives by only returning those the caller can see
             var allDrives = await driveManager.GetDrivesAsync(driveType, PageOptions.All, odinContext);
+            return Readable(allDrives.Results, odinContext);
+        }
+
+        /// <summary>Only the drives the caller may read.</summary>
+        private static IEnumerable<PerimeterDriveData> Readable(IEnumerable<StorageDrive> drives, IOdinContext odinContext)
+        {
             var perms = odinContext.PermissionsContext;
-            var readableDrives = allDrives.Results.Where(drive => perms.HasDrivePermission(drive.Id, DrivePermission.Read));
-            return readableDrives.Select(drive => new PerimeterDriveData()
-            {
-                TargetDrive = drive.TargetDriveInfo,
-                Attributes = drive.Attributes
-            });
+            return drives.Where(drive => perms.HasDrivePermission(drive.Id, DrivePermission.Read))
+                .Select(drive => new PerimeterDriveData()
+                {
+                    TargetDrive = drive.TargetDriveInfo,
+                    Attributes = drive.Attributes
+                });
         }
     }
 }

@@ -123,12 +123,6 @@ namespace Odin.Services.DataSubscription.Follower
 
                 if (request.NotificationType == FollowerNotificationType.SelectedChannels)
                 {
-                    if (request.Channels.Any(c => c.Type != SystemDriveConstants.ChannelDriveType))
-                    {
-                        throw new OdinClientException("Only drives of type channel can be followed",
-                            OdinClientErrorCode.InvalidTargetDrive);
-                    }
-
                     //use the alias because we don't most likely will not have the channel on the callers identity
                     foreach (var channel in request.Channels)
                     {
@@ -238,17 +232,12 @@ namespace Odin.Services.DataSubscription.Follower
         /// <summary>
         /// Gets a list of identities that follow me
         /// </summary>
-        public async Task<CursoredResult<OdinId>> GetFollowersAsync(TargetDrive targetDrive, int max, string cursor,
+        public async Task<CursoredResult<OdinId>> GetFollowersAsync(Guid channelDriveId, int max, string cursor,
             IOdinContext odinContext)
         {
             odinContext.PermissionsContext.AssertHasPermission(PermissionKeys.ReadMyFollowers);
 
-            if (targetDrive.Type != SystemDriveConstants.ChannelDriveType)
-            {
-                throw new OdinClientException("Invalid Drive Type", OdinClientErrorCode.InvalidTargetDrive);
-            }
-
-            var (dbResults, nextCursor) = await db.FollowsMeCached.GetFollowersAsync(DefaultMax(max), targetDrive.Alias, cursor);
+            var (dbResults, nextCursor) = await db.FollowsMeCached.GetFollowersAsync(DefaultMax(max), channelDriveId, cursor);
             var result = new CursoredResult<OdinId>
             {
                 Cursor = nextCursor,
@@ -298,7 +287,7 @@ namespace Odin.Services.DataSubscription.Follower
             odinContext.PermissionsContext.AssertHasPermission(PermissionKeys.ReadWhoIFollow);
 
             var drive = await driveManager.GetDriveAsync(driveAlias, true);
-            if (drive.TargetDriveInfo.Type != SystemDriveConstants.ChannelDriveType)
+            if (!FeedApp.OwnsDrive(drive))
             {
                 throw new OdinClientException("Invalid Drive Type", OdinClientErrorCode.InvalidTargetDrive);
             }
@@ -681,7 +670,8 @@ namespace Odin.Services.DataSubscription.Follower
         private async Task<IEnumerable<PerimeterDriveData>> GetChannelsIFollow(OdinId odinId, IOdinContext odinContext,
             FollowerDefinition definition)
         {
-            var channelDrives = await peerDriveQueryService.GetDrivesByTypeAsync(odinId, SystemDriveConstants.ChannelDriveType,
+            // The feed app's drives there that I may read: its channels (the Feed drive itself is owner-only)
+            var channelDrives = await peerDriveQueryService.GetDrivesByAppAsync(odinId, FeedApp.AppId,
                 FileSystemType.Standard, odinContext);
 
             if (null == channelDrives)
@@ -693,7 +683,8 @@ namespace Odin.Services.DataSubscription.Follower
             //filter the drives to those I want to see
             if (definition.NotificationType == FollowerNotificationType.SelectedChannels)
             {
-                channelDrives = channelDrives.IntersectBy(definition.Channels, d => d.TargetDrive);
+                // By alias: a follow stores only that, and the type it is returned with is made up here
+                channelDrives = channelDrives.IntersectBy(definition.Channels.Select(c => c.Alias), d => d.TargetDrive.Alias);
             }
 
             return channelDrives;

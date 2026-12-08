@@ -65,7 +65,7 @@ public class FeedCircleChannelReadTests : V2Fixture
         var (scope, _) = await MigrationContextAsync(frodo);
 
         // The owner console's: the Feed circle grants only drives the Feed app owns.
-        var channel = await DataSubscriptionScenario.CreateChannelDriveAsync(frodo);
+        var channel = await DataSubscriptionScenario.CreateChannelDriveAsync(frodo, appId: OwnerConsoleApp.AppId);
 
         Assert.That(await GrantedDrivesAsync(scope), Does.Not.Contain(channel));
     }

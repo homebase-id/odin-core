@@ -9,13 +9,15 @@ using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Services.AppNotifications.ClientNotifications;
 using Odin.Services.Base;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Drives;
+using Odin.Services.Drives.Management;
 using Odin.Services.Util;
 
 namespace Odin.Services.DataSubscription.Follower
 {
     /// <summary/>
-    public class FollowerPerimeterService(IMediator mediator, IdentityDatabase db)
+    public class FollowerPerimeterService(IMediator mediator, IdentityDatabase db, IDriveManager driveManager)
     {
         /// <summary>
         /// Accepts the new or exiting follower by upserting a record to ensure
@@ -39,8 +41,6 @@ namespace Odin.Services.DataSubscription.Follower
             if (request.NotificationType == FollowerNotificationType.SelectedChannels)
             {
                 OdinValidationUtils.AssertNotNull(request.Channels, nameof(request.Channels));
-                OdinValidationUtils.AssertIsTrue(request.Channels.All(c => c.Type == SystemDriveConstants.ChannelDriveType),
-                    $"All drives must be of type channel [{SystemDriveConstants.ChannelDriveType}]");
 
                 //Valid the caller has access to the requested channels
                 try
@@ -60,10 +60,14 @@ namespace Odin.Services.DataSubscription.Follower
                     throw new OdinSecurityException("Caller does not have read access to one or more channels");
                 }
 
+                // After the read check, so a caller learns nothing of a drive it can't read. By the drive here, not the
+                // type the request carries: what is a channel is this identity's to say
                 var followsMeRecords = new List<FollowsMeRecord>();
-
                 foreach (var channel in request.Channels)
                 {
+                    var drive = await driveManager.GetDriveAsync(channel.Alias);
+                    OdinValidationUtils.AssertIsTrue(drive != null && FeedApp.OwnsDrive(drive),
+                        $"Drive {channel.Alias} is not a feed channel");
                     followsMeRecords.Add(new FollowsMeRecord() { identity = request.OdinId, driveId = channel.Alias });
                 }
 

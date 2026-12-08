@@ -16,6 +16,7 @@ using Odin.Services.AppNotifications.SystemNotifications;
 using Odin.Services.Base;
 using Odin.Services.Configuration;
 using Odin.Services.DataSubscription;
+using Odin.Services.Apps;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem;
@@ -167,9 +168,10 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
 
             if (responseCode == PeerResponseCode.AcceptedDirectWrite || responseCode == PeerResponseCode.AcceptedIntoInbox)
             {
-                //Feed hack (again)
-                if (_transferState.TransferInstructionSet.TargetDrive == FeedApp.FeedDrive ||
-                    _transferState.TransferInstructionSet.TargetDrive.Type == SystemDriveConstants.ChannelDriveType)
+                //Feed hack (again): into one of the feed app's drives, the Feed drive or a channel. By the drive here,
+                //not the type the sender named
+                var targetDrive = await driveManager.GetDriveAsync(_transferState.TransferInstructionSet.TargetDrive.Alias);
+                if (targetDrive != null && FeedApp.OwnsDrive(targetDrive))
                 {
                     //Note: we say new feed item here because comments are never pushed into the feed drive; so any
                     //item going into the feed is new content (i.e. post/image, etc.)
@@ -190,13 +192,11 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                     {
                         if (notificationOptions.Recipients?.Any() ?? false)
                         {
-                            var drive = await driveManager.GetDriveAsync(_transferState.TransferInstructionSet.TargetDrive.Alias);
-
                             foreach (var recipient in notificationOptions.Recipients.Without(odinContext.Tenant))
                             {
                                 try
                                 {
-                                    await EnqueuePeerPushNotificationDistribution(recipient, notificationOptions, drive, odinContext);
+                                    await EnqueuePeerPushNotificationDistribution(recipient, notificationOptions, targetDrive, odinContext);
                                 }
                                 catch (Exception e)
                                 {

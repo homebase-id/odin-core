@@ -93,7 +93,7 @@ namespace Odin.Services.DataSubscription
 
             var isCollaborationChannel = drive.IsCollaborationDrive();
             
-            if (await ShouldDistribute(notification, isCollaborationChannel))
+            if (ShouldDistribute(notification, drive, isCollaborationChannel))
             {
                 _logger.LogDebug("FeedDriveDistributionRouter should distribute is true. IsCollabChannel: {collabDrive} ",
                     isCollaborationChannel);
@@ -185,7 +185,7 @@ namespace Odin.Services.DataSubscription
             }
         }
 
-        private async Task<bool> ShouldDistribute(IDriveNotification notification, bool isCollaborationChannel)
+        private bool ShouldDistribute(IDriveNotification notification, StorageDrive drive, bool isCollaborationChannel)
         {
             if (notification.IgnoreFeedDistribution)
             {
@@ -217,12 +217,7 @@ namespace Odin.Services.DataSubscription
                 return false;
             }
 
-            if (!await SupportsSubscription(serverFileHeader.FileMetadata!.File.DriveId))
-            {
-                return false;
-            }
-
-            return true;
+            return SupportsSubscription(drive);
         }
 
         private async Task DistributeToCollaborativeChannelMembers(IDriveNotification notification,
@@ -304,12 +299,7 @@ namespace Odin.Services.DataSubscription
             //
             // Get followers for this drive and merge with followers who want everything
             //
-            var td = new TargetDrive()
-            {
-                Alias = driveId,
-                Type = SystemDriveConstants.ChannelDriveType
-            };
-            var driveFollowers = await _followerService.GetFollowersAsync(td, maxRecords, cursor: "", odinContext);
+            var driveFollowers = await _followerService.GetFollowersAsync(driveId, maxRecords, cursor: "", odinContext);
             var allDriveFollowers = await _followerService.GetFollowersOfAllNotificationsAsync(maxRecords, cursor: "", odinContext);
 
             var recipients = new List<OdinId>();
@@ -377,10 +367,11 @@ namespace Odin.Services.DataSubscription
             }
         }
 
-        private async Task<bool> SupportsSubscription(Guid driveId)
+        private static bool SupportsSubscription(StorageDrive drive)
         {
-            var drive = await _driveManager.GetDriveAsync(driveId);
-            return drive.AllowSubscriptions && drive.TargetDriveInfo.Type == SystemDriveConstants.ChannelDriveType;
+            // Only a drive the feed app owns goes to followers, whatever its type or attributes; AllowSubscriptions
+            // alone isn't enough, since other apps' drives turn it on too
+            return drive.AllowSubscriptions && FeedApp.OwnsDrive(drive);
         }
 
         private async Task AddToFeedOutbox(OdinId recipient, FeedDistributionItem distroItem, DataSource dataSourceOverride)

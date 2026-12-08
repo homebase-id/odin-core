@@ -48,7 +48,7 @@ public class DriveManagementApiClient
                 Attributes = attributes,
                 DriveSlug = driveSlug.HasValue ? driveSlug : TestSlug.New(),
                 DriveTypeSlug = driveTypeSlug.HasValue ? driveTypeSlug : TestSlug.DriveType,
-                AppId = appId
+                AppId = TestDriveApp.For(targetDrive, appId)
             });
 
             return response;
