@@ -47,8 +47,7 @@ public class V2AppDriveController(
     /// address (<c>driveSlug</c>, <c>driveTypeSlug</c>) and the <c>targetDrive</c> guid pair the rest of
     /// the API takes, so one call here is enough to start using the guid routes.
     /// <para><b>Example</b> — <c>GET /api/v2/apps/feed/drives?type=channel</c> returns the Feed app's
-    /// channel drives.  This replaces <c>GET /api/v2/drives/metadata/channel-drives</c>, which exists only
-    /// because channel drives previously had no other way to be named as a group.</para>
+    /// channel drives.</para>
     /// <para>Returns an empty list for an app that owns no drives, and 400 if no app holds
     /// <c>appSlug</c>.  Drives you may not see are omitted rather than reported.</para>
     /// </remarks>

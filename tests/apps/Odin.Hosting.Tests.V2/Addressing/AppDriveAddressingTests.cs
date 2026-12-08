@@ -81,6 +81,26 @@ public class AppDriveAddressingTests : V2Fixture
     }
 
     [Test]
+    public async Task ListsTheFeedAppsChannelDrives()
+    {
+        // The route that replaced GET /api/v2/drives/metadata/channel-drives (#2008): the Public Posts
+        // drive Feed ships and a channel the user made in Feed both come back, and nothing else may.
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var userChannel = new TargetDrive { Alias = Guid.NewGuid(), Type = SystemDriveConstants.ChannelDriveType };
+        await owner.Admin.CreateDrive(userChannel, "My channel", appId: FeedApp.AppId,
+            driveSlug: new OdinSlug($"c{Guid.NewGuid():N}"[..12]), driveTypeSlug: FeedApp.ChannelDriveTypeSlug);
+
+        var response = await owner.RefitFor<IAppDriveHttpClientApiV2>()
+            .GetAppDrives(FeedApp.Definition.AppSlug.Value, type: FeedApp.ChannelDriveTypeSlug.Value);
+
+        Assert.That(response.IsSuccessStatusCode, Is.True, $"got {response.StatusCode}");
+        Assert.That(response.Content!.All(d => d.DriveTypeSlug == FeedApp.ChannelDriveTypeSlug), Is.True);
+        Assert.That(response.Content.Select(d => d.TargetDrive), Does.Contain(FeedApp.PublicPostsChannelDrive));
+        Assert.That(response.Content.Select(d => d.TargetDrive), Does.Contain(userChannel));
+        Assert.That(response.Content.Select(d => d.TargetDrive), Does.Not.Contain(FeedApp.FeedDrive));
+    }
+
+    [Test]
     public async Task UnknownTypeSlugReturnsEmptyRatherThanEverything()
     {
         // A filter nobody matches must return nothing, not fall back to unfiltered -- the failure

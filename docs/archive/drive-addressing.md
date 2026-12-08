@@ -3,8 +3,8 @@
 > **Archived 2026-10-24.** Built (#1787, #1901, #1703, #1939). What is true today, and the reasons
 > for the design, are in [security-model.md, section 3, Drive addressing](../security-model.md#drive-addressing-slugs).
 > This copy keeps the original argument; parts of it were changed or never built (the slug cap is
-> 14, not 12; the columns are `NOT NULL`; the type-pair checks and retiring
-> `metadata/channel-drives` are open issues). It was written in `docs/`, so the files it names
+> 14, not 12; the columns are `NOT NULL`; the type-pair checks are an open issue; `metadata/channel-drives`
+> was retired in #2008). It was written in `docs/`, so the files it names
 > "next to this file" are in the folder above.
 
 This is a continuation of the document docs/app-circle-mmembership-plan.md
