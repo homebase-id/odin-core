@@ -9,7 +9,9 @@ using Microsoft.Extensions.Logging;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Database.Identity.Abstractions;
 using Odin.Services.Authorization.Acl;
+using Odin.Services.Apps;
 using Odin.Services.Base;
+using Odin.Services.Contacts;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.FileSystem.Standard;
@@ -32,6 +34,8 @@ public class HomebaseProfileContentService(
     IDriveManager driveManager,
     ILogger<HomebaseProfileContentService> logger)
 {
+    private const string DefaultPayloadKey = "dflt_key";
+    private const int MaxAttributePayloadBytes = 1024 * 1024;
 
     public string GetPublicImageUrl(IOdinContext odinContext)
     {
@@ -150,23 +154,26 @@ public class HomebaseProfileContentService(
         var batch = await fileSystem.Query.GetBatch(ContactsApp.ProfileDrive.Alias, qp, options, odinContext);
         var section = new AboutSection();
 
-        string shortBioType = "1d89f51a-6e42-4074-8d6b-60916c0eec9a".ToLower();
-        string statusType = "9acb44549b41563697bb490144ec6258".ToLower();
-        string experienceType = "65635623682c2fadd2767d424f53690f".ToLower();
-        string bioType = "2cd30a58568dc333237944481aeb9ff1".ToLower();
         var targetDrive = ContactsApp.ProfileDrive;
         foreach (var s in batch.SearchResults)
         {
             try
             {
-                if (string.IsNullOrEmpty(s.FileMetadata.AppData.Content))
+                // a connected caller or the owner also gets the encrypted attributes; the page shows the public ones
+                if (s.FileMetadata.IsEncrypted)
                 {
                     continue;
                 }
 
-                if (TryDeserialize(s.FileMetadata.AppData.Content, out var attribute))
+                var content = await LoadAttributeContent(s, odinContext);
+                if (string.IsNullOrEmpty(content))
                 {
-                    if (attribute.Type.ToLower() == shortBioType)
+                    continue;
+                }
+
+                if (TryDeserialize(content, out var attribute) && Guid.TryParse(attribute.Type, out var type))
+                {
+                    if (type == BuiltInProfileAttributes.BioSummary)
                     {
                         if (attribute.Data.TryGetValue("short_bio", out var data))
                         {
@@ -174,7 +181,7 @@ public class HomebaseProfileContentService(
                         }
                     }
 
-                    if (attribute.Type.ToLower() == statusType)
+                    if (type == BuiltInProfileAttributes.Status)
                     {
                         if (attribute.Data.TryGetValue("status", out var data))
                         {
@@ -182,45 +189,42 @@ public class HomebaseProfileContentService(
                         }
                     }
 
-                    if (attribute.Type.ToLower() == experienceType)
+                    if (type == BuiltInProfileAttributes.Experience)
                     {
-                        var exp = new ExperienceAttribute();
-                        if (attribute.Data.TryGetValue("full_bio", out var fullBio) &&
-                            attribute.Data.TryGetValue("short_bio", out var shortBio) &&
-                            attribute.Data.TryGetValue("experience_link", out var experienceLink))
+                        // The owner console saves only the fields typed in, so any of them may be missing,
+                        // and the browser shows the entry anyway
+                        var exp = new ExperienceAttribute
                         {
-                            exp.Title = Convert.ToString(shortBio);
-                            exp.Link = Convert.ToString(experienceLink);
+                            Title = attribute.Data.GetValueOrDefault("short_bio")?.ToString(),
+                            Description = attribute.Data.GetValueOrDefault("full_bio")?.ToString(),
+                            Link = attribute.Data.GetValueOrDefault("experience_link")?.ToString()
+                        };
 
-                            if (attribute.Data.TryGetValue("experience_image", out var imageKey))
+                        if (attribute.Data.TryGetValue("experience_image", out var imageKey))
+                        {
+                            StringBuilder b = new StringBuilder();
+                            b.Append($"&alias={targetDrive.Alias}");
+                            b.Append($"&type={targetDrive.Type}");
+                            b.Append($"&fileId={s.FileId}");
+                            b.Append($"&key={Uri.EscapeDataString(Convert.ToString(imageKey) ?? "")}");
+                            b.Append($"&width={400}&height={400}");
+                            b.Append($"&lastModified={s.FileMetadata.Updated.milliseconds}");
+                            b.Append($"&xfst=Standard"); // note: No comment support
+                            b.Append($"&iac=true");
+
+                            var builder = new UriBuilder("https", odinContext.Tenant)
                             {
-                                // logger.LogDebug("Post has usable thumbnail");
+                                Path = $"api/guest/v1/drive/files/payload",
+                                Query = b.ToString()
+                            };
 
-                                StringBuilder b = new StringBuilder();
-                                b.Append($"&alias={targetDrive.Alias}");
-                                b.Append($"&type={targetDrive.Type}");
-                                b.Append($"&fileId={s.FileId}");
-                                b.Append($"&key={imageKey}");
-                                b.Append($"&width={400}&height={400}");
-                                b.Append($"&lastModified={s.FileMetadata.Updated.milliseconds}");
-                                b.Append($"&xfst=Standard"); // note: No comment support
-                                b.Append($"&iac=true");
-
-                                var builder = new UriBuilder("https", odinContext.Tenant)
-                                {
-                                    Path = $"api/guest/v1/drive/files/payload",
-                                    Query = b.ToString()
-                                };
-
-                                exp.ImageUrl = builder.ToString();
-                            }
-
-                            exp.Description = Convert.ToString(fullBio);
-                            section.Experience.Add(exp);
+                            exp.ImageUrl = builder.ToString();
                         }
+
+                        section.Experience.Add(exp);
                     }
 
-                    if (attribute.Type.ToLower() == bioType)
+                    if (type == BuiltInProfileAttributes.Bio)
                     {
                         if (attribute.Data.TryGetValue("short_bio", out var data))
                         {
@@ -244,6 +248,30 @@ public class HomebaseProfileContentService(
         return section;
     }
 
+    /// <summary>
+    /// The attribute's JSON: in the header, or, when too big for it, in the default payload (odin-js
+    /// ManageAttributeProvider saves it there and leaves the header content empty)
+    /// </summary>
+    private async Task<string> LoadAttributeContent(SharedSecretEncryptedFileHeader file, IOdinContext odinContext)
+    {
+        var content = file.FileMetadata.AppData.Content;
+        if (!string.IsNullOrEmpty(content) || file.FileMetadata.Payloads?.Any(p => p.KeyEquals(DefaultPayloadKey)) != true)
+        {
+            return content;
+        }
+
+        var fileId = new InternalDriveFileId(ContactsApp.ProfileDrive.Alias, file.FileId);
+        using var payload = await fileSystem.Storage.GetPayloadStreamAsync(fileId, DefaultPayloadKey, null, odinContext);
+        if (payload == null)
+        {
+            return null;
+        }
+
+        payload.AssertAtMost(MaxAttributePayloadBytes);
+        using var reader = new StreamReader(payload.Stream);
+        return await reader.ReadToEndAsync();
+    }
+
     private bool TryDeserialize(string content, out ProfileBlock profile)
     {
         try
@@ -256,6 +284,6 @@ public class HomebaseProfileContentService(
             profile = null;
         }
 
-        return false;
+        return profile?.Data != null && !string.IsNullOrEmpty(profile.Type);
     }
 }
