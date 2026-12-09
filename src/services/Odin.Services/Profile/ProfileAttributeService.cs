@@ -99,7 +99,7 @@ public class ProfileAttributeService(
     // Profile section ids — odin-js BuiltInProfiles.*SectionId = toGuidId("<name>") = md5("<name>"). Pinned
     // here so the server never recomputes an md5 at runtime (same convention as BuiltInProfileAttributes).
     // Internal (not private): the single source of truth other profile readers/publishers in this assembly
-    // (ProfilePublishService, HomebaseProfileContentService) reference instead of pinning their own copies.
+    // (ProfilePublishService) reference instead of pinning their own copies.
     internal static readonly Guid PersonalInfoSectionId = new("158c7768-8016-2cb8-7f95-dcb3ecb587b0"); // toGuidId("PersonalInfoSection")
     internal static readonly Guid ExternalLinksSectionId = new("d37d864d-0dc3-1aa7-dca5-be7cde816406"); // toGuidId("ExternalLinksSection")
     internal static readonly Guid AboutSectionId = new("fd2ddd86-16b6-4814-aaef-168775757632");         // toGuidId("AboutSection")
