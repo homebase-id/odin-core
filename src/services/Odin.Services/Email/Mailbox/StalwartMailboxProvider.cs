@@ -331,7 +331,7 @@ public class StalwartMailboxProvider(
             long? quota = (account["quotas"]?["maxDiskQuota"] as JsonValue)?.GetValue<long>();
 
             var (inboxTotal, inboxUnread, junkTotal) = await ReadMailboxCountsAsync(accountId);
-            var queued = await ReadQueueDepthAsync();
+            var queued = await ReadQueueDepthAsync(domain);
 
             return new MailboxStatus(used, quota, inboxTotal, inboxUnread, junkTotal, queued);
         }
@@ -377,14 +377,27 @@ public class StalwartMailboxProvider(
     }
 
     /// <summary>
-    /// Outbound messages still waiting. Server-wide rather than per-tenant — the queue does not
-    /// carry a domain to filter on — so treat it as "this host is having trouble sending",
-    /// which is what it is.
+    /// This identity's outbound messages still waiting: those sent from an address at its domain. The queue is
+    /// server-wide, so the rest of it (other identities' mail, bounces with an empty sender, the reports Stalwart
+    /// sends itself) is not this identity's to show.
     /// </summary>
-    private async Task<int> ReadQueueDepthAsync()
+    /// <remarks>
+    /// Counted by Stalwart, by sender: a get without ids answers with only the first of the queue, up to the server's
+    /// limit, which a backlog of other identities' mail could fill.  Stalwart stores the sender with its domain
+    /// lowercased, and its sender filter matches any part of the address, so mail from another domain that starts
+    /// with this one (a.com.au, for a.com) on the same server counts here too.
+    /// </remarks>
+    private async Task<int> ReadQueueDepthAsync(string domain)
     {
-        var queued = await GetAsync("x:QueuedMessage");
-        return queued.Count;
+        var found = await CallAsync("x:QueuedMessage/query", new JsonObject
+        {
+            ["accountId"] = await AdminAccountIdAsync(),
+            ["filter"] = new JsonObject { ["returnPath"] = "@" + domain },
+            ["calculateTotal"] = true,
+            ["limit"] = 1, // only the total is read
+        });
+        return (found["total"] as JsonValue)?.GetValue<int>()
+               ?? throw new OdinSystemException("Stalwart's queue query reported no total");
     }
 
     //

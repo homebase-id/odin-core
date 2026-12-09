@@ -239,7 +239,8 @@ public class StalwartMailboxProviderWireTests
             """[{"id":"a1","name":"frodo","domainId":"d1","@type":"User","usedDiskQuota":4096,"quotas":{"maxDiskQuota":10485760}}]"""));
         // Mailboxes are matched on role, not on their (localised) display names.
         _responses.Enqueue("""{"methodResponses":[["Mailbox/get",{"accountId":"a1","list":[{"id":"m1","name":"Inbox","role":"inbox","totalEmails":7,"unreadEmails":3},{"id":"m2","name":"Junk Mail","role":"junk","totalEmails":2,"unreadEmails":2}]},"0"]]}""");
-        _responses.Enqueue(GetResponse("x:QueuedMessage/get", """[{"id":"q1"},{"id":"q2"}]"""));
+        // The queue is the whole mail server's: Stalwart counts what this identity sent
+        _responses.Enqueue("""{"methodResponses":[["x:QueuedMessage/query",{"ids":["q1"],"total":2},"0"]]}""");
 
         var status = await provider.GetMailboxStatusAsync(Domain);
 
@@ -249,7 +250,12 @@ public class StalwartMailboxProviderWireTests
         Assert.That(status.InboxTotal, Is.EqualTo(7));
         Assert.That(status.InboxUnread, Is.EqualTo(3));
         Assert.That(status.JunkTotal, Is.EqualTo(2));
-        Assert.That(status.QueuedOutbound, Is.EqualTo(2), "outbound backlog is what says delivery is stuck");
+        Assert.That(status.QueuedOutbound, Is.EqualTo(2), "only this identity's own outbound mail");
+
+        var query = MethodArgs(_requests.Count - 1);
+        Assert.That(MethodName(_requests.Count - 1), Is.EqualTo("x:QueuedMessage/query"));
+        Assert.That(query?["filter"]?["returnPath"]?.GetValue<string>(), Is.EqualTo("@frodo.example.test"));
+        Assert.That(query?["calculateTotal"]?.GetValue<bool>(), Is.True);
     }
 
     /// <summary>An unreported quota is unlimited, not an error.</summary>
@@ -261,12 +267,26 @@ public class StalwartMailboxProviderWireTests
         _responses.Enqueue(GetResponse("x:Account/get",
             """[{"id":"a1","name":"frodo","domainId":"d1","@type":"User","usedDiskQuota":0,"quotas":{}}]"""));
         _responses.Enqueue("""{"methodResponses":[["Mailbox/get",{"accountId":"a1","list":[]},"0"]]}""");
-        _responses.Enqueue(GetResponse("x:QueuedMessage/get", "[]"));
+        _responses.Enqueue("""{"methodResponses":[["x:QueuedMessage/query",{"ids":[],"total":0},"0"]]}""");
 
         var status = await provider.GetMailboxStatusAsync(Domain);
 
         Assert.That(status!.QuotaBytes, Is.Null);
         Assert.That(status.InboxUnread, Is.Zero, "no mailboxes reported is zero, not a failure");
+        Assert.That(status.QueuedOutbound, Is.Zero);
+    }
+
+    /// <summary>A queue count Stalwart doesn't give is not shown as nothing queued, which would look like healthy delivery.</summary>
+    [Test]
+    public async Task MailboxStatusIsUnavailableWhenTheQueueReportsNoTotal()
+    {
+        var provider = CreateProvider();
+        _responses.Enqueue(GetResponse("x:Domain/get", """[{"id":"d1","name":"frodo.example.test"}]"""));
+        _responses.Enqueue(GetResponse("x:Account/get", """[{"id":"a1","name":"frodo","domainId":"d1","@type":"User"}]"""));
+        _responses.Enqueue("""{"methodResponses":[["Mailbox/get",{"accountId":"a1","list":[]},"0"]]}""");
+        _responses.Enqueue("""{"methodResponses":[["x:QueuedMessage/query",{"ids":[]},"0"]]}""");
+
+        Assert.That(await provider.GetMailboxStatusAsync(Domain), Is.Null);
     }
 
     /// <summary>A mail server that cannot answer must not take the status screen down.</summary>

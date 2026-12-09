@@ -464,7 +464,7 @@ public class MailboxStatusResult
     /// <summary>Mail that was filed as junk — where messages people expected go to look lost.</summary>
     public int JunkTotal { get; init; }
 
-    /// <summary>Outbound messages still waiting. Above zero for long means delivery trouble.</summary>
+    /// <summary>Messages this identity sent that are still waiting to go out. Above zero for long means delivery trouble.</summary>
     public int QueuedOutbound { get; init; }
 }
 

@@ -80,7 +80,7 @@ public sealed record AppPasswordProvision(string Id, string Secret);
 /// <param name="InboxUnread">Unread messages in the inbox.</param>
 /// <param name="JunkTotal">Messages filed as junk — worth surfacing, because mail people expected
 /// can end up here and look lost.</param>
-/// <param name="QueuedOutbound">Messages still waiting to go out. Anything above zero for long is
+/// <param name="QueuedOutbound">Messages this identity sent that are still waiting to go out. Anything above zero for long is
 /// a delivery problem, not a normal state.</param>
 public sealed record MailboxStatus(
     long UsedBytes,
