@@ -260,11 +260,50 @@ public class StalwartMailboxProviderWireTests
         var query = MethodArgs(_requests.Count - 2);
         Assert.That(MethodName(_requests.Count - 2), Is.EqualTo("x:QueuedMessage/query"));
         Assert.That(query?["filter"]?["returnPath"]?.GetValue<string>(), Is.EqualTo("@frodo.example.test"));
-        Assert.That(query?["limit"]?.GetValue<int>(), Is.EqualTo(100), "no more ids than one get may be asked for");
         var get = MethodArgs(_requests.Count - 1);
         Assert.That(get?["ids"]?.ToJsonString(), Is.EqualTo("""["q1","q2","q3","q4","q5"]"""),
             "only the messages the sender filter found are read");
         Assert.That(get?["properties"]?.ToJsonString(), Is.EqualTo("""["returnPath"]"""), "and only their sender");
+    }
+
+    /// <summary>Every message the sender filter finds is read, in batches one get accepts.</summary>
+    [Test]
+    public async Task MailboxStatusReadsALargeQueueInBatches()
+    {
+        var provider = CreateProvider();
+        _responses.Enqueue(GetResponse("x:Domain/get", """[{"id":"d1","name":"frodo.example.test"}]"""));
+        _responses.Enqueue(GetResponse("x:Account/get", """[{"id":"a1","name":"frodo","domainId":"d1","@type":"User"}]"""));
+        _responses.Enqueue("""{"methodResponses":[["Mailbox/get",{"accountId":"a1","list":[]},"0"]]}""");
+        var ids = Enumerable.Range(1, 150).Select(i => $"q{i}").ToList();
+        _responses.Enqueue($$"""{"methodResponses":[["x:QueuedMessage/query",{"ids":{{new JsonArray(ids.Select(id => (JsonNode?)id).ToArray()).ToJsonString()}}},"0"]]}""");
+        string Batch(IEnumerable<string> batch) => GetResponse("x:QueuedMessage/get",
+            new JsonArray(batch.Select(id => (JsonNode?)new JsonObject { ["id"] = id, ["returnPath"] = "frodo@frodo.example.test" }).ToArray()).ToJsonString());
+        _responses.Enqueue(Batch(ids.Take(100)));
+        _responses.Enqueue(Batch(ids.Skip(100)));
+
+        var status = await provider.GetMailboxStatusAsync(Domain);
+
+        Assert.That(status!.QueuedOutbound, Is.EqualTo(150));
+        Assert.That(MethodArgs(_requests.Count - 2)?["ids"]?.AsArray().Count, Is.EqualTo(100));
+        Assert.That(MethodArgs(_requests.Count - 1)?["ids"]?.AsArray().Count, Is.EqualTo(50));
+    }
+
+    /// <summary>A queue Stalwart can't report leaves the rest of the status as it is.</summary>
+    [Test]
+    public async Task MailboxStatusKeepsTheRestWhenTheQueueCanNotBeRead()
+    {
+        var provider = CreateProvider();
+        _responses.Enqueue(GetResponse("x:Domain/get", """[{"id":"d1","name":"frodo.example.test"}]"""));
+        _responses.Enqueue(GetResponse("x:Account/get",
+            """[{"id":"a1","name":"frodo","domainId":"d1","@type":"User","usedDiskQuota":4096,"quotas":{}}]"""));
+        _responses.Enqueue("""{"methodResponses":[["Mailbox/get",{"accountId":"a1","list":[]},"0"]]}""");
+        _responses.Enqueue("""{"methodResponses":[["error",{"type":"requestTooLarge"},"0"]]}""");
+
+        var status = await provider.GetMailboxStatusAsync(Domain);
+
+        Assert.That(status, Is.Not.Null, "the queue is one line of the status");
+        Assert.That(status!.UsedBytes, Is.EqualTo(4096));
+        Assert.That(status.QueuedOutbound, Is.Zero);
     }
 
     /// <summary>An unreported quota is unlimited, not an error.</summary>

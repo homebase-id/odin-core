@@ -384,36 +384,47 @@ public class StalwartMailboxProvider(
     /// <remarks>
     /// Asked by sender rather than read whole: a get without ids answers with only the first of the queue, up to the
     /// server's limit, which a backlog of other identities' mail could fill.  The sender filter matches any part of the
-    /// address (Stalwart stores it with the domain lowercased), so each message it finds is checked for exactly this
-    /// domain.  At most <see cref="MaxQueuedCounted"/>: more ids than the server's get limit would fail the whole
-    /// status.  Stalwart reads its whole queue to answer the filter, as it did for a get.
+    /// address (Stalwart stores it with the domain lowercased), so every message it finds is read, in batches a get
+    /// accepts, and checked for exactly this domain.  Stalwart reads its whole queue to answer the filter, as it did for
+    /// a get.  A queue that can't be read counts as empty, logged, rather than taking the rest of the status with it.
     /// </remarks>
-    /// <summary>The most queued messages the status counts: a status line, which says "100" for a larger backlog.</summary>
-    private const int MaxQueuedCounted = 100;
-
     private async Task<int> ReadQueueDepthAsync(string domain)
     {
-        var accountId = await AdminAccountIdAsync();
-        var found = await CallAsync("x:QueuedMessage/query", new JsonObject
+        try
         {
-            ["accountId"] = accountId,
-            ["filter"] = new JsonObject { ["returnPath"] = "@" + domain },
-            ["limit"] = MaxQueuedCounted,
-        });
-        if (found["ids"] is not JsonArray { Count: > 0 } ids)
+            var accountId = await AdminAccountIdAsync();
+            var found = await CallAsync("x:QueuedMessage/query", new JsonObject
+            {
+                ["accountId"] = accountId,
+                ["filter"] = new JsonObject { ["returnPath"] = "@" + domain },
+            });
+            var ids = (found["ids"] as JsonArray ?? []).Select(id => id?.GetValue<string>()).OfType<string>();
+
+            var count = 0;
+            foreach (var batch in ids.Chunk(QueueReadBatch))
+            {
+                var queued = await CallAsync("x:QueuedMessage/get", new JsonObject
+                {
+                    ["accountId"] = accountId,
+                    ["ids"] = new JsonArray(batch.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray()),
+                    ["properties"] = new JsonArray("returnPath"),
+                });
+                count += (queued["list"] as JsonArray ?? []).Count(m =>
+                    (m?["returnPath"] as JsonValue)?.TryGetValue<string>(out var sender) == true &&
+                    EmailAddresses.IsAt(sender, domain));
+            }
+
+            return count;
+        }
+        catch (Exception e)
         {
+            logger.LogWarning(e, "Stalwart could not report the queued mail of {domain}", domain);
             return 0;
         }
-
-        var queued = await CallAsync("x:QueuedMessage/get", new JsonObject
-        {
-            ["accountId"] = accountId,
-            ["ids"] = ids.DeepClone(),
-            ["properties"] = new JsonArray("returnPath"),
-        });
-        return (queued["list"] as JsonArray ?? []).Count(m =>
-            (m?["returnPath"] as JsonValue)?.TryGetValue<string>(out var sender) == true && EmailAddresses.IsAt(sender, domain));
     }
+
+    /// <summary>Queued messages read per get: below the get limit any Stalwart is likely configured with.</summary>
+    private const int QueueReadBatch = 100;
 
     //
     // Registry lookups (idempotency primitives)
