@@ -186,14 +186,15 @@ public class HomebaseProfileContentService(
                     {
                         // The owner console saves only the fields typed in, so any of them may be missing,
                         // and the browser shows the entry anyway
-                        var exp = new ExperienceAttribute();
-                        exp.Title = attribute.Data.TryGetValue("short_bio", out var shortBio) ? Convert.ToString(shortBio) : null;
-                        exp.Link = attribute.Data.TryGetValue("experience_link", out var experienceLink) ? Convert.ToString(experienceLink) : null;
+                        var exp = new ExperienceAttribute
+                        {
+                            Title = attribute.Data.GetValueOrDefault("short_bio")?.ToString(),
+                            Description = attribute.Data.GetValueOrDefault("full_bio")?.ToString(),
+                            Link = attribute.Data.GetValueOrDefault("experience_link")?.ToString()
+                        };
 
                         if (attribute.Data.TryGetValue("experience_image", out var imageKey))
                         {
-                            // logger.LogDebug("Post has usable thumbnail");
-
                             StringBuilder b = new StringBuilder();
                             b.Append($"&alias={targetDrive.Alias}");
                             b.Append($"&type={targetDrive.Type}");
@@ -213,7 +214,6 @@ public class HomebaseProfileContentService(
                             exp.ImageUrl = builder.ToString();
                         }
 
-                        exp.Description = attribute.Data.TryGetValue("full_bio", out var fullBio) ? Convert.ToString(fullBio) : null;
                         section.Experience.Add(exp);
                     }
 
