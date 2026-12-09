@@ -239,7 +239,12 @@ public class StalwartMailboxProviderWireTests
             """[{"id":"a1","name":"frodo","domainId":"d1","@type":"User","usedDiskQuota":4096,"quotas":{"maxDiskQuota":10485760}}]"""));
         // Mailboxes are matched on role, not on their (localised) display names.
         _responses.Enqueue("""{"methodResponses":[["Mailbox/get",{"accountId":"a1","list":[{"id":"m1","name":"Inbox","role":"inbox","totalEmails":7,"unreadEmails":3},{"id":"m2","name":"Junk Mail","role":"junk","totalEmails":2,"unreadEmails":2}]},"0"]]}""");
-        _responses.Enqueue(GetResponse("x:QueuedMessage/get", """[{"id":"q1"},{"id":"q2"}]"""));
+        // The queue is the whole mail server's: only what this identity sent counts
+        _responses.Enqueue(GetResponse("x:QueuedMessage/get", """
+            [{"id":"q1","returnPath":"frodo@frodo.example.test"},{"id":"q2","returnPath":"Frodo@Frodo.Example.Test"},
+             {"id":"q3","returnPath":"sam@sam.example.test"},{"id":"q4","returnPath":"frodo@sub.frodo.example.test"},
+             {"id":"q5","returnPath":"noreply-dmarc@localhost.local"},{"id":"q6","returnPath":"<>"},{"id":"q7"}]
+            """));
 
         var status = await provider.GetMailboxStatusAsync(Domain);
 
@@ -249,7 +254,7 @@ public class StalwartMailboxProviderWireTests
         Assert.That(status.InboxTotal, Is.EqualTo(7));
         Assert.That(status.InboxUnread, Is.EqualTo(3));
         Assert.That(status.JunkTotal, Is.EqualTo(2));
-        Assert.That(status.QueuedOutbound, Is.EqualTo(2), "outbound backlog is what says delivery is stuck");
+        Assert.That(status.QueuedOutbound, Is.EqualTo(2), "only this identity's own outbound mail");
     }
 
     /// <summary>An unreported quota is unlimited, not an error.</summary>
