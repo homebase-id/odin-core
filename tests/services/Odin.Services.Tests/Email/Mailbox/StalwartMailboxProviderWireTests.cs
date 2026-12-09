@@ -239,11 +239,12 @@ public class StalwartMailboxProviderWireTests
             """[{"id":"a1","name":"frodo","domainId":"d1","@type":"User","usedDiskQuota":4096,"quotas":{"maxDiskQuota":10485760}}]"""));
         // Mailboxes are matched on role, not on their (localised) display names.
         _responses.Enqueue("""{"methodResponses":[["Mailbox/get",{"accountId":"a1","list":[{"id":"m1","name":"Inbox","role":"inbox","totalEmails":7,"unreadEmails":3},{"id":"m2","name":"Junk Mail","role":"junk","totalEmails":2,"unreadEmails":2}]},"0"]]}""");
-        // The queue is the whole mail server's: only what this identity sent counts
+        // The queue is the whole mail server's: asked for this identity's sender, which Stalwart matches anywhere in
+        // the address, and then only what this identity sent counts
+        _responses.Enqueue("""{"methodResponses":[["x:QueuedMessage/query",{"ids":["q1","q2","q3","q4","q5"]},"0"]]}""");
         _responses.Enqueue(GetResponse("x:QueuedMessage/get", """
             [{"id":"q1","returnPath":"frodo@frodo.example.test"},{"id":"q2","returnPath":"Frodo@Frodo.Example.Test"},
-             {"id":"q3","returnPath":"sam@sam.example.test"},{"id":"q4","returnPath":"frodo@sub.frodo.example.test"},
-             {"id":"q5","returnPath":"noreply-dmarc@localhost.local"},{"id":"q6","returnPath":"<>"},{"id":"q7"}]
+             {"id":"q3","returnPath":"frodo@frodo.example.test.other"},{"id":"q4","returnPath":{"odd":true}},{"id":"q5"}]
             """));
 
         var status = await provider.GetMailboxStatusAsync(Domain);
@@ -255,6 +256,12 @@ public class StalwartMailboxProviderWireTests
         Assert.That(status.InboxUnread, Is.EqualTo(3));
         Assert.That(status.JunkTotal, Is.EqualTo(2));
         Assert.That(status.QueuedOutbound, Is.EqualTo(2), "only this identity's own outbound mail");
+
+        var query = MethodArgs(_requests.Count - 2);
+        Assert.That(MethodName(_requests.Count - 2), Is.EqualTo("x:QueuedMessage/query"));
+        Assert.That(query?["filter"]?["returnPath"]?.GetValue<string>(), Is.EqualTo("@frodo.example.test"));
+        Assert.That(MethodArgs(_requests.Count - 1)?["ids"]?.ToJsonString(), Is.EqualTo("""["q1","q2","q3","q4","q5"]"""),
+            "only the messages the sender filter found are read");
     }
 
     /// <summary>An unreported quota is unlimited, not an error.</summary>
@@ -266,12 +273,15 @@ public class StalwartMailboxProviderWireTests
         _responses.Enqueue(GetResponse("x:Account/get",
             """[{"id":"a1","name":"frodo","domainId":"d1","@type":"User","usedDiskQuota":0,"quotas":{}}]"""));
         _responses.Enqueue("""{"methodResponses":[["Mailbox/get",{"accountId":"a1","list":[]},"0"]]}""");
-        _responses.Enqueue(GetResponse("x:QueuedMessage/get", "[]"));
+        // Nothing from this identity in the queue: no messages to read
+        _responses.Enqueue("""{"methodResponses":[["x:QueuedMessage/query",{"ids":[]},"0"]]}""");
 
         var status = await provider.GetMailboxStatusAsync(Domain);
 
         Assert.That(status!.QuotaBytes, Is.Null);
         Assert.That(status.InboxUnread, Is.Zero, "no mailboxes reported is zero, not a failure");
+        Assert.That(status.QueuedOutbound, Is.Zero);
+        Assert.That(MethodName(_requests.Count - 1), Is.EqualTo("x:QueuedMessage/query"), "nothing found, nothing read");
     }
 
     /// <summary>A mail server that cannot answer must not take the status screen down.</summary>

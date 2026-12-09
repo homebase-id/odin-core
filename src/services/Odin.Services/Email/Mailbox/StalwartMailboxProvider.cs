@@ -381,10 +381,32 @@ public class StalwartMailboxProvider(
     /// server-wide, so the rest of it (other identities' mail, bounces with an empty sender, the reports Stalwart
     /// sends itself) is not this identity's to show.
     /// </summary>
+    /// <remarks>
+    /// Asked by sender rather than read whole: a get without ids answers with only the first of the queue, up to the
+    /// server's limit, which a backlog of other identities' mail could fill.  The sender filter matches any part of the
+    /// address, so each message it finds is checked for exactly this domain.
+    /// </remarks>
     private async Task<int> ReadQueueDepthAsync(string domain)
     {
-        var queued = await GetAsync("x:QueuedMessage");
-        return queued.Count(m => EmailAddresses.IsAt(m["returnPath"]?.GetValue<string>(), domain));
+        var accountId = await AdminAccountIdAsync();
+        var found = await CallAsync("x:QueuedMessage/query", new JsonObject
+        {
+            ["accountId"] = accountId,
+            ["filter"] = new JsonObject { ["returnPath"] = "@" + domain },
+        });
+        if (found["ids"] is not JsonArray { Count: > 0 } ids)
+        {
+            return 0;
+        }
+
+        var queued = await CallAsync("x:QueuedMessage/get", new JsonObject
+        {
+            ["accountId"] = accountId,
+            ["ids"] = ids.DeepClone(),
+            ["properties"] = new JsonArray("returnPath"),
+        });
+        return (queued["list"] as JsonArray ?? []).Count(m =>
+            (m?["returnPath"] as JsonValue)?.TryGetValue<string>(out var sender) == true && EmailAddresses.IsAt(sender, domain));
     }
 
     //
