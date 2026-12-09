@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.DataSubscription.Follower;
+using Odin.Services.Drives;
 using Odin.Services.PublicPage.PersonMetadata.SchemaDotOrg;
 using Odin.Services.PublicPage.Posts;
 using Odin.Services.PublicPage.Profile;
@@ -26,7 +28,7 @@ public class HomebaseSsrService(
 {
     public void WriteHomeBodyContent(StringBuilder contentBuilder, PersonSchema person, IOdinContext odinContext)
     {
-        var imageUrl = profileContentService.GetPublicImageUrl(odinContext);
+        var imageUrl = profileContentService.GetPublicImageUrl();
         contentBuilder.AppendLine($"<img src='{E(imageUrl)}' width='600'/>");
         WriteProfileHeader(contentBuilder, person);
 
@@ -238,9 +240,7 @@ public class HomebaseSsrService(
 
                 foreach (var post in posts.Where(p => p.Content.IsArticle))
                 {
-                    var slug = post.Content.Slug?.Trim();
-                    var id = string.IsNullOrEmpty(slug) || Guid.TryParse(slug, out _) ? post.FileId.ToString() : slug;
-                    items.Add(new RssItem(MarkdownText.ToTitle(post.Content.Caption), RssFeed.PostUrl(tenant, channel.Slug, id),
+                    items.Add(new RssItem(MarkdownText.ToTitle(post.Content.Caption), RssFeed.PostUrl(tenant, channel.Slug, post.Content.UrlKey),
                         post.FileId.ToString(), ArticleBodyRenderer.Description(post.Content), post.PublishedDate.ToDateTimeOffset()));
                 }
             }
@@ -265,10 +265,11 @@ public class HomebaseSsrService(
 
         string Template(string loc, DateTime lastModified, string freq = "weekly")
         {
+            var lastmod = lastModified.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
             var s = $@"
             <url>
                 <loc>{loc}</loc>
-                <lastmod>{lastModified:yyyy-MM-dd}</lastmod>
+                <lastmod>{lastmod}</lastmod>
                 <changefreq>{freq}</changefreq>
                 <priority>1.0</priority>
               </url>";
@@ -279,11 +280,9 @@ public class HomebaseSsrService(
         contentBuilder.AppendLine("<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'>");
 
         var lastModified = DateTime.UtcNow;
-        contentBuilder.AppendLine(Template(Page("/"), lastModified));
-        contentBuilder.AppendLine(Template(Page("/connections"), lastModified));
-        contentBuilder.AppendLine(Template(Page("/links"), lastModified));
-        contentBuilder.AppendLine(Template(Page("/about"), lastModified));
-        contentBuilder.AppendLine(Template(Page("/posts"), lastModified));
+        // the home and channel pages list posts, so they change when their latest post does
+        var channelEntries = new StringBuilder();
+        DateTime? latestPost = null;
 
         try
         {
@@ -292,13 +291,15 @@ public class HomebaseSsrService(
             foreach (var channel in channels)
             {
                 var channelKey = channel.Slug;
-                contentBuilder.AppendLine(Template(Page(ChannelPath(channelKey)), lastModified));
                 var (idList, _) = await channelContentService.GetChannelPostIds(channelKey, odinContext, 1000);
+                DateTime? channelLatest = idList.Count == 0 ? null : idList.Max(p => p.modified.ToDateTime());
+                latestPost = new[] { latestPost, channelLatest }.Max();
+                channelEntries.AppendLine(Template(Page(ChannelPath(channelKey)), channelLatest ?? lastModified));
 
                 foreach (var (id, modified) in idList)
                 {
                     // logger.LogDebug("Content: {id}|{slug}|{caption}", content.Id, content.Slug, content.Caption);
-                    contentBuilder.AppendLine(Template(
+                    channelEntries.AppendLine(Template(
                         loc: RssFeed.PostUrl(odinContext.Tenant, channelKey, id),
                         lastModified: modified.ToDateTime(),
                         freq: "monthly"));
@@ -309,6 +310,13 @@ public class HomebaseSsrService(
         {
             logger.LogError(e, "Failed rendering posts in sitemap");
         }
+
+        contentBuilder.AppendLine(Template(Page("/"), latestPost ?? lastModified));
+        contentBuilder.AppendLine(Template(Page("/connections"), lastModified));
+        contentBuilder.AppendLine(Template(Page("/links"), lastModified));
+        contentBuilder.AppendLine(Template(Page("/about"), lastModified));
+        contentBuilder.AppendLine(Template(Page("/posts"), lastModified));
+        contentBuilder.Append(channelEntries);
 
         contentBuilder.AppendLine("</urlset>");
     }
@@ -329,7 +337,7 @@ public class HomebaseSsrService(
                 continue;
             }
 
-            var link = PostLink(channelKey, content.Slug);
+            var link = PostLink(channelKey, content.UrlKey);
 
             contentBuilder.AppendLine("<div>");
 
@@ -386,10 +394,10 @@ public class HomebaseSsrService(
         {
             var title = MarkdownText.ToTitle(anovahPost?.Content?.Caption);
             if (anovahPost?.Content != null &&
-                !string.IsNullOrWhiteSpace(anovahPost.Content.Slug) &&
+                !string.IsNullOrWhiteSpace(anovahPost.Content.UrlKey) &&
                 title.Length > 0)
             {
-                var link = PostLink(channelKey, anovahPost.Content.Slug);
+                var link = PostLink(channelKey, anovahPost.Content.UrlKey);
                 contentBuilder.AppendLine(
                     $"<li><a href=\"{E(link)}\">{E(title)}</a> ({anovahPost.Content.UserDate.GetValueOrDefault().ToDateTime()})</li>");
             }
@@ -411,7 +419,11 @@ public class HomebaseSsrService(
             contentBuilder.AppendLine($"<img src='{E(post.ImageUrl)}' width='600'/>");
         }
 
-        contentBuilder.AppendLine($"<p>{E(post.Content.Abstract)}</p>");
+        if (!string.IsNullOrWhiteSpace(post.Content.Abstract))
+        {
+            contentBuilder.AppendLine($"<p>{E(post.Content.Abstract)}</p>");
+        }
+
         var published = post.PublishedDate.ToDateTimeOffset().UtcDateTime;
         contentBuilder.AppendLine(
             $"<p><time datetime='{published:s}Z'>{published.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}</time></p>");
@@ -419,12 +431,7 @@ public class HomebaseSsrService(
         try
         {
             var bodyJson = Convert.ToString(post.Content.Body) ?? string.Empty;
-            if (string.IsNullOrEmpty(bodyJson))
-            {
-                logger.LogDebug("Post body is empty for file {f} on channel [{ck}]", post.FileId, channelKey);
-                contentBuilder.AppendLine($"<p>nb</p>");
-            }
-            else
+            if (!string.IsNullOrEmpty(bodyJson))
             {
                 var bodyHtml = ArticleBodyRenderer.Render(bodyJson, post.Content.BodyDoc, post.PayloadUrl);
                 contentBuilder.AppendLine($"<div>");
@@ -448,7 +455,10 @@ public class HomebaseSsrService(
                 {
                     contentBuilder.AppendLine("<li>");
                     var href = $"<a href='{E($"https://{comment.OdinId}")}'>{E(comment.OdinId)}</a>";
-                    contentBuilder.AppendLine($"{href} : {E(comment.Content)} ({comment.Updated.ToDateTime()})");
+                    var text = CommentText(comment);
+                    contentBuilder.AppendLine(text == null
+                        ? $"{href} ({comment.Updated.ToDateTime()})"
+                        : $"{href} : {E(text)} ({comment.Updated.ToDateTime()})");
 
                     contentBuilder.AppendLine("<span>");
                     foreach (var reaction in comment.Reactions ?? [])
@@ -467,6 +477,33 @@ public class HomebaseSsrService(
         catch (Exception e)
         {
             logger.LogError(e, "Failed to render reaction summary");
+        }
+    }
+
+    /// <summary>
+    /// The body of a comment preview, whose content is the comment's JSON, {"body": "..."}; null when it is encrypted,
+    /// empty, or has no string body
+    /// </summary>
+    private string CommentText(CommentPreview comment)
+    {
+        if (comment.IsEncrypted || string.IsNullOrEmpty(comment.Content))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(comment.Content);
+            return doc.RootElement.ValueKind == JsonValueKind.Object &&
+                   doc.RootElement.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String
+                ? body.GetString()
+                : null;
+        }
+        catch (JsonException e)
+        {
+            // not JSON: shown as is it could print raw JSON
+            logger.LogWarning(e, "Comment preview {FileId} is not JSON; its text is left out", comment.FileId);
+            return null;
         }
     }
 

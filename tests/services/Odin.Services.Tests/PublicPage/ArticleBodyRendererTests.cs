@@ -69,4 +69,28 @@ public class ArticleBodyRendererTests
         Assert.That(ArticleBodyRenderer.Description(WithAbstract(null, matching.Replace("HASH", "stale"))), Is.Null);
         Assert.That(ArticleBodyRenderer.Description(null), Is.Null);
     }
+
+    [Test]
+    public void Description_OfAQuickPost_IsItsCaptionCutAtAWord()
+    {
+        Assert.That(ArticleBodyRenderer.Description(new PostContent { Type = "Tweet", Caption = "**Lake** swim\nat dawn" }),
+            Is.EqualTo("Lake swim at dawn"));
+
+        var longCaption = string.Join(' ', Enumerable.Repeat("cow", 80));
+        var cut = ArticleBodyRenderer.Description(new PostContent { Type = "Media", Caption = longCaption })!;
+        Assert.That(cut, Has.Length.LessThanOrEqualTo(160));
+        Assert.That(cut, Does.EndWith("cow…"));
+
+        Assert.That(ArticleBodyRenderer.Description(new PostContent { Type = "Tweet", Caption = "" }), Is.Null);
+        Assert.That(ArticleBodyRenderer.Description(new PostContent { Type = "Article", Caption = "An article's title" }), Is.Null);
+    }
+
+    [TestCase("0a1cae504a01f4f9e474b662144af29f", "0a1cae504a01f4f9e474b662144af29f", "0a1cae504a01f4f9e474b662144af29f")]
+    [TestCase("e69d251a-20f6-3400-7e9b-9ec7762b8a8b", "0a1cae504a01f4f9e474b662144af29f", "0a1cae504a01f4f9e474b662144af29f")]
+    [TestCase(" our-week ", "0a1cae504a01f4f9e474b662144af29f", "our-week")]
+    [TestCase(null, "0a1cae504a01f4f9e474b662144af29f", "0a1cae504a01f4f9e474b662144af29f")]
+    public void UrlKey_IsTheSlugOrTheIdTheServerLooksUp(string? slug, string id, string expected)
+    {
+        Assert.That(new PostContent { Slug = slug, Id = id }.UrlKey, Is.EqualTo(expected));
+    }
 }

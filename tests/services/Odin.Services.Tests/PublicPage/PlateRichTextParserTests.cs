@@ -22,8 +22,10 @@ public class PlateRichTextParserTests
     {
         var html = Render(Fixture("editor-article.json"), Url)!;
 
-        Assert.That(html, Does.Contain("<h1>Trip notes</h1>"));
-        Assert.That(html, Does.Contain("<h2>Packing</h2>"));
+        // one level down: the page's h1 is its title
+        Assert.That(html, Does.Contain("<h2>Trip notes</h2>"));
+        Assert.That(html, Does.Contain("<h3>Packing</h3>"));
+        Assert.That(html, Does.Not.Contain("<h1>"));
         Assert.That(html, Does.Contain("<strong>early</strong>"));
         Assert.That(html, Does.Contain("<em><strong>late</strong></em>"));
         Assert.That(html, Does.Contain("<u>zoom</u>"));
@@ -51,9 +53,9 @@ public class PlateRichTextParserTests
         Assert.That(html, Does.Contain("<a href=\"https://sam.dotyou.cloud\">@sam.dotyou.cloud</a>"));
         Assert.That(html, Does.Contain("<strong>bold</strong>"));
         Assert.That(html, Does.Contain("<em><strong>bold italic</strong></em>"));
-        Assert.That(html, Does.Contain("<h3>A third-level heading</h3>"));
+        Assert.That(html, Does.Contain("<h4>A third-level heading</h4>"));
         Assert.That(html, Does.Contain("<figcaption>A caption</figcaption>"));
-        Assert.That(html, Does.Contain("src=\"https://blog.example.com/remote.jpg\""));
+        Assert.That(html, Does.Contain("<img src=\"https://blog.example.com/remote.jpg\" alt=\"\" />"));
         Assert.That(html, Does.Contain("Inside a div"));
         Assert.That(html, Does.Contain("<blockquote><p>Quoted paragraph</p>"));
         Assert.That(html, Does.Contain("<a href=\"https://blog.example.com/post\">Read the original</a>"));

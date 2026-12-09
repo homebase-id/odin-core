@@ -37,11 +37,10 @@ public class HomebaseProfileContentService(
     private const string DefaultPayloadKey = "dflt_key";
     private const int MaxAttributePayloadBytes = 1024 * 1024;
 
-    public string GetPublicImageUrl(IOdinContext odinContext)
+    public string GetPublicImageUrl()
     {
-        var context = httpContextAccessor.HttpContext;
-        var imageUrl = $"{context.Request.Scheme}://{odinContext.Tenant}/{LinkPreviewDefaults.PublicImagePath}";
-        return imageUrl;
+        var request = httpContextAccessor.HttpContext.Request;
+        return $"{request.Scheme}://{request.Host.ToUriComponent()}/{LinkPreviewDefaults.PublicImagePath}";
     }
 
     public async Task<PersonSchema> LoadPersonSchema()
