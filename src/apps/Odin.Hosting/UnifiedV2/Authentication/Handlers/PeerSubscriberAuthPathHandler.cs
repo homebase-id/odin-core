@@ -44,6 +44,8 @@ public class PeerSubscriberAuthPathHandler : IAuthPathHandler
 
         odinContext.Caller = ctx.Caller;
         odinContext.SetPermissionContext(ctx.PermissionsContext);
+        // Another identity's app: it gets none of this identity's LocalAppMetadata (PeerAuthContexts.IsAnotherIdentity)
+        odinContext.SetAuthContext(PeerAuthContexts.PeerAppSubscriber);
         return AuthHandlerResult.Success();
     }
 

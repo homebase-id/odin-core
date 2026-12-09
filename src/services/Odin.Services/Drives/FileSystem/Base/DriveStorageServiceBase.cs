@@ -1200,6 +1200,8 @@ namespace Odin.Services.Drives.FileSystem.Base
 
             newMetadata.FileState = existingServerHeader.FileMetadata.FileState;
             newMetadata.ReactionPreview = existingServerHeader.FileMetadata.ReactionPreview;
+            // Not written here (a column of its own), but the event this write raises shows the file's own (#2187)
+            newMetadata.LocalAppData = existingServerHeader.FileMetadata.LocalAppData;
             ApplyShortenOnlyTtl(existingServerHeader.FileMetadata, newMetadata);
 
             newMetadata.File = existingServerHeader.FileMetadata.File;
@@ -3029,6 +3031,8 @@ namespace Odin.Services.Drives.FileSystem.Base
             newMetadata.FileState = existingServerHeader.FileMetadata.FileState;
             newMetadata.Payloads = existingServerHeader.FileMetadata.Payloads;
             newMetadata.ReactionPreview = existingServerHeader.FileMetadata.ReactionPreview;
+            // Not written here (a column of its own), but the event this write raises shows the file's own (#2187)
+            newMetadata.LocalAppData = existingServerHeader.FileMetadata.LocalAppData;
             newMetadata.OriginalAuthor = existingServerHeader.FileMetadata.OriginalAuthor;
             newMetadata.SenderOdinId = existingServerHeader.FileMetadata.SenderOdinId;
             // A copy received over transit keeps the time it arrived through its owner's own update (#2101).  Only a peer's

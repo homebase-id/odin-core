@@ -615,8 +615,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             if (options.ResultShape == FileResultShape.Minimal)
             {
                 var (visible, _, _, _) = await FilterVisibleAsync(driveId, records, odinContext);
-                var withVersionUpdated = DriveFileUtility.AnswersVersionUpdated(odinContext);
-                result.FileRefs = visible.Select(h => FileRef.FromHeader(h, withVersionUpdated)).ToList();
+                result.FileRefs = visible.Select(h => FileRef.FromHeader(h, odinContext)).ToList();
             }
             else
             {

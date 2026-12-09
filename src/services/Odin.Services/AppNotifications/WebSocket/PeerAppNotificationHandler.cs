@@ -335,7 +335,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                 // Setting the auth context on it would make the next socket on the token fail with
                 // "Cannot reset auth context" until the entry expires.
                 var ctx = cached.Clone();
-                ctx.SetAuthContext("websocket-peer-app-subscriber-token");
+                ctx.SetAuthContext(PeerAuthContexts.PeerAppSubscriber);
                 ctx.SetApiVersion(apiVersion);
                 return ctx;
             }

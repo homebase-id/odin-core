@@ -120,6 +120,18 @@ namespace Odin.Services.Drives.DriveCore.Storage
 
         public LocalAppMetadata LocalAppData { get; set; }
 
+        /// <summary>
+        /// Clears, in place, what is this identity's own from metadata sent to a peer or sent by one, and returns this
+        /// metadata: <see cref="LocalAppData"/>, which never leaves the identity, and <see cref="File"/>, the sender's
+        /// internal ids, which a receiver sets to its own (as a transfer's metadata does) (#2187)
+        /// </summary>
+        public FileMetadata ForPeer()
+        {
+            LocalAppData = null;
+            File = InternalDriveFileId.Redacted();
+            return this;
+        }
+
         public List<PayloadDescriptor> Payloads { get; set; }
 
         public Guid? VersionTag { get; set; }
