@@ -27,6 +27,7 @@ using Odin.Services.Drives.FileSystem.Base;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.JobManagement;
 using Odin.Services.Registry;
+using Odin.Hosting.Tests.V2.PublicPage;
 
 namespace Odin.Hosting.Tests.V2.Ported.Admin;
 
@@ -669,6 +670,9 @@ public class AdminControllerTest : V2Fixture
     {
         using var adminClient = CreateAdminClient();
         using var tenantClient = Host.CreateAnonymousClient(Identities.Frodo);
+
+        // the owner's own switch is on; this test is about the plan's
+        await PublicSiteTheme.SetAsync(await LoginAsOwner(Identities.Frodo), PublicSiteTheme.VerticalPosts);
 
         // Same treatment as the sibling test: the original's bare { } blocks existed only to
         // redeclare request/response, and hid an eight-step script behind 80 lines.

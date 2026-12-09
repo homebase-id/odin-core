@@ -64,7 +64,7 @@ public class ProfilePublishService(
         INotificationHandler<DriveFileDeletedNotification>
 {
     private const int ChannelDefinitionFileType = 103;
-    private const string DefaultPayloadKey = "dflt_key";
+    internal const string DefaultPayloadKey = "dflt_key";
 
     private static readonly TargetDrive ProfileDrive = ContactsApp.ProfileDrive;
     private static readonly TargetDrive HomePageConfigDrive = HomePageApp.HomePageConfigDrive;

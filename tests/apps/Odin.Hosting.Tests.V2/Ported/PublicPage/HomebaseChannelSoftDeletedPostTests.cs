@@ -11,6 +11,7 @@ using Odin.Services.Authorization.Acl;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Drives.FileSystem.Base.Upload;
+using Odin.Hosting.Tests.V2.PublicPage;
 
 namespace Odin.Hosting.Tests.V2.Ported.PublicPage;
 
@@ -41,6 +42,7 @@ public class HomebaseChannelSoftDeletedPostTests : V2Fixture
     public async Task PublicPagesSkipSoftDeletedPostInChannel()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
+        await PublicSiteTheme.SetAsync(owner, PublicSiteTheme.VerticalPosts);
 
         var channelDrive = new TargetDrive { Alias = Guid.NewGuid(), Type = SystemDriveConstants.ChannelDriveType };
         const string channelSlug = "soft-delete-channel";

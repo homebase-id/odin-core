@@ -28,7 +28,7 @@ public class HomebasePublicPageService(
     HomebaseChannelContentService channelContentService,
     IHttpContextAccessor httpContextAccessor,
     HomebaseSsrService ssrService,
-    TenantContext tenantContext,
+    PublicSiteSwitch publicSiteSwitch,
     ILogger<HomebasePublicPageService> logger)
 {
     private const string IndexFileKey = "link-preview-service-index-file";
@@ -53,7 +53,7 @@ public class HomebasePublicPageService(
     {
         try
         {
-            if (!tenantContext.EnablePublicWebPresence)
+            if (!await publicSiteSwitch.IsShownAsync(odinContext))
             {
                 await WriteAsync(NoWebPresenceHtml);
                 return;
