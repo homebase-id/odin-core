@@ -159,6 +159,12 @@ public class HomebaseProfileContentService(
         {
             try
             {
+                // a connected caller or the owner also gets the encrypted attributes; the page shows the public ones
+                if (s.FileMetadata.IsEncrypted)
+                {
+                    continue;
+                }
+
                 var content = await LoadAttributeContent(s, odinContext);
                 if (string.IsNullOrEmpty(content))
                 {
@@ -200,7 +206,7 @@ public class HomebaseProfileContentService(
                             b.Append($"&alias={targetDrive.Alias}");
                             b.Append($"&type={targetDrive.Type}");
                             b.Append($"&fileId={s.FileId}");
-                            b.Append($"&key={imageKey}");
+                            b.Append($"&key={Uri.EscapeDataString(Convert.ToString(imageKey) ?? "")}");
                             b.Append($"&width={400}&height={400}");
                             b.Append($"&lastModified={s.FileMetadata.Updated.milliseconds}");
                             b.Append($"&xfst=Standard"); // note: No comment support
@@ -256,6 +262,11 @@ public class HomebaseProfileContentService(
 
         var fileId = new InternalDriveFileId(ContactsApp.ProfileDrive.Alias, file.FileId);
         using var payload = await fileSystem.Storage.GetPayloadStreamAsync(fileId, DefaultPayloadKey, null, odinContext);
+        if (payload == null)
+        {
+            return null;
+        }
+
         payload.AssertAtMost(MaxAttributePayloadBytes);
         using var reader = new StreamReader(payload.Stream);
         return await reader.ReadToEndAsync();

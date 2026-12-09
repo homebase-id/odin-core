@@ -58,7 +58,9 @@ public class HomebaseAboutPageTests : V2Fixture
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), html);
 
         // only the About section: the head also carries the published profile card's summary
-        var about = html[html.IndexOf("<h2>Status</h2>", StringComparison.Ordinal)..];
+        var aboutStart = html.IndexOf("<h2>Status</h2>", StringComparison.Ordinal);
+        Assert.That(aboutStart, Is.GreaterThanOrEqualTo(0), html);
+        var about = html[aboutStart..];
         Assert.Multiple(() =>
         {
             foreach (var expected in new[]
