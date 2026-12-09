@@ -16,7 +16,7 @@ public class HomebaseSitemapController(HomebaseSsrService ssrService, PublicSite
     [HttpGet("sitemap.xml")]
     public async Task RenderSiteMap()
     {
-        if (!await publicSiteSwitch.IsShownAsync(WebOdinContext))
+        if (!await publicSiteSwitch.IsShownAsync())
         {
             Response.StatusCode = StatusCodes.Status404NotFound;
             return;
@@ -35,7 +35,7 @@ public class HomebaseSitemapController(HomebaseSsrService ssrService, PublicSite
     [HttpGet("feed.xml")]
     public async Task RenderFeed()
     {
-        if (!await publicSiteSwitch.IsShownAsync(WebOdinContext))
+        if (!await publicSiteSwitch.IsShownAsync())
         {
             Response.StatusCode = StatusCodes.Status404NotFound;
             return;
@@ -49,7 +49,7 @@ public class HomebaseSitemapController(HomebaseSsrService ssrService, PublicSite
     [HttpGet("robots.txt")]
     public async Task<IActionResult> RenderRobots()
     {
-        if (!await publicSiteSwitch.IsShownAsync(WebOdinContext))
+        if (!await publicSiteSwitch.IsShownAsync())
         {
             return Content("""
                            User-agent: *

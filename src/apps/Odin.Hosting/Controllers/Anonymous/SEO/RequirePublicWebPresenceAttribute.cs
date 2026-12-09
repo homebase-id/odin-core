@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.DependencyInjection;
-using Odin.Services.Base;
 using Odin.Services.PublicPage;
 
 namespace Odin.Hosting.Controllers.Anonymous.SEO;
@@ -19,9 +18,8 @@ public class RequirePublicWebPresenceAttribute : Attribute, IAsyncActionFilter
 {
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
-        var services = context.HttpContext.RequestServices;
-        var odinContext = services.GetRequiredService<IOdinContext>();
-        if (!await services.GetRequiredService<PublicSiteSwitch>().IsShownAsync(odinContext))
+        var publicSiteSwitch = context.HttpContext.RequestServices.GetRequiredService<PublicSiteSwitch>();
+        if (!await publicSiteSwitch.IsShownAsync())
         {
             var response = context.HttpContext.Response;
             response.ContentType = MediaTypeNames.Text.Html;

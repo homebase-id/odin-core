@@ -1,3 +1,4 @@
+using System;
 using System.Net;
 using System.Threading.Tasks;
 using NUnit.Framework;
@@ -30,19 +31,20 @@ public static class PublicSiteTheme
         return response.Content!;
     }
 
-    public static UploadFileMetadata Metadata(string themeId) => new()
+    /// <summary>The theme file; <paramref name="type"/> other than the theme's makes a non-theme attribute on the same drive</summary>
+    public static UploadFileMetadata Metadata(string themeId, string cardDesign = null, Guid? type = null) => new()
     {
         AllowDistribution = false,
         IsEncrypted = false,
         AppData = new()
         {
             FileType = ProfileAttributeService.AttributeFileType,
-            Tags = [ProfilePublishService.ThemeAttributeType],
+            Tags = [type ?? ProfilePublishService.ThemeAttributeType],
             Content = OdinSystemSerializer.Serialize(new
             {
-                type = ProfilePublishService.ThemeAttributeType.ToString("N"),
+                type = (type ?? ProfilePublishService.ThemeAttributeType).ToString("N"),
                 priority = 1,
-                data = new { themeId }
+                data = new { themeId, cardDesign }
             })
         },
         AccessControlList = AccessControlList.Anonymous

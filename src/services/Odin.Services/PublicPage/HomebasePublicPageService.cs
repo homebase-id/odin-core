@@ -53,7 +53,7 @@ public class HomebasePublicPageService(
     {
         try
         {
-            if (!await publicSiteSwitch.IsShownAsync(odinContext))
+            if (!await publicSiteSwitch.IsShownAsync())
             {
                 await WriteAsync(NoWebPresenceHtml);
                 return;
