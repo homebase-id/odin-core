@@ -183,7 +183,8 @@ public class HomebaseSsrService(
             contentBuilder.AppendLine($"<h3>{E(exp.Title)}</h3>");
             if (!string.IsNullOrEmpty(exp.Description))
             {
-                var bodyHtml = PlateRichTextParser.Parse(HtmlSafe.ParseJson(exp.Description));
+                // as the bio: a plain-text description is not JSON, and is shown encoded
+                var bodyHtml = HtmlSafe.ParseJson(exp.Description) is { } json ? PlateRichTextParser.Parse(json) : E(exp.Description);
                 contentBuilder.AppendLine($"<div>");
                 contentBuilder.Append(bodyHtml);
                 contentBuilder.AppendLine($"</div>");

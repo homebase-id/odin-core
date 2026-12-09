@@ -9,7 +9,9 @@ using Microsoft.Extensions.Logging;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Database.Identity.Abstractions;
 using Odin.Services.Authorization.Acl;
+using Odin.Services.Apps;
 using Odin.Services.Base;
+using Odin.Services.Contacts;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.FileSystem.Standard;
@@ -32,6 +34,8 @@ public class HomebaseProfileContentService(
     IDriveManager driveManager,
     ILogger<HomebaseProfileContentService> logger)
 {
+    private const string DefaultPayloadKey = "dflt_key";
+    private const int MaxAttributePayloadBytes = 1024 * 1024;
 
     public string GetPublicImageUrl(IOdinContext odinContext)
     {
@@ -150,23 +154,20 @@ public class HomebaseProfileContentService(
         var batch = await fileSystem.Query.GetBatch(ContactsApp.ProfileDrive.Alias, qp, options, odinContext);
         var section = new AboutSection();
 
-        string shortBioType = "1d89f51a-6e42-4074-8d6b-60916c0eec9a".ToLower();
-        string statusType = "9acb44549b41563697bb490144ec6258".ToLower();
-        string experienceType = "65635623682c2fadd2767d424f53690f".ToLower();
-        string bioType = "2cd30a58568dc333237944481aeb9ff1".ToLower();
         var targetDrive = ContactsApp.ProfileDrive;
         foreach (var s in batch.SearchResults)
         {
             try
             {
-                if (string.IsNullOrEmpty(s.FileMetadata.AppData.Content))
+                var content = await LoadAttributeContent(s, odinContext);
+                if (string.IsNullOrEmpty(content))
                 {
                     continue;
                 }
 
-                if (TryDeserialize(s.FileMetadata.AppData.Content, out var attribute))
+                if (TryDeserialize(content, out var attribute) && Guid.TryParse(attribute.Type, out var type))
                 {
-                    if (attribute.Type.ToLower() == shortBioType)
+                    if (type == BuiltInProfileAttributes.BioSummary)
                     {
                         if (attribute.Data.TryGetValue("short_bio", out var data))
                         {
@@ -174,7 +175,7 @@ public class HomebaseProfileContentService(
                         }
                     }
 
-                    if (attribute.Type.ToLower() == statusType)
+                    if (type == BuiltInProfileAttributes.Status)
                     {
                         if (attribute.Data.TryGetValue("status", out var data))
                         {
@@ -182,7 +183,7 @@ public class HomebaseProfileContentService(
                         }
                     }
 
-                    if (attribute.Type.ToLower() == experienceType)
+                    if (type == BuiltInProfileAttributes.Experience)
                     {
                         // The owner console saves only the fields typed in, so any of them may be missing,
                         // and the browser shows the entry anyway
@@ -217,7 +218,7 @@ public class HomebaseProfileContentService(
                         section.Experience.Add(exp);
                     }
 
-                    if (attribute.Type.ToLower() == bioType)
+                    if (type == BuiltInProfileAttributes.Bio)
                     {
                         if (attribute.Data.TryGetValue("short_bio", out var data))
                         {
@@ -241,6 +242,25 @@ public class HomebaseProfileContentService(
         return section;
     }
 
+    /// <summary>
+    /// The attribute's JSON: in the header, or, when too big for it, in the default payload (odin-js
+    /// ManageAttributeProvider saves it there and leaves the header content empty)
+    /// </summary>
+    private async Task<string> LoadAttributeContent(SharedSecretEncryptedFileHeader file, IOdinContext odinContext)
+    {
+        var content = file.FileMetadata.AppData.Content;
+        if (!string.IsNullOrEmpty(content) || file.FileMetadata.Payloads?.Any(p => p.KeyEquals(DefaultPayloadKey)) != true)
+        {
+            return content;
+        }
+
+        var fileId = new InternalDriveFileId(ContactsApp.ProfileDrive.Alias, file.FileId);
+        using var payload = await fileSystem.Storage.GetPayloadStreamAsync(fileId, DefaultPayloadKey, null, odinContext);
+        payload.AssertAtMost(MaxAttributePayloadBytes);
+        using var reader = new StreamReader(payload.Stream);
+        return await reader.ReadToEndAsync();
+    }
+
     private bool TryDeserialize(string content, out ProfileBlock profile)
     {
         try
@@ -253,6 +273,6 @@ public class HomebaseProfileContentService(
             profile = null;
         }
 
-        return profile?.Data != null;
+        return profile?.Data != null && !string.IsNullOrEmpty(profile.Type);
     }
 }
