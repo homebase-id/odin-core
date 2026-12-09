@@ -682,10 +682,11 @@ public class ProfilePublishService(
             return null;
         }
 
-        // as the browser reads it (odin-js getContentFromHeaderOrPayload): the default payload when there is one,
-        // which is where a theme too big for the header rides
+        // as an anonymous visitor reads it from sitedata.json (odin-js convertFileToResponseEntry): the default
+        // payload when it is JSON, which is where a theme too big for the header rides; else the header
         var content = theme.FileMetadata.AppData.Content;
-        if (theme.FileMetadata.Payloads?.Any(p => p.KeyEquals(DefaultPayloadKey)) == true)
+        if (theme.FileMetadata.Payloads?.Any(p => p.KeyEquals(DefaultPayloadKey) &&
+                                                  p.ContentType == System.Net.Mime.MediaTypeNames.Application.Json) == true)
         {
             var file = new InternalDriveFileId(HomePageConfigDrive.Alias, theme.FileId);
             using var payload = await fileSystem.Storage.GetPayloadStreamAsync(file, DefaultPayloadKey, null, publishContext);
@@ -703,12 +704,23 @@ public class ProfilePublishService(
         }
 
         // Only data.themeId is read, and content that isn't JSON throws: the caller can't tell, and answers as
-        // for any read error, rather than taking a theme it couldn't read for a disabled site
+        // for any read error, rather than taking a theme it couldn't read for a disabled site. A value the
+        // browser takes as false (missing, null, false, 0, "") comes back null.
         using var json = JsonDocument.Parse(content);
-        return json.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object &&
-               data.TryGetProperty(ThemeIdField, out var themeId) && themeId.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
-            ? themeId.ValueKind == JsonValueKind.String ? themeId.GetString() : themeId.GetRawText()
-            : null;
+        if (json.RootElement.ValueKind != JsonValueKind.Object ||
+            !json.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object ||
+            !data.TryGetProperty(ThemeIdField, out var themeId))
+        {
+            return null;
+        }
+
+        return themeId.ValueKind switch
+        {
+            JsonValueKind.String => themeId.GetString(),
+            JsonValueKind.Number => themeId.GetDouble() == 0 ? null : themeId.GetRawText(),
+            JsonValueKind.True or JsonValueKind.Object or JsonValueKind.Array => themeId.GetRawText(),
+            _ => null
+        };
     }
 
     private const string ThemeIdField = "themeId";

@@ -44,6 +44,23 @@ public class PublicSiteDisabledTests : V2Fixture
         Assert.That(robots, Does.Not.Contain("Sitemap:"));
     }
 
+    // what the browser takes as false (odin-js `!themeId`) is disabled; a theme that isn't an object has no themeId
+    [TestCase("""{"type":"x","data":{"themeId":false}}""", true)]
+    [TestCase("""{"type":"x","data":{"themeId":0}}""", true)]
+    [TestCase("""{"type":"x","data":{"themeId":""}}""", true)]
+    [TestCase("""{"type":"x","data":{}}""", true)]
+    [TestCase("null", true)]
+    [TestCase("""{"type":"x","priority":1.5,"data":{"themeId":"222"}}""", false)]
+    public async Task TheThemeIdIsReadAsTheBrowserReadsIt(string content, bool disabled)
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await PublicSiteTheme.SetRawAsync(owner, content);
+
+        using var client = Host.CreateAnonymousClient(Identities.Frodo);
+        var body = await BodyOf(client, "/ssr/home", HttpStatusCode.OK);
+        Assert.That(body == HomebasePublicPageService.NoWebPresenceHtml, Is.EqualTo(disabled), body);
+    }
+
     [Test]
     public async Task AnEnabledSiteIsUnchanged()
     {

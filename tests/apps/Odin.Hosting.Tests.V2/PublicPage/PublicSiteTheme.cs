@@ -32,6 +32,15 @@ public static class PublicSiteTheme
     }
 
     /// <summary>The theme file; <paramref name="type"/> other than the theme's makes a non-theme attribute on the same drive</summary>
+    /// <summary>A theme file holding <paramref name="content"/> as is, for content the owner console wouldn't write</summary>
+    public static async Task SetRawAsync(OwnerSession owner, string content)
+    {
+        var metadata = Metadata(VerticalPosts);
+        metadata.AppData.Content = content;
+        var response = await owner.V1.Drive.UploadNewMetadata(HomePageApp.HomePageConfigDrive, metadata);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"actual {response.StatusCode}");
+    }
+
     public static UploadFileMetadata Metadata(string themeId, string cardDesign = null, Guid? type = null) => new()
     {
         AllowDistribution = false,

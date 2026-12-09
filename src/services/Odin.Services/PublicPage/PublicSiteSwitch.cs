@@ -52,7 +52,7 @@ public class PublicSiteSwitch(
         {
             // Every output answers the same: shown, as before the owner's switch was read, rather than one
             // output failing while another serves the site
-            logger.LogError(e, "Could not read the published theme; treating the public site as shown");
+            logger.LogWarning(e, "Could not read the published theme; treating the public site as shown");
             return PublicSiteState.Shown;
         }
     }
