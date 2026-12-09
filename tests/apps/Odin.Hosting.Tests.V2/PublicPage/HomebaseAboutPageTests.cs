@@ -51,6 +51,10 @@ public class HomebaseAboutPageTests : V2Fixture
             ["full_bio"] = "Every day, in ink"
         });
         await UploadExperienceInPayload(owner, "Wrote a long book", RichText("There and back again " + new string('.', 8000)));
+        // the section is where the owner filed it: Experience entries are found under Personal Info too (#2287)
+        await UploadExperienceInSection(owner, ProfileAttributeService.PersonalInfoSectionId, "Education", "Gardenschooled");
+        // Status always lives under Personal Info
+        await SetAnonymousAttribute(profile, BuiltInProfileAttributes.Status, new() { ["status"] = "Off on an adventure" });
 
         using var client = Host.CreateAnonymousClient(Identities.Frodo);
         var response = await client.GetAsync("/ssr/about");
@@ -67,7 +71,8 @@ public class HomebaseAboutPageTests : V2Fixture
                      {
                          "Ring-bearer of the Shire", "Born in Bag End", "Carried the Ring", "All the way to Mordor",
                          "https://mordor.example/", "Gardened at Bag End", "Mostly potatoes", "Kept a diary",
-                         "Every day, in ink", "Wrote a long book", "There and back again"
+                         "Every day, in ink", "Wrote a long book", "There and back again", "Education", "Gardenschooled",
+                         "Off on an adventure"
                      })
             {
                 Assert.That(about, Does.Contain(expected));
@@ -85,6 +90,33 @@ public class HomebaseAboutPageTests : V2Fixture
             Visibility = ProfileAttributeVisibility.Anonymous,
             Data = data
         });
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"actual {response.StatusCode}");
+    }
+
+    private static async Task UploadExperienceInSection(OwnerSession owner, Guid sectionId, string title, string description)
+    {
+        var metadata = new UploadFileMetadata
+        {
+            AllowDistribution = false,
+            IsEncrypted = false,
+            AppData = new()
+            {
+                FileType = ProfileAttributeService.AttributeFileType,
+                GroupId = sectionId,
+                Tags = [BuiltInProfileAttributes.Experience],
+                Content = OdinSystemSerializer.Serialize(new
+                {
+                    id = Guid.NewGuid().ToString("N"),
+                    type = BuiltInProfileAttributes.Experience.ToString("N"),
+                    sectionId = sectionId.ToString("N"),
+                    priority = 1,
+                    data = new Dictionary<string, object> { ["short_bio"] = title, ["full_bio"] = description }
+                })
+            },
+            AccessControlList = AccessControlList.Anonymous
+        };
+
+        var response = await owner.V1.Drive.UploadNewMetadata(ContactsApp.ProfileDrive, metadata);
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"actual {response.StatusCode}");
     }
 

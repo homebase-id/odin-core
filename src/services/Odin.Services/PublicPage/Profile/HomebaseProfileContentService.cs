@@ -137,7 +137,13 @@ public class HomebaseProfileContentService(
         {
             TargetDrive = ContactsApp.ProfileDrive,
             FileType = [ProfileAttributeService.AttributeFileType],
-            GroupId = [ProfileAttributeService.AboutSectionId]
+            // By type, as the browser and sitedata.json pick them: an attribute's section is where the owner filed
+            // it, and Experience entries are found under Personal Info too, as Status always is
+            TagsMatchAtLeastOne =
+            [
+                BuiltInProfileAttributes.BioSummary, BuiltInProfileAttributes.Bio, BuiltInProfileAttributes.Experience,
+                BuiltInProfileAttributes.Status
+            ]
         };
 
         var options = new QueryBatchResultOptions
