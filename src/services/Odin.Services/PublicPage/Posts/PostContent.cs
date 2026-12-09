@@ -61,6 +61,15 @@ public class PostContent
             ? (int)count
             : null;
 
+    /// <summary>readingTimeStats.minutes as a positive whole number, or null when it is missing or not a usable number</summary>
+    [JsonIgnore]
+    public int? ReadingMinutes =>
+        ReadingTimeStats is { ValueKind: JsonValueKind.Object } stats &&
+        stats.TryGetProperty("minutes", out var minutes) && minutes.ValueKind == JsonValueKind.Number &&
+        minutes.TryGetDouble(out var count) && count is >= 1 and <= int.MaxValue
+            ? (int)count
+            : null;
+
     [JsonIgnore]
     public UnixTimeUtc? UserDate { get; set; }
 

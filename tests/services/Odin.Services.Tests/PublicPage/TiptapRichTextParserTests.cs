@@ -28,8 +28,10 @@ public class TiptapRichTextParserTests
     {
         var html = Render(Fixture("tiptap-all-blocks.json"), Url)!;
 
-        Assert.That(html, Does.Contain("<h1 id=\"every-block\">Every block</h1>"));
-        Assert.That(html, Does.Contain("<h3 id=\"a-third-level-heading\">A third-level heading</h3>"));
+        // one level down: the page's h1 is its title
+        Assert.That(html, Does.Contain("<h2 id=\"every-block\">Every block</h2>"));
+        Assert.That(html, Does.Contain("<h4 id=\"a-third-level-heading\">A third-level heading</h4>"));
+        Assert.That(html, Does.Not.Contain("<h1"));
         Assert.That(html, Does.Contain("<strong>bold</strong>"));
         Assert.That(html, Does.Contain("<u><em> italic</em></u>"));
         Assert.That(html, Does.Contain("<s> strike</s>"));
@@ -71,10 +73,10 @@ public class TiptapRichTextParserTests
         var html = Render(json)!;
 
         Assert.That(watch.Elapsed.TotalSeconds, Is.LessThan(2)); // was 11.5 s when the suffix search restarted at 2
-        Assert.That(html, Does.Contain("<h2 id=\"a-2\">A 2</h2>"));
-        Assert.That(html, Does.Contain("<h2 id=\"a\">a</h2>"));
-        Assert.That(html, Does.Contain("<h2 id=\"a-3\">a</h2>"));
-        Assert.That(html, Does.Contain("<h2 id=\"a-20001\">a</h2>"));
+        Assert.That(html, Does.Contain("<h3 id=\"a-2\">A 2</h3>"));
+        Assert.That(html, Does.Contain("<h3 id=\"a\">a</h3>"));
+        Assert.That(html, Does.Contain("<h3 id=\"a-3\">a</h3>"));
+        Assert.That(html, Does.Contain("<h3 id=\"a-20001\">a</h3>"));
         Assert.That(html, Does.Not.Contain("id=\"a-2\">a</h2>"));
     }
 
@@ -174,7 +176,7 @@ public class TiptapRichTextParserTests
                    """;
         var html = Render(json)!;
 
-        Assert.That(html, Does.Contain("<h2 id=\"fn-1\">"));
+        Assert.That(html, Does.Contain("<h3 id=\"fn-1\">"));
         Assert.That(html, Does.Contain("<li id=\"fn_1\" value=\"1\">"));
         Assert.That(html, Does.Contain("[1]"));
         Assert.That(html, Does.Contain("[2]"));
@@ -202,8 +204,8 @@ public class TiptapRichTextParserTests
         var html = Render(Fixture("journal-article.json"), Url)!;
 
         // alignment and indent are presentation, left to the JS viewer
-        Assert.That(html, Does.Contain("<h1 id=\"field-notes\">Field notes</h1>"));
-        Assert.That(html, Does.Contain("<h2 id=\"indented-heading\">"));
+        Assert.That(html, Does.Contain("<h2 id=\"field-notes\">Field notes</h2>"));
+        Assert.That(html, Does.Contain("<h3 id=\"indented-heading\">"));
         Assert.That(html, Does.Contain("<p>Read "));
         Assert.That(html, Does.Not.Contain("style="));
 

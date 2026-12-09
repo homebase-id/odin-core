@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -84,11 +85,20 @@ public class QuickPostPageTests : V2Fixture
 
         var page = await PublicPage($"/posts/{ChannelSlug}/{key}");
         AssertPostHead(page, caption, caption);
-        Assert.That(page, Does.Match($"og:image' content='[^']*fileId={fileId}&amp;payloadKey={PhotoKey}"));
+        Assert.That(page, Does.Match($"og:image' content='[^']*fileId={fileId}&amp;payloadKey={PhotoKey}&amp;width=400&amp;height=400"));
+        AssertImageMeta(page, caption);
 
         var ssr = await Get($"/ssr/posts/{ChannelSlug}/{key}");
         AssertPostHead(ssr, $"{Identities.Frodo} | {caption}", caption);
-        Assert.That(ssr, Does.Match($"og:image' content='[^']*fileId={fileId}&amp;payloadKey={PhotoKey}"));
+        Assert.That(ssr, Does.Match($"og:image' content='[^']*fileId={fileId}&amp;payloadKey={PhotoKey}&amp;width=400&amp;height=400"));
+        AssertImageMeta(ssr, caption);
+    }
+
+    private static void AssertImageMeta(string html, string alt)
+    {
+        Assert.That(html, Does.Contain("<meta property='og:image:width' content='400'/>"));
+        Assert.That(html, Does.Contain("<meta property='og:image:height' content='400'/>"));
+        Assert.That(html, Does.Contain($"<meta property='og:image:alt' content='{Enc(alt)}'/>"));
     }
 
     [Test]
@@ -115,6 +125,40 @@ public class QuickPostPageTests : V2Fixture
     }
 
     [Test]
+    public async Task Sitemap_HomeAndChannelPages_AreAsRecentAsTheirLatestPost()
+    {
+        await UploadQuickPost("Older", withPhoto: false);
+        await UploadQuickPost("Newer", withPhoto: false);
+        // so the sitemap is written a second after the latest post
+        await Task.Delay(1100);
+
+        var sitemap = await Get("/sitemap.xml");
+        string LastMod(string locPattern) =>
+            Regex.Match(sitemap, $"<loc>{locPattern}</loc>\\s*<lastmod>([^<]+)</lastmod>").Groups[1].Value;
+
+        var posts = Regex.Matches(sitemap, $"<loc>[^<]*/posts/{ChannelSlug}/[^<]+</loc>\\s*<lastmod>([^<]+)</lastmod>");
+        Assert.That(posts.Count, Is.EqualTo(2), sitemap);
+        var latest = posts.Select(m => m.Groups[1].Value).Max();
+        Assert.That(LastMod($"https://{Regex.Escape(Identities.Frodo)}/"), Is.EqualTo(latest), sitemap);
+        Assert.That(LastMod($"https://{Regex.Escape(Identities.Frodo)}/posts/{ChannelSlug}"), Is.EqualTo(latest), sitemap);
+        Assert.That(string.CompareOrdinal(latest, LastMod($"https://{Regex.Escape(Identities.Frodo)}/about")), Is.LessThan(0), sitemap);
+    }
+
+    [Test]
+    public async Task ImageUrls_KeepTheRequestPort()
+    {
+        var fileId = await UploadQuickPost("Lake swim before breakfast", withPhoto: true);
+        var key = await SitemapKey();
+        var host = new HostString(Identities.Frodo, 8443);
+
+        var page = await PublicPage($"/posts/{ChannelSlug}/{key}", host: host);
+        Assert.That(page, Does.Match($"og:image' content='https://{Regex.Escape(host.Value!)}/[^']*fileId={fileId}"));
+
+        var profile = await PublicPage("/about", host: host);
+        Assert.That(profile, Does.Contain($"og:image' content='https://{host.Value}/pub/image.jpg'"));
+    }
+
+    [Test]
     public async Task UnknownPost_IsNotFound_AndThePublicPageStillServesTheApp()
     {
         await UploadQuickPost("A post that exists", withPhoto: false);
@@ -136,6 +180,8 @@ public class QuickPostPageTests : V2Fixture
         Assert.That(html, Does.Contain("<meta property='article:modified_time'"));
         Assert.That(html, Does.Contain($"<meta property='article:author' content='https://{Identities.Frodo}'/>"));
         Assert.That(html, Does.Contain("\"@type\":\"BlogPosting\""));
+        Assert.That(html, Does.Contain("\"articleSection\":\"Public posts\""));
+        Assert.That(html, Does.Contain($"\"publisher\":{{\"@type\":\"Person\""));
         Assert.That(html, Does.Contain("<meta name='twitter:card' content='summary_large_image'/>"));
     }
 
@@ -161,7 +207,7 @@ public class QuickPostPageTests : V2Fixture
     /// The public page (the index the browser app and link previews get) for <paramref name="path"/>, written as the
     /// host's catch-all does. Called directly: in Development the test host proxies that route to a dev server.
     /// </summary>
-    private async Task<string> PublicPage(string path, int status = StatusCodes.Status200OK)
+    private async Task<string> PublicPage(string path, int status = StatusCodes.Status200OK, HostString? host = null)
     {
         var indexFile = Path.Combine(TestContext.CurrentContext.WorkDirectory, $"{Guid.NewGuid():N}.html");
         await File.WriteAllTextAsync(indexFile,
@@ -170,7 +216,7 @@ public class QuickPostPageTests : V2Fixture
         await using var scope = Host.GetTenantScope(Identities.Frodo).BeginLifetimeScope();
         var http = new DefaultHttpContext { RequestServices = new AutofacServiceProvider(scope) };
         http.Request.Scheme = "https";
-        http.Request.Host = new HostString(Identities.Frodo);
+        http.Request.Host = host ?? new HostString(Identities.Frodo);
         http.Request.Path = path;
         http.Response.Body = new MemoryStream();
         scope.Resolve<IHttpContextAccessor>().HttpContext = http;

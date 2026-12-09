@@ -28,7 +28,7 @@ public class HomebaseSsrService(
 {
     public void WriteHomeBodyContent(StringBuilder contentBuilder, PersonSchema person, IOdinContext odinContext)
     {
-        var imageUrl = profileContentService.GetPublicImageUrl(odinContext);
+        var imageUrl = profileContentService.GetPublicImageUrl();
         contentBuilder.AppendLine($"<img src='{E(imageUrl)}' width='600'/>");
         WriteProfileHeader(contentBuilder, person);
 
@@ -265,10 +265,11 @@ public class HomebaseSsrService(
 
         string Template(string loc, DateTime lastModified, string freq = "weekly")
         {
+            var lastmod = lastModified.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
             var s = $@"
             <url>
                 <loc>{loc}</loc>
-                <lastmod>{lastModified:yyyy-MM-dd}</lastmod>
+                <lastmod>{lastmod}</lastmod>
                 <changefreq>{freq}</changefreq>
                 <priority>1.0</priority>
               </url>";
@@ -279,11 +280,9 @@ public class HomebaseSsrService(
         contentBuilder.AppendLine("<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'>");
 
         var lastModified = DateTime.UtcNow;
-        contentBuilder.AppendLine(Template(Page("/"), lastModified));
-        contentBuilder.AppendLine(Template(Page("/connections"), lastModified));
-        contentBuilder.AppendLine(Template(Page("/links"), lastModified));
-        contentBuilder.AppendLine(Template(Page("/about"), lastModified));
-        contentBuilder.AppendLine(Template(Page("/posts"), lastModified));
+        // the home and channel pages list posts, so they change when their latest post does
+        var channelEntries = new StringBuilder();
+        DateTime? latestPost = null;
 
         try
         {
@@ -292,13 +291,15 @@ public class HomebaseSsrService(
             foreach (var channel in channels)
             {
                 var channelKey = channel.Slug;
-                contentBuilder.AppendLine(Template(Page(ChannelPath(channelKey)), lastModified));
                 var (idList, _) = await channelContentService.GetChannelPostIds(channelKey, odinContext, 1000);
+                DateTime? channelLatest = idList.Count == 0 ? null : idList.Max(p => p.modified.ToDateTime());
+                latestPost = new[] { latestPost, channelLatest }.Max();
+                channelEntries.AppendLine(Template(Page(ChannelPath(channelKey)), channelLatest ?? lastModified));
 
                 foreach (var (id, modified) in idList)
                 {
                     // logger.LogDebug("Content: {id}|{slug}|{caption}", content.Id, content.Slug, content.Caption);
-                    contentBuilder.AppendLine(Template(
+                    channelEntries.AppendLine(Template(
                         loc: RssFeed.PostUrl(odinContext.Tenant, channelKey, id),
                         lastModified: modified.ToDateTime(),
                         freq: "monthly"));
@@ -309,6 +310,13 @@ public class HomebaseSsrService(
         {
             logger.LogError(e, "Failed rendering posts in sitemap");
         }
+
+        contentBuilder.AppendLine(Template(Page("/"), latestPost ?? lastModified));
+        contentBuilder.AppendLine(Template(Page("/connections"), lastModified));
+        contentBuilder.AppendLine(Template(Page("/links"), lastModified));
+        contentBuilder.AppendLine(Template(Page("/about"), lastModified));
+        contentBuilder.AppendLine(Template(Page("/posts"), lastModified));
+        contentBuilder.Append(channelEntries);
 
         contentBuilder.AppendLine("</urlset>");
     }

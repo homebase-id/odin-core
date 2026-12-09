@@ -9,6 +9,9 @@ using Odin.Services.PublicPage.Posts;
 
 namespace Odin.Services.PublicPage.Seo;
 
+/// <summary>A page's image; its size and alt text when known</summary>
+public record PageImage(string Url, int? Width = null, int? Height = null, string Alt = null);
+
 /// <summary>Article fields that feed article:* meta tags and the BlogPosting JSON-LD</summary>
 public class ArticleSeo
 {
@@ -18,7 +21,10 @@ public class ArticleSeo
     public DateTimeOffset Modified { get; init; }
     public string AuthorName { get; init; }
     public string AuthorUrl { get; init; }
+    public IReadOnlyList<string> AuthorSameAs { get; init; }
     public int? WordCount { get; init; }
+    public int? MinutesToRead { get; init; }
+    public string Section { get; init; }
 
     /// <summary>The article fields of an article post; null for any other post</summary>
     public static ArticleSeo From(ChannelPost post, PersonSchema person, string domain)
@@ -32,7 +38,10 @@ public class ArticleSeo
             Modified = post.Modified.ToDateTimeOffset(),
             AuthorName = string.IsNullOrEmpty(person?.Name) ? domain : person.Name,
             AuthorUrl = $"https://{domain}",
-            WordCount = post.Content.WordCount
+            AuthorSameAs = person?.SameAs,
+            WordCount = post.Content.WordCount,
+            MinutesToRead = post.Content.ReadingMinutes,
+            Section = post.ChannelName
         };
     }
 }
@@ -47,12 +56,13 @@ public static class PageSeo
     /// </summary>
     public static string BuildMetaTags(
         string title, string description, string siteName, string ogType,
-        string pageUrl, string imageUrl, ArticleSeo article)
+        string pageUrl, PageImage image, ArticleSeo article)
     {
         static string E(string s) => HttpUtility.HtmlEncode(s ?? "");
 
         title = Cut(title, MaxTitleLength);
         description = Cut(description, LinkPreviewDefaults.MaxDescriptionLength);
+        var imageUrl = image?.Url;
         var hasImage = !string.IsNullOrEmpty(imageUrl);
         var b = new StringBuilder(1024);
 
@@ -67,6 +77,16 @@ public static class PageSeo
         if (hasImage)
         {
             b.AppendLine($"<meta property='og:image' content='{E(imageUrl)}'/>");
+            if (image.Width is > 0 && image.Height is > 0)
+            {
+                b.AppendLine($"<meta property='og:image:width' content='{image.Width}'/>");
+                b.AppendLine($"<meta property='og:image:height' content='{image.Height}'/>");
+            }
+
+            if (!string.IsNullOrWhiteSpace(image.Alt))
+            {
+                b.AppendLine($"<meta property='og:image:alt' content='{E(image.Alt)}'/>");
+            }
         }
 
         b.AppendLine($"<meta name='twitter:card' content='{(hasImage ? "summary_large_image" : "summary")}'/>");
@@ -83,15 +103,22 @@ public static class PageSeo
             b.AppendLine($"<meta property='article:modified_time' content='{Iso(article.Modified)}'/>");
             b.AppendLine($"<meta property='article:author' content='{E(article.AuthorUrl)}'/>");
             b.AppendLine("<script type='application/ld+json'>");
-            b.AppendLine(BuildBlogPostingJson(article, pageUrl, imageUrl));
+            b.AppendLine(BuildBlogPostingJson(article, pageUrl, hasImage ? image : null));
             b.AppendLine("</script>");
         }
 
         return b.ToString();
     }
 
-    public static string BuildBlogPostingJson(ArticleSeo a, string pageUrl, string imageUrl)
+    public static string BuildBlogPostingJson(ArticleSeo a, string pageUrl, PageImage image)
     {
+        var author = WithoutNulls(new Dictionary<string, object>
+        {
+            ["@type"] = "Person",
+            ["name"] = a.AuthorName ?? "",
+            ["url"] = a.AuthorUrl ?? "",
+            ["sameAs"] = a.AuthorSameAs is { Count: > 0 } sameAs ? sameAs : null
+        });
         var json = new Dictionary<string, object>
         {
             ["@context"] = "https://schema.org",
@@ -100,15 +127,30 @@ public static class PageSeo
             ["description"] = string.IsNullOrEmpty(a.Description) ? null : a.Description,
             ["datePublished"] = Iso(a.Published),
             ["dateModified"] = Iso(a.Modified),
-            ["author"] = new Dictionary<string, string> { ["@type"] = "Person", ["name"] = a.AuthorName ?? "", ["url"] = a.AuthorUrl ?? "" },
-            ["image"] = string.IsNullOrEmpty(imageUrl) ? null : imageUrl,
+            ["author"] = author,
+            // the identity publishes its own posts
+            ["publisher"] = author,
+            ["image"] = string.IsNullOrEmpty(image?.Url)
+                ? null
+                : WithoutNulls(new Dictionary<string, object>
+                {
+                    ["@type"] = "ImageObject",
+                    ["url"] = image.Url,
+                    ["width"] = image.Width is > 0 && image.Height is > 0 ? image.Width : null,
+                    ["height"] = image.Width is > 0 && image.Height is > 0 ? image.Height : null
+                }),
             ["wordCount"] = a.WordCount is > 0 ? a.WordCount : null,
+            ["timeRequired"] = a.MinutesToRead is > 0 ? $"PT{a.MinutesToRead}M" : null,
+            ["articleSection"] = string.IsNullOrWhiteSpace(a.Section) ? null : a.Section,
             ["mainEntityOfPage"] = pageUrl
         };
 
         // The default encoder escapes < > & ' as \uXXXX, so the text can never contain </script>.
-        return JsonSerializer.Serialize(json.Where(p => p.Value != null).ToDictionary());
+        return JsonSerializer.Serialize(WithoutNulls(json));
     }
+
+    private static Dictionary<string, object> WithoutNulls(Dictionary<string, object> d) =>
+        d.Where(p => p.Value != null).ToDictionary();
 
     /// <summary>
     /// At most maxLength characters, with an ellipsis when cut: at the last space in the second half, if there is one,

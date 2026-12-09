@@ -38,7 +38,7 @@ public static class LayoutBuilder
         string title,
         string description,
         string siteType,
-        string imageUrl,
+        PageImage image,
         PersonSchema person,
         HttpContext httpContext,
         IOdinContext odinContext,
@@ -58,7 +58,7 @@ public static class LayoutBuilder
         var b = new StringBuilder(1024);
 
         // Title, description, Open Graph, Twitter card, and article tags
-        b.Append(PageSeo.BuildMetaTags(title, description, siteName, siteType, humanReadableVersion, imageUrl, article));
+        b.Append(PageSeo.BuildMetaTags(title, description, siteName, siteType, humanReadableVersion, image, article));
 
         b.AppendLine($"<link rel='alternate' type='application/rss+xml' title='{HttpUtility.HtmlEncode(siteName)}' " +
                      $"href='https://{odinContext.Tenant.DomainName}/feed.xml' />");

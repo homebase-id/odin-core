@@ -58,7 +58,12 @@ public class HomebaseChannelContentService(
             return null;
         }
 
-        return await ParsePostFile(postFile, targetDrive, PayloadUrlBase(targetDrive), odinContext, cancellationToken);
+        var post = await ParsePostFile(postFile, targetDrive, PayloadUrlBase(targetDrive), odinContext, cancellationToken);
+        var channelFile = await QueryBatchFirstFile(targetDrive, odinContext, fileType: ChannelDefinitionFileType);
+        post.ChannelName = channelFile == null
+            ? null
+            : OdinSystemSerializer.Deserialize<ChannelDefinition>(channelFile.FileMetadata.AppData.Content)?.Name;
+        return post;
     }
 
     /// <summary>
@@ -422,20 +427,18 @@ public class HomebaseChannelContentService(
 
         var context = httpContextAccessor.HttpContext;
 
-        const int idealWidth = 1200;
-        const int idealHeight = 650;
-
         const int minThumbWidth = 200;
         const int minThumbHeight = 200;
 
         string imageUrl = null;
+        ThumbnailDescriptor theThumbnail = null;
 
         if (content.PrimaryMediaFile?.FileKey != null)
         {
             var mediaPayload = payloads
                 .SingleOrDefault(p => p.Key == content.PrimaryMediaFile.FileKey);
 
-            var theThumbnail = mediaPayload?.Thumbnails.OrderBy(t => t.PixelWidth)
+            theThumbnail = mediaPayload?.Thumbnails.OrderBy(t => t.PixelWidth)
                 .LastOrDefault(t => t.PixelHeight > minThumbHeight
                                     && t.PixelWidth > minThumbWidth);
 
@@ -448,7 +451,8 @@ public class HomebaseChannelContentService(
                 b.Append($"&type={channelDrive.Type}");
                 b.Append($"&fileId={postFile.FileId}");
                 b.Append($"&payloadKey={content.PrimaryMediaFile.FileKey}");
-                b.Append($"&width={idealWidth}&height={idealHeight}");
+                // its own size, so the thumbnail served is this one and its size is known
+                b.Append($"&width={theThumbnail.PixelWidth}&height={theThumbnail.PixelHeight}");
                 b.Append($"&lastModified={mediaPayload?.LastModified.milliseconds}");
                 b.Append($"&xfst=Standard"); // note: No comment support
                 b.Append($"&iac=true");
@@ -457,6 +461,7 @@ public class HomebaseChannelContentService(
 
                 var builder = new UriBuilder(context.Request.Scheme, context.Request.Host.Host)
                 {
+                    Port = context.Request.Host.Port ?? -1,
                     Path = $"api/guest/v1/drive/files/thumb{extension}",
                     Query = b.ToString()
                 };
@@ -471,6 +476,8 @@ public class HomebaseChannelContentService(
             PayloadUrlBase = payloadUrlBase,
             Content = content,
             ImageUrl = imageUrl,
+            ImageWidth = imageUrl == null ? null : theThumbnail.PixelWidth,
+            ImageHeight = imageUrl == null ? null : theThumbnail.PixelHeight,
             Created = postFile.FileMetadata.Created,
             Modified = postFile.FileMetadata.Updated,
             ReactionSummary = postFile.FileMetadata.ReactionPreview

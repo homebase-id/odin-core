@@ -165,14 +165,14 @@ public class HomebaseSsrController(
         var person = await profileContentService.LoadPersonSchema();
         var title = $"{person?.Name ?? WebOdinContext.Tenant} | {suffix}";
         var description = DataOrNull(person?.BioSummary) ?? DataOrNull(person?.Bio) ?? LinkPreviewDefaults.DefaultDescription;
-        var imageUrl = profileContentService.GetPublicImageUrl(WebOdinContext);
-
         // the post's own image and description win over the profile's
-        imageUrl = post?.ImageUrl ?? imageUrl;
+        var image = post?.ImageUrl != null
+            ? new PageImage(post.ImageUrl, post.ImageWidth, post.ImageHeight, MarkdownText.ToTitle(post.Content.Caption))
+            : new PageImage(profileContentService.GetPublicImageUrl(), Alt: person?.Name);
         description = ArticleBodyRenderer.Description(post?.Content) ?? description;
         var article = ArticleSeo.From(post, person, WebOdinContext.Tenant.DomainName);
 
-        var head = LayoutBuilder.BuildHeadContent(title, description, siteType, imageUrl, person, HttpContext, WebOdinContext, article);
+        var head = LayoutBuilder.BuildHeadContent(title, description, siteType, image, person, HttpContext, WebOdinContext, article);
         return (head.ToString(), person);
     }
 

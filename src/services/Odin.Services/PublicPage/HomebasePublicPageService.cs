@@ -110,12 +110,9 @@ public class HomebasePublicPageService(
                 return false;
             }
 
-            var context = httpContextAccessor.HttpContext;
-            string odinId = context.Request.Host.Host;
             var person = await GeneratePersonSchema();
 
             var title = thisChannel.Name;
-            var imageUrl = $"{context.Request.Scheme}://{odinId}/{LinkPreviewDefaults.PublicImagePath}";
             var description = thisChannel.Description ?? LinkPreviewDefaults.DefaultDescription;
 
             StringBuilder noScriptContentBuilder = new StringBuilder();
@@ -123,7 +120,7 @@ public class HomebasePublicPageService(
 
             var content = await PrepareIndexHtml(indexFilePath,
                 title,
-                imageUrl,
+                ProfileImage(person),
                 description,
                 person,
                 siteType: "website",
@@ -171,10 +168,9 @@ public class HomebasePublicPageService(
                 title = $"{person?.Name ?? odinId} | Posts";
             }
 
-            if (string.IsNullOrEmpty(imageUrl))
-            {
-                imageUrl = $"{context.Request.Scheme}://{odinId}/{LinkPreviewDefaults.PublicImagePath}";
-            }
+            var image = string.IsNullOrEmpty(imageUrl)
+                ? ProfileImage(person)
+                : new PageImage(imageUrl, postContent.ImageWidth, postContent.ImageHeight, title);
 
             if (string.IsNullOrEmpty(description))
             {
@@ -185,7 +181,7 @@ public class HomebasePublicPageService(
 
             await ssrService.WritePostBodyContent(channelKey, postContent, noScriptContentBuilder, odinContext, context.RequestAborted);
 
-            var content = await PrepareIndexHtml(indexFilePath, title, imageUrl,
+            var content = await PrepareIndexHtml(indexFilePath, title, image,
                 description,
                 person,
                 siteType: "article",
@@ -321,24 +317,22 @@ public class HomebasePublicPageService(
         }
 
         var markup = PrepareHeadBuilder(LinkPreviewDefaults.DefaultTitle, LinkPreviewDefaults.DefaultDescription, "website",
-            LinkPreviewDefaults.DefaultTitle, imageUrl: null, article: null);
+            LinkPreviewDefaults.DefaultTitle, image: null, article: null);
         var updatedContent = indexTemplate.Replace(IndexPlaceholder, markup.ToString());
         return updatedContent;
     }
 
-    private StringBuilder PrepareHeadBuilder(string title, string description, string siteType, string siteName, string imageUrl,
+    private StringBuilder PrepareHeadBuilder(string title, string description, string siteType, string siteName, PageImage image,
         ArticleSeo article)
     {
         return new StringBuilder(PageSeo.BuildMetaTags(title, description, siteName, siteType,
-            GetHumanReadableVersion(httpContextAccessor.HttpContext), imageUrl, article));
+            GetHumanReadableVersion(httpContextAccessor.HttpContext), image, article));
     }
 
     private async Task<string> PrepareGenericPreview(string indexFilePath, IOdinContext odinContext)
     {
         var context = httpContextAccessor.HttpContext;
         string odinId = context.Request.Host.Host;
-
-        var imageUrl = $"{context.Request.Scheme}://{odinId}/{LinkPreviewDefaults.PublicImagePath}";
 
         var person = await GeneratePersonSchema();
 
@@ -381,7 +375,7 @@ public class HomebasePublicPageService(
         noScriptContentBuilder.AppendLine(HttpUtility.HtmlEncode(title));
         noScriptContentBuilder.AppendLine("</a>");
 
-        return await PrepareIndexHtml(indexFilePath, title, imageUrl, description, person, siteType,
+        return await PrepareIndexHtml(indexFilePath, title, ProfileImage(person), description, person, siteType,
             robotsTag,
             noScriptContent: noScriptContentBuilder.ToString(),
             odinContext);
@@ -393,12 +387,14 @@ public class HomebasePublicPageService(
     }
 
 
-    private async Task<string> PrepareIndexHtml(string indexFilePath, string title, string imageUrl, string description,
+    private PageImage ProfileImage(PersonSchema person) => new(profileContentService.GetPublicImageUrl(), Alt: person?.Name);
+
+    private async Task<string> PrepareIndexHtml(string indexFilePath, string title, PageImage image, string description,
         PersonSchema person, string siteType, string robotsTag, string noScriptContent, IOdinContext odinContext,
         ArticleSeo article = null)
     {
         var siteName = DataOrNull(person?.Name) ?? httpContextAccessor.HttpContext.Request.Host.Host;
-        var builder = PrepareHeadBuilder(title, description, siteType, siteName, imageUrl, article);
+        var builder = PrepareHeadBuilder(title, description, siteType, siteName, image, article);
         builder.Append($"<link rel='alternate' href='{HttpUtility.HtmlEncode(GetDisplayUrlWithSsr(httpContextAccessor.HttpContext))}' />\n");
         builder.Append($"<link rel='canonical' href='{HttpUtility.HtmlEncode(GetHumanReadableVersion(httpContextAccessor.HttpContext))}' />\n");
         builder.AppendLine($"<meta name='robots' content='{robotsTag}' />");

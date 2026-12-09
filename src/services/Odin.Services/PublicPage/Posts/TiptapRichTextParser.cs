@@ -152,7 +152,8 @@ public static class TiptapRichTextParser
                     return HasImage(obj) ? $"<div>{Kids(obj)}</div>\n" : $"<p>{Kids(obj)}</p>\n";
                 case "heading":
                 {
-                    var level = Math.Clamp(Int(attrs?["level"]) ?? 1, 1, 6);
+                    // one level down: the page's h1 is its title
+                    var level = Math.Clamp((Int(attrs?["level"]) ?? 1) + 1, 2, 6);
                     var inner = Kids(obj);
                     var id = Slug(PlainText(obj, "content"));
                     return $"<h{level} id=\"{Enc(id)}\">{inner}</h{level}>\n";
