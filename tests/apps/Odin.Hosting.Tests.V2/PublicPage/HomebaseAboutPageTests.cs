@@ -50,9 +50,10 @@ public class HomebaseAboutPageTests : V2Fixture
             ["short_bio"] = "Kept a diary",
             ["full_bio"] = "Every day, in ink"
         });
-        await UploadExperienceInPayload(owner, "Wrote a long book", RichText("There and back again " + new string('.', 8000)));
+        await UploadExperience(owner, ProfileAttributeService.AboutSectionId, "Wrote a long book",
+            RichText("There and back again " + new string('.', 8000)), inPayload: true);
         // the section is where the owner filed it: Experience entries are found under Personal Info too (#2287)
-        await UploadExperienceInSection(owner, ProfileAttributeService.PersonalInfoSectionId, "Education", "Gardenschooled");
+        await UploadExperience(owner, ProfileAttributeService.PersonalInfoSectionId, "Education", "Gardenschooled");
         // Status always lives under Personal Info
         await SetAnonymousAttribute(profile, BuiltInProfileAttributes.Status, new() { ["status"] = "Off on an adventure" });
 
@@ -93,42 +94,19 @@ public class HomebaseAboutPageTests : V2Fixture
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"actual {response.StatusCode}");
     }
 
-    private static async Task UploadExperienceInSection(OwnerSession owner, Guid sectionId, string title, string description)
-    {
-        var metadata = new UploadFileMetadata
-        {
-            AllowDistribution = false,
-            IsEncrypted = false,
-            AppData = new()
-            {
-                FileType = ProfileAttributeService.AttributeFileType,
-                GroupId = sectionId,
-                Tags = [BuiltInProfileAttributes.Experience],
-                Content = OdinSystemSerializer.Serialize(new
-                {
-                    id = Guid.NewGuid().ToString("N"),
-                    type = BuiltInProfileAttributes.Experience.ToString("N"),
-                    sectionId = sectionId.ToString("N"),
-                    priority = 1,
-                    data = new Dictionary<string, object> { ["short_bio"] = title, ["full_bio"] = description }
-                })
-            },
-            AccessControlList = AccessControlList.Anonymous
-        };
-
-        var response = await owner.V1.Drive.UploadNewMetadata(ContactsApp.ProfileDrive, metadata);
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"actual {response.StatusCode}");
-    }
-
-    /// <summary>An attribute too big for the header, as odin-js saves it: no header content, the JSON in the default payload</summary>
-    private static async Task UploadExperienceInPayload(OwnerSession owner, string title, object description)
+    /// <summary>
+    /// An Experience entry written as odin-js does, filed under <paramref name="sectionId"/>. With
+    /// <paramref name="inPayload"/>, it is too big for the header: no header content, the JSON in the default payload.
+    /// </summary>
+    private static async Task UploadExperience(OwnerSession owner, Guid sectionId, string title, object description,
+        bool inPayload = false)
     {
         const string payloadKey = "dflt_key";
         var json = OdinSystemSerializer.Serialize(new
         {
             id = Guid.NewGuid().ToString("N"),
             type = BuiltInProfileAttributes.Experience.ToString("N"),
-            sectionId = ProfileAttributeService.AboutSectionId.ToString("N"),
+            sectionId = sectionId.ToString("N"),
             priority = 1,
             data = new Dictionary<string, object> { ["short_bio"] = title, ["full_bio"] = description }
         });
@@ -140,18 +118,18 @@ public class HomebaseAboutPageTests : V2Fixture
             AppData = new()
             {
                 FileType = ProfileAttributeService.AttributeFileType,
-                GroupId = ProfileAttributeService.AboutSectionId,
-                Tags = [BuiltInProfileAttributes.Experience]
+                GroupId = sectionId,
+                Tags = [BuiltInProfileAttributes.Experience],
+                Content = inPayload ? null : json
             },
             AccessControlList = AccessControlList.Anonymous
         };
-        var manifest = new UploadManifest { PayloadDescriptors = [new() { Iv = null, PayloadKey = payloadKey, Thumbnails = [] }] };
-        var payloads = new List<TestPayloadDefinition>
-        {
-            new() { Iv = null, Key = payloadKey, ContentType = "application/json", Content = json.ToUtf8ByteArray(), Thumbnails = [] }
-        };
 
-        var response = await owner.V1.Drive.UploadNewFile(ContactsApp.ProfileDrive, metadata, manifest, payloads);
+        var response = inPayload
+            ? await owner.V1.Drive.UploadNewFile(ContactsApp.ProfileDrive, metadata,
+                new UploadManifest { PayloadDescriptors = [new() { Iv = null, PayloadKey = payloadKey, Thumbnails = [] }] },
+                [new() { Iv = null, Key = payloadKey, ContentType = "application/json", Content = json.ToUtf8ByteArray(), Thumbnails = [] }])
+            : await owner.V1.Drive.UploadNewMetadata(ContactsApp.ProfileDrive, metadata);
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"actual {response.StatusCode}");
     }
 }
