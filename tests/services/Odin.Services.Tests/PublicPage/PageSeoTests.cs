@@ -73,6 +73,34 @@ public class PageSeoTests
     }
 
     [Test]
+    public void TitleAndDescription_AreCutAtAWord()
+    {
+        var title = "Leo counted the same cow four times. He says it's a different cow every time.";
+        var description = string.Join(" ", System.Linq.Enumerable.Repeat("moo", 60));
+
+        var html = PageSeo.BuildMetaTags(title, description, "Frodo", "article", PageUrl, null, null);
+
+        Assert.That(html, Does.Contain("<title>Leo counted the same cow four times. He says it&#39;s a…</title>"));
+        Assert.That(html, Does.Contain("<meta property='og:title' content='Leo counted the same cow four times. He says it&#39;s a…'/>"));
+        var cutDescription = string.Join(" ", System.Linq.Enumerable.Repeat("moo", 39)) + "…";
+        Assert.That(html, Does.Contain($"<meta name='description' content='{cutDescription}'/>"));
+        Assert.That(html, Does.Contain($"<meta property='og:description' content='{cutDescription}'/>"));
+    }
+
+    [TestCase("short", 10, "short")]
+    [TestCase("one two three four", 12, "one two…")]
+    [TestCase("abcdefghijklmnop", 8, "abcdefg…")]
+    [TestCase("abcdef\uD83D\uDE00gh", 8, "abcdef…")]
+    [TestCase("ab \uD83D\uDE00\uD83D\uDE00\uD83D\uDE00\uD83D\uDE00", 8, "ab \uD83D\uDE00\uD83D\uDE00…")]
+    public void Cut_EndsAtAWordAndNeverSplitsASurrogatePair(string text, int max, string expected)
+    {
+        var cut = PageSeo.Cut(text, max);
+
+        Assert.That(cut, Is.EqualTo(expected));
+        Assert.That(cut.Length, Is.LessThanOrEqualTo(max));
+    }
+
+    [Test]
     public void Article_WithoutOptionalFields_OmitsThem()
     {
         var a = new ArticleSeo { Headline = "H", Published = Article.Published, Modified = Article.Modified, AuthorName = "A", AuthorUrl = "https://a" };

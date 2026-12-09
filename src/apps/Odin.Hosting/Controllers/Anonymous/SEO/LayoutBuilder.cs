@@ -14,8 +14,6 @@ namespace Odin.Hosting.Controllers.Anonymous.SEO;
 
 public static class LayoutBuilder
 {
-    private const int MaxDescriptionLength = 250;
-
     public static string Wrap(string headContent, string body)
     {
         var sb = new StringBuilder();
@@ -46,8 +44,6 @@ public static class LayoutBuilder
         IOdinContext odinContext,
         ArticleSeo article = null)
     {
-        title = Truncate(title, MaxDescriptionLength);
-        description = Truncate(description, MaxDescriptionLength);
         var siteName = string.IsNullOrWhiteSpace(person?.Name) ? odinContext.Tenant.DomainName : person.Name;
 
         // var request = HttpContext.Request;
@@ -61,11 +57,7 @@ public static class LayoutBuilder
 
         var b = new StringBuilder(1024);
 
-        // SEO
-        b.AppendLine($"<title>{HttpUtility.HtmlEncode(title)}</title>");
-        b.AppendLine($"<meta name='description' content='{HttpUtility.HtmlEncode(description)}'/>");
-
-        // Open Graph, Twitter card, and article tags
+        // Title, description, Open Graph, Twitter card, and article tags
         b.Append(PageSeo.BuildMetaTags(title, description, siteName, siteType, humanReadableVersion, imageUrl, article));
 
         b.AppendLine($"<link rel='alternate' type='application/rss+xml' title='{HttpUtility.HtmlEncode(siteName)}' " +
@@ -129,20 +121,5 @@ public static class LayoutBuilder
             Path = pathWithSsr,
             Query = request.QueryString.Value ?? ""
         }.ToString();
-    }
-
-    private static string Truncate(string input, int maxLength)
-    {
-        if (string.IsNullOrEmpty(input) || maxLength <= 0)
-        {
-            return input;
-        }
-
-        if (input.Length <= maxLength)
-        {
-            return input;
-        }
-
-        return input.Substring(0, maxLength);
     }
 }

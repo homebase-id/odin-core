@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.DataSubscription.Follower;
+using Odin.Services.Drives;
 using Odin.Services.PublicPage.PersonMetadata.SchemaDotOrg;
 using Odin.Services.PublicPage.Posts;
 using Odin.Services.PublicPage.Profile;
@@ -409,7 +411,11 @@ public class HomebaseSsrService(
             contentBuilder.AppendLine($"<img src='{E(post.ImageUrl)}' width='600'/>");
         }
 
-        contentBuilder.AppendLine($"<p>{E(post.Content.Abstract)}</p>");
+        if (!string.IsNullOrWhiteSpace(post.Content.Abstract))
+        {
+            contentBuilder.AppendLine($"<p>{E(post.Content.Abstract)}</p>");
+        }
+
         var published = post.PublishedDate.ToDateTimeOffset().UtcDateTime;
         contentBuilder.AppendLine(
             $"<p><time datetime='{published:s}Z'>{published.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}</time></p>");
@@ -441,7 +447,10 @@ public class HomebaseSsrService(
                 {
                     contentBuilder.AppendLine("<li>");
                     var href = $"<a href='{E($"https://{comment.OdinId}")}'>{E(comment.OdinId)}</a>";
-                    contentBuilder.AppendLine($"{href} : {E(comment.Content)} ({comment.Updated.ToDateTime()})");
+                    var text = CommentText(comment);
+                    contentBuilder.AppendLine(text == null
+                        ? $"{href} ({comment.Updated.ToDateTime()})"
+                        : $"{href} : {E(text)} ({comment.Updated.ToDateTime()})");
 
                     contentBuilder.AppendLine("<span>");
                     foreach (var reaction in comment.Reactions ?? [])
@@ -460,6 +469,33 @@ public class HomebaseSsrService(
         catch (Exception e)
         {
             logger.LogError(e, "Failed to render reaction summary");
+        }
+    }
+
+    /// <summary>
+    /// The body of a comment preview, whose content is the comment's JSON, {"body": "..."}; null when it is encrypted,
+    /// empty, or has no string body
+    /// </summary>
+    private string CommentText(CommentPreview comment)
+    {
+        if (comment.IsEncrypted || string.IsNullOrEmpty(comment.Content))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(comment.Content);
+            return doc.RootElement.ValueKind == JsonValueKind.Object &&
+                   doc.RootElement.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String
+                ? body.GetString()
+                : null;
+        }
+        catch (JsonException e)
+        {
+            // not JSON: shown as is it could print raw JSON
+            logger.LogWarning(e, "Comment preview {FileId} is not JSON; its text is left out", comment.FileId);
+            return null;
         }
     }
 

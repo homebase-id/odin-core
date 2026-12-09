@@ -60,16 +60,19 @@ public class QuickPostPageTests : V2Fixture
         var key = await SitemapKey();
 
         var page = await PublicPage($"/posts/{ChannelSlug}/{key}");
-        AssertPostHead(page, caption, caption);
+        AssertPostHead(page, "Leo counted the same cow four times. He says it's a…", caption);
         Assert.That(page, Does.Contain($"<h1>{Enc(caption)}</h1>"));
         Assert.That(page, Does.Contain($"og:image' content='https://{Identities.Frodo}/pub/image.jpg'"));
         Assert.That(page, Does.Not.Contain("<p>nb</p>"));
+        Assert.That(page, Does.Not.Contain("<p></p>"));
+        Assert.That(page, Does.Not.Contain("BlogPosting"));
 
         var ssr = await Get($"/ssr/posts/{ChannelSlug}/{key}");
-        AssertPostHead(ssr, $"{Identities.Frodo} | {caption}", caption);
+        AssertPostHead(ssr, $"{Identities.Frodo} | Leo counted the same cow four times.…", caption);
         Assert.That(ssr, Does.Contain($"<h1>{Enc(caption)}</h1>"));
         Assert.That(ssr, Does.Not.Contain("BlogPosting"));
         Assert.That(ssr, Does.Not.Contain("<p>nb</p>"));
+        Assert.That(ssr, Does.Not.Contain("<p></p>"));
     }
 
     [Test]
@@ -102,20 +105,45 @@ public class QuickPostPageTests : V2Fixture
 
         var page = await PublicPage($"/posts/{ChannelSlug}/our-mountain-week");
         AssertPostHead(page, "Our mountain week", "Seven days, one hut");
+        AssertArticleHead(page);
 
         var ssr = await Get($"/ssr/posts/{ChannelSlug}/our-mountain-week");
         Assert.That(ssr, Does.Contain($"<title>{Identities.Frodo} | Our mountain week</title>"));
         Assert.That(ssr, Does.Contain("<meta name='description' content='Seven days, one hut'/>"));
-        Assert.That(ssr, Does.Contain("og:type' content='article'"));
-        Assert.That(ssr, Does.Contain("\"@type\":\"BlogPosting\""));
+        AssertArticleHead(ssr);
         Assert.That(ssr, Does.Contain("<p>The body</p>"));
+    }
+
+    [Test]
+    public async Task UnknownPost_IsNotFound_AndThePublicPageStillServesTheApp()
+    {
+        await UploadQuickPost("A post that exists", withPhoto: false);
+
+        foreach (var path in new[] { $"/posts/{ChannelSlug}/no-such-post", "/posts/no-such-channel/no-such-post" })
+        {
+            var page = await PublicPage(path, StatusCodes.Status404NotFound);
+            Assert.That(page, Does.StartWith("<html><head>"), path);
+            Assert.That(page, Does.Contain("<noscript>"), path);
+
+            await Get($"/ssr{path}", HttpStatusCode.NotFound);
+        }
+    }
+
+    private static void AssertArticleHead(string html)
+    {
+        Assert.That(html, Does.Contain("og:type' content='article'"));
+        Assert.That(html, Does.Contain("<meta property='article:published_time'"));
+        Assert.That(html, Does.Contain("<meta property='article:modified_time'"));
+        Assert.That(html, Does.Contain($"<meta property='article:author' content='https://{Identities.Frodo}'/>"));
+        Assert.That(html, Does.Contain("\"@type\":\"BlogPosting\""));
+        Assert.That(html, Does.Contain("<meta name='twitter:card' content='summary_large_image'/>"));
     }
 
     private static void AssertPostHead(string html, string title, string description)
     {
         Assert.That(html, Does.Contain($"<title>{Enc(title)}</title>"));
         Assert.That(html, Does.Contain($"<meta name='description' content='{Enc(description)}'/>"));
-        Assert.That(html, Does.Not.Contain("og:type' content='profile'"));
+        Assert.That(html, Does.Contain("og:type' content='article'"));
     }
 
     private static string Enc(string s) => WebUtility.HtmlEncode(s);
@@ -133,7 +161,7 @@ public class QuickPostPageTests : V2Fixture
     /// The public page (the index the browser app and link previews get) for <paramref name="path"/>, written as the
     /// host's catch-all does. Called directly: in Development the test host proxies that route to a dev server.
     /// </summary>
-    private async Task<string> PublicPage(string path)
+    private async Task<string> PublicPage(string path, int status = StatusCodes.Status200OK)
     {
         var indexFile = Path.Combine(TestContext.CurrentContext.WorkDirectory, $"{Guid.NewGuid():N}.html");
         await File.WriteAllTextAsync(indexFile,
@@ -154,15 +182,17 @@ public class QuickPostPageTests : V2Fixture
 
         await scope.Resolve<HomebasePublicPageService>().WriteIndexFileAsync(indexFile, odinContext);
         File.Delete(indexFile);
-        return Encoding.UTF8.GetString(((MemoryStream)http.Response.Body).ToArray());
+        var body = Encoding.UTF8.GetString(((MemoryStream)http.Response.Body).ToArray());
+        Assert.That(http.Response.StatusCode, Is.EqualTo(status), $"{path}: {body}");
+        return body;
     }
 
-    private async Task<string> Get(string path)
+    private async Task<string> Get(string path, HttpStatusCode status = HttpStatusCode.OK)
     {
         using var client = Host.CreateAnonymousClient(Identities.Frodo);
         var response = await client.GetAsync(path);
         var body = await response.Content.ReadAsStringAsync();
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"{path}: {body}");
+        Assert.That(response.StatusCode, Is.EqualTo(status), $"{path}: {body}");
         return body;
     }
 

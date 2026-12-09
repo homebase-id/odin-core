@@ -3,6 +3,7 @@ using System;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Odin.Services.PublicPage.Seo;
 
 namespace Odin.Services.PublicPage.Posts;
 
@@ -42,7 +43,7 @@ public static class ArticleBodyRenderer
         if (content.IsArticle) return null;
 
         var caption = MarkdownText.ToTitle(content.Caption);
-        return caption.Length > 0 ? TiptapRichTextParser.Cut(caption, LinkPreviewDefaults.MaxDescriptionLength) : null;
+        return caption.Length > 0 ? PageSeo.Cut(caption, LinkPreviewDefaults.MaxDescriptionLength) : null;
     }
 
     private static JsonElement? TiptapDoc(JsonElement? bodyDoc, string bodyJson)

@@ -18,6 +18,7 @@ using Odin.Services.Base;
 using Odin.Services.PublicPage.PersonMetadata.SchemaDotOrg;
 using Odin.Services.PublicPage.Posts;
 using Odin.Services.PublicPage.Profile;
+using Odin.Services.PublicPage.Seo;
 
 namespace Odin.Services.PublicPage;
 
@@ -187,10 +188,11 @@ public class HomebasePublicPageService(
             var content = await PrepareIndexHtml(indexFilePath, title, imageUrl,
                 description,
                 person,
-                siteType: "website",
+                siteType: "article",
                 robotsTag: "index, follow",
                 noScriptContent: noScriptContentBuilder.ToString(),
-                odinContext);
+                odinContext,
+                ArticleSeo.From(postContent, person, odinId));
 
             await WriteAsync(content);
             return true;
@@ -205,6 +207,7 @@ public class HomebasePublicPageService(
             // The post link names a channel or post that doesn't resolve: a dead link, or a scanner's /posts/.git/...
             // Anyone can send one, and no one can act on it, so it is not an error; the page falls back (#1700)
             logger.LogDebug(e, "Failed to parse post");
+            httpContextAccessor.HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
             return false;
         }
         catch (Exception e)
@@ -277,6 +280,9 @@ public class HomebasePublicPageService(
         var post = await channelContentService.GetPost(channelKey, postKey, odinContext, cancellationToken);
         if (null == post)
         {
+            // the app shell is still served, so the browser app can show its own not-found page
+            logger.LogInformation("No post {PostKey} on channel [{ChannelKey}]", postKey, channelKey);
+            httpContextAccessor.HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
             return (false, null, null, null, null);
         }
 
@@ -314,33 +320,17 @@ public class HomebasePublicPageService(
             throw new OdinSystemException("index contents read from cache or disk is empty");
         }
 
-        var markup = PrepareHeadBuilder(LinkPreviewDefaults.DefaultTitle, LinkPreviewDefaults.DefaultDescription, "website");
+        var markup = PrepareHeadBuilder(LinkPreviewDefaults.DefaultTitle, LinkPreviewDefaults.DefaultDescription, "website",
+            LinkPreviewDefaults.DefaultTitle, imageUrl: null, article: null);
         var updatedContent = indexTemplate.Replace(IndexPlaceholder, markup.ToString());
         return updatedContent;
     }
 
-    private StringBuilder PrepareHeadBuilder(string title, string description, string siteType)
+    private StringBuilder PrepareHeadBuilder(string title, string description, string siteType, string siteName, string imageUrl,
+        ArticleSeo article)
     {
-        description = Truncate(description, LinkPreviewDefaults.MaxDescriptionLength);
-        title = Truncate(title, LinkPreviewDefaults.MaxDescriptionLength);
-
-        title = HttpUtility.HtmlEncode(title);
-        description = HttpUtility.HtmlEncode(description);
-
-        StringBuilder b = new StringBuilder(500);
-
-        // Generic data primarily for SEO
-        b.Append($"<title>{title}</title>\n");
-        b.Append($"<meta name='description' content='{description}'/>\n");
-
-        // Open Graph attributes
-        b.Append($"<meta property='og:title' content='{title}'/>\n");
-        b.Append($"<meta property='og:description' content='{description}'/>\n");
-        b.Append($"<meta property='og:url' content='{HttpUtility.HtmlEncode(GetHumanReadableVersion(httpContextAccessor.HttpContext))}'/>\n");
-        b.Append($"<meta property='og:site_name' content='{title}'/>\n");
-        b.Append($"<meta property='og:type' content='{siteType}'/>\n");
-
-        return b;
+        return new StringBuilder(PageSeo.BuildMetaTags(title, description, siteName, siteType,
+            GetHumanReadableVersion(httpContextAccessor.HttpContext), imageUrl, article));
     }
 
     private async Task<string> PrepareGenericPreview(string indexFilePath, IOdinContext odinContext)
@@ -355,7 +345,7 @@ public class HomebasePublicPageService(
         string suffix = LinkPreviewDefaults.DefaultTitle;
         string siteType = "profile";
         string robotsTag = "index, follow";
-        var description = DataOrNull(person?.BioSummary) ?? Truncate(DataOrNull(person?.Bio)) ?? LinkPreviewDefaults.DefaultDescription;
+        var description = DataOrNull(person?.BioSummary) ?? DataOrNull(person?.Bio) ?? LinkPreviewDefaults.DefaultDescription;
 
         StringBuilder noScriptContentBuilder = new StringBuilder();
         if (IsPath("/"))
@@ -404,10 +394,11 @@ public class HomebasePublicPageService(
 
 
     private async Task<string> PrepareIndexHtml(string indexFilePath, string title, string imageUrl, string description,
-        PersonSchema person, string siteType, string robotsTag, string noScriptContent, IOdinContext odinContext)
+        PersonSchema person, string siteType, string robotsTag, string noScriptContent, IOdinContext odinContext,
+        ArticleSeo article = null)
     {
-        var builder = PrepareHeadBuilder(title, description, siteType);
-        builder.Append($"<meta property='og:image' content='{HttpUtility.HtmlEncode(imageUrl)}'/>\n");
+        var siteName = DataOrNull(person?.Name) ?? httpContextAccessor.HttpContext.Request.Host.Host;
+        var builder = PrepareHeadBuilder(title, description, siteType, siteName, imageUrl, article);
         builder.Append($"<link rel='alternate' href='{HttpUtility.HtmlEncode(GetDisplayUrlWithSsr(httpContextAccessor.HttpContext))}' />\n");
         builder.Append($"<link rel='canonical' href='{HttpUtility.HtmlEncode(GetHumanReadableVersion(httpContextAccessor.HttpContext))}' />\n");
         builder.AppendLine($"<meta name='robots' content='{robotsTag}' />");
@@ -506,21 +497,6 @@ public class HomebasePublicPageService(
         {
             // ignore - cancelled
         }
-    }
-
-    private static string Truncate(string input, int maxLength = 160)
-    {
-        if (string.IsNullOrEmpty(input) || maxLength <= 0)
-        {
-            return input;
-        }
-
-        if (input.Length <= maxLength)
-        {
-            return input;
-        }
-
-        return input.Substring(0, maxLength);
     }
 
     private static readonly string[] AllowedPaths =

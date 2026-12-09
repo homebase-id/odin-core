@@ -45,7 +45,7 @@ public class HomebaseSsrServiceTests
                     new CommentPreview
                     {
                         OdinId = "sam.test'><script>alert(4)</script>",
-                        Content = "<script>alert(5)</script>",
+                        Content = """{"body":"<script>alert(5)</script>"}""",
                         Reactions = [new ReactionContentPreview { ReactionContent = "<b>x</b>", Count = 2 }]
                     }
                 ]
@@ -79,6 +79,44 @@ public class HomebaseSsrServiceTests
     {
         var html = Article(new ChannelPost { Content = new PostContent { Caption = "c" } });
         Assert.That(html, Does.Not.Contain("<img"));
+    }
+
+    [Test]
+    public void AComment_ShowsItsText()
+    {
+        var html = Article(WithComment("""{"body":"To be fair, it moved."}"""));
+
+        Assert.That(html, Does.Contain("<a href='https://sam.dotyou.cloud'>sam.dotyou.cloud</a> : To be fair, it moved. ("));
+        Assert.That(html, Does.Not.Contain("body&quot;"));
+    }
+
+    [TestCase("""{"body":"To be fair, it mo""")]
+    [TestCase("To be fair, it moved.")]
+    [TestCase("""{"text":"To be fair, it moved."}""")]
+    [TestCase("")]
+    public void ACommentWithoutReadableText_ShowsOnlyItsAuthor(string content)
+    {
+        var html = Article(WithComment(content));
+
+        Assert.That(html, Does.Contain("<a href='https://sam.dotyou.cloud'>sam.dotyou.cloud</a> ("));
+        Assert.That(html, Does.Not.Contain("To be fa"));
+    }
+
+    private static ChannelPost WithComment(string content) => new()
+    {
+        Content = new PostContent { Caption = "c" },
+        ReactionSummary = new ReactionSummary
+        {
+            TotalCommentCount = 1,
+            Comments = [new CommentPreview { OdinId = "sam.dotyou.cloud", Content = content }]
+        }
+    };
+
+    [Test]
+    public void NoAbstract_WritesNoEmptyParagraph()
+    {
+        var html = Article(new ChannelPost { Content = new PostContent { Caption = "c" } });
+        Assert.That(html, Does.Not.Contain("<p></p>"));
     }
 
     [Test]

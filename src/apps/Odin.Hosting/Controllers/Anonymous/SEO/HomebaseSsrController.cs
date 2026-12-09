@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using System.Web;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Odin.Core.Exceptions;
 using Odin.Hosting.Controllers.Base;
 using Odin.Services.PublicPage;
@@ -20,7 +21,8 @@ namespace Odin.Hosting.Controllers.Anonymous.SEO;
 public class HomebaseSsrController(
     HomebaseSsrService ssrService,
     HomebaseProfileContentService profileContentService,
-    HomebaseChannelContentService channelContentService) : OdinControllerBase
+    HomebaseChannelContentService channelContentService,
+    ILogger<HomebaseSsrController> logger) : OdinControllerBase
 {
     [HttpGet("")]
     [HttpGet("home")]
@@ -125,19 +127,30 @@ public class HomebaseSsrController(
             throw new OdinClientException("Missing channel or post key");
         }
 
-        var post = await channelContentService.GetPost(
-            channelKey, postKey, WebOdinContext, HttpContext.RequestAborted);
+        ChannelPost post;
+        try
+        {
+            post = await channelContentService.GetPost(channelKey, postKey, WebOdinContext, HttpContext.RequestAborted);
+        }
+        catch (OdinClientException e)
+        {
+            // an unknown channel: a dead link or a scanner, as on the public page
+            logger.LogDebug(e, "No channel for post {PostKey} on channel [{ChannelKey}]", postKey, channelKey);
+            Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
 
         if (post == null)
         {
-            Response.StatusCode = 404;
+            logger.LogInformation("No post {PostKey} on channel [{ChannelKey}]", postKey, channelKey);
+            Response.StatusCode = StatusCodes.Status404NotFound;
             return;
         }
 
         // We need the post title in the tab title xxx
         var caption = MarkdownText.ToTitle(post.Content.Caption);
         string suffix = string.IsNullOrEmpty(caption) ? "Posts" : caption;
-        var (head, _) = await BuildHeadSection(suffix: suffix, siteType: "website", post: post);
+        var (head, _) = await BuildHeadSection(suffix: suffix, siteType: "article", post: post);
 
         var contentBuilder = new StringBuilder();
         await ssrService.WritePostBodyContent(channelKey, post, contentBuilder, WebOdinContext, HttpContext.RequestAborted);
@@ -151,30 +164,13 @@ public class HomebaseSsrController(
     {
         var person = await profileContentService.LoadPersonSchema();
         var title = $"{person?.Name ?? WebOdinContext.Tenant} | {suffix}";
-        var description = DataOrNull(person?.BioSummary) ??
-                          Truncate(DataOrNull(person?.Bio), 160) ?? LinkPreviewDefaults.DefaultDescription;
+        var description = DataOrNull(person?.BioSummary) ?? DataOrNull(person?.Bio) ?? LinkPreviewDefaults.DefaultDescription;
         var imageUrl = profileContentService.GetPublicImageUrl(WebOdinContext);
 
-        var postDescription = ArticleBodyRenderer.Description(post?.Content);
         // the post's own image and description win over the profile's
         imageUrl = post?.ImageUrl ?? imageUrl;
-        description = postDescription ?? description;
-
-        ArticleSeo article = null;
-        if (post?.Content.IsArticle == true)
-        {
-            var authorUrl = $"https://{WebOdinContext.Tenant.DomainName}";
-            article = new ArticleSeo
-            {
-                Headline = MarkdownText.ToTitle(post.Content.Caption),
-                Description = postDescription,
-                Published = post.PublishedDate.ToDateTimeOffset(),
-                Modified = post.Modified.ToDateTimeOffset(),
-                AuthorName = person?.Name ?? WebOdinContext.Tenant.DomainName,
-                AuthorUrl = authorUrl,
-                WordCount = post.Content.WordCount
-            };
-        }
+        description = ArticleBodyRenderer.Description(post?.Content) ?? description;
+        var article = ArticleSeo.From(post, person, WebOdinContext.Tenant.DomainName);
 
         var head = LayoutBuilder.BuildHeadContent(title, description, siteType, imageUrl, person, HttpContext, WebOdinContext, article);
         return (head.ToString(), person);
@@ -183,21 +179,6 @@ public class HomebaseSsrController(
     private string DataOrNull(string data)
     {
         return string.IsNullOrEmpty(data) ? null : data;
-    }
-
-    private string Truncate(string input, int maxLength)
-    {
-        if (string.IsNullOrEmpty(input) || maxLength <= 0)
-        {
-            return input;
-        }
-
-        if (input.Length <= maxLength)
-        {
-            return input;
-        }
-
-        return input.Substring(0, maxLength);
     }
 
     private async Task WriteContent(string head, string body)
