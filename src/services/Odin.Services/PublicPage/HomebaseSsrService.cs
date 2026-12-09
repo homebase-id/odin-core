@@ -238,9 +238,7 @@ public class HomebaseSsrService(
 
                 foreach (var post in posts.Where(p => p.Content.IsArticle))
                 {
-                    var slug = post.Content.Slug?.Trim();
-                    var id = string.IsNullOrEmpty(slug) || Guid.TryParse(slug, out _) ? post.FileId.ToString() : slug;
-                    items.Add(new RssItem(MarkdownText.ToTitle(post.Content.Caption), RssFeed.PostUrl(tenant, channel.Slug, id),
+                    items.Add(new RssItem(MarkdownText.ToTitle(post.Content.Caption), RssFeed.PostUrl(tenant, channel.Slug, post.Content.UrlKey),
                         post.FileId.ToString(), ArticleBodyRenderer.Description(post.Content), post.PublishedDate.ToDateTimeOffset()));
                 }
             }
@@ -329,7 +327,7 @@ public class HomebaseSsrService(
                 continue;
             }
 
-            var link = PostLink(channelKey, content.Slug);
+            var link = PostLink(channelKey, content.UrlKey);
 
             contentBuilder.AppendLine("<div>");
 
@@ -386,10 +384,10 @@ public class HomebaseSsrService(
         {
             var title = MarkdownText.ToTitle(anovahPost?.Content?.Caption);
             if (anovahPost?.Content != null &&
-                !string.IsNullOrWhiteSpace(anovahPost.Content.Slug) &&
+                !string.IsNullOrWhiteSpace(anovahPost.Content.UrlKey) &&
                 title.Length > 0)
             {
-                var link = PostLink(channelKey, anovahPost.Content.Slug);
+                var link = PostLink(channelKey, anovahPost.Content.UrlKey);
                 contentBuilder.AppendLine(
                     $"<li><a href=\"{E(link)}\">{E(title)}</a> ({anovahPost.Content.UserDate.GetValueOrDefault().ToDateTime()})</li>");
             }
@@ -419,12 +417,7 @@ public class HomebaseSsrService(
         try
         {
             var bodyJson = Convert.ToString(post.Content.Body) ?? string.Empty;
-            if (string.IsNullOrEmpty(bodyJson))
-            {
-                logger.LogDebug("Post body is empty for file {f} on channel [{ck}]", post.FileId, channelKey);
-                contentBuilder.AppendLine($"<p>nb</p>");
-            }
-            else
+            if (!string.IsNullOrEmpty(bodyJson))
             {
                 var bodyHtml = ArticleBodyRenderer.Render(bodyJson, post.Content.BodyDoc, post.PayloadUrl);
                 contentBuilder.AppendLine($"<div>");

@@ -66,5 +66,12 @@ public class PostContent
 
     [JsonIgnore]
     public bool IsArticle => string.Equals(Type, "Article", System.StringComparison.OrdinalIgnoreCase);
-    
+
+    /// <summary>
+    /// The key in the post's URL, /posts/channel/key: its slug, or its id when the slug is missing or a GUID, as
+    /// <see cref="HomebaseChannelContentService.GetPost"/> finds a GUID key by the id the post is tagged with
+    /// </summary>
+    [JsonIgnore]
+    public string UrlKey => string.IsNullOrWhiteSpace(Slug) || System.Guid.TryParse(Slug, out _) ? Id : Slug.Trim();
+
 }

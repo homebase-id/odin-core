@@ -137,7 +137,7 @@ public class HomebaseSsrController(
         // We need the post title in the tab title xxx
         var caption = MarkdownText.ToTitle(post.Content.Caption);
         string suffix = string.IsNullOrEmpty(caption) ? "Posts" : caption;
-        var (head, _) = await BuildHeadSection(suffix: suffix, siteType: "website", post: post.Content.IsArticle ? post : null);
+        var (head, _) = await BuildHeadSection(suffix: suffix, siteType: "website", post: post);
 
         var contentBuilder = new StringBuilder();
         await ssrService.WritePostBodyContent(channelKey, post, contentBuilder, WebOdinContext, HttpContext.RequestAborted);
@@ -155,18 +155,19 @@ public class HomebaseSsrController(
                           Truncate(DataOrNull(person?.Bio), 160) ?? LinkPreviewDefaults.DefaultDescription;
         var imageUrl = profileContentService.GetPublicImageUrl(WebOdinContext);
 
+        var postDescription = ArticleBodyRenderer.Description(post?.Content);
+        // the post's own image and description win over the profile's
+        imageUrl = post?.ImageUrl ?? imageUrl;
+        description = postDescription ?? description;
+
         ArticleSeo article = null;
-        if (post != null)
+        if (post?.Content.IsArticle == true)
         {
-            // the article's own image and abstract win over the profile's
-            imageUrl = post.ImageUrl ?? imageUrl;
-            var articleDescription = ArticleBodyRenderer.Description(post.Content);
-            description = articleDescription ?? description;
             var authorUrl = $"https://{WebOdinContext.Tenant.DomainName}";
             article = new ArticleSeo
             {
                 Headline = MarkdownText.ToTitle(post.Content.Caption),
-                Description = articleDescription,
+                Description = postDescription,
                 Published = post.PublishedDate.ToDateTimeOffset(),
                 Modified = post.Modified.ToDateTimeOffset(),
                 AuthorName = person?.Name ?? WebOdinContext.Tenant.DomainName,
