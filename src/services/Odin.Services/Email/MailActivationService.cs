@@ -74,7 +74,8 @@ public class MailActivationService(
 
         var domain = tenantContext.HostOdinId.DomainName;
 
-        if (!EmailAddresses.IsAt(primaryEmailAddress, domain))
+        if (string.IsNullOrWhiteSpace(primaryEmailAddress) ||
+            !primaryEmailAddress.EndsWith($"@{domain}", StringComparison.OrdinalIgnoreCase))
         {
             throw new OdinClientException($"Primary email address must be an address at {domain}");
         }

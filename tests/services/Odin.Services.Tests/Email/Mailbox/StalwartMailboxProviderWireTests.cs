@@ -276,6 +276,19 @@ public class StalwartMailboxProviderWireTests
         Assert.That(status.QueuedOutbound, Is.Zero);
     }
 
+    /// <summary>A queue count Stalwart doesn't give is not shown as nothing queued, which would look like healthy delivery.</summary>
+    [Test]
+    public async Task MailboxStatusIsUnavailableWhenTheQueueReportsNoTotal()
+    {
+        var provider = CreateProvider();
+        _responses.Enqueue(GetResponse("x:Domain/get", """[{"id":"d1","name":"frodo.example.test"}]"""));
+        _responses.Enqueue(GetResponse("x:Account/get", """[{"id":"a1","name":"frodo","domainId":"d1","@type":"User"}]"""));
+        _responses.Enqueue("""{"methodResponses":[["Mailbox/get",{"accountId":"a1","list":[]},"0"]]}""");
+        _responses.Enqueue("""{"methodResponses":[["x:QueuedMessage/query",{"ids":[]},"0"]]}""");
+
+        Assert.That(await provider.GetMailboxStatusAsync(Domain), Is.Null);
+    }
+
     /// <summary>A mail server that cannot answer must not take the status screen down.</summary>
     [Test]
     public async Task MailboxStatusDegradesWhenTheDomainIsUnknown()
