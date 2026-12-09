@@ -3,6 +3,7 @@ using System;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Odin.Services.PublicPage.Seo;
 
 namespace Odin.Services.PublicPage.Posts;
 
@@ -28,7 +29,8 @@ public static class ArticleBodyRenderer
     /// The post's description for meta tags, JSON-LD and RSS: its abstract, or when that is blank, an excerpt of the
     /// prose of a bodyDoc that still matches the body (code and live blocks left out), cut at a word boundary to the
     /// description length. The abstract stays whole: RSS and JSON-LD carry all of it, and meta tags cut their own.
-    /// Null when neither has text.
+    /// A post that is not an article has neither; its caption is its text, cut the same way.
+    /// Null when none has text.
     /// </summary>
     public static string? Description(PostContent? content)
     {
@@ -36,9 +38,12 @@ public static class ArticleBodyRenderer
         if (!string.IsNullOrWhiteSpace(content.Abstract)) return content.Abstract;
 
         var bodyJson = Convert.ToString(content.Body) ?? string.Empty;
-        return TiptapDoc(content.BodyDoc, bodyJson) is { } doc
-            ? TiptapRichTextParser.Excerpt(doc, LinkPreviewDefaults.MaxDescriptionLength)
-            : null;
+        if (TiptapDoc(content.BodyDoc, bodyJson) is { } doc)
+            return TiptapRichTextParser.Excerpt(doc, LinkPreviewDefaults.MaxDescriptionLength);
+        if (content.IsArticle) return null;
+
+        var caption = MarkdownText.ToTitle(content.Caption);
+        return caption.Length > 0 ? PageSeo.Cut(caption, LinkPreviewDefaults.MaxDescriptionLength) : null;
     }
 
     private static JsonElement? TiptapDoc(JsonElement? bodyDoc, string bodyJson)

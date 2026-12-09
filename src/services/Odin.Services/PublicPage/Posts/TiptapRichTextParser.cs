@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Odin.Services.PublicPage.Seo;
 using static Odin.Services.PublicPage.Posts.HtmlSafe;
 
 namespace Odin.Services.PublicPage.Posts;
@@ -64,7 +65,7 @@ public static class TiptapRichTextParser
         var sb = new StringBuilder();
         ExcerptText(root, sb, maxLength * 2);
         var text = sb.ToString().Trim();
-        return text.Length == 0 ? null : Cut(text, maxLength);
+        return text.Length == 0 ? null : PageSeo.Cut(text, maxLength);
     }
 
     /// <summary>Appends text with every run of whitespace as one space, so the budget counts what is kept</summary>
@@ -113,17 +114,6 @@ public static class TiptapRichTextParser
     private static bool IsInline(string? type) =>
         type is "text" or "noteLink" or "mention" or "footnoteReference" or "inlineMath" or "image" or "hardBreak";
 
-    internal static string Cut(string text, int maxLength)
-    {
-        if (maxLength <= 0 || text.Length <= maxLength) return text;
-        var cut = text[..Math.Max(1, maxLength - 1)];
-        // never split a surrogate pair
-        if (char.IsHighSurrogate(cut[^1])) cut = cut[..^1];
-        var space = cut.LastIndexOf(' ');
-        if (space > maxLength / 2) cut = cut[..space];
-        return cut.TrimEnd() + "…";
-    }
-
     private sealed class Renderer(PayloadUrlResolver? payloadUrl)
     {
         private readonly HashSet<string> _usedSlugs = [];
@@ -162,7 +152,8 @@ public static class TiptapRichTextParser
                     return HasImage(obj) ? $"<div>{Kids(obj)}</div>\n" : $"<p>{Kids(obj)}</p>\n";
                 case "heading":
                 {
-                    var level = Math.Clamp(Int(attrs?["level"]) ?? 1, 1, 6);
+                    // one level down: the page's h1 is its title
+                    var level = Math.Clamp((Int(attrs?["level"]) ?? 1) + 1, 2, 6);
                     var inner = Kids(obj);
                     var id = Slug(PlainText(obj, "content"));
                     return $"<h{level} id=\"{Enc(id)}\">{inner}</h{level}>\n";

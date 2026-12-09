@@ -8,6 +8,10 @@ public class ChannelPost
 {
     public Guid FileId { get; init; }
     public string ImageUrl { get; init; }
+    public int? ImageWidth { get; init; }
+    public int? ImageHeight { get; init; }
+    /// <summary>The name of the post's channel; set only where the post is loaded alone</summary>
+    public string ChannelName { get; set; }
     /// <summary>Guest payload URL on the post's channel drive, without the fileId and payload key</summary>
     public string PayloadUrlBase { get; init; }
     public PostContent Content { get; init; }

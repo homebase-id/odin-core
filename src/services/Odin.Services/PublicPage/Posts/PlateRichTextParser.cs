@@ -14,12 +14,12 @@ namespace Odin.Services.PublicPage.Posts;
 /// </summary>
 public static class PlateRichTextParser
 {
-    /// <summary>Nodes that are their children in one tag; block tags end the line</summary>
+    /// <summary>Nodes that are their children in one tag; block tags end the line. Headings go one level down: the page's h1 is its title</summary>
     private static readonly Dictionary<string, (string Tag, bool Block)> SimpleTags = new()
     {
         ["p"] = ("p", true), ["paragraph"] = ("p", true),
-        ["h1"] = ("h1", true), ["h2"] = ("h2", true), ["h3"] = ("h3", true),
-        ["h4"] = ("h4", true), ["h5"] = ("h5", true), ["h6"] = ("h6", true),
+        ["h1"] = ("h2", true), ["h2"] = ("h3", true), ["h3"] = ("h4", true),
+        ["h4"] = ("h5", true), ["h5"] = ("h6", true), ["h6"] = ("h6", true),
         ["blockquote"] = ("blockquote", true), ["ul"] = ("ul", true), ["ol"] = ("ol", true), ["li"] = ("li", true),
         ["div"] = ("div", true), ["figure"] = ("figure", true), ["figcaption"] = ("figcaption", true),
         ["strong"] = ("strong", false), ["em"] = ("em", false), ["code"] = ("code", false)
@@ -76,7 +76,7 @@ public static class PlateRichTextParser
             case "image":
             {
                 var src = SafeUrl(Str(obj["url"]));
-                return src == null ? "" : $"<img src=\"{Enc(src)}\" width=\"620\" height=\"350\" />\n";
+                return src == null ? "" : $"<img src=\"{Enc(src)}\" alt=\"\" />\n";
             }
             case "local_image":
             {
