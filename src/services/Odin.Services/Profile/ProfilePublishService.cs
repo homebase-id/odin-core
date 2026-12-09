@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using MediatR;
@@ -65,7 +66,6 @@ public class ProfilePublishService(
 {
     private const int ChannelDefinitionFileType = 103;
     private const string DefaultPayloadKey = "dflt_key";
-    private const int MaxThemePayloadBytes = 1024 * 1024;
 
     private static readonly TargetDrive ProfileDrive = ContactsApp.ProfileDrive;
     private static readonly TargetDrive HomePageConfigDrive = HomePageApp.HomePageConfigDrive;
@@ -668,6 +668,12 @@ public class ProfilePublishService(
     /// </summary>
     internal async Task<string> GetPublishedThemeIdAsync(OdinId tenant)
     {
+        // a home not set up yet has no HomePageConfig drive, so no theme
+        if (await driveManager.GetDriveAsync(HomePageConfigDrive.Alias) == null)
+        {
+            return null;
+        }
+
         var publishContext = BuildSystemContext(tenant);
         var theme = (await QueryAnonymousAttributesAsync(HomePageConfigDrive, [ThemeAttributeType], publishContext, maxRecords: 1))
             .FirstOrDefault();
@@ -676,21 +682,33 @@ public class ProfilePublishService(
             return null;
         }
 
+        // as the browser reads it (odin-js getContentFromHeaderOrPayload): the default payload when there is one,
+        // which is where a theme too big for the header rides
         var content = theme.FileMetadata.AppData.Content;
-        if (string.IsNullOrWhiteSpace(content) && theme.FileMetadata.Payloads?.Any(p => p.KeyEquals(DefaultPayloadKey)) == true)
+        if (theme.FileMetadata.Payloads?.Any(p => p.KeyEquals(DefaultPayloadKey)) == true)
         {
-            // a theme too big for the header rides the default payload, as odin-js saves it
             var file = new InternalDriveFileId(HomePageConfigDrive.Alias, theme.FileId);
             using var payload = await fileSystem.Storage.GetPayloadStreamAsync(file, DefaultPayloadKey, null, publishContext);
             if (payload != null)
             {
-                payload.AssertAtMost(MaxThemePayloadBytes);
+                payload.AssertAtMost(StaticFileContentService.MaxEmbeddedPayloadBytes);
                 using var reader = new System.IO.StreamReader(payload.Stream);
                 content = await reader.ReadToEndAsync();
             }
         }
 
-        return GetDataString(DeserializeAttributeContent(content), ThemeIdField);
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return null;
+        }
+
+        // Only data.themeId is read, and content that isn't JSON throws: the caller can't tell, and answers as
+        // for any read error, rather than taking a theme it couldn't read for a disabled site
+        using var json = JsonDocument.Parse(content);
+        return json.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object &&
+               data.TryGetProperty(ThemeIdField, out var themeId) && themeId.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined)
+            ? themeId.ValueKind == JsonValueKind.String ? themeId.GetString() : themeId.GetRawText()
+            : null;
     }
 
     private const string ThemeIdField = "themeId";
