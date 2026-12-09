@@ -181,12 +181,20 @@ public class HomebaseSsrService(
             }
 
             contentBuilder.AppendLine($"<h3>{E(exp.Title)}</h3>");
-            if (!string.IsNullOrEmpty(exp.Description))
+            try
             {
-                var bodyHtml = PlateRichTextParser.Parse(HtmlSafe.ParseJson(exp.Description));
-                contentBuilder.AppendLine($"<div>");
-                contentBuilder.Append(bodyHtml);
-                contentBuilder.AppendLine($"</div>");
+                if (!string.IsNullOrEmpty(exp.Description))
+                {
+                    // as the bio: a plain-text description is not JSON, and is shown encoded
+                    var bodyHtml = HtmlSafe.ParseJson(exp.Description) is { } json ? PlateRichTextParser.Parse(json) : E(exp.Description);
+                    contentBuilder.AppendLine($"<div>");
+                    contentBuilder.Append(bodyHtml);
+                    contentBuilder.AppendLine($"</div>");
+                }
+            }
+            catch (Exception e)
+            {
+                logger.LogError(e, "Could not parse an experience description in about section");
             }
 
             contentBuilder.AppendLine(Link(exp.Link, exp.Link));
