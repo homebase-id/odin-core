@@ -18,6 +18,7 @@ using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Optimization.Cdn;
 using Odin.Services.Profile;
 using Odin.Services.Apps.Platform;
+using Odin.Hosting.Tests.V2.PublicPage;
 
 namespace Odin.Hosting.Tests.V2.Ported.Profile;
 
@@ -34,8 +35,6 @@ public class ProfileAttributePublishingTests : V2Fixture
     private static readonly Guid NicknameType = BuiltInProfileAttributes.Nickname;
     private static readonly Guid PhotoType = BuiltInProfileAttributes.Photo;
     private static readonly Guid BioType = BuiltInProfileAttributes.Bio;
-
-    private static readonly Guid ThemeType = ProfilePublishService.ThemeAttributeType;
 
     // SectionOutput/StaticFile have no [JsonPropertyName] attributes and the server serializes camelCase
     // with string enums, so plain Deserialize<> would silently leave every property null / throw on enums.
@@ -421,7 +420,7 @@ public class ProfileAttributePublishingTests : V2Fixture
         var app = await AppSession.SetupAsync(owner, HomePageApp.HomePageConfigDrive, DrivePermission.Write);
 
         var created = await app.V1.Drive.UploadNewMetadata(HomePageApp.HomePageConfigDrive,
-            ThemeMetadata(ThemeType, "poster"));
+            PublicSiteTheme.Metadata("555", "poster"));
         Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"actual {created.StatusCode}");
 
         using var client = Host.CreateClient();
@@ -430,7 +429,7 @@ public class ProfileAttributePublishingTests : V2Fixture
         Assert.That(themeBefore.Files[0].Header.FileMetadata.AppData.Content, Does.Contain("\"cardDesign\":\"poster\""));
 
         var updated = await app.V1.Drive.UpdateExistingMetadata(created.Content!.File, created.Content.NewVersionTag,
-            ThemeMetadata(ThemeType, "dossier"));
+            PublicSiteTheme.Metadata("555", "dossier"));
         Assert.That(updated.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"actual {updated.StatusCode}");
 
         var themeAfter = await GetSiteDataSectionAsync(client, "theme");
@@ -444,7 +443,7 @@ public class ProfileAttributePublishingTests : V2Fixture
         var owner = await LoginAsOwner(Identities.Frodo);
 
         var created = await owner.V1.Drive.UploadNewMetadata(HomePageApp.HomePageConfigDrive,
-            ThemeMetadata(Guid.NewGuid(), "poster"));
+            PublicSiteTheme.Metadata("555", "poster", Guid.NewGuid()));
         Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"actual {created.StatusCode}");
 
         using var client = Host.CreateClient();
@@ -452,23 +451,6 @@ public class ProfileAttributePublishingTests : V2Fixture
         Assert.That(siteDataResp.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), $"actual {siteDataResp.StatusCode}");
     }
 
-    private static UploadFileMetadata ThemeMetadata(Guid type, string cardDesign) => new()
-    {
-        AllowDistribution = false,
-        IsEncrypted = false,
-        AppData = new()
-        {
-            FileType = ProfileAttributeService.AttributeFileType,
-            Tags = [type],
-            Content = OdinSystemSerializer.Serialize(new
-            {
-                type = type.ToString("N"),
-                priority = 1,
-                data = new { themeId = "555", cardDesign }
-            })
-        },
-        AccessControlList = AccessControlList.Anonymous
-    };
 
     // #2090: the publish query used to cap the raw rows at one and filter for public after, so a newer
     // non-public attribute hid an older public one and /pub/image silently fell back to initials.

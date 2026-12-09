@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using MediatR;
@@ -612,15 +613,19 @@ public class ProfilePublishService(
     // shared query/content helpers
     //
 
+    private Task<List<SharedSecretEncryptedFileHeader>> QueryAnonymousAttributesAsync(
+        IEnumerable<Guid> attributeTypes, IOdinContext publishContext, int maxRecords = 100) =>
+        QueryAnonymousAttributesAsync(ProfileDrive, attributeTypes, publishContext, maxRecords);
+
     private async Task<List<SharedSecretEncryptedFileHeader>> QueryAnonymousAttributesAsync(
-        IEnumerable<Guid> attributeTypes, IOdinContext publishContext, int maxRecords = 100)
+        TargetDrive drive, IEnumerable<Guid> attributeTypes, IOdinContext publishContext, int maxRecords)
     {
         // Filtering by the attribute-type tag alone is sufficient to disambiguate -- a built-in type maps
         // 1:1 to its section, so a redundant GroupId filter here only makes this fragile to writers (e.g.
         // test fixtures) that set Tags but not GroupId, without adding any real safety.
         var qp = new FileQueryParamsV1
         {
-            TargetDrive = ProfileDrive,
+            TargetDrive = drive,
             FileType = [ProfileAttributeService.AttributeFileType],
             TagsMatchAtLeastOne = attributeTypes
         };
@@ -641,7 +646,7 @@ public class ProfilePublishService(
                 ExcludeServerMetaData = false
             };
 
-            var batch = await fileSystem.Query.GetBatch(ProfileDrive.Alias, qp, options, publishContext);
+            var batch = await fileSystem.Query.GetBatch(drive.Alias, qp, options, publishContext);
 
             // Same "is this actually public" rule StaticFileContentService applies when serving sitedata.json --
             // reuse it directly so the two can't drift on what counts as public.
@@ -657,6 +662,69 @@ public class ProfilePublishService(
 
     private const int AttributeQueryPageSize = 100;
 
+    /// <summary>
+    /// The <c>themeId</c> of the theme sitedata.json publishes (its "theme" section, of which the browser reads
+    /// the first file), or null when there is none. "Disable public site" saves it as '0' (see PublicSiteSwitch).
+    /// </summary>
+    internal async Task<string> GetPublishedThemeIdAsync(OdinId tenant)
+    {
+        // a home not set up yet has no HomePageConfig drive, so no theme
+        if (await driveManager.GetDriveAsync(HomePageConfigDrive.Alias) == null)
+        {
+            return null;
+        }
+
+        var publishContext = BuildSystemContext(tenant);
+        var theme = (await QueryAnonymousAttributesAsync(HomePageConfigDrive, [ThemeAttributeType], publishContext, maxRecords: 1))
+            .FirstOrDefault();
+        if (theme == null)
+        {
+            return null;
+        }
+
+        // as an anonymous visitor reads it from sitedata.json (odin-js convertFileToResponseEntry): the default
+        // payload when it is JSON, which is where a theme too big for the header rides; else the header
+        var content = theme.FileMetadata.AppData.Content;
+        if (theme.FileMetadata.Payloads?.Any(p => p.KeyEquals(DefaultPayloadKey) &&
+                                                  p.ContentType == System.Net.Mime.MediaTypeNames.Application.Json) == true)
+        {
+            var file = new InternalDriveFileId(HomePageConfigDrive.Alias, theme.FileId);
+            using var payload = await fileSystem.Storage.GetPayloadStreamAsync(file, DefaultPayloadKey, null, publishContext);
+            if (payload != null)
+            {
+                payload.AssertAtMost(StaticFileContentService.MaxEmbeddedPayloadBytes);
+                using var reader = new System.IO.StreamReader(payload.Stream);
+                content = await reader.ReadToEndAsync();
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return null;
+        }
+
+        // Only data.themeId is read, and content that isn't JSON throws: the caller can't tell, and answers as
+        // for any read error, rather than taking a theme it couldn't read for a disabled site. A value the
+        // browser takes as false (missing, null, false, 0, "") comes back null.
+        using var json = JsonDocument.Parse(content);
+        if (json.RootElement.ValueKind != JsonValueKind.Object ||
+            !json.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object ||
+            !data.TryGetProperty(ThemeIdField, out var themeId))
+        {
+            return null;
+        }
+
+        return themeId.ValueKind switch
+        {
+            JsonValueKind.String => themeId.GetString(),
+            JsonValueKind.Number => themeId.GetDouble() == 0 ? null : themeId.GetRawText(),
+            JsonValueKind.True or JsonValueKind.Object or JsonValueKind.Array => themeId.GetRawText(),
+            _ => null
+        };
+    }
+
+    private const string ThemeIdField = "themeId";
+
     private ProfileAttributeContent DeserializeAttributeContent(string content)
     {
         if (string.IsNullOrWhiteSpace(content))
@@ -670,7 +738,7 @@ public class ProfilePublishService(
         }
         catch (Exception e)
         {
-            logger.LogWarning(e, "Failed to deserialize profile attribute content while republishing static files");
+            logger.LogWarning(e, "Failed to deserialize published profile attribute content");
             return null;
         }
     }

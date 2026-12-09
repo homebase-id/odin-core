@@ -46,6 +46,8 @@ public class QuickPostPageTests : V2Fixture
     public async Task CreateChannel()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
+        // a home with no theme counts as a disabled public site (#2288)
+        await PublicSiteTheme.SetAsync(owner, PublicSiteTheme.VerticalPosts);
         _drive = owner.V1.Drive;
         _channelDrive = new TargetDrive { Alias = Guid.NewGuid(), Type = SystemDriveConstants.ChannelDriveType };
         await owner.Admin.CreateDrive(_channelDrive, "Public posts", allowAnonymousReads: true);

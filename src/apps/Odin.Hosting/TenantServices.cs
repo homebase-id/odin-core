@@ -472,6 +472,7 @@ public static class TenantServices
         cb.RegisterType<EmailKeyMaterialWriter>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<EmailAppService>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<HomebasePublicPageService>().As<HomebasePublicPageService>().InstancePerLifetimeScope();
+        cb.RegisterType<PublicSiteSwitch>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<LinkPreviewAuthenticationService>().As<LinkPreviewAuthenticationService>().InstancePerLifetimeScope();
 
 

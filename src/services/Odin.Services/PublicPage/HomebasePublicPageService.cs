@@ -29,7 +29,7 @@ public class HomebasePublicPageService(
     HomebaseChannelContentService channelContentService,
     IHttpContextAccessor httpContextAccessor,
     HomebaseSsrService ssrService,
-    TenantContext tenantContext,
+    PublicSiteSwitch publicSiteSwitch,
     ILogger<HomebasePublicPageService> logger)
 {
     private const string IndexFileKey = "link-preview-service-index-file";
@@ -54,10 +54,18 @@ public class HomebasePublicPageService(
     {
         try
         {
-            if (!tenantContext.EnablePublicWebPresence)
+            switch (await publicSiteSwitch.GetStateAsync())
             {
-                await WriteAsync(NoWebPresenceHtml);
-                return;
+                case PublicSiteState.NotAllowed:
+                    await WriteAsync(NoWebPresenceHtml);
+                    return;
+
+                case PublicSiteState.Disabled:
+                    // The browser app still loads: it shows its own placeholder (with login, and the owner's
+                    // link to pick a theme), and serves /card and the login callback. The head carries nothing
+                    // of the profile, and isn't indexed.
+                    await WriteAsync(await PrepareIndex(indexFilePath, noIndex: true));
+                    return;
             }
 
             await WriteEnhancedIndexAsync(indexFilePath, odinContext);
@@ -304,7 +312,7 @@ public class HomebasePublicPageService(
         await WriteAsync(cache);
     }
 
-    private async Task<string> PrepareIndex(string indexFilePath)
+    private async Task<string> PrepareIndex(string indexFilePath, bool noIndex = false)
     {
         var indexTemplate = await globalCache.GetOrSetAsync(
             IndexFileKey,
@@ -318,6 +326,11 @@ public class HomebasePublicPageService(
 
         var markup = PrepareHeadBuilder(LinkPreviewDefaults.DefaultTitle, LinkPreviewDefaults.DefaultDescription, "website",
             LinkPreviewDefaults.DefaultTitle, image: null, article: null);
+        if (noIndex)
+        {
+            markup.Append("<meta name='robots' content='noindex, nofollow'/>\n");
+        }
+
         var updatedContent = indexTemplate.Replace(IndexPlaceholder, markup.ToString());
         return updatedContent;
     }

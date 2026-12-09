@@ -29,6 +29,7 @@ public class HomebaseAboutPageTests : V2Fixture
     public async Task AboutPageShowsThePublicAboutSection()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
+        await PublicSiteTheme.SetAsync(owner, PublicSiteTheme.VerticalPosts);
         var profile = new V2ProfileClient(owner.Identity, owner.Factory);
 
         await SetAnonymousAttribute(profile, BuiltInProfileAttributes.BioSummary, new() { ["short_bio"] = "Ring-bearer of the Shire" });

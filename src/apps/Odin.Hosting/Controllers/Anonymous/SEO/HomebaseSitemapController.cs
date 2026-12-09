@@ -5,19 +5,18 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Odin.Hosting.Controllers.Base;
-using Odin.Services.Base;
 using Odin.Services.PublicPage;
 
 namespace Odin.Hosting.Controllers.Anonymous.SEO;
 
 [Route("")]
 [ApiController]
-public class HomebaseSitemapController(HomebaseSsrService ssrService, TenantContext tenantContext) : OdinControllerBase
+public class HomebaseSitemapController(HomebaseSsrService ssrService, PublicSiteSwitch publicSiteSwitch) : OdinControllerBase
 {
     [HttpGet("sitemap.xml")]
     public async Task RenderSiteMap()
     {
-        if (!tenantContext.EnablePublicWebPresence)
+        if (!await publicSiteSwitch.IsShownAsync())
         {
             Response.StatusCode = StatusCodes.Status404NotFound;
             return;
@@ -36,7 +35,7 @@ public class HomebaseSitemapController(HomebaseSsrService ssrService, TenantCont
     [HttpGet("feed.xml")]
     public async Task RenderFeed()
     {
-        if (!tenantContext.EnablePublicWebPresence)
+        if (!await publicSiteSwitch.IsShownAsync())
         {
             Response.StatusCode = StatusCodes.Status404NotFound;
             return;
@@ -48,9 +47,9 @@ public class HomebaseSitemapController(HomebaseSsrService ssrService, TenantCont
     }
 
     [HttpGet("robots.txt")]
-    public IActionResult RenderRobots()
+    public async Task<IActionResult> RenderRobots()
     {
-        if (!tenantContext.EnablePublicWebPresence)
+        if (!await publicSiteSwitch.IsShownAsync())
         {
             return Content("""
                            User-agent: *

@@ -48,7 +48,7 @@ public class StaticFileContentService(
     IdentityDatabase db,
     ILogger<StaticFileContentService> logger)
 {
-    private const Int64 MaxEmbeddedPayloadBytes = 5 * 1024 * 1024;
+    internal const Int64 MaxEmbeddedPayloadBytes = 5 * 1024 * 1024;
 
     private static readonly SingleKeyValueStorage StaticFileConfigStorage =
         TenantSystemStorage.CreateSingleKeyValueStorage(Guid.Parse("3609449a-2f7f-4111-b300-3408a920aa2e"));
