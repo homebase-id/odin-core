@@ -708,7 +708,7 @@ public class ProfilePublishService(
         }
         catch (Exception e)
         {
-            logger.LogWarning(e, "Failed to deserialize profile attribute content while republishing static files");
+            logger.LogWarning(e, "Failed to deserialize published profile attribute content");
             return null;
         }
     }
