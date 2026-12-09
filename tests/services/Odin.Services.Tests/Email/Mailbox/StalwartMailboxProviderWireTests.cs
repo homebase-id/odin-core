@@ -243,7 +243,7 @@ public class StalwartMailboxProviderWireTests
         // the address, and then only what this identity sent counts
         _responses.Enqueue("""{"methodResponses":[["x:QueuedMessage/query",{"ids":["q1","q2","q3","q4","q5"]},"0"]]}""");
         _responses.Enqueue(GetResponse("x:QueuedMessage/get", """
-            [{"id":"q1","returnPath":"frodo@frodo.example.test"},{"id":"q2","returnPath":"Frodo@Frodo.Example.Test"},
+            [{"id":"q1","returnPath":"frodo@frodo.example.test"},{"id":"q2","returnPath":"Frodo@frodo.example.test"},
              {"id":"q3","returnPath":"frodo@frodo.example.test.other"},{"id":"q4","returnPath":{"odd":true}},{"id":"q5"}]
             """));
 
@@ -260,8 +260,11 @@ public class StalwartMailboxProviderWireTests
         var query = MethodArgs(_requests.Count - 2);
         Assert.That(MethodName(_requests.Count - 2), Is.EqualTo("x:QueuedMessage/query"));
         Assert.That(query?["filter"]?["returnPath"]?.GetValue<string>(), Is.EqualTo("@frodo.example.test"));
-        Assert.That(MethodArgs(_requests.Count - 1)?["ids"]?.ToJsonString(), Is.EqualTo("""["q1","q2","q3","q4","q5"]"""),
+        Assert.That(query?["limit"]?.GetValue<int>(), Is.EqualTo(100), "no more ids than one get may be asked for");
+        var get = MethodArgs(_requests.Count - 1);
+        Assert.That(get?["ids"]?.ToJsonString(), Is.EqualTo("""["q1","q2","q3","q4","q5"]"""),
             "only the messages the sender filter found are read");
+        Assert.That(get?["properties"]?.ToJsonString(), Is.EqualTo("""["returnPath"]"""), "and only their sender");
     }
 
     /// <summary>An unreported quota is unlimited, not an error.</summary>

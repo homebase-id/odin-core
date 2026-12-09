@@ -384,8 +384,13 @@ public class StalwartMailboxProvider(
     /// <remarks>
     /// Asked by sender rather than read whole: a get without ids answers with only the first of the queue, up to the
     /// server's limit, which a backlog of other identities' mail could fill.  The sender filter matches any part of the
-    /// address, so each message it finds is checked for exactly this domain.
+    /// address (Stalwart stores it with the domain lowercased), so each message it finds is checked for exactly this
+    /// domain.  At most <see cref="MaxQueuedCounted"/>: more ids than the server's get limit would fail the whole
+    /// status.  Stalwart reads its whole queue to answer the filter, as it did for a get.
     /// </remarks>
+    /// <summary>The most queued messages the status counts: a status line, which says "100" for a larger backlog.</summary>
+    private const int MaxQueuedCounted = 100;
+
     private async Task<int> ReadQueueDepthAsync(string domain)
     {
         var accountId = await AdminAccountIdAsync();
@@ -393,6 +398,7 @@ public class StalwartMailboxProvider(
         {
             ["accountId"] = accountId,
             ["filter"] = new JsonObject { ["returnPath"] = "@" + domain },
+            ["limit"] = MaxQueuedCounted,
         });
         if (found["ids"] is not JsonArray { Count: > 0 } ids)
         {
