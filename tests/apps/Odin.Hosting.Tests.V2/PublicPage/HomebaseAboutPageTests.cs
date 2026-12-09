@@ -17,8 +17,9 @@ using Odin.Services.Profile;
 namespace Odin.Hosting.Tests.V2.PublicPage;
 
 /// <summary>
-/// The server-made About page (#2287) shows the owner's public About section: short bio, bio and
-/// Experience entries, including an entry saved without a link or image, one with a plain-text description,
+/// The server-made About page (#2287) shows the owner's public About entries: short bio, bio, Status and
+/// Experience, found by type wherever the owner filed them (an Experience entry under Personal Info, as
+/// Status always is), including an entry saved without a link or image, one with a plain-text description,
 /// and one too big for the file header.
 /// </summary>
 [TestFixture]
