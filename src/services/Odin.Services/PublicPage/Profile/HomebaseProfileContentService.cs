@@ -184,40 +184,37 @@ public class HomebaseProfileContentService(
 
                     if (attribute.Type.ToLower() == experienceType)
                     {
+                        // The owner console saves only the fields typed in, so any of them may be missing,
+                        // and the browser shows the entry anyway
                         var exp = new ExperienceAttribute();
-                        if (attribute.Data.TryGetValue("full_bio", out var fullBio) &&
-                            attribute.Data.TryGetValue("short_bio", out var shortBio) &&
-                            attribute.Data.TryGetValue("experience_link", out var experienceLink))
+                        exp.Title = attribute.Data.TryGetValue("short_bio", out var shortBio) ? Convert.ToString(shortBio) : null;
+                        exp.Link = attribute.Data.TryGetValue("experience_link", out var experienceLink) ? Convert.ToString(experienceLink) : null;
+
+                        if (attribute.Data.TryGetValue("experience_image", out var imageKey))
                         {
-                            exp.Title = Convert.ToString(shortBio);
-                            exp.Link = Convert.ToString(experienceLink);
+                            // logger.LogDebug("Post has usable thumbnail");
 
-                            if (attribute.Data.TryGetValue("experience_image", out var imageKey))
+                            StringBuilder b = new StringBuilder();
+                            b.Append($"&alias={targetDrive.Alias}");
+                            b.Append($"&type={targetDrive.Type}");
+                            b.Append($"&fileId={s.FileId}");
+                            b.Append($"&key={imageKey}");
+                            b.Append($"&width={400}&height={400}");
+                            b.Append($"&lastModified={s.FileMetadata.Updated.milliseconds}");
+                            b.Append($"&xfst=Standard"); // note: No comment support
+                            b.Append($"&iac=true");
+
+                            var builder = new UriBuilder("https", odinContext.Tenant)
                             {
-                                // logger.LogDebug("Post has usable thumbnail");
+                                Path = $"api/guest/v1/drive/files/payload",
+                                Query = b.ToString()
+                            };
 
-                                StringBuilder b = new StringBuilder();
-                                b.Append($"&alias={targetDrive.Alias}");
-                                b.Append($"&type={targetDrive.Type}");
-                                b.Append($"&fileId={s.FileId}");
-                                b.Append($"&key={imageKey}");
-                                b.Append($"&width={400}&height={400}");
-                                b.Append($"&lastModified={s.FileMetadata.Updated.milliseconds}");
-                                b.Append($"&xfst=Standard"); // note: No comment support
-                                b.Append($"&iac=true");
-
-                                var builder = new UriBuilder("https", odinContext.Tenant)
-                                {
-                                    Path = $"api/guest/v1/drive/files/payload",
-                                    Query = b.ToString()
-                                };
-
-                                exp.ImageUrl = builder.ToString();
-                            }
-
-                            exp.Description = Convert.ToString(fullBio);
-                            section.Experience.Add(exp);
+                            exp.ImageUrl = builder.ToString();
                         }
+
+                        exp.Description = attribute.Data.TryGetValue("full_bio", out var fullBio) ? Convert.ToString(fullBio) : null;
+                        section.Experience.Add(exp);
                     }
 
                     if (attribute.Type.ToLower() == bioType)
@@ -256,6 +253,6 @@ public class HomebaseProfileContentService(
             profile = null;
         }
 
-        return false;
+        return profile?.Data != null;
     }
 }
