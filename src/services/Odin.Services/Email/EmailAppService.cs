@@ -200,8 +200,7 @@ public class EmailAppService(
         IOdinContext odinContext)
     {
         var domain = tenantContext.HostOdinId.DomainName;
-        if (string.IsNullOrWhiteSpace(primaryEmailAddress) ||
-            !primaryEmailAddress.EndsWith($"@{domain}", StringComparison.OrdinalIgnoreCase))
+        if (!EmailAddresses.IsAt(primaryEmailAddress, domain))
         {
             throw new OdinClientException($"Primary email address must be an address at {domain}");
         }

@@ -384,8 +384,7 @@ public class StalwartMailboxProvider(
     private async Task<int> ReadQueueDepthAsync(string domain)
     {
         var queued = await GetAsync("x:QueuedMessage");
-        return queued.Count(m => m["returnPath"]?.GetValue<string>() is { } sender &&
-                                 sender.EndsWith("@" + domain, StringComparison.OrdinalIgnoreCase));
+        return queued.Count(m => EmailAddresses.IsAt(m["returnPath"]?.GetValue<string>(), domain));
     }
 
     //
