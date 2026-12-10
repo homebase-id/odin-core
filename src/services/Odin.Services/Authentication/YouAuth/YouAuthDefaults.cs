@@ -26,6 +26,16 @@ namespace Odin.Services.Authentication.YouAuth
         public const string ZkAppKey = "zk_app_key";
 
         /// <summary>
+        /// Optional on an app's authorize request: other registered apps the same device signs in as at the same time,
+        /// comma-separated, each by its id or slug. The owner consents to all of them on one page, and the token response
+        /// carries one entry per app: its token and, with <see cref="ZkAppKey"/>, its key; or one of the
+        /// <c>Error...</c> codes below for why it has none. The app signing in never fails because of another one.
+        /// </summary>
+        public const string AlsoApps = "also_apps";
+
+        public const int MaxAlsoApps = 10;
+
+        /// <summary>
         /// Where a relying party publishes what it calls itself and which paths are its callbacks.
         /// See docs/youauth-client-metadata-plan.md.
         /// </summary>
@@ -42,6 +52,12 @@ namespace Odin.Services.Authentication.YouAuth
         public const string ErrorAppRevoked = "app-revoked";
         public const string ErrorAccessDenied = "access-denied";
         public const string ErrorServerError = "server-error";
+
+        /// <summary>An app of <see cref="AlsoApps"/> that isn't registered (or was uninstalled, which deletes its registration).</summary>
+        public const string ErrorAppNotRegistered = "app-not-registered";
+
+        /// <summary>An app of <see cref="AlsoApps"/> whose zero-knowledge key the owner's browser didn't give at consent.</summary>
+        public const string ErrorZkAppKeyMissing = "zk-app-key-missing";
 
         /// <summary>
         /// Never sent by this server: the owner app's consent and app-registration pages send it

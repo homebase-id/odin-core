@@ -2,7 +2,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Cors;
@@ -90,6 +92,12 @@ namespace Odin.Hosting.Controllers.OwnerToken.YouAuth
 
             authorize.ValidateRedirectTarget(redirectUri.Host);
 
+            // Bound here from its first value, but read back from all of them where the consent POST parses the query again
+            if (Request.Query[YouAuthDefaults.AlsoApps].Count > 1)
+            {
+                throw new BadRequestException($"{YouAuthDefaults.AlsoApps} is one comma-separated value, not a repeated parameter");
+            }
+
             // Sanity
             if (authorize.ClientId.Equals(thisHost, StringComparison.CurrentCultureIgnoreCase))
             {
@@ -163,6 +171,11 @@ namespace Odin.Hosting.Controllers.OwnerToken.YouAuth
                         _logger.LogDebug("YouAuth: redirecting to {redirect}", appRegisterPage);
                         return Redirect(appRegisterPage);
                     }
+
+                    if (authorize.AlsoAppClientIds.Count > 0)
+                    {
+                        await _youAuthService.AssertAlsoAppsAreOtherAppsAsync(authorize.ClientId, authorize.AlsoAppClientIds, WebOdinContext);
+                    }
                 }
 
                 //
@@ -176,6 +189,7 @@ namespace Odin.Hosting.Controllers.OwnerToken.YouAuth
                     authorize.RedirectUri,
                     authorize.PublicKey,
                     authorize.WantsZkAppKey,
+                    authorize.AlsoAppClientIds,
                     WebOdinContext);
 
                 if (needConsent)
@@ -208,7 +222,8 @@ namespace Odin.Hosting.Controllers.OwnerToken.YouAuth
                     authorize.PublicKey,
                     cipher,
                     WebOdinContext,
-                    authorize.WantsZkAppKey);
+                    authorize.WantsZkAppKey,
+                    authorize.AlsoAppClientIds);
 
                 //
                 // YouAuth [080] Return identity, public key, salt and state to the relying party
@@ -288,7 +303,9 @@ namespace Odin.Hosting.Controllers.OwnerToken.YouAuth
             [FromForm(Name = YouAuthAuthorizeConsentGiven.SealedZkAppKeyName)]
             string? sealedZkAppKey = null,
             [FromForm(Name = YouAuthAuthorizeConsentGiven.LockedZkAppKeyName)]
-            string? lockedZkAppKey = null)
+            string? lockedZkAppKey = null,
+            [FromForm(Name = YouAuthAuthorizeConsentGiven.AlsoAppsZkAppKeysName)]
+            string? alsoAppsZkAppKeysJson = null)
         {
             //
             // YouAuth [055] Give consent and redirect back
@@ -345,14 +362,60 @@ namespace Odin.Hosting.Controllers.OwnerToken.YouAuth
 
                 await _youAuthService.StoreSealedZkAppKeyAsync(authorize.ClientId, authorize.PublicKey, sealedZkAppKey, lockedZkAppKey,
                     WebOdinContext);
+                await StoreAlsoAppsZkAppKeysAsync(authorize, alsoAppsZkAppKeysJson);
             }
 
-            await _youAuthService.StoreConsentAsync(authorize.ClientId, authorize.ClientType, authorize.PublicKey, consentRequirements,
-                WebOdinContext);
+            await _youAuthService.StoreConsentAsync(authorize.ClientId, authorize.ClientType, authorize.PublicKey,
+                authorize.AlsoAppClientIds, consentRequirements, WebOdinContext);
 
             // Redirect back to authorize
             _logger.LogDebug("YouAuth: redirecting to {redirect}", returnUrl);
             return Redirect(returnUrl);
+        }
+
+        /// <summary>
+        /// The keys of the apps of <see cref="YouAuthDefaults.AlsoApps"/>, each kept as the primary app's.  One the server
+        /// refuses is left out, as one the browser couldn't give: that app gets no token, and the rest go on.
+        /// </summary>
+        private async Task StoreAlsoAppsZkAppKeysAsync(YouAuthAuthorizeRequest authorize, string? alsoAppsZkAppKeysJson)
+        {
+            if (string.IsNullOrEmpty(alsoAppsZkAppKeysJson))
+            {
+                return;
+            }
+
+            Dictionary<string, AlsoAppZkAppKey>? keys;
+            try
+            {
+                keys = OdinSystemSerializer.Deserialize<Dictionary<string, AlsoAppZkAppKey>>(alsoAppsZkAppKeysJson);
+            }
+            catch (JsonException e)
+            {
+                throw new BadRequestException(message: $"Bad {YouAuthAuthorizeConsentGiven.AlsoAppsZkAppKeysName}", inner: e);
+            }
+
+            foreach (var (named, key) in keys ?? [])
+            {
+                // Named as the request names it (case aside), and with both copies; any other entry is left out as a
+                // refused key is, so that app gets no token and the rest go on
+                var clientId = authorize.AlsoAppClientIds.FirstOrDefault(a => a.Equals(named, StringComparison.OrdinalIgnoreCase));
+                if (clientId == null || string.IsNullOrEmpty(key?.Sealed) || string.IsNullOrEmpty(key.Locked))
+                {
+                    _logger.LogWarning("YouAuth: the key entry for {named} isn't one of {alsoApps} with both its copies; left out",
+                        named, YouAuthDefaults.AlsoApps);
+                    continue;
+                }
+
+                try
+                {
+                    await _youAuthService.StoreSealedZkAppKeyAsync(clientId, authorize.PublicKey, key.Sealed, key.Locked, WebOdinContext);
+                }
+                catch (OdinClientException e)
+                {
+                    _logger.LogWarning("YouAuth: {clientId}'s key was refused at consent, so it gets no token: {message}", clientId,
+                        e.Message);
+                }
+            }
         }
 
         //

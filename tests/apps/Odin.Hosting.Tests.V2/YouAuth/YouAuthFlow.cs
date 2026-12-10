@@ -67,11 +67,13 @@ internal static class YouAuthFlow
     };
 
     /// <summary>GET authorize as the owner.</summary>
-    public static async Task<HttpResponseMessage> AuthorizeAsync(OdinHost host, OwnerSession owner, YouAuthAuthorizeRequest payload)
+    /// <param name="extraQuery">Appended to the query as it is, for a parameter the request type wouldn't write</param>
+    public static async Task<HttpResponseMessage> AuthorizeAsync(OdinHost host, OwnerSession owner, YouAuthAuthorizeRequest payload,
+        string extraQuery = "")
     {
         var uri = new UriBuilder($"https://{owner.Identity.DomainName}{OwnerApiPathConstants.YouAuthV1Authorize}")
         {
-            Query = payload.ToQueryString()
+            Query = payload.ToQueryString() + extraQuery
         }.ToString();
 
         var request = new HttpRequestMessage(HttpMethod.Get, uri)
@@ -128,10 +130,21 @@ internal static class YouAuthFlow
 
     /// <summary>Opens an app's token response as the app does: its client auth token and shared secret (AES-CBC).</summary>
     public static (ClientAuthenticationToken AuthToken, byte[] SharedSecret) OpenAppToken(YouAuthTokenResponse token,
-        SensitiveByteArray exchangeSecret)
+        SensitiveByteArray exchangeSecret) =>
+        OpenAppToken(token.Base64SharedSecretCipher, token.Base64SharedSecretIv, token.Base64ClientAuthTokenCipher,
+            token.Base64ClientAuthTokenIv, exchangeSecret);
+
+    /// <summary>As the response's own token, for one of the other apps that signed in with it (<c>also_apps</c>).</summary>
+    public static (ClientAuthenticationToken AuthToken, byte[] SharedSecret) OpenAppToken(YouAuthAppTokenResponse app,
+        SensitiveByteArray exchangeSecret) =>
+        OpenAppToken(app.Base64SharedSecretCipher, app.Base64SharedSecretIv, app.Base64ClientAuthTokenCipher,
+            app.Base64ClientAuthTokenIv, exchangeSecret);
+
+    private static (ClientAuthenticationToken AuthToken, byte[] SharedSecret) OpenAppToken(string? sharedSecretCipher,
+        string? sharedSecretIv, string? clientAuthTokenCipher, string? clientAuthTokenIv, SensitiveByteArray exchangeSecret)
     {
-        var sharedSecret = AesCbc.Decrypt(token.Base64SharedSecretCipher!.FromBase64(), exchangeSecret, token.Base64SharedSecretIv!.FromBase64());
-        var authBytes = AesCbc.Decrypt(token.Base64ClientAuthTokenCipher!.FromBase64(), exchangeSecret, token.Base64ClientAuthTokenIv!.FromBase64());
+        var sharedSecret = AesCbc.Decrypt(sharedSecretCipher!.FromBase64(), exchangeSecret, sharedSecretIv!.FromBase64());
+        var authBytes = AesCbc.Decrypt(clientAuthTokenCipher!.FromBase64(), exchangeSecret, clientAuthTokenIv!.FromBase64());
         return (ClientAuthenticationToken.FromPortableBytes(authBytes), sharedSecret);
     }
 
@@ -141,7 +154,7 @@ internal static class YouAuthFlow
     /// </summary>
     public static async Task GiveConsentAsync(OdinHost host, OwnerSession owner, YouAuthAuthorizeRequest returnUrl,
         string? sealedZkAppKey = null, string? lockedZkAppKey = null, HttpStatusCode expected = HttpStatusCode.Redirect,
-        ConsentRequirements? consentRequirements = null)
+        ConsentRequirements? consentRequirements = null, Dictionary<string, AlsoAppZkAppKey>? alsoAppsZkAppKeys = null)
     {
         var authorizeUrl = $"https://{owner.Identity.DomainName}{OwnerApiPathConstants.YouAuthV1Authorize}";
         var returnUri = new UriBuilder(authorizeUrl) { Query = returnUrl.ToQueryString() }.ToString();
@@ -165,6 +178,11 @@ internal static class YouAuthFlow
         if (lockedZkAppKey != null)
         {
             form[YouAuthAuthorizeConsentGiven.LockedZkAppKeyName] = lockedZkAppKey;
+        }
+
+        if (alsoAppsZkAppKeys != null)
+        {
+            form[YouAuthAuthorizeConsentGiven.AlsoAppsZkAppKeysName] = OdinSystemSerializer.Serialize(alsoAppsZkAppKeys);
         }
 
         var request = new HttpRequestMessage(HttpMethod.Post, authorizeUrl)

@@ -170,6 +170,11 @@ Later:
   those keys only while the key it was given is still the app's (`AppClientRegistration.ZkAppKeyId`) **(V)**. A reset
   with today's master key keeps every app's key and copies: the devices holding them may be the only way left into
   the drives (`ZeroKnowledgeKeyService.DeleteAsync`) **(V)**. See `zero-knowledge-drive-api-plan.md`, step 3.
+- **Signing in as several apps:** an app's sign-in may name other registered apps (`also_apps`). The server always sends
+  the browser to the consent page for it (`NeedConsent`) **(V)**, which lists every app, and the owner's one click
+  approves them all; the page is the owner app's. Each app gets a client of its own, with its own grants, key and
+  revocation (`YouAuthUnifiedService.CreateAlsoAppTokenAsync`) **(V)**. Nothing is widened: a token acts for its own app
+  only, as one from a separate sign-in would.
 - **Uninstall** can delete the app's drives and circles (`drive-deletion-and-app-uninstall.md`) **(V)**.
 
 ## 3. Drives

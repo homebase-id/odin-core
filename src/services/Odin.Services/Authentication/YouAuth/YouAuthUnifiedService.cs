@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Odin.Core;
 using Odin.Core.Cryptography.Crypto;
 using Odin.Core.Cryptography.Data;
@@ -26,7 +29,8 @@ public sealed class YouAuthUnifiedService(
     YouAuthDomainRegistrationService domainRegistrationService,
     CircleNetworkService circleNetwork,
     ITenantLevel2Cache<YouAuthUnifiedService> level2Cache,
-    OdinConfiguration configuration)
+    OdinConfiguration configuration,
+    ILogger<YouAuthUnifiedService> logger)
     : IYouAuthUnifiedService
 {
     //
@@ -39,6 +43,7 @@ public sealed class YouAuthUnifiedService(
         string redirectUri,
         string jwkbase64UrlPublicKey,
         bool wantsZkAppKey,
+        IReadOnlyList<string> alsoApps,
         IOdinContext odinContext)
     {
         await AssertCanAcquireConsent(clientType, clientIdOrDomain, permissionRequest, odinContext);
@@ -56,7 +61,7 @@ public sealed class YouAuthUnifiedService(
         //TODO: need to talk with Seb about the redirecting loop issue here
         // The consent just given to this very sign-in, once: a ticket for the client alone would let any other sign-in of
         // it through, to whatever redirect and key it names, while the ticket waits
-        var tempConsentKey = TempConsentCacheKey(clientIdOrDomain, jwkbase64UrlPublicKey);
+        var tempConsentKey = TempConsentCacheKey(clientIdOrDomain, jwkbase64UrlPublicKey, alsoApps);
         if (await level2Cache.GetOrDefaultAsync(tempConsentKey, false))
         {
             await level2Cache.RemoveAsync(tempConsentKey);
@@ -76,8 +81,8 @@ public sealed class YouAuthUnifiedService(
             return await domainRegistrationService.IsConsentRequiredAsync(domain, odinContext);
         }
 
-        // Apps on /owner doesn't need consent
-        if (clientType == ClientType.app)
+        // Apps on /owner doesn't need consent; but one that signs in as other apps too always asks, so the owner sees them
+        if (clientType == ClientType.app && alsoApps.Count == 0)
         {
             var uri = new Uri(redirectUri);
             if (uri.Host == tenant)
@@ -131,8 +136,30 @@ public sealed class YouAuthUnifiedService(
 
     //
 
+    public async Task AssertAlsoAppsAreOtherAppsAsync(string clientId, IReadOnlyList<string> alsoApps, IOdinContext odinContext)
+    {
+        var primary = await GetAppRegistrationByClientIdAsync(clientId, odinContext);
+        var named = new HashSet<Guid>();
+        if (primary != null)
+        {
+            named.Add(primary.AppId);
+        }
+
+        foreach (var alsoClientId in alsoApps)
+        {
+            var appReg = await GetAppRegistrationByClientIdAsync(alsoClientId, odinContext);
+            if (appReg != null && !named.Add(appReg.AppId))
+            {
+                throw new OdinClientException($"{YouAuthDefaults.AlsoApps} names {alsoClientId}, which is the app signing in " +
+                                              "or an app it already names", OdinClientErrorCode.ArgumentError);
+            }
+        }
+    }
+
+    //
+
     public async Task StoreConsentAsync(string clientIdOrDomain, ClientType clientType, string jwkbase64UrlPublicKey,
-        ConsentRequirements consentRequirements, IOdinContext odinContext)
+        IReadOnlyList<string> alsoApps, ConsentRequirements consentRequirements, IOdinContext odinContext)
     {
         if (clientType == ClientType.domain)
         {
@@ -160,7 +187,7 @@ public sealed class YouAuthUnifiedService(
 
         if (clientType is ClientType.app or ClientType.domain)
         {
-            await level2Cache.SetAsync(TempConsentCacheKey(clientIdOrDomain, jwkbase64UrlPublicKey), true, TimeSpan.FromMinutes(60));
+            await level2Cache.SetAsync(TempConsentCacheKey(clientIdOrDomain, jwkbase64UrlPublicKey, alsoApps), true, TimeSpan.FromMinutes(60));
         }
     }
 
@@ -174,7 +201,8 @@ public sealed class YouAuthUnifiedService(
         string jwkbase64UrlPublicKey,
         YouAuthCipher cipher,
         IOdinContext odinContext,
-        bool wantsZkAppKey = false)
+        bool wantsZkAppKey = false,
+        IReadOnlyList<string>? alsoApps = null)
     {
         odinContext.Caller.AssertHasMasterKey();
 
@@ -193,18 +221,8 @@ public sealed class YouAuthUnifiedService(
             OdinValidationUtils.AssertIsTrue(appId != Guid.Empty, "AppId is invalid");
             OdinValidationUtils.AssertNotNullOrEmpty(clientInfo, nameof(clientInfo));
 
-            if (wantsZkAppKey)
-            {
-                // Sealed by the owner's browser at consent, for this sign-in only
-                var cacheKey = SealedZkAppKeyCacheKey(clientId, jwkbase64UrlPublicKey);
-                sealedZkAppKey = await level2Cache.GetOrDefaultAsync<SealedZkAppKey?>(cacheKey, null)
-                                 ?? throw new OdinClientException("The app's zero-knowledge key wasn't given at consent",
-                                     OdinClientErrorCode.ZkAppKeyMissing);
-                await level2Cache.RemoveAsync(cacheKey);
-            }
-
-            //TODO: Need to check if the app is registered, if not need redirect to get consent.
-            (token, _) = await appRegistrationService.RegisterClientAsync(appId, clientInfo, odinContext, sealedZkAppKey?.KeyId);
+            (token, sealedZkAppKey) = await CreateAppTokenAsync(appId, clientId, clientInfo, jwkbase64UrlPublicKey, wantsZkAppKey,
+                odinContext);
         }
         else if (clientType == ClientType.domain)
         {
@@ -253,9 +271,7 @@ public sealed class YouAuthUnifiedService(
         var exchangeSharedSecret = keyPair.GetEcdhSharedSecret(privateKey, remotePublicKey, exchangeSalt);
         var exchangeSharedSecretDigest = SHA256.Create().ComputeHash(exchangeSharedSecret.GetKey()).ToBase64();
 
-        // Sealed with what the client said it can open at [030].
-        var (sharedSecretIv, sharedSecretCipher) = cipher.Seal(token.SharedSecret.GetKey(), exchangeSharedSecret);
-        var (clientAuthTokenIv, clientAuthTokenCipher) = cipher.Seal(token.ToAuthenticationToken().ToPortableBytes(), exchangeSharedSecret);
+        var (sharedSecretIv, sharedSecretCipher, clientAuthTokenIv, clientAuthTokenCipher) = SealToken(token, exchangeSharedSecret, cipher);
 
         var encryptedTokenExchange = new EncryptedTokenExchange(
             sharedSecretCipher,
@@ -267,9 +283,101 @@ public sealed class YouAuthUnifiedService(
             ZkAppKey = sealedZkAppKey?.Sealed64
         };
 
+        if (alsoApps is { Count: > 0 })
+        {
+            encryptedTokenExchange.AlsoApps = [];
+            foreach (var alsoClientId in alsoApps)
+            {
+                encryptedTokenExchange.AlsoApps.Add(await CreateAlsoAppTokenAsync(alsoClientId, clientInfo, jwkbase64UrlPublicKey,
+                    wantsZkAppKey, exchangeSharedSecret, cipher, odinContext));
+            }
+        }
+
         await level2Cache.SetAsync(EncryptedTokenCacheKey(exchangeSharedSecretDigest), encryptedTokenExchange, TimeSpan.FromMinutes(5));
 
         return (keyPair.PublicKeyJwkBase64Url(), Convert.ToBase64String(exchangeSalt));
+    }
+
+    //
+
+    /// <summary>A token's shared secret and client auth token, sealed with what the client said it can open at [030].</summary>
+    private static (byte[] SharedSecretIv, byte[] SharedSecretCipher, byte[] ClientAuthTokenIv, byte[] ClientAuthTokenCipher) SealToken(
+        ClientAccessToken token, SensitiveByteArray exchangeSharedSecret, YouAuthCipher cipher)
+    {
+        var (sharedSecretIv, sharedSecretCipher) = cipher.Seal(token.SharedSecret.GetKey(), exchangeSharedSecret);
+        var (clientAuthTokenIv, clientAuthTokenCipher) = cipher.Seal(token.ToAuthenticationToken().ToPortableBytes(), exchangeSharedSecret);
+        return (sharedSecretIv, sharedSecretCipher, clientAuthTokenIv, clientAuthTokenCipher);
+    }
+
+    /// <summary>
+    /// A new client of the app, and the app's key the owner's browser sealed at consent for this sign-in when it is asked
+    /// for: taken from the cache before the client is made, so an app without its key gets no client either.
+    /// </summary>
+    private async Task<(ClientAccessToken Token, SealedZkAppKey? SealedZkAppKey)> CreateAppTokenAsync(Guid appId, string clientId,
+        string clientInfo, string jwkbase64UrlPublicKey, bool wantsZkAppKey, IOdinContext odinContext)
+    {
+        SealedZkAppKey? sealedZkAppKey = null;
+        if (wantsZkAppKey)
+        {
+            // Sealed by the owner's browser at consent, for this sign-in only
+            var cacheKey = SealedZkAppKeyCacheKey(clientId, jwkbase64UrlPublicKey);
+            sealedZkAppKey = await level2Cache.GetOrDefaultAsync<SealedZkAppKey?>(cacheKey, null)
+                             ?? throw new OdinClientException("The app's zero-knowledge key wasn't given at consent",
+                                 OdinClientErrorCode.ZkAppKeyMissing);
+            await level2Cache.RemoveAsync(cacheKey);
+        }
+
+        var (token, _) = await appRegistrationService.RegisterClientAsync(appId, clientInfo, odinContext, sealedZkAppKey?.KeyId);
+        return (token, sealedZkAppKey);
+    }
+
+    /// <summary>
+    /// One app of <see cref="YouAuthDefaults.AlsoApps"/>: its token sealed with the sign-in's exchange secret, or why it has
+    /// none.  The primary app's sign-in goes on either way.
+    /// </summary>
+    private async Task<EncryptedAppTokenExchange> CreateAlsoAppTokenAsync(string clientId, string clientInfo,
+        string jwkbase64UrlPublicKey, bool wantsZkAppKey, SensitiveByteArray exchangeSharedSecret, YouAuthCipher cipher,
+        IOdinContext odinContext)
+    {
+        var entry = new EncryptedAppTokenExchange { ClientId = clientId };
+        try
+        {
+            var appReg = await GetAppRegistrationByClientIdAsync(clientId, odinContext);
+            if (appReg == null)
+            {
+                entry.Error = YouAuthDefaults.ErrorAppNotRegistered;
+                return entry;
+            }
+
+            if (appReg.IsRevoked)
+            {
+                entry.Error = YouAuthDefaults.ErrorAppRevoked;
+                return entry;
+            }
+
+            var (token, sealedZkAppKey) = await CreateAppTokenAsync(appReg.AppId, clientId, clientInfo, jwkbase64UrlPublicKey,
+                wantsZkAppKey, odinContext);
+            (entry.SharedSecretIv, entry.SharedSecretCipher, entry.ClientAuthTokenIv, entry.ClientAuthTokenCipher) =
+                SealToken(token, exchangeSharedSecret, cipher);
+            entry.ZkAppKey = sealedZkAppKey?.Sealed64;
+        }
+        catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.ZkAppKeyMissing)
+        {
+            entry.Error = YouAuthDefaults.ErrorZkAppKeyMissing;
+        }
+        catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.AppNotRegistered)
+        {
+            // Uninstalled since the lookup above
+            entry.Error = YouAuthDefaults.ErrorAppNotRegistered;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // The app signing in never fails because of another one
+            logger.LogError(e, "YouAuth: {clientId} couldn't sign in with the app that asked for it", clientId);
+            entry.Error = YouAuthDefaults.ErrorServerError;
+        }
+
+        return entry;
     }
 
     //
@@ -338,8 +446,15 @@ public sealed class YouAuthUnifiedService(
 
     //
 
-    private static string TempConsentCacheKey(string clientIdOrDomain, string jwkbase64UrlPublicKey) =>
-        $"TempConsent:{clientIdOrDomain}:{SignInKeyHash(jwkbase64UrlPublicKey)}";
+    /// <summary>
+    /// The consent ticket of one sign-in: its client, its public key and, when it signs in as other apps too, which ones,
+    /// so a consent never lets through a request naming other apps than the page showed.
+    /// </summary>
+    private static string TempConsentCacheKey(string clientIdOrDomain, string jwkbase64UrlPublicKey, IReadOnlyList<string> alsoApps) =>
+        alsoApps.Count == 0
+            ? $"TempConsent:{clientIdOrDomain}:{SignInKeyHash(jwkbase64UrlPublicKey)}"
+            : $"TempConsent:{clientIdOrDomain}:{SignInKeyHash(jwkbase64UrlPublicKey)}:" +
+              SignInKeyHash(string.Join(",", alsoApps.Select(a => a.ToLowerInvariant()).Order(StringComparer.Ordinal)));
 
     /// <summary>The app's key sealed to one sign-in, and the id of the key it is, which the device is marked with.</summary>
     private sealed class SealedZkAppKey

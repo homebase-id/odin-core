@@ -46,8 +46,10 @@ public class V2YouAuthController(
         [FromForm(Name = YouAuthAuthorizeConsentGiven.SealedZkAppKeyName)]
         string? sealedZkAppKey = null,
         [FromForm(Name = YouAuthAuthorizeConsentGiven.LockedZkAppKeyName)]
-        string? lockedZkAppKey = null) =>
-        base.Consent(returnUrl, consentRequirementJson, sealedZkAppKey, lockedZkAppKey);
+        string? lockedZkAppKey = null,
+        [FromForm(Name = YouAuthAuthorizeConsentGiven.AlsoAppsZkAppKeysName)]
+        string? alsoAppsZkAppKeysJson = null) =>
+        base.Consent(returnUrl, consentRequirementJson, sealedZkAppKey, lockedZkAppKey, alsoAppsZkAppKeysJson);
 
     [AllowAnonymous]
     [HttpPost("token")]
