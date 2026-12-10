@@ -212,7 +212,7 @@ public class Provisioner(
 
     /// <summary>
     /// The aliases of the drives a provisioned registration can't be granted yet: those of an app the owner uninstalled,
-    /// and the browser-made ones not made yet (Chat's grants on Vault, Email, Filesync and Photos, at setup).  Issuing a grant for
+    /// and the browser-made ones not made yet (Chat's grants on Vault, Email, Filesync, Photos and Location, at setup).  Issuing a grant for
     /// a drive that isn't there throws; the browser's making one gives every provisioned app its declared grant on it
     /// (<see cref="EnsureAppOfBrowserMadeDriveAsync"/>).
     /// </summary>

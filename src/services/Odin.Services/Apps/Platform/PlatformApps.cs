@@ -37,7 +37,7 @@ public static class PlatformApps
     public static IEnumerable<CircleDefinition> SeededCircles => Provisioned.SelectMany(a => a.Circles);
 
     /// <summary>
-    /// The seeded drives defined Private or SelectiveShare (Vault, Email, Filesync, Photos): setup never creates one, since the server would make
+    /// The seeded drives defined Private or SelectiveShare (Vault, Email, Filesync, Photos, Location): setup never creates one, since the server would make
     /// its key; the owner's browser creates it at a password login (docs/zero-knowledge-drive-api-plan.md, 4.7).
     /// </summary>
     public static IEnumerable<CreateDriveRequest> BrowserMadeDrives => SeededDrives.Where(d => d.SharingModel.IsZeroKnowledgeDrive());

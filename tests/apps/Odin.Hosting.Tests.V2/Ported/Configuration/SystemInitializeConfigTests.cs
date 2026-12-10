@@ -193,7 +193,9 @@ public class SystemInitializeConfigTests : V2Fixture
         AssertChatAppReadWrite(ChatApp.ChatDrive);
         AssertChatAppReadWrite(ChatApp.ListsDrive);
         AssertChatAppReadWrite(ChatApp.StickerDrive);
-        AssertChatAppReadWrite(LocationApp.LocationDrive);
+        // Not yet on Location's: a browser-made drive, which gives Chat its grant when the owner's browser makes it
+        Assert.That(chatAppReg!.Grant.DriveGrants.Any(dg => dg.PermissionedDrive.Drive == LocationApp.LocationDrive), Is.False,
+            "Chat has no grant on the Location drive before the browser makes it");
 
         var contactGrant = chatAppReg!.Grant.DriveGrants.Single(dg => dg.PermissionedDrive.Drive == ContactsApp.ContactDrive);
         Assert.That(contactGrant.PermissionedDrive.Permission, Is.EqualTo(DrivePermission.Read | DrivePermission.Write));

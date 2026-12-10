@@ -14,6 +14,7 @@ using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Drives;
+using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
 
@@ -55,6 +56,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
         CircleDefinitionService circleDefinitionService,
         AppRegistrationService appRegistrationService,
         UninstalledApps uninstalledApps,
+        IDriveManager driveManager,
         IdentityDatabase db)
     {
         public async Task UpgradeAsync(IOdinContext odinContext, CancellationToken cancellationToken)
@@ -77,8 +79,9 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
 
             // 2. v9 is where Emergency Location Access arrives.  It is created here from the tree, which is
             // what a v13 identity gets and carries the owning app with it.
-            // Not when the owner uninstalled Location (#2138): the circle went with it.
-            if (!await uninstalledApps.ContainsAsync(LocationApp.AppId))
+            // Not when the owner uninstalled Location (#2138): the circle went with it.  Nor before the owner's browser made
+            // its drive: making it brings the circle (AppsWithoutTheirDriveAsync).
+            if (!(await AppsWithoutTheirDriveAsync()).Contains(LocationApp.AppId))
             {
                 await circleDefinitionService.EnsureCircleExistsAsync(LocationApp.EmergencyLocationAccessCircle);
             }
@@ -98,13 +101,13 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
             // connected identities — only the definition itself needs to exist.
             var emergencyLocationCircleId = LocationApp.EmergencyLocationAccessCircle.Id;
             var emergencyLocationCircle = await circleDefinitionService.GetCircleAsync(emergencyLocationCircleId);
-            if (emergencyLocationCircle == null && !await uninstalledApps.ContainsAsync(LocationApp.AppId))
+            var uninstalled = await AppsWithoutTheirDriveAsync();
+            if (emergencyLocationCircle == null && !uninstalled.Contains(LocationApp.AppId))
             {
                 throw new OdinSystemException(
                     $"Built-in circle {emergencyLocationCircleId} (Emergency Location Access) was not created");
             }
 
-            var uninstalled = await uninstalledApps.GetAsync();
             var apps = await appRegistrationService.GetRegisteredAppsAsync(odinContext);
             foreach (var app in apps)
             {
@@ -150,7 +153,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
 
         private async Task UpgradeAppPermissionsAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {
-            var uninstalled = await uninstalledApps.GetAsync();
+            var uninstalled = await AppsWithoutTheirDriveAsync();
             var apps = await appRegistrationService.GetRegisteredAppsAsync(odinContext);
             foreach (var app in apps)
             {
@@ -219,7 +222,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
 
         private async Task UpgradeCircleMemberGrantsAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {
-            var uninstalled = await uninstalledApps.GetAsync();
+            var uninstalled = await AppsWithoutTheirDriveAsync();
             var apps = await appRegistrationService.GetRegisteredAppsAsync(odinContext);
             foreach (var app in apps)
             {
@@ -320,6 +323,22 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
             tx.Commit();
         }
 
+
+        /// <summary>
+        /// The apps whose drive isn't there, so the steps skip their circle and grants: those the owner uninstalled (#2138),
+        /// and Location before the owner's browser made its drive, which is browser-made (VersionUpgradeService: a migration
+        /// must not assume one exists).  Making it gives its app's circle and every app's declared grant on it then.
+        /// </summary>
+        private async Task<HashSet<Guid>> AppsWithoutTheirDriveAsync()
+        {
+            var apps = (await uninstalledApps.GetAsync()).ToHashSet();
+            if (await driveManager.GetDriveAsync(LocationApp.LocationDrive.Alias) == null)
+            {
+                apps.Add(LocationApp.AppId);
+            }
+
+            return apps;
+        }
 
         // A frozen copy of the retired Mail app's id: an identity at v8 may still hold its registration.
         private static readonly Guid MailAppId = Guid.Parse("6e8ecfff-7c15-40e4-94f4-d6e83bfb5857");

@@ -9,7 +9,9 @@ using Odin.Hosting.Controllers.OwnerToken.AppManagement;
 using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Apps;
 using Odin.Hosting.Tests.V2.Api;
+using Odin.Hosting.Tests.V2.Auth;
 using Odin.Hosting.Tests.V2.Peer;
+using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
@@ -54,6 +56,10 @@ public class ChatAddsToBuiltinCirclesTests : V2Fixture
         Assert.That(circle.AppId, Is.Not.EqualTo(ChatApp.AppId), "precondition: Chat must not own the circle");
 
         var frodo = await LoginAsOwner(Identities.Frodo);
+        // The owner's first password login: the browser makes the built-in private drives, Location's among them, and
+        // Emergency Location Access comes with it
+        var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
+        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
         var sam = await LoginAsOwner(Identities.Sam);
         await PeerFlow.ConnectAsync(frodo, sam);
         var review = await new V2ConnectionNetworkClient(frodo.Identity, frodo.Factory).MarkReviewedAsync(sam.Identity);
