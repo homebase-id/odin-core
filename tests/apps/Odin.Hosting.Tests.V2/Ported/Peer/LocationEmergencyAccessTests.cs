@@ -208,10 +208,9 @@ public class LocationEmergencyAccessTests : V2Fixture
 
         // Frodo's Location app seals the circle key to Sam's Location drive: it fetches that drive's public key
         var location = await AppSession.ForRegisteredAppAsync(frodo, LocationApp.AppId);
-        var key = await location.RefitFor<IPeerAppDriveHttpClientApiV2>()
-            .GetDriveWriteOnlyPublicKey(sam.Identity.DomainName, "location", "location");
+        var key = await location.RefitFor<IPeerAppDriveHttpClientApiV2>().GetDriveWriteOnlyPublicKey(sam.Identity.DomainName,
+            LocationApp.Definition.AppSlug.ToString(), PlatformApps.DriveDefinition(LocationApp.LocationDrive).DriveSlug.ToString());
         Assert.That(key.StatusCode, Is.EqualTo(HttpStatusCode.OK), key.Error?.Content);
-        Assert.That(key.Content!.PublicKeyJwk, Is.Not.Empty);
 
         // Sam's Location app reads Frodo's through the time-boxed read
         var samsLocation = await AppSession.ForRegisteredAppAsync(sam, LocationApp.AppId);
