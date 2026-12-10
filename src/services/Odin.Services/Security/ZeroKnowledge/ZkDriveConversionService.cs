@@ -190,8 +190,8 @@ public class ZkDriveConversionService(
 
     /// <summary>
     /// The drives that existed before they could be made zero knowledge and are upgraded this way, for now (plan 3.7).
-    /// A new drive is made zero knowledge when it is created, never converted; but Location, which its app still creates
-    /// Server Share, converts from the app too.
+    /// A new drive is made zero knowledge when it is created, never converted; an older identity's Location drive, made
+    /// Server Share, converts too.
     /// </summary>
     private static readonly HashSet<Guid> ConvertibleDrives =
     [

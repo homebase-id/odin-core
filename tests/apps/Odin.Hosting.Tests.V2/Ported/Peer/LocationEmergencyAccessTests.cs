@@ -112,11 +112,25 @@ public class LocationEmergencyAccessTests : V2Fixture
             "the drive keeps its key, now only in the browser's copy");
     }
 
-    [Test]
-    public async Task OnANewIdentityAnEmergencyContactReadsASharedFileAndItsPayloadOnlyThroughTheTimeBoxedRead()
+    [TestCase(false, TestName = "OnANewIdentityAnEmergencyContactReadsASharedFileAndItsPayloadOnlyThroughTheTimeBoxedRead")]
+    [TestCase(true, TestName = "OnAnOlderIdentitysConvertedDriveAnEmergencyContactReadsASharedFileAndItsPayloadOnlyThroughTheTimeBoxedRead")]
+    public async Task AnEmergencyContactReadsASharedFileAndItsPayloadOnlyThroughTheTimeBoxedRead(bool olderIdentity)
     {
-        var (frodo, zkMasterKey, driveKey) = await FrodoAsANewIdentityAsync();
-        var sam = await WithSamInHisEmergencyCircleAsync(frodo);
+        OwnerSession frodo, sam;
+        byte[] zkMasterKey, driveKey;
+        if (olderIdentity)
+        {
+            // Sam joined while the drive was Server Share; then the owner's browser converts it
+            frodo = await FrodoAsAnOlderIdentityAsync();
+            sam = await WithSamInHisEmergencyCircleAsync(frodo);
+            (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
+            driveKey = (await ZkAppSteps.ConvertDriveAsync(frodo, zkMasterKey, LocationDriveId, DriveSharingModel.SelectiveShare)).DriveKey;
+        }
+        else
+        {
+            (frodo, zkMasterKey, driveKey) = await FrodoAsANewIdentityAsync();
+            sam = await WithSamInHisEmergencyCircleAsync(frodo);
+        }
 
         // The Location app signs in with its own token and its zero-knowledge key, as the phone does since multi-app sign-in
         var (location, _) = await ZkAppSteps.SignInAsync(frodo, LocationApp.AppId, zkMasterKey);
