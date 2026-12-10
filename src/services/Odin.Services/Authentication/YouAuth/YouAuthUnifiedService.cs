@@ -199,10 +199,6 @@ public sealed class YouAuthUnifiedService(
             (token, sealedZkAppKey) = await CreateAppTokenAsync(appId, clientId, clientInfo, jwkbase64UrlPublicKey, wantsZkAppKey,
                 odinContext);
         }
-        else if (clientType == ClientType.domain && alsoApps is { Count: > 0 })
-        {
-            throw new OdinClientException("Only an app signs in as other apps too", OdinClientErrorCode.ArgumentError);
-        }
         else if (clientType == ClientType.domain)
         {
             if (wantsZkAppKey)
@@ -250,9 +246,7 @@ public sealed class YouAuthUnifiedService(
         var exchangeSharedSecret = keyPair.GetEcdhSharedSecret(privateKey, remotePublicKey, exchangeSalt);
         var exchangeSharedSecretDigest = SHA256.Create().ComputeHash(exchangeSharedSecret.GetKey()).ToBase64();
 
-        // Sealed with what the client said it can open at [030].
-        var (sharedSecretIv, sharedSecretCipher) = cipher.Seal(token.SharedSecret.GetKey(), exchangeSharedSecret);
-        var (clientAuthTokenIv, clientAuthTokenCipher) = cipher.Seal(token.ToAuthenticationToken().ToPortableBytes(), exchangeSharedSecret);
+        var (sharedSecretIv, sharedSecretCipher, clientAuthTokenIv, clientAuthTokenCipher) = SealToken(token, exchangeSharedSecret, cipher);
 
         var encryptedTokenExchange = new EncryptedTokenExchange(
             sharedSecretCipher,
@@ -280,6 +274,15 @@ public sealed class YouAuthUnifiedService(
     }
 
     //
+
+    /// <summary>A token's shared secret and client auth token, sealed with what the client said it can open at [030].</summary>
+    private static (byte[] SharedSecretIv, byte[] SharedSecretCipher, byte[] ClientAuthTokenIv, byte[] ClientAuthTokenCipher) SealToken(
+        ClientAccessToken token, SensitiveByteArray exchangeSharedSecret, YouAuthCipher cipher)
+    {
+        var (sharedSecretIv, sharedSecretCipher) = cipher.Seal(token.SharedSecret.GetKey(), exchangeSharedSecret);
+        var (clientAuthTokenIv, clientAuthTokenCipher) = cipher.Seal(token.ToAuthenticationToken().ToPortableBytes(), exchangeSharedSecret);
+        return (sharedSecretIv, sharedSecretCipher, clientAuthTokenIv, clientAuthTokenCipher);
+    }
 
     /// <summary>
     /// A new client of the app, and the app's key the owner's browser sealed at consent for this sign-in when it is asked
@@ -330,9 +333,8 @@ public sealed class YouAuthUnifiedService(
         {
             var (token, sealedZkAppKey) = await CreateAppTokenAsync(appReg.AppId, clientId, clientInfo, jwkbase64UrlPublicKey,
                 wantsZkAppKey, odinContext);
-            (entry.SharedSecretIv, entry.SharedSecretCipher) = cipher.Seal(token.SharedSecret.GetKey(), exchangeSharedSecret);
-            (entry.ClientAuthTokenIv, entry.ClientAuthTokenCipher) =
-                cipher.Seal(token.ToAuthenticationToken().ToPortableBytes(), exchangeSharedSecret);
+            (entry.SharedSecretIv, entry.SharedSecretCipher, entry.ClientAuthTokenIv, entry.ClientAuthTokenCipher) =
+                SealToken(token, exchangeSharedSecret, cipher);
             entry.ZkAppKey = sealedZkAppKey?.Sealed64;
         }
         catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.ZkAppKeyMissing)

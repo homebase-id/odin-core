@@ -193,13 +193,18 @@ internal static class ZkAppSteps
     public static async Task<(AppSession Device, YouAuthTokenResponse Token)> CompleteSignInAsync(OwnerSession owner, Guid appId,
         YouAuthFlow.KeyPair keyPair, YouAuthAuthorizeRequest request)
     {
-        var response = await YouAuthFlow.AuthorizeAsync(owner.Host, owner, request);
-        YouAuthFlow.AssertRedirectsTo(response, request.RedirectUri);
-        var (token, exchangeSecret) = await YouAuthFlow.ExchangeTokenAsync(owner.Host, owner.Identity.DomainName, keyPair,
-            response.GetHeaderValue("Location")!);
-
+        var (token, exchangeSecret) = await AuthorizeAndExchangeAsync(owner, keyPair, request);
         var (authToken, sharedSecret) = YouAuthFlow.OpenAppToken(token, exchangeSecret);
         return (AppSession.FromToken(owner, appId, authToken, sharedSecret), token);
+    }
+
+    /// <summary>As <see cref="CompleteSignInAsync"/>, with the token response unopened and the exchange secret that opens it.</summary>
+    public static async Task<(YouAuthTokenResponse Token, SensitiveByteArray ExchangeSecret)> AuthorizeAndExchangeAsync(
+        OwnerSession owner, YouAuthFlow.KeyPair keyPair, YouAuthAuthorizeRequest request)
+    {
+        var response = await YouAuthFlow.AuthorizeAsync(owner.Host, owner, request);
+        YouAuthFlow.AssertRedirectsTo(response, request.RedirectUri);
+        return await YouAuthFlow.ExchangeTokenAsync(owner.Host, owner.Identity.DomainName, keyPair, response.GetHeaderValue("Location")!);
     }
 
     /// <summary>The sign-in's private key as PKCS8, which the browser-side helpers open a sealed value with.</summary>
@@ -218,11 +223,14 @@ internal static class ZkAppSteps
     }
 
     /// <summary>The grant on <paramref name="drive"/> in a caller's security context.</summary>
-    public static async Task<RedactedDriveGrant> GrantOnAsync(AppSession app, TargetDrive drive)
+    public static async Task<RedactedDriveGrant> GrantOnAsync(AppSession app, TargetDrive drive) =>
+        (await GrantsAsync(app)).Single(g => g.PermissionedDrive.Drive == drive);
+
+    /// <summary>Every drive grant in the app device's security context.</summary>
+    public static async Task<List<RedactedDriveGrant>> GrantsAsync(AppSession app)
     {
         var response = await app.Auth.GetSecurityContext();
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
-        return response.Content!.PermissionContext.PermissionGroups.SelectMany(g => g.DriveGrants)
-            .Single(g => g.PermissionedDrive.Drive == drive);
+        return response.Content!.PermissionContext.PermissionGroups.SelectMany(g => g.DriveGrants).ToList();
     }
 }

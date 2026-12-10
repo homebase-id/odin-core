@@ -90,8 +90,7 @@ public class YouAuthErrorRedirectTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var appId = await owner.Admin.RegisterBareApp();
-        var revoke = await owner.RefitFor<IRefitOwnerAppRegistration>().RevokeApp(new GetAppRequest { AppId = appId });
-        Assert.That(revoke.IsSuccessStatusCode, Is.True, $"RevokeApp failed: {revoke.StatusCode}");
+        await owner.Admin.RevokeApp(appId);
 
         var request = AppRequest(appId, OdinSystemSerializer.Serialize(new YouAuthAppParameters
         {

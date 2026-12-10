@@ -5,9 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
 using NUnit.Framework;
-using Odin.Hosting.Controllers.OwnerToken.AppManagement;
 using Odin.Hosting.Controllers.OwnerToken.YouAuth;
-using Odin.Hosting.Tests.OwnerApi.ApiClient.Apps;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Hosting.Tests.YouAuthApi;
@@ -52,7 +50,7 @@ public class YouAuthAlsoAppsTests : V2Fixture
                 [location.AppId.ToString()] = new() { Sealed = ZkAppSteps.SealToSignIn(locationKey, keyPair), Locked = locationLocked },
             });
 
-        var (token, exchangeSecret) = await CompleteAsync(frodo, keyPair, request);
+        var (token, exchangeSecret) = await ZkAppSteps.AuthorizeAndExchangeAsync(frodo, keyPair, request);
 
         Assert.That(ZkBrowser.Unseal(token.ZkAppKey!, ZkAppSteps.Pkcs8(keyPair)), Is.EqualTo(chatKey), "the primary app as before");
         Assert.That(token.Apps!.Select(a => (a.ClientId, a.Error)),
@@ -60,7 +58,7 @@ public class YouAuthAlsoAppsTests : V2Fixture
             "an entry per app, in the order asked");
 
         var devices = new List<AppSession>();
-        foreach (var (entry, appId, appKey) in new[] { (token.Apps[0], filesync.AppId, filesyncKey), (token.Apps[1], location.AppId, locationKey) })
+        foreach (var (entry, appId, appKey) in new[] { (token.Apps![0], filesync.AppId, filesyncKey), (token.Apps[1], location.AppId, locationKey) })
         {
             Assert.That(ZkBrowser.Unseal(entry.ZkAppKey!, ZkAppSteps.Pkcs8(keyPair)), Is.EqualTo(appKey), $"{appId}'s own key");
             var (authToken, sharedSecret) = OpenAppToken(entry, exchangeSecret);
@@ -85,8 +83,7 @@ public class YouAuthAlsoAppsTests : V2Fixture
         var (revoked, _) = await AppWithItsOwnDriveAsync(frodo);
         var (keyless, _) = await AppWithItsOwnDriveAsync(frodo);
         var (signedIn, _) = await AppWithItsOwnDriveAsync(frodo);
-        var revoke = await frodo.RefitFor<IRefitOwnerAppRegistration>().RevokeApp(new GetAppRequest { AppId = revoked.AppId });
-        Assert.That(revoke.IsSuccessStatusCode, Is.True, $"RevokeApp: {revoke.StatusCode}");
+        await frodo.Admin.RevokeApp(revoked.AppId);
         var unregistered = Guid.NewGuid().ToString();
 
         var keyPair = NewKeyPair();
@@ -103,7 +100,7 @@ public class YouAuthAlsoAppsTests : V2Fixture
                 [signedIn.AppId.ToString()] = new() { Sealed = ZkAppSteps.SealToSignIn(signedInKey, keyPair), Locked = signedInLocked },
             });
 
-        var (token, exchangeSecret) = await CompleteAsync(frodo, keyPair, request);
+        var (token, exchangeSecret) = await ZkAppSteps.AuthorizeAndExchangeAsync(frodo, keyPair, request);
 
         Assert.That(token.Base64ClientAuthTokenCipher, Is.Not.Null, "the primary app signs in whatever the others do");
         Assert.That(token.Apps!.Select(a => (a.ClientId, a.Error)), Is.EqualTo(new[]
@@ -113,11 +110,11 @@ public class YouAuthAlsoAppsTests : V2Fixture
             (keyless.AppId.ToString(), YouAuthDefaults.ErrorZkAppKeyMissing),
             (signedIn.AppId.ToString(), null),
         }));
-        Assert.That(token.Apps.Where(a => a.Error != null).Select(a => a.Base64ClientAuthTokenCipher), Is.All.Null,
+        Assert.That(token.Apps!.Where(a => a.Error != null).Select(a => a.Base64ClientAuthTokenCipher), Is.All.Null,
             "no token without its key, nor for an app that can't have one");
         Assert.That(await frodo.Admin.IsAppRevoked(revoked.AppId), Is.True);
 
-        var (authToken, sharedSecret) = OpenAppToken(token.Apps[3], exchangeSecret);
+        var (authToken, sharedSecret) = OpenAppToken(token.Apps![3], exchangeSecret);
         var device = AppSession.FromToken(frodo, signedIn.AppId, authToken, sharedSecret);
         Assert.That((await device.Auth.GetSecurityContext()).StatusCode, Is.EqualTo(HttpStatusCode.OK));
     }
@@ -133,17 +130,16 @@ public class YouAuthAlsoAppsTests : V2Fixture
         var request = ZkAppSteps.SignInRequest(chat.AppId, keyPair, wantsZkAppKey: false);
         request.AlsoApps = location.AppId.ToString();
         await GiveConsentAsync(Host, frodo, AssertRedirectsToConsent(await AuthorizeAsync(Host, frodo, request)));
-        var (token, exchangeSecret) = await CompleteAsync(frodo, keyPair, request);
+        var (token, exchangeSecret) = await ZkAppSteps.AuthorizeAndExchangeAsync(frodo, keyPair, request);
 
         Assert.That(token.ZkAppKey, Is.Null, "no key asked for, none given");
         Assert.That(token.Apps!.Single().ZkAppKey, Is.Null);
         var (chatAuth, chatSecret) = OpenAppToken(token, exchangeSecret);
-        var (locationAuth, locationSecret) = OpenAppToken(token.Apps.Single(), exchangeSecret);
+        var (locationAuth, locationSecret) = OpenAppToken(token.Apps!.Single(), exchangeSecret);
         var chatDevice = AppSession.FromToken(frodo, chat.AppId, chatAuth, chatSecret);
         var locationDevice = AppSession.FromToken(frodo, location.AppId, locationAuth, locationSecret);
 
-        var revoke = await frodo.RefitFor<IRefitOwnerAppRegistration>().RevokeApp(new GetAppRequest { AppId = location.AppId });
-        Assert.That(revoke.IsSuccessStatusCode, Is.True, $"RevokeApp: {revoke.StatusCode}");
+        await frodo.Admin.RevokeApp(location.AppId);
 
         Assert.That((await locationDevice.Auth.GetSecurityContext()).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
         Assert.That((await chatDevice.Auth.GetSecurityContext()).StatusCode, Is.EqualTo(HttpStatusCode.OK));
@@ -195,21 +191,6 @@ public class YouAuthAlsoAppsTests : V2Fixture
         return (await AppSession.SetupAsync(owner, drive, DrivePermission.Read), drive);
     }
 
-    /// <summary>Authorize again once consent is given, and exchange the code for the token response, as the device does.</summary>
-    private async Task<(YouAuthTokenResponse Token, Odin.Core.SensitiveByteArray ExchangeSecret)> CompleteAsync(
-        OwnerSession owner, KeyPair keyPair, YouAuthAuthorizeRequest request)
-    {
-        var response = await AuthorizeAsync(Host, owner, request);
-        AssertRedirectsTo(response, request.RedirectUri);
-        return await ExchangeTokenAsync(Host, owner.Identity.DomainName, keyPair, response.GetHeaderValue("Location")!);
-    }
-
-    private static async Task<IEnumerable<TargetDrive>> DrivesOfAsync(AppSession app)
-    {
-        var response = await app.Auth.GetSecurityContext();
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
-        return response.Content!.PermissionContext.PermissionGroups.SelectMany(g => g.DriveGrants)
-            .Select(g => g.PermissionedDrive.Drive)
-            .ToList();
-    }
+    private static async Task<IEnumerable<TargetDrive>> DrivesOfAsync(AppSession app) =>
+        (await ZkAppSteps.GrantsAsync(app)).Select(g => g.PermissionedDrive.Drive);
 }

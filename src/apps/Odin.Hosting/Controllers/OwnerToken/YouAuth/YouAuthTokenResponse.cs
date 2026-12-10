@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Odin.Core;
 using Odin.Services.Authentication.YouAuth;
 
 namespace Odin.Hosting.Controllers.OwnerToken.YouAuth;
@@ -69,13 +70,11 @@ public class YouAuthAppTokenResponse
     public static YouAuthAppTokenResponse From(EncryptedAppTokenExchange app) => new()
     {
         ClientId = app.ClientId,
-        Base64SharedSecretCipher = ToBase64(app.SharedSecretCipher),
-        Base64SharedSecretIv = ToBase64(app.SharedSecretIv),
-        Base64ClientAuthTokenCipher = ToBase64(app.ClientAuthTokenCipher),
-        Base64ClientAuthTokenIv = ToBase64(app.ClientAuthTokenIv),
+        Base64SharedSecretCipher = app.SharedSecretCipher?.ToBase64(),
+        Base64SharedSecretIv = app.SharedSecretIv?.ToBase64(),
+        Base64ClientAuthTokenCipher = app.ClientAuthTokenCipher?.ToBase64(),
+        Base64ClientAuthTokenIv = app.ClientAuthTokenIv?.ToBase64(),
         ZkAppKey = app.ZkAppKey,
         Error = app.Error,
     };
-
-    private static string? ToBase64(byte[]? bytes) => bytes == null ? null : Convert.ToBase64String(bytes);
 }

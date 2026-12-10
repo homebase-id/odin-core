@@ -65,6 +65,13 @@ public sealed partial class OwnerAdmin
         return existing.IsSuccessStatusCode && existing.Content != null;
     }
 
+    /// <summary>Revokes a registered app, as the owner console does.</summary>
+    public async Task RevokeApp(Guid appId)
+    {
+        var response = await _owner.RefitFor<IRefitOwnerAppRegistration>().RevokeApp(new GetAppRequest { AppId = appId });
+        EnsureSuccess(response, nameof(RevokeApp));
+    }
+
     /// <summary>Whether a registered app is revoked.</summary>
     public async Task<bool> IsAppRevoked(Guid appId)
     {

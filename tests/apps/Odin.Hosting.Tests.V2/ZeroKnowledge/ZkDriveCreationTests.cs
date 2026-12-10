@@ -252,13 +252,6 @@ public class ZkDriveCreationTests : V2Fixture
         Assert.That(ZkBrowser.Open(zkGrant.ZkAppKeyEncryptedStorageKey!, appKey), Is.EqualTo(keys.DriveKey));
     }
 
-    private static async Task<List<RedactedDriveGrant>> GrantsAsync(AppSession app)
-    {
-        var response = await app.Auth.GetSecurityContext();
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
-        return response.Content!.PermissionContext.PermissionGroups.SelectMany(g => g.DriveGrants).ToList();
-    }
-
     private static async Task<RedactedAppRegistration?> BuiltinAppAsync(OwnerSession owner, Guid appId)
     {
         var response = await owner.RefitFor<IRefitAppRegistration>().GetRegisteredApp(new GetAppRequest { AppId = appId });
