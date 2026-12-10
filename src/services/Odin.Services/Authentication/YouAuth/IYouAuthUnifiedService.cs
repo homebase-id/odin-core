@@ -25,8 +25,8 @@ public interface IYouAuthUnifiedService
         string permissionRequest,
         string redirectUri,
         string jwkbase64UrlPublicKey,
-        IOdinContext odinContext,
-        bool wantsZkAppKey = false);
+        bool wantsZkAppKey,
+        IOdinContext odinContext);
 
     /// <summary>
     /// Keeps, for the sign-in it belongs to, the app's zero-knowledge key the owner's browser sealed at consent to the
@@ -40,7 +40,7 @@ public interface IYouAuthUnifiedService
     /// Records the owner's consent; for the sign-in it was given to, named by its public key, it also lets that sign-in's
     /// next authorize through once, and no other sign-in of the same client.
     /// </summary>
-    Task StoreConsentAsync(string clientIdOrDomain, ClientType clientType, string permissionRequest, string jwkbase64UrlPublicKey,
+    Task StoreConsentAsync(string clientIdOrDomain, ClientType clientType, string jwkbase64UrlPublicKey,
         ConsentRequirements consentRequirements, IOdinContext odinContext);
 
     Task<(string exchangePublicKey, string exchangeSalt)> CreateClientAccessTokenAsync(

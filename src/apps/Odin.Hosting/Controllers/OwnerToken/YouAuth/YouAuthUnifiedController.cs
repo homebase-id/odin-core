@@ -175,8 +175,8 @@ namespace Odin.Hosting.Controllers.OwnerToken.YouAuth
                     authorize.PermissionRequest,
                     authorize.RedirectUri,
                     authorize.PublicKey,
-                    WebOdinContext,
-                    authorize.WantsZkAppKey);
+                    authorize.WantsZkAppKey,
+                    WebOdinContext);
 
                 if (needConsent)
                 {
@@ -347,8 +347,8 @@ namespace Odin.Hosting.Controllers.OwnerToken.YouAuth
                     WebOdinContext);
             }
 
-            await _youAuthService.StoreConsentAsync(authorize.ClientId, authorize.ClientType, authorize.PermissionRequest, authorize.PublicKey,
-                consentRequirements, WebOdinContext);
+            await _youAuthService.StoreConsentAsync(authorize.ClientId, authorize.ClientType, authorize.PublicKey, consentRequirements,
+                WebOdinContext);
 
             // Redirect back to authorize
             _logger.LogDebug("YouAuth: redirecting to {redirect}", returnUrl);

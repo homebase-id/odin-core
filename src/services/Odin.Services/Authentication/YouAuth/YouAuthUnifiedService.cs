@@ -38,8 +38,8 @@ public sealed class YouAuthUnifiedService(
         string permissionRequest,
         string redirectUri,
         string jwkbase64UrlPublicKey,
-        IOdinContext odinContext,
-        bool wantsZkAppKey = false)
+        bool wantsZkAppKey,
+        IOdinContext odinContext)
     {
         await AssertCanAcquireConsent(clientType, clientIdOrDomain, permissionRequest, odinContext);
 
@@ -131,15 +131,9 @@ public sealed class YouAuthUnifiedService(
 
     //
 
-    public async Task StoreConsentAsync(string clientIdOrDomain, ClientType clientType, string permissionRequest,
-        string jwkbase64UrlPublicKey, ConsentRequirements consentRequirements, IOdinContext odinContext)
+    public async Task StoreConsentAsync(string clientIdOrDomain, ClientType clientType, string jwkbase64UrlPublicKey,
+        ConsentRequirements consentRequirements, IOdinContext odinContext)
     {
-        if (clientType == ClientType.app)
-        {
-            //so for now i'll just use this dictionary
-            await level2Cache.SetAsync(TempConsentCacheKey(clientIdOrDomain, jwkbase64UrlPublicKey), true, TimeSpan.FromMinutes(60));
-        }
-
         if (clientType == ClientType.domain)
         {
             var domain = new AsciiDomainName(clientIdOrDomain);
@@ -162,8 +156,10 @@ public sealed class YouAuthUnifiedService(
             {
                 await domainRegistrationService.UpdateConsentRequirements(domain, consentRequirements, odinContext);
             }
+        }
 
-            //so for now i'll just use this dictionary
+        if (clientType is ClientType.app or ClientType.domain)
+        {
             await level2Cache.SetAsync(TempConsentCacheKey(clientIdOrDomain, jwkbase64UrlPublicKey), true, TimeSpan.FromMinutes(60));
         }
     }
