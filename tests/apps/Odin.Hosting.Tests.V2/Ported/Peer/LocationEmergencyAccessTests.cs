@@ -52,13 +52,12 @@ public class LocationEmergencyAccessTests : V2Fixture
     [Test]
     public async Task ANewIdentitysBrowserMakesTheLocationDrivePrivateShareWithItsWindowAndCircle()
     {
-        var frodo = await LoginAsOwner(Identities.Frodo);
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         Assert.That((await frodo.Admin.GetDrives()).Any(d => d.TargetDriveInfo == LocationApp.LocationDrive), Is.False,
             "the server doesn't make it");
         var definitions = Host.GetTenantScope(frodo.Identity.DomainName).Resolve<CircleDefinitionService>();
         Assert.That(await definitions.GetCircleAsync(EmergencyCircleId), Is.Null, "the circle waits for its drive");
 
-        var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
         var made = await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
         Assert.That(made.Keys, Does.Contain(LocationDriveId), "the browser makes it at the password login");
 
@@ -238,8 +237,7 @@ public class LocationEmergencyAccessTests : V2Fixture
     // As a new identity's browser makes them at the first password login: the drive Private Share, with its keys
     private async Task<(OwnerSession Frodo, byte[] ZkMasterKey, byte[] DriveKey)> FrodoAsANewIdentityAsync()
     {
-        var frodo = await LoginAsOwner(Identities.Frodo);
-        var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         var made = await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
         return (frodo, zkMasterKey, made[LocationDriveId].DriveKey);
     }

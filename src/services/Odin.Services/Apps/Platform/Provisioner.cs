@@ -110,11 +110,12 @@ public class Provisioner(
     }
 
     /// <summary>
-    /// The provisioned apps whose zero-knowledge drive the browser hasn't created yet: their circles and registration wait
-    /// for it, since a grant can't be issued for a drive that isn't there.
+    /// The provisioned apps whose drive isn't there: those the owner uninstalled, and those whose zero-knowledge drive the
+    /// browser hasn't created yet.  Their circles, registrations and grants wait, since a grant can't be issued for a drive
+    /// that isn't there; a version upgrade skips them for the same reason.
     /// </summary>
-    private async Task<HashSet<Guid>> AppsWaitingForTheirDriveAsync() =>
-        AppsWaitingFor(await AbsentBrowserMadeDrivesAsync());
+    public async Task<HashSet<Guid>> AppsWithoutTheirDrivesAsync() =>
+        AppsWaitingFor(await AbsentBrowserMadeDrivesAsync()).Union(await uninstalledApps.GetAsync()).ToHashSet();
 
     private static HashSet<Guid> AppsWaitingFor(List<CreateDriveRequest> absentBrowserMade)
     {
@@ -174,7 +175,7 @@ public class Provisioner(
     /// </summary>
     public async Task EnsureCirclesAsync(IOdinContext odinContext)
     {
-        var skipped = (await AppsWaitingForTheirDriveAsync()).Union(await uninstalledApps.GetAsync()).ToHashSet();
+        var skipped = await AppsWithoutTheirDrivesAsync();
         foreach (var def in PlatformApps.SeededCircles.Where(c => c.AppId is not { } appId || !skipped.Contains(appId)))
         {
             await circleDefinitionService.EnsureCircleExistsAsync(def);
@@ -212,7 +213,7 @@ public class Provisioner(
 
     /// <summary>
     /// The aliases of the drives a provisioned registration can't be granted yet: those of an app the owner uninstalled,
-    /// and the browser-made ones not made yet (Chat's grants on Vault, Email, Filesync, Photos and Location, at setup).  Issuing a grant for
+    /// and the browser-made ones not made yet (Chat's grants on <see cref="PlatformApps.BrowserMadeDrives"/>, at setup).  Issuing a grant for
     /// a drive that isn't there throws; the browser's making one gives every provisioned app its declared grant on it
     /// (<see cref="EnsureAppOfBrowserMadeDriveAsync"/>).
     /// </summary>
