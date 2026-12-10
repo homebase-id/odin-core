@@ -196,7 +196,8 @@ public class ZkDriveConversionService(
     [
         VaultApp.VaultDrive.Alias.Value,
         FilesyncApp.FilesyncDrive.Alias.Value,
-        EmailApp.EmailDrive.Alias.Value
+        EmailApp.EmailDrive.Alias.Value,
+        LocationApp.LocationDrive.Alias.Value
     ];
 
     /// <summary>A drive of <see cref="ConvertibleDrives"/>, not yet zero knowledge.</summary>

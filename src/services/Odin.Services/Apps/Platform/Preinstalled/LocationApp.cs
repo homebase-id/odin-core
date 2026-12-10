@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Odin.Core;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Drives;
@@ -21,6 +22,16 @@ public static class LocationApp
         Type = Guid.Parse("9dbc3bf5-ca24-4d7d-98ca-6933af0ad491")
     };
 
+    /// <summary>
+    /// How far back an emergency contact reads: the Location drive's own window for time-boxed reads
+    /// (<see cref="TemporalRead.MaxAgeAttributeKey"/>), stated on the drive rather than left to the server's default.
+    /// </summary>
+    public static readonly TimeSpan EmergencyReadWindow = TimeSpan.FromDays(7);
+
+    /// <summary>
+    /// An emergency contact reads the Location drive only through the time-boxed read: inside the drive's window, and the
+    /// owner is told.  Full Read would let them read every file at any time through a normal read, unnoticed.
+    /// </summary>
     public static readonly CircleDefinition EmergencyLocationAccessCircle = new()
     {
         Id = Guid.Parse("8b5383a5927246f8a666f4f3fcb7392b"),
@@ -31,7 +42,7 @@ public static class LocationApp
         AppId = AppId,
         GrantOn = CircleGrantOn.None,
         Designation = CircleDesignation.Personal,
-        DriveGrants = [CircleGrant(LocationDrive, DrivePermission.Read)],
+        DriveGrants = [CircleGrant(LocationDrive, DrivePermission.ConditionalTemporalRead)],
         Permissions = new PermissionSet { Keys = [] }
     };
 
@@ -43,7 +54,11 @@ public static class LocationApp
             {
                 Name = "Location Drive", TargetDrive = LocationDrive, Metadata = "",
                 AppId = AppId, DriveSlug = (OdinSlug)"location", DriveTypeSlug = (OdinSlug)"location",
-                AllowAnonymousReads = false, OwnerOnly = false
+                AllowAnonymousReads = false, OwnerOnly = false,
+                Attributes = new Dictionary<string, string>
+                {
+                    [TemporalRead.MaxAgeAttributeKey] = ((long)EmergencyReadWindow.TotalSeconds).ToString()
+                }
             }
         ],
         Circles: [EmergencyLocationAccessCircle],
