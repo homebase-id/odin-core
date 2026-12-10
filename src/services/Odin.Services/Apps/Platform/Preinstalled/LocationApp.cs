@@ -23,10 +23,10 @@ public static class LocationApp
     };
 
     /// <summary>
-    /// How far back an emergency contact reads: the Location drive's own window for time-boxed reads
-    /// (<see cref="TemporalRead.MaxAgeAttributeKey"/>), stated on the drive rather than left to the server's default.
+    /// How far back an emergency contact reads, in seconds: the Location drive's own window for time-boxed reads
+    /// (<see cref="TemporalRead.MaxAgeAttributeKey"/>).  The server's default today, but the drive's to state.
     /// </summary>
-    public static readonly TimeSpan EmergencyReadWindow = TimeSpan.FromDays(7);
+    private const long EmergencyReadWindowSeconds = 7 * 24 * 60 * 60;
 
     /// <summary>
     /// An emergency contact reads the Location drive only through the time-boxed read: inside the drive's window, and the
@@ -56,9 +56,7 @@ public static class LocationApp
                 AppId = AppId, DriveSlug = (OdinSlug)"location", DriveTypeSlug = (OdinSlug)"location",
                 AllowAnonymousReads = false, OwnerOnly = false,
                 Attributes = new Dictionary<string, string>
-                {
-                    [TemporalRead.MaxAgeAttributeKey] = ((long)EmergencyReadWindow.TotalSeconds).ToString()
-                }
+                    { { TemporalRead.MaxAgeAttributeKey, EmergencyReadWindowSeconds.ToString() } }
             }
         ],
         Circles: [EmergencyLocationAccessCircle],
