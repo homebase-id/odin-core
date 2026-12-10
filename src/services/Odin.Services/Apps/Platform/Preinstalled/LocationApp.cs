@@ -61,7 +61,9 @@ public static class LocationApp
         ],
         Circles: [EmergencyLocationAccessCircle],
         Grants: [Grant(LocationDrive, DrivePermission.ReadWrite)],
-        Permissions: new PermissionSet())
+        // UseTransitRead, on its own token: a contact's reads the owner's drive (time-boxed) and its copy of the circle
+        // key; the owner's fetches each contact's Location drive public key to seal that key to
+        Permissions: new PermissionSet(PermissionKeys.UseTransitRead))
     {
         RegisteredName = "Homebase - Location"
     };

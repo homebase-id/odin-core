@@ -132,11 +132,14 @@ public class PeerDriveQueryService(
     public async Task<DrivePublicKeyResponse> GetRemoteDriveWriteOnlyPublicKeyAsync(OdinId odinId, OdinSlug appSlug,
         OdinSlug driveSlug, IOdinContext odinContext)
     {
-        // Write, not read: the key exists to put data on someone else's drive, or a key for them to open
-        if (!odinContext.PermissionsContext.HasPermission(PermissionKeys.UseTransitWrite))
+        // Either transit permission: fetching a public key reads it, and puts nothing on the peer's drive (a deposit
+        // sealed to it still needs Write there when it arrives)
+        var perms = odinContext.PermissionsContext;
+        if (!perms.HasPermission(PermissionKeys.UseTransitRead) && !perms.HasPermission(PermissionKeys.UseTransitWrite))
         {
             throw PermissionContext.MissingPermissionKey(
-                $"Fetching a peer drive public key requires {nameof(PermissionKeys.UseTransitWrite)}", PermissionKeys.UseTransitWrite);
+                $"Fetching a peer drive public key requires {nameof(PermissionKeys.UseTransitRead)} or " +
+                $"{nameof(PermissionKeys.UseTransitWrite)}", PermissionKeys.UseTransitWrite, PermissionKeys.UseTransitRead);
         }
 
         OdinSlug.Required(appSlug, nameof(appSlug));

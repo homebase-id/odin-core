@@ -201,6 +201,25 @@ public class LocationEmergencyAccessTests : V2Fixture
             "Sam is in the circle, as a grant or a deposit awaiting the owner");
     }
 
+    [Test]
+    public async Task TheLocationAppReachesItsEmergencyContactsOnItsOwnToken()
+    {
+        var (frodo, sam) = await FrodoWithSamInHisEmergencyCircleAsync();
+
+        // Frodo's Location app seals the circle key to Sam's Location drive: it fetches that drive's public key
+        var location = await AppSession.ForRegisteredAppAsync(frodo, LocationApp.AppId);
+        var key = await location.RefitFor<IPeerAppDriveHttpClientApiV2>()
+            .GetDriveWriteOnlyPublicKey(sam.Identity.DomainName, "location", "location");
+        Assert.That(key.StatusCode, Is.EqualTo(HttpStatusCode.OK), key.Error?.Content);
+        Assert.That(key.Content!.PublicKeyJwk, Is.Not.Empty);
+
+        // Sam's Location app reads Frodo's through the time-boxed read
+        var samsLocation = await AppSession.ForRegisteredAppAsync(sam, LocationApp.AppId);
+        var verify = await samsLocation.Drives.Peer.VerifyTemporalAccessAsync(frodo.Identity, LocationDriveId);
+        Assert.That(verify.StatusCode, Is.EqualTo(HttpStatusCode.OK), verify.Error?.Content);
+        Assert.That(verify.Content!.HasAccess, Is.True);
+    }
+
     private static DriveGrantRequest ReadOnLocation(DrivePermission permission) => new()
     {
         PermissionedDrive = new PermissionedDrive { Drive = LocationApp.LocationDrive, Permission = permission }
