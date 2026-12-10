@@ -116,7 +116,7 @@ public sealed class EncryptedAppTokenExchange
     /// <summary>As <see cref="EncryptedTokenExchange.ZkAppKey"/>, for this app.</summary>
     public string? ZkAppKey { get; set; }
 
-    /// <summary>Why this app got no token: <see cref="YouAuthDefaults.ErrorAppNotRegistered"/>, <see cref="YouAuthDefaults.ErrorAppRevoked"/>
-    /// or <see cref="YouAuthDefaults.ErrorZkAppKeyMissing"/>; null when it got one.</summary>
+    /// <summary>Why this app got no token: <see cref="YouAuthDefaults.ErrorAppNotRegistered"/>, <see cref="YouAuthDefaults.ErrorAppRevoked"/>,
+    /// <see cref="YouAuthDefaults.ErrorZkAppKeyMissing"/> or <see cref="YouAuthDefaults.ErrorServerError"/>; null when it got one.</summary>
     public string? Error { get; set; }
 }

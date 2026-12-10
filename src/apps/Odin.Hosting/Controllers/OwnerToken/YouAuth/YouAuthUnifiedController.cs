@@ -92,6 +92,12 @@ namespace Odin.Hosting.Controllers.OwnerToken.YouAuth
 
             authorize.ValidateRedirectTarget(redirectUri.Host);
 
+            // Bound here from its first value, but read back from all of them where the consent POST parses the query again
+            if (Request.Query[YouAuthDefaults.AlsoApps].Count > 1)
+            {
+                throw new BadRequestException($"{YouAuthDefaults.AlsoApps} is one comma-separated value, not a repeated parameter");
+            }
+
             // Sanity
             if (authorize.ClientId.Equals(thisHost, StringComparison.CurrentCultureIgnoreCase))
             {

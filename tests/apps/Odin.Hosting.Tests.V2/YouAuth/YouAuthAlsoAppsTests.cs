@@ -235,6 +235,11 @@ public class YouAuthAlsoAppsTests : V2Fixture
         tooMany.AlsoApps = string.Join(",", Enumerable.Range(0, YouAuthDefaults.MaxAlsoApps + 1).Select(_ => Guid.NewGuid()));
         Assert.That((await AuthorizeAsync(Host, frodo, tooMany)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
 
+        var repeated = ZkAppSteps.SignInRequest(chat.AppId, NewKeyPair(), wantsZkAppKey: false);
+        repeated.AlsoApps = Guid.NewGuid().ToString();
+        Assert.That((await AuthorizeAsync(Host, frodo, repeated, extraQuery: $"&{YouAuthDefaults.AlsoApps}={Guid.NewGuid()}")).StatusCode,
+            Is.EqualTo(HttpStatusCode.BadRequest), "the consent POST would read a repeated parameter otherwise than this step");
+
         var domain = DomainRequest(Domain, DomainCallback);
         domain.AlsoApps = chat.AppId.ToString();
         var refused = AssertRedirectsTo(await AuthorizeAsync(Host, frodo, domain), DomainCallback);

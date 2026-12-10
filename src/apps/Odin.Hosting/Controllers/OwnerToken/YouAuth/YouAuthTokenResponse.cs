@@ -62,8 +62,8 @@ public class YouAuthAppTokenResponse
     public string? ZkAppKey { get; set; }
 
     /// <summary>
-    /// Why the app has no token: <see cref="YouAuthDefaults.ErrorAppNotRegistered"/>, <see cref="YouAuthDefaults.ErrorAppRevoked"/>
-    /// or <see cref="YouAuthDefaults.ErrorZkAppKeyMissing"/>; null when it has one.
+    /// Why the app has no token: <see cref="YouAuthDefaults.ErrorAppNotRegistered"/>, <see cref="YouAuthDefaults.ErrorAppRevoked"/>,
+    /// <see cref="YouAuthDefaults.ErrorZkAppKeyMissing"/> or <see cref="YouAuthDefaults.ErrorServerError"/>; null when it has one.
     /// </summary>
     public string? Error { get; set; }
 

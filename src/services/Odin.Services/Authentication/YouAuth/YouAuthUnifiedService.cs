@@ -340,22 +340,21 @@ public sealed class YouAuthUnifiedService(
         IOdinContext odinContext)
     {
         var entry = new EncryptedAppTokenExchange { ClientId = clientId };
-
-        var appReg = await GetAppRegistrationByClientIdAsync(clientId, odinContext);
-        if (appReg == null)
-        {
-            entry.Error = YouAuthDefaults.ErrorAppNotRegistered;
-            return entry;
-        }
-
-        if (appReg.IsRevoked)
-        {
-            entry.Error = YouAuthDefaults.ErrorAppRevoked;
-            return entry;
-        }
-
         try
         {
+            var appReg = await GetAppRegistrationByClientIdAsync(clientId, odinContext);
+            if (appReg == null)
+            {
+                entry.Error = YouAuthDefaults.ErrorAppNotRegistered;
+                return entry;
+            }
+
+            if (appReg.IsRevoked)
+            {
+                entry.Error = YouAuthDefaults.ErrorAppRevoked;
+                return entry;
+            }
+
             var (token, sealedZkAppKey) = await CreateAppTokenAsync(appReg.AppId, clientId, clientInfo, jwkbase64UrlPublicKey,
                 wantsZkAppKey, odinContext);
             (entry.SharedSecretIv, entry.SharedSecretCipher, entry.ClientAuthTokenIv, entry.ClientAuthTokenCipher) =
@@ -371,7 +370,7 @@ public sealed class YouAuthUnifiedService(
             // Uninstalled since the lookup above
             entry.Error = YouAuthDefaults.ErrorAppNotRegistered;
         }
-        catch (Exception e)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
             // The app signing in never fails because of another one
             logger.LogError(e, "YouAuth: {clientId} couldn't sign in with the app that asked for it", clientId);
