@@ -95,6 +95,8 @@ The purpose of YouAuth is to:
 - `state` (optional): A value included in the request that is also returned in the authorization callback response/redirect.
 - `permission_request` (required for `app`, otherwise optional): for an app, the JSON `YouAuthAppParameters` (app id, name, slug, origin, friendly client name, drives, circles, permissions) the app-registration page shows Sam. For a domain it is not used today.
 - `cipher` (optional): which cipher the client can open the token response with, `aes-cbc` or `aes-gcm`. Absent means `aes-cbc`, so a client written before the parameter existed keeps getting exactly the bytes it got then. Any other value is `invalid-request` (step 060). Use `aes-gcm` in new clients; `aes-cbc` has no integrity check and will be retired once the identities' logs show no client still relies on it.
+- `zk_app_key` (optional, `app` only): `1` asks for the app's zero-knowledge key, which the owner's browser seals to `public_key` at consent and the token response carries as `zkAppKey`. It always goes through the consent page, since only the browser can give the key.
+- `also_apps` (optional, `app` only): other registered apps the same device signs in as at the same time, comma-separated, each by its id or slug, at most 10, never the app's own `client_id`. The consent page is always shown and lists every app; with `zk_app_key=1` each app gets its own key. Each app gets an ordinary client of its own, revoked on its own, and the app signing in never fails because of another one.
 - `client_info` (optional): for an app it is overwritten with the friendly client name from `permission_request`. For a domain it is overwritten with the name the domain published for itself (below), or emptied when it published none; what the link said is never shown, since anyone can put anything in a link.
 
 The response to the `authorize` endpoint is delivered using `HTTP 302 Redirect` to `redirect_uri` parameter with the following query parameters. Any query `redirect_uri` already carried is kept.
@@ -140,6 +142,8 @@ The response to the `token` endpoint is a JSON object with the following members
 - `base64ClientAuthTokenCipher`: The encrypted CAT. Use base64ClientAuthTokenIv (below) and shared secret from step 90 to decrypt.
 - `base64ClientAuthTokenIv`: (see above)
 - `cipher`: which cipher sealed the two, `aes-cbc` or `aes-gcm`: what the client asked for at step 030, so a client can refuse a downgrade. An identity that predates the field sends no member, which means `aes-cbc`.
+- `zkAppKey`: the app's zero-knowledge key, sealed to `public_key`, when it asked with `zk_app_key=1`.
+- `apps`: only with `also_apps`, one entry per app in the order asked: `clientId` as asked, and either its own four `base64...` members (sealed with the same shared secret and `cipher`, each with its own IVs) and `zkAppKey`, or `error` instead: `app-not-registered` (also an uninstalled app), `app-revoked`, or `zk-app-key-missing` (the browser didn't give its key; the app gets no token without it).
 
 Both ciphers use the 16-byte shared secret from step 90 as the AES-128 key.
 

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Odin.Services.Base;
 
@@ -26,6 +27,7 @@ public interface IYouAuthUnifiedService
         string redirectUri,
         string jwkbase64UrlPublicKey,
         bool wantsZkAppKey,
+        bool signsInOtherApps,
         IOdinContext odinContext);
 
     /// <summary>
@@ -51,7 +53,8 @@ public interface IYouAuthUnifiedService
         string jwkbase64UrlPublicKey,
         YouAuthCipher cipher,
         IOdinContext odinContext,
-        bool wantsZkAppKey = false);
+        bool wantsZkAppKey = false,
+        IReadOnlyList<string>? alsoApps = null);
 
     Task<EncryptedTokenExchange?> ExchangeDigestForEncryptedToken(string exchangeSharedSecretDigest);
 }
@@ -72,6 +75,9 @@ public sealed class EncryptedTokenExchange
     /// </summary>
     public string? ZkAppKey { get; set; }
 
+    /// <summary>One entry per app of <see cref="YouAuthDefaults.AlsoApps"/>, in the order asked; null when none was.</summary>
+    public List<EncryptedAppTokenExchange>? AlsoApps { get; set; }
+
     public EncryptedTokenExchange(
         byte[] sharedSecretCipher,
         byte[] sharedSecretIv,
@@ -85,4 +91,26 @@ public sealed class EncryptedTokenExchange
         ClientAuthTokenIv = clientAuthTokenIv;
         Cipher = cipher;
     }
+}
+
+/// <summary>
+/// An app's token in a sign-in of several apps (<see cref="YouAuthDefaults.AlsoApps"/>): sealed as the primary app's, with the
+/// same exchange secret and cipher, each with its own IVs; or, without one, the reason as one of the <c>Error...</c> codes.
+/// </summary>
+public sealed class EncryptedAppTokenExchange
+{
+    /// <summary>The app as the request named it: its id or its slug.</summary>
+    public string ClientId { get; set; } = "";
+
+    public byte[]? SharedSecretCipher { get; set; }
+    public byte[]? SharedSecretIv { get; set; }
+    public byte[]? ClientAuthTokenCipher { get; set; }
+    public byte[]? ClientAuthTokenIv { get; set; }
+
+    /// <summary>As <see cref="EncryptedTokenExchange.ZkAppKey"/>, for this app.</summary>
+    public string? ZkAppKey { get; set; }
+
+    /// <summary>Why this app got no token: <see cref="YouAuthDefaults.ErrorAppNotRegistered"/>, <see cref="YouAuthDefaults.ErrorAppRevoked"/>
+    /// or <see cref="YouAuthDefaults.ErrorZkAppKeyMissing"/>; null when it got one.</summary>
+    public string? Error { get; set; }
 }

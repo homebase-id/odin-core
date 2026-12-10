@@ -1,5 +1,7 @@
 using Odin.Core.Cryptography.Data;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Web;
 using Microsoft.AspNetCore.Mvc;
 using Odin.Services.Authentication.YouAuth;
@@ -56,6 +58,19 @@ public sealed class YouAuthAuthorizeRequest
 
     public bool WantsZkAppKey => ZkAppKey == "1";
 
+    /// <summary>
+    /// The other apps an app signs in as at the same time (<see cref="YouAuthDefaults.AlsoApps"/>), comma-separated;
+    /// empty otherwise, and then left out of <see cref="ToQueryString"/>.
+    /// </summary>
+    [BindProperty(Name = YouAuthDefaults.AlsoApps, SupportsGet = true)]
+    public string AlsoApps { get; set; } = "";
+
+    /// <summary>Each app of <see cref="AlsoApps"/> once, in the order asked.</summary>
+    public IReadOnlyList<string> AlsoAppClientIds =>
+        AlsoApps.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
     //
 
     public YouAuthAuthorizeRequest()
@@ -74,7 +89,8 @@ public sealed class YouAuthAuthorizeRequest
         string clientInfo,
         string state,
         string cipher,
-        string zkAppKey)
+        string zkAppKey,
+        string alsoApps)
     {
         RedirectUri = redirectUri;
         ClientType = clientType;
@@ -85,6 +101,7 @@ public sealed class YouAuthAuthorizeRequest
         State = state;
         Cipher = cipher;
         ZkAppKey = zkAppKey;
+        AlsoApps = alsoApps;
     }
     
     //
@@ -107,6 +124,10 @@ public sealed class YouAuthAuthorizeRequest
         if (!string.IsNullOrEmpty(ZkAppKey))
         {
             qs[YouAuthDefaults.ZkAppKey] = ZkAppKey;
+        }
+        if (!string.IsNullOrEmpty(AlsoApps))
+        {
+            qs[YouAuthDefaults.AlsoApps] = AlsoApps;
         }
 
         return qs.ToString() ?? string.Empty;
@@ -132,7 +153,8 @@ public sealed class YouAuthAuthorizeRequest
             redirectUri: qs[RedirectUriName] ?? string.Empty,
             state: qs[StateName] ?? string.Empty,
             cipher: qs[YouAuthDefaults.Cipher] ?? string.Empty,
-            zkAppKey: qs[YouAuthDefaults.ZkAppKey] ?? string.Empty);
+            zkAppKey: qs[YouAuthDefaults.ZkAppKey] ?? string.Empty,
+            alsoApps: qs[YouAuthDefaults.AlsoApps] ?? string.Empty);
     }
 
     //
@@ -184,6 +206,22 @@ public sealed class YouAuthAuthorizeRequest
         {
             throw new BadRequestException($"{YouAuthDefaults.ZkAppKey} is 1, and only for {ClientTypeName} {ClientType.app}");
         }
+        if (!string.IsNullOrEmpty(AlsoApps))
+        {
+            var alsoApps = AlsoAppClientIds;
+            if (ClientType != ClientType.app || alsoApps.Count == 0)
+            {
+                throw new BadRequestException($"{YouAuthDefaults.AlsoApps} lists apps, and only for {ClientTypeName} {ClientType.app}");
+            }
+            if (alsoApps.Count > YouAuthDefaults.MaxAlsoApps)
+            {
+                throw new BadRequestException($"{YouAuthDefaults.AlsoApps} lists at most {YouAuthDefaults.MaxAlsoApps} apps");
+            }
+            if (alsoApps.Contains(ClientId, StringComparer.OrdinalIgnoreCase))
+            {
+                throw new BadRequestException($"{YouAuthDefaults.AlsoApps} names the app signing in, {ClientId}");
+            }
+        }
         ParsedCipher();
     }
 
@@ -214,4 +252,17 @@ public class YouAuthAuthorizeConsentGiven
     /// checks it is still the app's key, so the device isn't handed one a concurrent sign-in replaced.
     /// </summary>
     public const string LockedZkAppKeyName = "zk_app_key_locked";
+
+    /// <summary>
+    /// The zero-knowledge keys of the apps of <see cref="YouAuthDefaults.AlsoApps"/>, as JSON: each app's client id to its
+    /// <see cref="AlsoAppZkAppKey"/>. An app the browser couldn't give a key is left out, and gets no token.
+    /// </summary>
+    public const string AlsoAppsZkAppKeysName = "also_apps_zk_app_keys";
+}
+
+/// <summary>One app's key in <see cref="YouAuthAuthorizeConsentGiven.AlsoAppsZkAppKeysName"/>: as the primary app's two fields.</summary>
+public sealed class AlsoAppZkAppKey
+{
+    public string Sealed { get; set; } = "";
+    public string Locked { get; set; } = "";
 }
