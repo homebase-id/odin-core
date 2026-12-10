@@ -39,6 +39,12 @@ public interface IYouAuthUnifiedService
         IOdinContext odinContext);
 
     /// <summary>
+    /// Refuses <see cref="YouAuthDefaults.AlsoApps"/> naming the app signing in, or one app twice, by id and by slug alike;
+    /// an app that isn't registered is left for the token step to answer.
+    /// </summary>
+    Task AssertAlsoAppsAreOtherAppsAsync(string clientId, IReadOnlyList<string> alsoApps, IOdinContext odinContext);
+
+    /// <summary>
     /// Records the owner's consent; for the sign-in it was given to, named by its public key, it also lets that sign-in's
     /// next authorize through once, and no other sign-in of the same client.
     /// </summary>

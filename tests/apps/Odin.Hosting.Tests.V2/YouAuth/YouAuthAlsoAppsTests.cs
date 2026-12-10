@@ -163,6 +163,26 @@ public class YouAuthAlsoAppsTests : V2Fixture
     }
 
     [Test]
+    public async Task AnAppNamedTwiceOrTheAppSigningInIsRefusedByIdAndBySlugAlike()
+    {
+        var frodo = await LoginAsOwner();
+        var (chat, _) = await AppWithItsOwnDriveAsync(frodo);
+        var (filesync, _) = await AppWithItsOwnDriveAsync(frodo);
+
+        foreach (var alsoApps in new[]
+                 {
+                     $"{OwnerAdmin.SlugFor(chat.AppId)}",
+                     $"{filesync.AppId},{OwnerAdmin.SlugFor(filesync.AppId)}",
+                 })
+        {
+            var request = ZkAppSteps.SignInRequest(chat.AppId, NewKeyPair(), wantsZkAppKey: false);
+            request.AlsoApps = alsoApps;
+            var refused = AssertRedirectsTo(await AuthorizeAsync(Host, frodo, request), request.RedirectUri);
+            Assert.That(refused[YouAuthDefaults.Error], Is.EqualTo(YouAuthDefaults.ErrorInvalidRequest), alsoApps);
+        }
+    }
+
+    [Test]
     public async Task AlsoAppsIsOnlyForAnAppAndNeverNamesItself()
     {
         var frodo = await LoginAsOwner();

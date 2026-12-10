@@ -552,8 +552,8 @@ drive key with MK, the browser locks it with ZK, and the MK copy is deleted (see
   (`NeedConsent`) **(V)**. As built, the page shows the usual consent form and needs a click; it seals
   the key meanwhile, and the Login button waits for it **(V)**. A page that continues on its own is
   possible later.
-- So does an app that signs in as other apps too (`also_apps`), so the owner sees every app it names (`NeedConsent`)
-  **(V)**.
+- So does an app that signs in as other apps too (`also_apps`) (`NeedConsent`) **(V)**, so the owner sees every app it
+  names on the page.
 - It has to pass through the page because only the browser holds the ZK master key. A redirect
   from the server alone has no keys to hand over.
 

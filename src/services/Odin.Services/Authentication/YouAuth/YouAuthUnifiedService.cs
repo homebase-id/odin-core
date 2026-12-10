@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Odin.Core;
@@ -129,6 +130,28 @@ public sealed class YouAuthUnifiedService(
 
         await level2Cache.SetAsync(SealedZkAppKeyCacheKey(clientId, jwkbase64UrlPublicKey),
             new SealedZkAppKey { Sealed64 = sealedZkAppKey64, KeyId = keyId! }, TimeSpan.FromMinutes(60));
+    }
+
+    //
+
+    public async Task AssertAlsoAppsAreOtherAppsAsync(string clientId, IReadOnlyList<string> alsoApps, IOdinContext odinContext)
+    {
+        var primary = await GetAppRegistrationByClientIdAsync(clientId, odinContext);
+        var named = new HashSet<Guid>();
+        if (primary != null)
+        {
+            named.Add(primary.AppId);
+        }
+
+        foreach (var alsoClientId in alsoApps)
+        {
+            var appReg = await GetAppRegistrationByClientIdAsync(alsoClientId, odinContext);
+            if (appReg != null && !named.Add(appReg.AppId))
+            {
+                throw new OdinClientException($"{YouAuthDefaults.AlsoApps} names {alsoClientId}, which is the app signing in " +
+                                              "or an app it already names", OdinClientErrorCode.ArgumentError);
+            }
+        }
     }
 
     //
@@ -340,6 +363,11 @@ public sealed class YouAuthUnifiedService(
         catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.ZkAppKeyMissing)
         {
             entry.Error = YouAuthDefaults.ErrorZkAppKeyMissing;
+        }
+        catch (OdinClientException e) when (e.ErrorCode == OdinClientErrorCode.AppNotRegistered)
+        {
+            // Uninstalled since the lookup above
+            entry.Error = YouAuthDefaults.ErrorAppNotRegistered;
         }
 
         return entry;

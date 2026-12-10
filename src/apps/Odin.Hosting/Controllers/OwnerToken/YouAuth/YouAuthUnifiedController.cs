@@ -165,6 +165,11 @@ namespace Odin.Hosting.Controllers.OwnerToken.YouAuth
                         _logger.LogDebug("YouAuth: redirecting to {redirect}", appRegisterPage);
                         return Redirect(appRegisterPage);
                     }
+
+                    if (authorize.AlsoAppClientIds.Count > 0)
+                    {
+                        await _youAuthService.AssertAlsoAppsAreOtherAppsAsync(authorize.ClientId, authorize.AlsoAppClientIds, WebOdinContext);
+                    }
                 }
 
                 //
@@ -362,9 +367,14 @@ namespace Odin.Hosting.Controllers.OwnerToken.YouAuth
             return Redirect(returnUrl);
         }
 
+        /// <summary>The entry of <see cref="YouAuthDefaults.AlsoApps"/> a consent field names, as the request spells it.</summary>
+        private static string AskedAs(IReadOnlyList<string> asked, string clientId, string field) =>
+            asked.FirstOrDefault(a => a.Equals(clientId, StringComparison.OrdinalIgnoreCase))
+            ?? throw new BadRequestException($"{field} names {clientId}, which isn't in {YouAuthDefaults.AlsoApps}");
+
         /// <summary>
-        /// The keys of the other apps signing in (<see cref="YouAuthDefaults.AlsoApps"/>), each kept as the primary app's.  One
-        /// the server refuses is left out, as one the browser couldn't give: that app gets no token, and the rest go on.
+        /// The keys of the apps of <see cref="YouAuthDefaults.AlsoApps"/>, each kept as the primary app's.  One the server
+        /// refuses is left out, as one the browser couldn't give: that app gets no token, and the rest go on.
         /// </summary>
         private async Task StoreAlsoAppsZkAppKeysAsync(YouAuthAuthorizeRequest authorize, string? alsoAppsZkAppKeysJson)
         {
@@ -383,13 +393,13 @@ namespace Odin.Hosting.Controllers.OwnerToken.YouAuth
                 throw new BadRequestException(message: $"Bad {YouAuthAuthorizeConsentGiven.AlsoAppsZkAppKeysName}", inner: e);
             }
 
-            var asked = authorize.AlsoAppClientIds;
-            foreach (var (clientId, key) in keys ?? [])
+            foreach (var (named, key) in keys ?? [])
             {
-                if (!asked.Contains(clientId, StringComparer.OrdinalIgnoreCase))
+                var clientId = AskedAs(authorize.AlsoAppClientIds, named, YouAuthAuthorizeConsentGiven.AlsoAppsZkAppKeysName);
+                if (string.IsNullOrEmpty(key?.Sealed) || string.IsNullOrEmpty(key.Locked))
                 {
-                    throw new BadRequestException($"{YouAuthAuthorizeConsentGiven.AlsoAppsZkAppKeysName} names {clientId}, " +
-                                                  $"which isn't in {YouAuthDefaults.AlsoApps}");
+                    throw new BadRequestException($"{YouAuthAuthorizeConsentGiven.AlsoAppsZkAppKeysName}: {clientId}'s key " +
+                                                  "needs both its sealed and its locked copy");
                 }
 
                 try
@@ -398,7 +408,8 @@ namespace Odin.Hosting.Controllers.OwnerToken.YouAuth
                 }
                 catch (OdinClientException e)
                 {
-                    _logger.LogInformation("YouAuth: no key for {clientId}, which signs in without one: {message}", clientId, e.Message);
+                    _logger.LogWarning("YouAuth: {clientId}'s key was refused at consent, so it gets no token: {message}", clientId,
+                        e.Message);
                 }
             }
         }
