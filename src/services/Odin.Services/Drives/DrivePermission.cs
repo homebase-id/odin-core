@@ -46,4 +46,15 @@ namespace Odin.Services.Drives
 
         All = ReadWrite
     }
+
+    public static class DrivePermissionExtensions
+    {
+        /// <summary>
+        /// Whether holding <paramref name="held"/> includes <paramref name="asked"/>: every bit of it, where <c>Read</c>
+        /// includes <see cref="DrivePermission.ConditionalTemporalRead"/>, a subset of it.  So an app that reads a drive may
+        /// give a circle the time-boxed read on it (Location, its Emergency Location Access circle).
+        /// </summary>
+        public static bool Includes(this DrivePermission held, DrivePermission asked) =>
+            (held.HasFlag(DrivePermission.Read) ? held | DrivePermission.ConditionalTemporalRead : held).HasFlag(asked);
+    }
 }

@@ -509,7 +509,7 @@ namespace Odin.Services.Membership.Circles
             IReadOnlyCollection<DriveGrantRequest> registeredDrives)
         {
             bool Holds(Guid driveId, DrivePermission permission) => registeredDrives.Any(d =>
-                d.PermissionedDrive.Drive.Alias == driveId && d.PermissionedDrive.Permission.HasFlag(permission));
+                d.PermissionedDrive.Drive.Alias == driveId && d.PermissionedDrive.Permission.Includes(permission));
 
             return AssertMayGrantDrivesAsync(driveGrantRequests, appId, Holds,
                 driveId => Holds(driveId, DrivePermission.Read));

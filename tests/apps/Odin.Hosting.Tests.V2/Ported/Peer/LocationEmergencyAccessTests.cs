@@ -7,13 +7,19 @@ using System.Threading.Tasks;
 using Autofac;
 using NUnit.Framework;
 using Odin.Core;
+using Odin.Core.Exceptions;
 using Odin.Core.Cryptography.Crypto;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Auth;
 using Odin.Hosting.Tests.V2.ZeroKnowledge;
+using Odin.Hosting.Tests._Universal.ApiClient.Connections;
+using Odin.Hosting.Tests._V2.ApiClient;
+using Odin.Hosting.Tests.V2.Peer;
 using Odin.Services.Apps.Platform;
+using Odin.Services.Authorization.ExchangeGrants;
+using Odin.Services.Membership.Connections;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Shares;
@@ -94,6 +100,16 @@ public class LocationEmergencyAccessTests : V2Fixture
         var (scope, ctx) = await MigrationContextAsync(frodo);
         await scope.Resolve<CircleShareKeyService>().SetShareKeyAsync(new GuidId(EmergencyCircleId), AppCircles.ShareKeyBlob(), ctx);
 
+        // Only Read: the circle may write nothing, so a share asking Write is refused
+        var refusedKey = KeyHeader.NewRandom16();
+        var refusedMetadata = SampleMetadataData.Create(fileType: 5610, acl: AccessControlList.OwnerOnly, allowDistribution: false);
+        refusedMetadata.AppData.Content = "not for writing";
+        var refused = Assert.ThrowsAsync<Exception>(() => frodo.Drives.Writer.CreateEncryptedFile(LocationDriveId, refusedMetadata,
+            transitOptions: null!, keyHeader: refusedKey, lockedKeyHeader: ZkBrowser.LockFileKey(refusedKey, converted.DriveKey),
+            shares: [new ShareRequest { CircleId = EmergencyCircleId, Permissions = DrivePermission.Read | DrivePermission.Write, LockedFileKey = LockedFileKey() }]),
+            "a share asking Write of a circle that may only read");
+        Assert.That(refused!.Message, Does.EndWith(nameof(OdinClientErrorCode.ArgumentError)));
+
         var payload = SamplePayloadDefinitions.GetPayloadDefinitionWithThumbnail1();
         payload.Iv = ByteArrayUtil.GetRndByteArray(16);
         var fileKey = KeyHeader.NewRandom16();
@@ -118,6 +134,53 @@ public class LocationEmergencyAccessTests : V2Fixture
         var normal = await sam.Drives.Peer.GetFileHeaderAsync(frodo.Identity, LocationDriveId, fileId);
         Assert.That(normal.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "never through a normal read, shared or not");
     }
+
+    [Test]
+    public async Task TheLocationAppSetsItsOlderEmergencyCircleToTheTimeBoxedRead()
+    {
+        // A circle made before: full Read.  The Location app, which reads its drive, moves it to the declared grant itself
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var (scope, _) = await MigrationContextAsync(frodo);
+        var definitions = scope.Resolve<CircleDefinitionService>();
+        var older = await definitions.GetCircleAsync(EmergencyCircleId);
+        older!.DriveGrants = [ReadOnLocation(DrivePermission.Read)];
+        await definitions.UpdateAsync(older, skipValidation: true);
+
+        var location = await AppSession.ForRegisteredAppAsync(frodo, LocationApp.AppId);
+        var network = new UniversalCircleNetworkApiClient(location.Identity, location.Factory);
+        older.DriveGrants = [ReadOnLocation(DrivePermission.ConditionalTemporalRead)];
+        var update = await network.UpdateCircleDefinition(older);
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+
+        var after = await definitions.GetCircleAsync(EmergencyCircleId);
+        Assert.That(after!.DriveGrants.Single().PermissionedDrive.Permission, Is.EqualTo(DrivePermission.ConditionalTemporalRead));
+    }
+
+    [Test]
+    public async Task ChatAddsAnEmergencyContactAfterTheConversion()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        await PeerFlow.ConnectAsync(frodo, sam);
+        var review = await new V2ConnectionNetworkClient(frodo.Identity, frodo.Factory).MarkReviewedAsync(sam.Identity);
+        Assert.That(review.StatusCode, Is.EqualTo(HttpStatusCode.OK), review.Error?.Content);
+        var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
+        await ZkAppSteps.ConvertDriveAsync(frodo, zkMasterKey, LocationDriveId, DriveSharingModel.SelectiveShare);
+
+        var chat = await AppSession.ForRegisteredAppAsync(frodo, ChatApp.AppId);
+        var add = await new V2ConnectionNetworkClient(chat.Identity, chat.Factory).GrantCircleAsync(EmergencyCircleId, sam.Identity);
+        Assert.That(add.StatusCode, Is.EqualTo(HttpStatusCode.OK), add.Error?.Content);
+
+        var icr = await Host.GetTenantScope(frodo.Identity.DomainName).Resolve<CircleNetworkStorage>().GetAsync(sam.Identity);
+        Assert.That(icr!.PeerKeyStore.CircleGrants.ContainsKey(new GuidId(EmergencyCircleId)) ||
+                    icr.PeerKeyStore.DepositedGrants.Any(d => d.CircleId == new GuidId(EmergencyCircleId)), Is.True,
+            "Sam is in the circle, as a grant or a deposit awaiting the owner");
+    }
+
+    private static DriveGrantRequest ReadOnLocation(DrivePermission permission) => new()
+    {
+        PermissionedDrive = new PermissionedDrive { Drive = LocationApp.LocationDrive, Permission = permission }
+    };
 
     // Sam asks, and Frodo puts him in his Emergency Location Access circle
     private async Task<(OwnerSession Frodo, OwnerSession Sam)> FrodoWithSamInHisEmergencyCircleAsync()
