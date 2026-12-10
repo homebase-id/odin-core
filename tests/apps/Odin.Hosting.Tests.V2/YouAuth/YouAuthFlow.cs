@@ -136,16 +136,17 @@ internal static class YouAuthFlow
     }
 
     /// <summary>
-    /// The consent POST the consent page makes when the owner clicks OK, auto-approving for a month; with the app's
+    /// The consent POST the consent page makes when the owner clicks OK, auto-approving for a month unless told otherwise; with the app's
     /// zero-knowledge key sealed to the sign-in's public key when the app asked for it, and the locked copy it opened.
     /// </summary>
     public static async Task GiveConsentAsync(OdinHost host, OwnerSession owner, YouAuthAuthorizeRequest returnUrl,
-        string? sealedZkAppKey = null, string? lockedZkAppKey = null, HttpStatusCode expected = HttpStatusCode.Redirect)
+        string? sealedZkAppKey = null, string? lockedZkAppKey = null, HttpStatusCode expected = HttpStatusCode.Redirect,
+        ConsentRequirements? consentRequirements = null)
     {
         var authorizeUrl = $"https://{owner.Identity.DomainName}{OwnerApiPathConstants.YouAuthV1Authorize}";
         var returnUri = new UriBuilder(authorizeUrl) { Query = returnUrl.ToQueryString() }.ToString();
 
-        var consentRequirements = OdinSystemSerializer.Serialize(new ConsentRequirements
+        var consentRequirementsJson = OdinSystemSerializer.Serialize(consentRequirements ?? new ConsentRequirements
         {
             ConsentRequirementType = ConsentRequirementType.Expiring,
             Expiration = UnixTimeUtc.Now().AddDays(30)
@@ -154,7 +155,7 @@ internal static class YouAuthFlow
         var form = new Dictionary<string, string>
         {
             { YouAuthAuthorizeConsentGiven.ReturnUrlName, returnUri },
-            { YouAuthAuthorizeConsentGiven.ConsentRequirementName, consentRequirements },
+            { YouAuthAuthorizeConsentGiven.ConsentRequirementName, consentRequirementsJson },
         };
         if (sealedZkAppKey != null)
         {
