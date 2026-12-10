@@ -14,10 +14,13 @@ using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Auth;
 using Odin.Hosting.Tests.V2.ZeroKnowledge;
+using Odin.Hosting.UnifiedV2.Circles;
 using Odin.Hosting.Tests._Universal.ApiClient.Connections;
 using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.V2.Peer;
 using Odin.Services.Apps.Platform;
+using Odin.Services.Base;
+using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Authorization.Acl;
@@ -95,16 +98,20 @@ public class LocationEmergencyAccessTests : V2Fixture
         var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
         var converted = await ZkAppSteps.ConvertDriveAsync(frodo, zkMasterKey, LocationDriveId, DriveSharingModel.SelectiveShare);
 
-        // The circle takes shares although it grants no Read: its time-boxed read counts for them.  Its key is a stand-in
-        // the server can't open, as the Location app would set it
-        var (scope, ctx) = await MigrationContextAsync(frodo);
-        await scope.Resolve<CircleShareKeyService>().SetShareKeyAsync(new GuidId(EmergencyCircleId), AppCircles.ShareKeyBlob(), ctx);
+        // The Location app signs in with its own token and its zero-knowledge key, as the phone does since multi-app sign-in
+        var (location, _) = await ZkAppSteps.SignInAsync(frodo, LocationApp.AppId, zkMasterKey);
+
+        // The Location app, on its own token, keys its circle and shares with it.  The circle takes shares although it grants
+        // no Read: its time-boxed read counts for them.  The key is a stand-in the server can't open
+        var setKey = await location.RefitFor<ICircleShareKeyHttpClient>().SetShareKey(EmergencyCircleId,
+            new CircleShareKeyData { AppKeyLockedShareKey = AppCircles.ShareKeyBlob() });
+        Assert.That(setKey.StatusCode, Is.EqualTo(HttpStatusCode.OK), setKey.Error?.Content);
 
         // Only Read: the circle may write nothing, so a share asking Write is refused
         var refusedKey = KeyHeader.NewRandom16();
         var refusedMetadata = SampleMetadataData.Create(fileType: 5610, acl: AccessControlList.OwnerOnly, allowDistribution: false);
         refusedMetadata.AppData.Content = "not for writing";
-        var refused = Assert.ThrowsAsync<Exception>(() => frodo.Drives.Writer.CreateEncryptedFile(LocationDriveId, refusedMetadata,
+        var refused = Assert.ThrowsAsync<Exception>(() => location.Drives.Writer.CreateEncryptedFile(LocationDriveId, refusedMetadata,
             transitOptions: null!, keyHeader: refusedKey, lockedKeyHeader: ZkBrowser.LockFileKey(refusedKey, converted.DriveKey),
             shares: [new ShareRequest { CircleId = EmergencyCircleId, Permissions = DrivePermission.Read | DrivePermission.Write, LockedFileKey = LockedFileKey() }]),
             "a share asking Write of a circle that may only read");
@@ -115,7 +122,7 @@ public class LocationEmergencyAccessTests : V2Fixture
         var fileKey = KeyHeader.NewRandom16();
         var metadata = SampleMetadataData.Create(fileType: 5610, acl: AccessControlList.OwnerOnly, allowDistribution: false);
         metadata.AppData.Content = "an hour of positions";
-        var (upload, _, _, _) = await frodo.Drives.Writer.CreateEncryptedFile(LocationDriveId, metadata, transitOptions: null!,
+        var (upload, _, _, uploadedPayloads) = await location.Drives.Writer.CreateEncryptedFile(LocationDriveId, metadata, transitOptions: null!,
             new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload], keyHeader: fileKey,
             lockedKeyHeader: ZkBrowser.LockFileKey(fileKey, converted.DriveKey),
             shares: [new ShareRequest { CircleId = EmergencyCircleId, Permissions = DrivePermission.Read, LockedFileKey = LockedFileKey() }]);
@@ -127,12 +134,29 @@ public class LocationEmergencyAccessTests : V2Fixture
         Assert.That(header.Content!.SharedSecretEncryptedKeyHeader.Type, Is.EqualTo(EncryptionType.Share),
             "the share's locked file key, which only his device opens");
 
+        // The payload as stored, with no key header: his device opens it with the file key from the share
         var bytes = await sam.Drives.Peer.TemporalGetPayloadAsync(frodo.Identity, LocationDriveId, fileId, payload.Key);
         Assert.That(bytes.StatusCode, Is.EqualTo(HttpStatusCode.OK), bytes.Error?.Content);
-        Assert.That(await bytes.Content!.ReadAsByteArrayAsync(), Is.Not.Empty);
+        Assert.That((await bytes.Content!.ReadAsByteArrayAsync()).ToBase64(), Is.EqualTo(uploadedPayloads.Single().EncryptedContent64));
+        Assert.That(bytes.Headers.Contains(HttpHeaderConstants.SharedSecretEncryptedKeyHeader64), Is.False);
 
+        var thumb = payload.Thumbnails.Single();
+        var thumbnail = await sam.Drives.Peer.TemporalGetThumbnailAsync(frodo.Identity, LocationDriveId, fileId, payload.Key,
+            thumb.PixelWidth, thumb.PixelHeight);
+        Assert.That(thumbnail.StatusCode, Is.EqualTo(HttpStatusCode.OK), thumbnail.Error?.Content);
+        Assert.That(thumbnail.Headers.Contains(HttpHeaderConstants.SharedSecretEncryptedKeyHeader64), Is.False);
+
+        // Never through a normal read, shared or not: not the header, the payload or a query
         var normal = await sam.Drives.Peer.GetFileHeaderAsync(frodo.Identity, LocationDriveId, fileId);
-        Assert.That(normal.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "never through a normal read, shared or not");
+        Assert.That(normal.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "the normal header read");
+        var normalPayload = await sam.Drives.Peer.GetPayloadAsync(frodo.Identity, LocationDriveId, fileId, payload.Key);
+        Assert.That(normalPayload.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "the normal payload read");
+        var normalQuery = await sam.Drives.Peer.QueryBatchAsync(frodo.Identity, LocationDriveId, new QueryBatchRequest
+        {
+            QueryParams = new FileQueryParamsV1 { TargetDrive = LocationApp.LocationDrive },
+            ResultOptionsRequest = new QueryBatchResultOptionsRequest { MaxRecords = 100, IncludeMetadataHeader = true }
+        });
+        Assert.That(normalQuery.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "the normal query");
     }
 
     [Test]
@@ -157,7 +181,7 @@ public class LocationEmergencyAccessTests : V2Fixture
     }
 
     [Test]
-    public async Task ChatAddsAnEmergencyContactAfterTheConversion()
+    public async Task TheLocationAppAddsAnEmergencyContactAfterTheConversion()
     {
         var frodo = await LoginAsOwner(Identities.Frodo);
         var sam = await LoginAsOwner(Identities.Sam);
@@ -167,8 +191,8 @@ public class LocationEmergencyAccessTests : V2Fixture
         var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
         await ZkAppSteps.ConvertDriveAsync(frodo, zkMasterKey, LocationDriveId, DriveSharingModel.SelectiveShare);
 
-        var chat = await AppSession.ForRegisteredAppAsync(frodo, ChatApp.AppId);
-        var add = await new V2ConnectionNetworkClient(chat.Identity, chat.Factory).GrantCircleAsync(EmergencyCircleId, sam.Identity);
+        var location = await AppSession.ForRegisteredAppAsync(frodo, LocationApp.AppId);
+        var add = await new V2ConnectionNetworkClient(location.Identity, location.Factory).GrantCircleAsync(EmergencyCircleId, sam.Identity);
         Assert.That(add.StatusCode, Is.EqualTo(HttpStatusCode.OK), add.Error?.Content);
 
         var icr = await Host.GetTenantScope(frodo.Identity.DomainName).Resolve<CircleNetworkStorage>().GetAsync(sam.Identity);

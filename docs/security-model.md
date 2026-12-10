@@ -187,7 +187,7 @@ Later:
 | `Write` 2 | write files, **without** read. Deliberate: in chat you can receive, nobody can read |
 | `React` 4 | add reactions |
 | `Comment` 8 | write comments |
-| `ConditionalTemporalRead` 16 | read only recently modified files, only via the temporal API; not part of `ReadWrite`/`All`, but whoever holds `Read` holds it too, a subset (`DrivePermissionExtensions.Includes`), so an app that reads a drive may grant it |
+| `ConditionalTemporalRead` 16 | read only recently modified files, only via the temporal API; not part of `ReadWrite`/`All`, but whoever holds `Read` holds it too, a subset (`DrivePermissionExtensions.Includes`), so an app that reads its own drive may grant it there (on a drive it doesn't own an app grants only `Read`) |
 
 - **Write-only is cryptographic**: a writer never holds the storage key **(V, plan doc)**. Example: Chat.
 

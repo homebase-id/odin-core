@@ -403,10 +403,12 @@ Both can make the server open files for the reader.
   client-locked file (`PeerTemporalDriveQueryService`) **(V, tested)**. The circle may take shares with no `Read` on the
   drive ([file-access.md](file-access.md), "A share row narrows its circle's grant"). How far back: the drive's `temporalReadMaxAgeSeconds`
   attribute, 7 days where it has none (`TemporalRead`), narrowed by the circle's grant **(V)**.
-  - **Location:** its Emergency Location Access circle holds the time-boxed read, not `Read`, and its drive states 7 days
-    (`LocationApp`) **(V, tested)**: an emergency contact reads only through the temporal API, only that far back, and
-    the owner is told. A circle made before this holds `Read` until the Location app sets its own circle's grant, when
-    it converts the drive (**to build**, chat-kmp). The drive converts to Private Share from its app (`ConvertibleDrives`)
+  - **Location:** its Emergency Location Access circle is declared with the time-boxed read, not `Read`, and its drive
+    with 7 days (`LocationApp`) **(V, tested)**: an emergency contact reads only through the temporal API, only that far
+    back, and the owner is told. A circle or drive the identity already had keeps what it was made with: the circle
+    `Read`, the drive no attribute (the default, also 7 days). The Location app, on its own token, sets its circle's grant
+    when it converts the drive, before it shares any file with the circle (**to build**, chat-kmp); it may, since `Read`
+    on its own drive includes the time-boxed read **(V, tested)**. The drive converts to Private Share from its app (`ConvertibleDrives`)
     **(V, tested)**, and the app shares the location files with the circle (**to build**, chat-kmp).
 
 ## Schema additions
