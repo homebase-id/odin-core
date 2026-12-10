@@ -27,7 +27,7 @@ Deeper docs: [app-circle-membership-plan.md](app-circle-membership-plan.md) (key
   memory while the owner, one of the owner's apps or a member is online and calling the API **(not traced for every
   key path, inferred)**.
 - **Zero-knowledge drives** (sharing model Private or Private Share: a new identity's Vault and Email, and the Filesync and Photos drives the owner's browser makes for any identity that lacks them, from the start
-  (the app definitions in `Apps/Platform/`), an older identity's Vault, Email and Filesync and every identity's Shard Recovery once the
+  (the app definitions in `Apps/Platform/`), an older identity's Vault, Email and Filesync, any identity's Location and every identity's Shard Recovery once the
   browser converts them (`ZkDriveConversionService.ConvertibleDrives`), and apps' own, such as Filesync's Private Share
   drive) are zero knowledge: the server never holds a key that opens them, not even in memory. They have no master-key
   copy of their key: the only copy is locked by the owner's zero-knowledge master key, which only the browser opens

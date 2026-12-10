@@ -409,8 +409,12 @@ circles together.
   grants doesn't reset the cached peer contexts (`CircleNetworkService.UpdateCircleDefinitionAsync`) **(V)**, so it
   takes up to an hour to reach a peer, on every drive ("Peers' contexts are cached" above).
 - **A share starts within its ceiling:** the share API refuses a row with a bit its circle doesn't grant on the drive
-  (`DriveShareService.cs:296-302`) **(V)**; for an individual circle, which grants nothing, a bit the member's other
-  circles don't. A later change of a grant caps the row instead.
+  (`DriveShareService.AssertCircleFitsAsync`) **(V)**; for an individual circle, which grants nothing, a bit the
+  member's other circles don't. A later change of a grant caps the row instead.
+- **A circle with the time-boxed read takes shares too:** for a share, its `ConditionalTemporalRead` counts as `Read`
+  (`DriveShareService.SharableBits`) **(V, tested)**. Its members still read a shared file only through the temporal
+  API, inside the drive's window, and the owner is told: every other read asks drive `Read`, which the circle doesn't
+  grant. Location's Emergency Location Access circle is the one.
 - **Where a file sits is the client's business.** Filesync names a file's folder by putting the folder's unique id in
   `GroupId` **(V, filesync)**; the server reads nothing into it. Which of a member's files a client shows in which folder is the client's choice.
 - **A reaction asks `React` of both,** as a reaction on other drives asks drive `React` (#2058); finding the file

@@ -113,4 +113,12 @@ public class DrivePeerReaderV2Client(OdinId identity, IApiClientFactory factory)
         var svc = RefitCreator.RestServiceFor<IDrivePeerQueryHttpClientApiV2>(client, sharedSecret);
         return await svc.TemporalGetFileHeader(peer.DomainName, driveId, fileId);
     }
+
+    public async Task<ApiResponse<HttpContent>> TemporalGetPayloadAsync(OdinId peer, Guid driveId, Guid fileId, string payloadKey,
+        FileSystemType fileSystemType = FileSystemType.Standard)
+    {
+        var client = factory.CreateHttpClient(identity, out var sharedSecret, fileSystemType);
+        var svc = RefitCreator.RestServiceFor<IDrivePeerQueryHttpClientApiV2>(client, sharedSecret);
+        return await svc.TemporalGetPayload(peer.DomainName, driveId, fileId, payloadKey);
+    }
 }

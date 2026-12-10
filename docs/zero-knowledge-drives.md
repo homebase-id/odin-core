@@ -399,12 +399,14 @@ Both can make the server open files for the reader.
   (`StorageDrive.GrantCarriesStorageKey`) **(V)**, so the server can't open a file for it. On Private Share the
   owner's app shares the files with the circle, and the time-boxed read hands each file's share to the reader, as
   any read through a share does (`DriveStorageServiceBase.GetTemporalSharedSecretEncryptedHeader`,
-  `DriveQueryServiceBase.GetTemporalBatch`) **(V; not tested)**. How far back: the drive's `temporalReadMaxAgeSeconds`
+  `DriveQueryServiceBase.GetTemporalBatch`) **(V)**; a payload comes without a key header, as through any read of a
+  client-locked file (`PeerTemporalDriveQueryService`) **(V, tested)**. The circle may take shares with no `Read` on the
+  drive ([file-access.md](file-access.md), "A share row narrows its circle's grant"). How far back: the drive's `temporalReadMaxAgeSeconds`
   attribute, 7 days where it has none (`TemporalRead`), narrowed by the circle's grant **(V)**.
   - **Location:** its Emergency Location Access circle holds the time-boxed read, not `Read`, and its drive states 7 days
     (`LocationApp`) **(V, tested)**: an emergency contact reads only through the temporal API, only that far back, and
-    the owner is told. An identity made before holds `Read` until the Location app sets its own circle's grant, when it
-    converts the drive (**to build**, chat-kmp). The drive converts to Private Share from its app (`ConvertibleDrives`)
+    the owner is told. A circle made before this holds `Read` until the Location app sets its own circle's grant, when
+    it converts the drive (**to build**, chat-kmp). The drive converts to Private Share from its app (`ConvertibleDrives`)
     **(V, tested)**, and the app shares the location files with the circle (**to build**, chat-kmp).
 
 ## Schema additions
