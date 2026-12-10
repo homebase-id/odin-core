@@ -211,6 +211,8 @@ public class LocationEmergencyAccessTests : V2Fixture
         var key = await location.RefitFor<IPeerAppDriveHttpClientApiV2>().GetDriveWriteOnlyPublicKey(sam.Identity.DomainName,
             LocationApp.Definition.AppSlug.ToString(), PlatformApps.DriveDefinition(LocationApp.LocationDrive).DriveSlug.ToString());
         Assert.That(key.StatusCode, Is.EqualTo(HttpStatusCode.OK), key.Error?.Content);
+        Assert.That(key.Content!.PublicKeyJwk, Is.EqualTo((await sam.Admin.GetDrive(LocationApp.LocationDrive)).WriteOnlyPublicKeyJwk),
+            "Sam's Location drive's key");
 
         // Sam's Location app reads Frodo's through the time-boxed read
         var samsLocation = await AppSession.ForRegisteredAppAsync(sam, LocationApp.AppId);

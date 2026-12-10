@@ -57,13 +57,7 @@ public class PeerDriveQueryService(
     {
         // Either transit permission, not Read alone: resolution serves the write routes too, and a
         // caller that may send to a remote drive but not read from it must still be able to name it.
-        var perms = odinContext.PermissionsContext;
-        if (!perms.HasPermission(PermissionKeys.UseTransitRead) && !perms.HasPermission(PermissionKeys.UseTransitWrite))
-        {
-            throw PermissionContext.MissingPermissionKey(
-                $"Resolving a peer drive address requires {nameof(PermissionKeys.UseTransitRead)} or " +
-                $"{nameof(PermissionKeys.UseTransitWrite)}", PermissionKeys.UseTransitWrite, PermissionKeys.UseTransitRead);
-        }
+        AssertEitherTransitKey("Resolving a peer drive address", odinContext);
 
         OdinSlug.Required(appSlug, nameof(appSlug));
         OdinSlug.Required(driveSlug, nameof(driveSlug));
@@ -134,13 +128,7 @@ public class PeerDriveQueryService(
     {
         // Either transit permission: fetching a public key reads it, and puts nothing on the peer's drive (a deposit
         // sealed to it still needs Write there when it arrives)
-        var perms = odinContext.PermissionsContext;
-        if (!perms.HasPermission(PermissionKeys.UseTransitRead) && !perms.HasPermission(PermissionKeys.UseTransitWrite))
-        {
-            throw PermissionContext.MissingPermissionKey(
-                $"Fetching a peer drive public key requires {nameof(PermissionKeys.UseTransitRead)} or " +
-                $"{nameof(PermissionKeys.UseTransitWrite)}", PermissionKeys.UseTransitWrite, PermissionKeys.UseTransitRead);
-        }
+        AssertEitherTransitKey("Fetching a peer drive public key", odinContext);
 
         OdinSlug.Required(appSlug, nameof(appSlug));
         OdinSlug.Required(driveSlug, nameof(driveSlug));
@@ -824,6 +812,17 @@ public class PeerDriveQueryService(
         {
             HandleTryRetryException(t, odinId);
             throw;
+        }
+    }
+
+    private static void AssertEitherTransitKey(string what, IOdinContext odinContext)
+    {
+        var perms = odinContext.PermissionsContext;
+        if (!perms.HasPermission(PermissionKeys.UseTransitRead) && !perms.HasPermission(PermissionKeys.UseTransitWrite))
+        {
+            throw PermissionContext.MissingPermissionKey(
+                $"{what} requires {nameof(PermissionKeys.UseTransitRead)} or {nameof(PermissionKeys.UseTransitWrite)}",
+                PermissionKeys.UseTransitWrite, PermissionKeys.UseTransitRead);
         }
     }
 
