@@ -128,7 +128,10 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
    - registers the app.
 5. The server checks the declared circles **before** saving the registration, bounded by what the registration grants
    (`CircleDefinitionService.AssertDeclaredCirclesAsync`), and creates them after it. A refused circle refuses the install.
-6. Consent [050–055], then the token exchange gives the device its client token and shared secret.
+6. Consent [050–055], then the token exchange gives the device its client token and shared secret. The owner's click
+   lets through only a sign-in with the public key it was given to, whose token only that key's holder can open; any
+   other sign-in of the same client that needs consent goes to the consent page (`YouAuthUnifiedService.NeedConsent`)
+   **(V, tested)**.
 
 Later:
 - **Extend permissions** (owner console `ExtendAppPermissions`) adds drives at runtime, e.g. one per feed channel.

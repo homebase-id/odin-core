@@ -37,8 +37,9 @@ public sealed class YouAuthUnifiedService(
         string clientIdOrDomain,
         string permissionRequest,
         string redirectUri,
-        IOdinContext odinContext,
-        string? zkAppKeyPublicKey = null)
+        string jwkbase64UrlPublicKey,
+        bool wantsZkAppKey,
+        IOdinContext odinContext)
     {
         await AssertCanAcquireConsent(clientType, clientIdOrDomain, permissionRequest, odinContext);
 
@@ -46,17 +47,19 @@ public sealed class YouAuthUnifiedService(
         // it goes there until it has, whatever else would let it skip consent.
         // Read as the type [070] reads: an untyped read on a node that doesn't hold it in memory stores
         // the distributed copy there as a JsonElement, which the typed read then can't cast
-        if (zkAppKeyPublicKey != null &&
-            await level2Cache.GetOrDefaultAsync<SealedZkAppKey?>(SealedZkAppKeyCacheKey(clientIdOrDomain, zkAppKeyPublicKey), null) == null)
+        if (wantsZkAppKey &&
+            await level2Cache.GetOrDefaultAsync<SealedZkAppKey?>(SealedZkAppKeyCacheKey(clientIdOrDomain, jwkbase64UrlPublicKey), null) == null)
         {
             return true;
         }
 
         //TODO: need to talk with Seb about the redirecting loop issue here
-        var tempConsent = await level2Cache.GetOrDefaultAsync(TempConsentCacheKey(clientIdOrDomain), false);
-        if (tempConsent)
+        // The consent just given to this very sign-in, once: a ticket for the client alone would let any other sign-in of
+        // it through, to whatever redirect and key it names, while the ticket waits
+        var tempConsentKey = TempConsentCacheKey(clientIdOrDomain, jwkbase64UrlPublicKey);
+        if (await level2Cache.GetOrDefaultAsync(tempConsentKey, false))
         {
-            await level2Cache.RemoveAsync(TempConsentCacheKey(clientIdOrDomain));
+            await level2Cache.RemoveAsync(tempConsentKey);
             return false;
         }
 
@@ -128,15 +131,9 @@ public sealed class YouAuthUnifiedService(
 
     //
 
-    public async Task StoreConsentAsync(string clientIdOrDomain, ClientType clientType, string permissionRequest, ConsentRequirements consentRequirements,
-        IOdinContext odinContext)
+    public async Task StoreConsentAsync(string clientIdOrDomain, ClientType clientType, string jwkbase64UrlPublicKey,
+        ConsentRequirements consentRequirements, IOdinContext odinContext)
     {
-        if (clientType == ClientType.app)
-        {
-            //so for now i'll just use this dictionary
-            await level2Cache.SetAsync(TempConsentCacheKey(clientIdOrDomain), true, TimeSpan.FromMinutes(60));
-        }
-
         if (clientType == ClientType.domain)
         {
             var domain = new AsciiDomainName(clientIdOrDomain);
@@ -159,9 +156,11 @@ public sealed class YouAuthUnifiedService(
             {
                 await domainRegistrationService.UpdateConsentRequirements(domain, consentRequirements, odinContext);
             }
+        }
 
-            //so for now i'll just use this dictionary
-            await level2Cache.SetAsync(TempConsentCacheKey(clientIdOrDomain), true, TimeSpan.FromMinutes(60));
+        if (clientType is ClientType.app or ClientType.domain)
+        {
+            await level2Cache.SetAsync(TempConsentCacheKey(clientIdOrDomain, jwkbase64UrlPublicKey), true, TimeSpan.FromMinutes(60));
         }
     }
 
@@ -339,7 +338,8 @@ public sealed class YouAuthUnifiedService(
 
     //
 
-    private string TempConsentCacheKey(string clientIdOrDomain) => $"TempConsent:{clientIdOrDomain}";
+    private static string TempConsentCacheKey(string clientIdOrDomain, string jwkbase64UrlPublicKey) =>
+        $"TempConsent:{clientIdOrDomain}:{SignInKeyHash(jwkbase64UrlPublicKey)}";
 
     /// <summary>The app's key sealed to one sign-in, and the id of the key it is, which the device is marked with.</summary>
     private sealed class SealedZkAppKey
@@ -349,7 +349,11 @@ public sealed class YouAuthUnifiedService(
     }
 
     private static string SealedZkAppKeyCacheKey(string clientId, string jwkbase64UrlPublicKey) =>
-        $"SealedZkAppKey:{clientId}:{SHA256.HashData(jwkbase64UrlPublicKey.ToUtf8ByteArray()).ToBase64()}";
+        $"SealedZkAppKey:{clientId}:{SignInKeyHash(jwkbase64UrlPublicKey)}";
+
+    /// <summary>A sign-in's public key, short enough for a cache key: the sign-in a cached value belongs to.</summary>
+    private static string SignInKeyHash(string jwkbase64UrlPublicKey) =>
+        SHA256.HashData(jwkbase64UrlPublicKey.ToUtf8ByteArray()).ToBase64();
     private string EncryptedTokenCacheKey(string exchangeSharedSecretDigest) =>
         $"EncryptedToken:{exchangeSharedSecretDigest}";
 }
