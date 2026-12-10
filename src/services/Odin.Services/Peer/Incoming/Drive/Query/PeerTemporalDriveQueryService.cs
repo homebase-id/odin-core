@@ -112,7 +112,8 @@ namespace Odin.Services.Peer.Incoming.Drive.Query
                 return (null, default, null, null);
             }
 
-            var encryptedKeyHeader64 = encryptedKeyHeaderForPayload.ToBase64();
+            // None for a client-locked file: the reader opens its payload with the file key, as through the normal peer read
+            var encryptedKeyHeader64 = encryptedKeyHeaderForPayload?.ToBase64();
 
             // NOTE: caller takes ownership of ps and is responsible for disposing
             var ps = await fileSystem.Storage.GetTemporalPayloadStreamAsync(file, key, chunk, odinContext);
@@ -153,7 +154,8 @@ namespace Odin.Services.Peer.Incoming.Drive.Query
             var (thumb, _) =
                 await fileSystem.Storage.GetTemporalThumbnailPayloadStreamAsync(file, width, height, payloadKey, payloadDescriptor.Uid,
                     odinContext);
-            var encryptedKeyHeader64 = encryptedKeyHeaderForPayload.ToBase64();
+            // None for a client-locked file: the reader opens its payload with the file key, as through the normal peer read
+            var encryptedKeyHeader64 = encryptedKeyHeaderForPayload?.ToBase64();
 
             await NotifyOrDisposeAsync(file.DriveId, thumb, odinContext);
             return (encryptedKeyHeader64, header.FileMetadata.IsEncrypted, payloadDescriptor, thumbnail.ContentType,

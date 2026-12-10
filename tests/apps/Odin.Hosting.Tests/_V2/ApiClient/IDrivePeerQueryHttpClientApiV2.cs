@@ -79,6 +79,22 @@ public interface IDrivePeerQueryHttpClientApiV2
         [AliasAs("driveId:guid")] Guid driveId,
         [AliasAs("fileId:guid")] Guid fileId);
 
+    [Get(UnifiedApiRouteConstants.PeerTemporalByFileId + "/payload/{payloadKey}")]
+    Task<ApiResponse<HttpContent>> TemporalGetPayload(
+        [AliasAs("odinId")] string odinId,
+        [AliasAs("driveId:guid")] Guid driveId,
+        [AliasAs("fileId:guid")] Guid fileId,
+        [AliasAs("payloadKey")] string payloadKey);
+
+    [Get(UnifiedApiRouteConstants.PeerTemporalByFileId + "/payload/{payloadKey}/thumb/{width}/{height}")]
+    Task<ApiResponse<HttpContent>> TemporalGetThumbnail(
+        [AliasAs("odinId")] string odinId,
+        [AliasAs("driveId:guid")] Guid driveId,
+        [AliasAs("fileId:guid")] Guid fileId,
+        [AliasAs("payloadKey")] string payloadKey,
+        [AliasAs("width")] int width,
+        [AliasAs("height")] int height);
+
     [Get(UnifiedApiRouteConstants.PeerByFileId + "/payload/{payloadKey}")]
     Task<ApiResponse<HttpContent>> GetPayload(
         [AliasAs("odinId")] string odinId,

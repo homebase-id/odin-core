@@ -55,7 +55,7 @@ public class PermissionGroup : IGenericCloneable<PermissionGroup>
             return false;
         }
 
-        var hasPermission = _driveGrants.Any(g => g.DriveId == driveId && g.PermissionedDrive.Permission.HasFlag(permission));
+        var hasPermission = _driveGrants.Any(g => g.DriveId == driveId && g.PermissionedDrive.Permission.Includes(permission));
         return hasPermission;
     }
 

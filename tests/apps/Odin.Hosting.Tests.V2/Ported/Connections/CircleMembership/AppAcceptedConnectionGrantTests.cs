@@ -109,7 +109,7 @@ public class AppAcceptedConnectionGrantTests : V2Fixture
         var appDrive = TargetDrive.NewTargetDrive();
         await frodo.Admin.CreateDrive(appDrive, "appDrive", allowAnonymousReads: false);
 
-        // Shaped like Emergency Location Access: an app-owned circle granting Read on the app's own drive.
+        // An app-owned circle granting Read on the app's own drive.
         var appId = Guid.NewGuid();
         var readCircle = Guid.NewGuid();
         var created = await frodo.Admin.CreateCircle(readCircle, "read-circle", new PermissionSetGrantRequest

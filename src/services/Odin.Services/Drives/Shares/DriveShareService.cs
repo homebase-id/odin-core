@@ -306,8 +306,8 @@ public class DriveShareService(
 
         if (definition.Designation != CircleDesignation.Individual)
         {
-            var granted = definition.DriveGrants?.Where(g => g.PermissionedDrive.Drive == drive.TargetDriveInfo)
-                .Aggregate((DrivePermission)0, (bits, g) => bits | g.PermissionedDrive.Permission) ?? 0;
+            var granted = SharableBits(definition.DriveGrants?.Where(g => g.PermissionedDrive.Drive == drive.TargetDriveInfo)
+                .Aggregate((DrivePermission)0, (bits, g) => bits | g.PermissionedDrive.Permission) ?? 0);
             if ((granted & asked) != asked)
             {
                 throw new OdinClientException($"Circle {circleId} doesn't grant the drive {asked & ~granted}, which a share asks",
@@ -325,6 +325,14 @@ public class DriveShareService(
             throw new OdinClientException($"Circle {circleId} has no share key yet", OdinClientErrorCode.CircleShareKeyNotSet);
         }
     }
+
+    /// <summary>
+    /// What a circle's grant on a drive lets its shares hold: a time-boxed read counts as <c>Read</c>, so the files can be
+    /// shared with an emergency circle (Location's Emergency Location Access).  Its members still read them only through
+    /// the temporal API, inside the drive's window: every other read asks drive <c>Read</c>, which the circle doesn't grant.
+    /// </summary>
+    private static DrivePermission SharableBits(DrivePermission granted) =>
+        granted.HasFlag(DrivePermission.ConditionalTemporalRead) ? granted | DrivePermission.Read : granted;
 
     /// <summary>
     /// Whether an individual circle's member holds every bit of <paramref name="asked"/> on the drive, as each use of a

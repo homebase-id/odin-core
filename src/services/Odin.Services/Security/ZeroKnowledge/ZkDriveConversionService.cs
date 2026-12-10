@@ -190,13 +190,15 @@ public class ZkDriveConversionService(
 
     /// <summary>
     /// The drives that existed before they could be made zero knowledge and are upgraded this way, for now (plan 3.7).
-    /// A new drive is made zero knowledge when it is created, never converted.
+    /// A new drive is made zero knowledge when it is created, never converted; but Location, which its app still creates
+    /// Server Share, converts from the app too.
     /// </summary>
     private static readonly HashSet<Guid> ConvertibleDrives =
     [
         VaultApp.VaultDrive.Alias.Value,
         FilesyncApp.FilesyncDrive.Alias.Value,
-        EmailApp.EmailDrive.Alias.Value
+        EmailApp.EmailDrive.Alias.Value,
+        LocationApp.LocationDrive.Alias.Value
     ];
 
     /// <summary>A drive of <see cref="ConvertibleDrives"/>, not yet zero knowledge.</summary>

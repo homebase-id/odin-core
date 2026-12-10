@@ -396,9 +396,20 @@ Both can make the server open files for the reader.
 - **Temporal reads** (`DrivePermission.ConditionalTemporalRead`, a circle may read files changed
   in a recent window): on a Server Share drive the grant escrows the drive storage key so the server can rewrap
   for the reader (`ExchangeGrantService.cs`) **(V)**. On a zero-knowledge drive the grant carries no key
-  (`StorageDrive.GrantCarriesStorageKey`) **(V)**, so the server can't open a file for it. Proposed:
-  a zero-knowledge drive refuses the permission (**Not decided**); on Private Share, share the recent files
-  instead.
+  (`StorageDrive.GrantCarriesStorageKey`) **(V)**, so the server can't open a file for it. On Private Share the
+  owner's app shares the files with the circle, and the time-boxed read hands each file's share to the reader, as
+  any read through a share does (`DriveStorageServiceBase.GetTemporalSharedSecretEncryptedHeader`,
+  `DriveQueryServiceBase.GetTemporalBatch`) **(V)**; a payload comes without a key header, as through any read of a
+  client-locked file (`PeerTemporalDriveQueryService`) **(V, tested)**. The circle may take shares with no `Read` on the
+  drive ([file-access.md](file-access.md), "A share row narrows its circle's grant"). How far back: the drive's `temporalReadMaxAgeSeconds`
+  attribute, 7 days where it has none (`TemporalRead`), narrowed by the circle's grant **(V)**.
+  - **Location:** its Emergency Location Access circle is declared with the time-boxed read, not `Read`, and its drive
+    with 7 days (`LocationApp`) **(V, tested)**: an emergency contact reads only through the temporal API, only that far
+    back, and the owner is told. A circle or drive the identity already had keeps what it was made with: the circle
+    `Read`, the drive no attribute (the default, also 7 days). The Location app, on its own token, sets its circle's grant
+    when it converts the drive, before it shares any file with the circle (**to build**, chat-kmp); it may, since `Read`
+    on its own drive includes the time-boxed read **(V, tested)**. The drive converts to Private Share from its app (`ConvertibleDrives`)
+    **(V, tested)**, and the app shares the location files with the circle (**to build**, chat-kmp).
 
 ## Schema additions
 
@@ -429,7 +440,7 @@ A drive made before sharing models existed is Server Share. A new
 drive takes the model its app asks for, Server Share when it asks nothing (`CreateDriveRequest.SharingModel`)
 **(V)**. An existing drive becomes zero knowledge only when the browser converts it, so the label never claims
 zero knowledge the drive doesn't have, and `DriveManager` refuses to save a zero-knowledge drive that still has a
-master-key copy **(V)**. Only Vault, Filesync and Email convert this way (`ZkDriveConversionService.ConvertibleDrives`),
+master-key copy **(V)**. Only Vault, Filesync, Email and Location convert this way (`ZkDriveConversionService.ConvertibleDrives`),
 and the Shard Recovery drive (`ZeroKnowledgeKeyService.ConvertShardRecoveryDriveAsync`) **(V)**, which the owner's
 browser does at login **(I: client behaviour not read)**.
 
@@ -441,7 +452,8 @@ browser does at login **(I: client behaviour not read)**.
   | Shard Recovery | Private, converted by the owner's browser (at login, **I**) | Friends deposit shards |
   | Chat | Server Share; Private **(to build)** | Owner reads; others only deposit |
   | Contacts, Feed, Wallet, Mail | Server Share; whether they become Private is **Not decided** | Contacts, Feed and Wallet are `OwnerOnly` **(V)** |
-  | Sticker, Location, Moments | Server Share; Private Share is **Not decided**: converting a drive to Private Share may never be built ([selective-share-plan.md](selective-share-plan.md)) | Private, with chosen shares |
+  | Location | Server Share; converts to Private Share from its app **(V)**; created Private Share on a new identity once its app writes to one (**to build**) | Shared with the Emergency Location Access circle, read through the time-boxed read (see [Anonymous and temporal reads](#anonymous-and-temporal-reads)) |
+  | Sticker, Moments | Server Share; Private Share is **Not decided** ([selective-share-plan.md](selective-share-plan.md)) | Private, with chosen shares |
   | Lists | Server Share **(V)** | marked as a community channel **(V)**, which a zero-knowledge drive can't be |
   | Homepage Config, Profile, WebDrop, Public Posts | Server Share **(V)** | public (`AllowAnonymousReads`) **(V)**, which a zero-knowledge drive can't be |
   | Community, transient temp | Server Share **(V)** | Members read everything; the transient drive stages sends |
