@@ -67,11 +67,13 @@ internal static class YouAuthFlow
     };
 
     /// <summary>GET authorize as the owner.</summary>
-    public static async Task<HttpResponseMessage> AuthorizeAsync(OdinHost host, OwnerSession owner, YouAuthAuthorizeRequest payload)
+    /// <param name="extraQuery">Appended to the query as it is, for a parameter the request type wouldn't write</param>
+    public static async Task<HttpResponseMessage> AuthorizeAsync(OdinHost host, OwnerSession owner, YouAuthAuthorizeRequest payload,
+        string extraQuery = "")
     {
         var uri = new UriBuilder($"https://{owner.Identity.DomainName}{OwnerApiPathConstants.YouAuthV1Authorize}")
         {
-            Query = payload.ToQueryString()
+            Query = payload.ToQueryString() + extraQuery
         }.ToString();
 
         var request = new HttpRequestMessage(HttpMethod.Get, uri)

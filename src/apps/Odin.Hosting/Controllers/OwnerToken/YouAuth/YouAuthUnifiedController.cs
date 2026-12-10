@@ -183,7 +183,7 @@ namespace Odin.Hosting.Controllers.OwnerToken.YouAuth
                     authorize.RedirectUri,
                     authorize.PublicKey,
                     authorize.WantsZkAppKey,
-                    signsInOtherApps: authorize.AlsoAppClientIds.Count > 0,
+                    authorize.AlsoAppClientIds,
                     WebOdinContext);
 
                 if (needConsent)
@@ -359,18 +359,13 @@ namespace Odin.Hosting.Controllers.OwnerToken.YouAuth
                 await StoreAlsoAppsZkAppKeysAsync(authorize, alsoAppsZkAppKeysJson);
             }
 
-            await _youAuthService.StoreConsentAsync(authorize.ClientId, authorize.ClientType, authorize.PublicKey, consentRequirements,
-                WebOdinContext);
+            await _youAuthService.StoreConsentAsync(authorize.ClientId, authorize.ClientType, authorize.PublicKey,
+                authorize.AlsoAppClientIds, consentRequirements, WebOdinContext);
 
             // Redirect back to authorize
             _logger.LogDebug("YouAuth: redirecting to {redirect}", returnUrl);
             return Redirect(returnUrl);
         }
-
-        /// <summary>The entry of <see cref="YouAuthDefaults.AlsoApps"/> a consent field names, as the request spells it.</summary>
-        private static string AskedAs(IReadOnlyList<string> asked, string clientId, string field) =>
-            asked.FirstOrDefault(a => a.Equals(clientId, StringComparison.OrdinalIgnoreCase))
-            ?? throw new BadRequestException($"{field} names {clientId}, which isn't in {YouAuthDefaults.AlsoApps}");
 
         /// <summary>
         /// The keys of the apps of <see cref="YouAuthDefaults.AlsoApps"/>, each kept as the primary app's.  One the server
@@ -395,11 +390,14 @@ namespace Odin.Hosting.Controllers.OwnerToken.YouAuth
 
             foreach (var (named, key) in keys ?? [])
             {
-                var clientId = AskedAs(authorize.AlsoAppClientIds, named, YouAuthAuthorizeConsentGiven.AlsoAppsZkAppKeysName);
-                if (string.IsNullOrEmpty(key?.Sealed) || string.IsNullOrEmpty(key.Locked))
+                // Named as the request names it (case aside), and with both copies; any other entry is left out as a
+                // refused key is, so that app gets no token and the rest go on
+                var clientId = authorize.AlsoAppClientIds.FirstOrDefault(a => a.Equals(named, StringComparison.OrdinalIgnoreCase));
+                if (clientId == null || string.IsNullOrEmpty(key?.Sealed) || string.IsNullOrEmpty(key.Locked))
                 {
-                    throw new BadRequestException($"{YouAuthAuthorizeConsentGiven.AlsoAppsZkAppKeysName}: {clientId}'s key " +
-                                                  "needs both its sealed and its locked copy");
+                    _logger.LogWarning("YouAuth: the key entry for {named} isn't one of {alsoApps} with both its copies; left out",
+                        named, YouAuthDefaults.AlsoApps);
+                    continue;
                 }
 
                 try

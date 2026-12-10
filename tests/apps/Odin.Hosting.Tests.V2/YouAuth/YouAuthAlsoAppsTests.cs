@@ -96,7 +96,10 @@ public class YouAuthAlsoAppsTests : V2Fixture
         await GiveConsentAsync(Host, frodo, returnUrl, ZkAppSteps.SealToSignIn(chatKey, keyPair), chatLocked,
             alsoAppsZkAppKeys: new Dictionary<string, AlsoAppZkAppKey>
             {
-                // keyless's key is left out, as the consent page does with one it couldn't open
+                // keyless's key comes without its copies, as from a page that couldn't open it, and one entry names an app not
+                // asked for: both are left out, and the consent goes on
+                [keyless.AppId.ToString()] = new() { Sealed = "", Locked = "" },
+                [Guid.NewGuid().ToString()] = new() { Sealed = ZkAppSteps.SealToSignIn(signedInKey, keyPair), Locked = signedInLocked },
                 [signedIn.AppId.ToString()] = new() { Sealed = ZkAppSteps.SealToSignIn(signedInKey, keyPair), Locked = signedInLocked },
             });
 
@@ -160,6 +163,42 @@ public class YouAuthAlsoAppsTests : V2Fixture
         request.AlsoApps = other.AppId.ToString();
         var returnUrl = AssertRedirectsToConsent(await AuthorizeAsync(Host, frodo, request));
         Assert.That(returnUrl.AlsoApps, Is.EqualTo(other.AppId.ToString()));
+    }
+
+    /// <summary>
+    /// The owner's consent lets through the sign-in with the apps the page showed, and not the same sign-in naming others
+    /// (the ticket's own binding to the sign-in's key is YouAuthConsentTicketTests').
+    /// </summary>
+    [Test]
+    public async Task AConsentDoesNotLetThroughTheSameSignInNamingOtherApps()
+    {
+        var frodo = await LoginAsOwner();
+        var (chat, _) = await AppWithItsOwnDriveAsync(frodo);
+        var (shown, _) = await AppWithItsOwnDriveAsync(frodo);
+        var (notShown, _) = await AppWithItsOwnDriveAsync(frodo);
+
+        var request = ZkAppSteps.SignInRequest(chat.AppId, NewKeyPair(), wantsZkAppKey: false);
+        request.AlsoApps = shown.AppId.ToString();
+        await GiveConsentAsync(Host, frodo, AssertRedirectsToConsent(await AuthorizeAsync(Host, frodo, request)));
+
+        var swapped = YouAuthAuthorizeRequest.FromQueryString(request.ToQueryString());
+        swapped.AlsoApps = notShown.AppId.ToString();
+        AssertRedirectsToConsent(await AuthorizeAsync(Host, frodo, swapped));
+        AssertRedirectsTo(await AuthorizeAsync(Host, frodo, request), request.RedirectUri);
+    }
+
+    /// <summary>A client that always sends the parameter, empty when it names no apps, signs in as without it.</summary>
+    [Test]
+    public async Task AnEmptyAlsoAppsIsNoneAtAll()
+    {
+        var frodo = await LoginAsOwner();
+        var (chat, _) = await AppWithItsOwnDriveAsync(frodo);
+
+        var app = ZkAppSteps.SignInRequest(chat.AppId, NewKeyPair(), wantsZkAppKey: false);
+        AssertRedirectsToConsent(await AuthorizeAsync(Host, frodo, app, extraQuery: $"&{YouAuthDefaults.AlsoApps}="));
+
+        var domain = DomainRequest(Domain, DomainCallback);
+        AssertRedirectsToConsent(await AuthorizeAsync(Host, frodo, domain, extraQuery: $"&{YouAuthDefaults.AlsoApps}="));
     }
 
     [Test]

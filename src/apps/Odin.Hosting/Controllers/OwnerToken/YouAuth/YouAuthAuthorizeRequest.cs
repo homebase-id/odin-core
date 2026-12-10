@@ -67,7 +67,7 @@ public sealed class YouAuthAuthorizeRequest
 
     /// <summary>Each app of <see cref="AlsoApps"/> once, in the order asked.</summary>
     public IReadOnlyList<string> AlsoAppClientIds =>
-        AlsoApps.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+        (AlsoApps ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 

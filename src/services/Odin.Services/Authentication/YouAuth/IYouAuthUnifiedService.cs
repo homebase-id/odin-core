@@ -27,7 +27,7 @@ public interface IYouAuthUnifiedService
         string redirectUri,
         string jwkbase64UrlPublicKey,
         bool wantsZkAppKey,
-        bool signsInOtherApps,
+        IReadOnlyList<string> alsoApps,
         IOdinContext odinContext);
 
     /// <summary>
@@ -49,7 +49,7 @@ public interface IYouAuthUnifiedService
     /// next authorize through once, and no other sign-in of the same client.
     /// </summary>
     Task StoreConsentAsync(string clientIdOrDomain, ClientType clientType, string jwkbase64UrlPublicKey,
-        ConsentRequirements consentRequirements, IOdinContext odinContext);
+        IReadOnlyList<string> alsoApps, ConsentRequirements consentRequirements, IOdinContext odinContext);
 
     Task<(string exchangePublicKey, string exchangeSalt)> CreateClientAccessTokenAsync(
         ClientType clientType,
