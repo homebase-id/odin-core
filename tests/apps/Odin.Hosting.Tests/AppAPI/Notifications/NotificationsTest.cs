@@ -13,6 +13,7 @@ using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Hosting.Authentication.YouAuth;
 using Odin.Hosting.Controllers.ClientToken.App;
+using Odin.Hosting.Tests._V2.Tests.LiveRelay;
 
 namespace Odin.Hosting.Tests.AppAPI.Notifications;
 
@@ -108,14 +109,9 @@ public class NotificationsTest
         //
         // Wait for the reply 
         //
-        // var innerBuffer = new byte[200];
-        var receiveBuffer = new ArraySegment<byte>(new byte[1024 * 3]);
-        var receiveResult = await socket.ReceiveAsync(receiveBuffer, tokenSource.Token);
-        if (receiveResult.MessageType == WebSocketMessageType.Text)
+        var array = await LiveRelayTestHelpers.ReadFrameAsync(socket, tokenSource.Token);
+        if (array != null)
         {
-            var array = receiveBuffer.Array;
-            Array.Resize(ref array, receiveResult.Count);
-
             var json = array.ToStringFromUtf8Bytes();
             var n = OdinSystemSerializer.Deserialize<ClientNotificationPayload>(json);
 
@@ -186,12 +182,9 @@ public class NotificationsTest
         //
         // Wait for the reply 
         //
-        var receiveResult = await socket.ReceiveAsync(buffer, tokenSource.Token);
-        if (receiveResult.MessageType == WebSocketMessageType.Text)
+        var array = await LiveRelayTestHelpers.ReadFrameAsync(socket, tokenSource.Token);
+        if (array != null)
         {
-            var array = buffer.Array;
-            Array.Resize(ref array, receiveResult.Count);
-
             var json = array.ToStringFromUtf8Bytes();
             var response = OdinSystemSerializer.Deserialize<EstablishConnectionResponse>(json);
             ClassicAssert.IsNotNull(response);
