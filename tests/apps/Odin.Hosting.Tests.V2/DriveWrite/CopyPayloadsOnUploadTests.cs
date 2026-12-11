@@ -215,6 +215,29 @@ public class CopyPayloadsOnUploadTests : V2Fixture
     }
 
     [Test]
+    public async Task AnIvThatIsTheSourcesIsRefused()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
+        var source = await UploadSource(owner, drive);
+
+        AssertRefused(() => Copy(owner, drive, source, source.FileKey), OdinClientErrorCode.MustRotateKeyHeaderIvWhenUpdating);
+    }
+
+    [Test]
+    public async Task APayloadTheStoreLostIsGone()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
+        var source = await UploadSource(owner, drive);
+        System.IO.File.Delete(await StoredPayloadPathAsync(owner, drive, source.FileId, source.Payload.Key));
+
+        var copy = await Copy(owner, drive, source);
+
+        Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.Gone), copy.Error?.Content);
+    }
+
+    [Test]
     public async Task ACopiedPayloadIsNotUploadedToo()
     {
         var owner = await LoginAsOwner(Identities.Frodo);

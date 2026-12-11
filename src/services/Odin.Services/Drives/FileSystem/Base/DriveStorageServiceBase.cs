@@ -876,7 +876,7 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// The largest payload <see cref="GetPayloadToCopyAsync"/> allows: on S3 the copy is one request, which must finish
         /// within the S3 client's request timeout.  A client uploads a larger one.
         /// </summary>
-        private const long MaxBytesToCopy = 1024L * 1024 * 1024;
+        private const long MaxBytesToCopy = 256L * 1024 * 1024;
 
         /// <summary>
         /// The stored payload <paramref name="source"/> names, for a new file on <paramref name="targetDriveId"/> to copy: an
@@ -891,7 +891,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             odinContext.Caller.AssertCallerIsOwner();
 
             var file = new InternalDriveFileId(source.DriveId, source.FileId);
-            await DriveManager.GetDriveAsync(file.DriveId, failIfInvalid: true);
+            var drive = await DriveManager.GetDriveAsync(file.DriveId, failIfInvalid: true);
             var header = await GetServerFileHeader(file, odinContext);
             AssertNotDeletedForPayloads(header);
 
@@ -923,7 +923,13 @@ namespace Odin.Services.Drives.FileSystem.Base
                     OdinClientErrorCode.MaxContentLengthExceeded);
             }
 
-            return new PayloadToCopy(file, descriptor);
+            if (!await longTermStorageManager.PayloadExistsOnDiskAsync(drive, file.FileId, descriptor))
+            {
+                await ExplainMissingPayloadAsync(file, descriptor.Key, descriptor.Uid, odinContext,
+                    new OdinFileHeaderHasCorruptPayloadException($"The payload to copy, {descriptor.Key} of {file}, is not in the store"));
+            }
+
+            return new PayloadToCopy(file, descriptor, header.EncryptedKeyHeader?.Iv);
         }
 
         /// <summary>
@@ -2534,7 +2540,8 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// The tombstone a soft delete stores: the file's ids, group, types, dates and ACL, no content or payloads, and no
         /// unique id unless <paramref name="options"/> keeps it.  Not what a Selective Share member gets for a file no
         /// longer shared with them, which holds less
-        /// (<see cref="NoLongerSharedTombstoneOf"/>).  It keeps the key header, which opens nothing, for who may see it: on a
+        /// (<see cref="NoLongerSharedTombstoneOf"/>).  It keeps the key header, which opens nothing here (a copy of a payload
+        /// on another drive keeps its key), for who may see it: on a
         /// zero-knowledge drive a client-locked one keeps it from callers without the drive's key (ZkDriveFiles.VisibleTo), and
         /// a Server Share drive's are relabelled with the rest when it is converted to one (ZkDriveConversionService).
         /// </summary>

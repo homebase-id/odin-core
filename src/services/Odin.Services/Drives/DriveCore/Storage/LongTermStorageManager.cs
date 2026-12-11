@@ -527,7 +527,7 @@ namespace Odin.Services.Drives.DriveCore.Storage
         private IEnumerable<(string sourcePath, string destPath)> GetStoredPaths(PayloadToCopy source, InternalDriveFileId target,
             PayloadDescriptor descriptor)
         {
-            var (from, stored) = source;
+            var (from, stored, _) = source;
             yield return (
                 _tenantPathManager.GetPayloadDirectoryAndFileName(from.DriveId, from.FileId, stored.Key, stored.Uid),
                 _tenantPathManager.GetPayloadDirectoryAndFileName(target.DriveId, target.FileId, descriptor.Key, descriptor.Uid));

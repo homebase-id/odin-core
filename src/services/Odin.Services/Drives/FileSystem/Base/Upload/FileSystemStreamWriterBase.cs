@@ -242,6 +242,12 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
 
         var (keyHeader, metadata, serverMetadata) = await UnpackMetadata(Package, odinContext);
 
+        // The new file has the source's file key, so with its IV too their contents would be encrypted alike
+        foreach (var payloadToCopy in Package.PayloadsToCopy.Values.Where(_ => metadata.IsEncrypted))
+        {
+            KeyHeader.AssertIvRotated(keyHeader.Iv, payloadToCopy.KeyHeaderIv);
+        }
+
         await this.ValidateUploadCoreAsync(Package, keyHeader, metadata, serverMetadata, odinContext);
 
         await this.ValidateUnpackedData(Package, keyHeader, metadata, serverMetadata, odinContext);

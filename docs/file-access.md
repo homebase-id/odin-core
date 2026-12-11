@@ -98,9 +98,10 @@ the page comes back short.
   identity's files (the manifest descriptor's `copyFrom`), instead of uploaded. An owner caller only, who must also be
   able to read the source file (drive `Read` and the read rule). Not from a file with a TTL, whose copy would outlive it,
   nor one whose payloads are remote. The bytes are copied as stored, so the client gives the new file the source's file
-  key; the server can't check that it did. So a file a client locked (a zero-knowledge drive's) is copied only to a
-  zero-knowledge drive: anywhere else the server would be given its key. The other way is allowed, and that key is
-  one the server can open on the Server Share drive. Whoever the new file is shared with or sent to also gets the
+  key, with a new IV for its key header; the server checks only the IV. So a file a client locked (a zero-knowledge drive's) is copied only to a
+  zero-knowledge drive: anywhere else the server would be given its key. The other way is allowed, but **the copy isn't
+  zero knowledge**: the server can open its key on the Server Share drive, and still has it, locked, on the source's
+  tombstone after a delete. Whoever the new file is shared with or sent to also gets the
   source's file key, with only the server's ACL then keeping them from what else it opens
   (`DriveStorageServiceBase.GetPayloadToCopyAsync`) **(V, tested)**.
 - **Update, overwrite, delete:** the drive isn't archived, drive `Write`, then **the existing header is loaded through
