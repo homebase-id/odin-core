@@ -55,18 +55,23 @@ public class ZkDriveConversionService(
     /// <summary>
     /// An app asks for a drive it owns to become zero knowledge: a ticket, which the
     /// owner's browser converts the drive with once the owner confirms.  Only the drive's own app may ask
-    /// (OdinSecurityException otherwise), and only for a drive that may convert (<see cref="GetConvertibleDriveAsync"/>).
+    /// (OdinSecurityException otherwise, before anything of the drive is told), and only for a drive that may convert to
+    /// that model (<see cref="AssertConvertible"/>).  A drive the app just made, whose owner's key copy the owner's next
+    /// login makes, may ask: that login is the one the ticket sends the owner to.
     /// </summary>
     public async Task<Guid> RequestConversionAsync(DriveConversionRequest request, IOdinContext odinContext)
     {
         var appId = CallingApp.Id(odinContext, "Only an app asks to make its drive zero knowledge");
         request.Validate();
 
-        var drive = await GetConvertibleDriveAsync(request.DriveId);
+        var drive = (await driveManager.GetDriveAsync(request.DriveId, failIfInvalid: true))!; // never null: it throws instead
         if (!CallingApp.Owns(drive.AppId, appId))
         {
             throw new OdinSecurityException($"Drive {request.DriveId} isn't the app's own");
         }
+
+        AssertConvertible(drive);
+        DriveSettings.AssertFit(request.SharingModel, drive.OwnerOnly, false, false, false, drive.Attributes);
 
         var ticket = Guid.NewGuid();
         await tickets.SetAsync(ticket.ToString(), new DriveConversionTicket { DriveId = drive.Id, SharingModel = request.SharingModel },
@@ -234,6 +239,20 @@ public class ZkDriveConversionService(
     private async Task<StorageDrive> GetConvertibleDriveAsync(Guid driveId)
     {
         var drive = (await driveManager.GetDriveAsync(driveId, failIfInvalid: true))!; // never null: it throws instead
+        AssertConvertible(drive);
+        if (drive.AwaitsOwnerKeyCopy)
+        {
+            throw new OdinClientException($"Drive {driveId} has no owner's copy of its key yet: it converts once the owner is next present",
+                OdinClientErrorCode.DriveCannotBeConverted);
+        }
+
+        return drive;
+    }
+
+    /// <summary>Whether <paramref name="drive"/> is one that may become zero knowledge, whatever its key copies.</summary>
+    private static void AssertConvertible(StorageDrive drive)
+    {
+        var driveId = drive.Id;
 
         if (drive.IsZeroKnowledge)
         {
@@ -246,19 +265,11 @@ public class ZkDriveConversionService(
                 OdinClientErrorCode.DriveCannotBeConverted);
         }
 
-        if (drive.AwaitsOwnerKeyCopy)
-        {
-            throw new OdinClientException($"Drive {driveId} has no owner's copy of its key yet: it converts once the owner is next present",
-                OdinClientErrorCode.DriveCannotBeConverted);
-        }
-
         if (BuiltInDriveAttributes.IsCollaborativeChannelIn(drive.Attributes))
         {
             throw new OdinClientException($"Drive {driveId} is a community channel, whose posts the server re-locks",
                 OdinClientErrorCode.DriveCannotBeConverted);
         }
-
-        return drive;
     }
 
     /// <summary>

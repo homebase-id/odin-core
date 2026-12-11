@@ -19,6 +19,7 @@ using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Drives;
+using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Util;
 using Odin.Test.Helpers;
@@ -308,6 +309,12 @@ public class VaultConversionTests : V2Fixture
             Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), system.ToString());
             Assert.That(refused.Error!.Content, Does.Contain(nameof(OdinClientErrorCode.DriveCannotBeConverted)).IgnoreCase);
         }
+
+        // A system drive's own app is refused a ticket for it too: the system-drive rule alone refuses this
+        var chat = await AppSession.ForRegisteredAppAsync(frodo, ChatApp.AppId);
+        var chatsOwn = await chat.RefitFor<AppDrives.IRefitAppDriveManagement>().RequestConversion(
+            new DriveConversionRequest { DriveId = ChatApp.ChatDrive.Alias.Value, SharingModel = DriveSharingModel.Private });
+        Assert.That(chatsOwn.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "Chat's own drive, a system drive");
 
         await ConvertVaultAsync(frodo, zkMasterKey);
         var again = await client.GetDriveKeyForConversion(VaultId);
