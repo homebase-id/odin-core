@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading;
@@ -13,6 +14,8 @@ using Odin.Core.Identity;
 using Odin.Core.Serialization;
 using Odin.Core.Time;
 using Odin.Services.AppNotifications.ClientNotifications;
+using Odin.Services.Authorization.Apps;
+using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
 using Odin.Services.Configuration;
 using Odin.Services.Drives;
@@ -46,6 +49,7 @@ namespace Odin.Services.AppNotifications.WebSocket
         private readonly LiveRelayRetainedStore _liveRelayRetainedStore;
         private readonly CircleNetworkService _circleNetworkService;
         private readonly OdinConfiguration _configuration;
+        private readonly IAppRegistrationService _appRegistrationService;
 
         public AppNotificationHandler(
             ILogger<AppNotificationHandler> logger,
@@ -53,7 +57,8 @@ namespace Odin.Services.AppNotifications.WebSocket
             PeerInboxProcessor peerInboxProcessor,
             LiveRelayRetainedStore liveRelayRetainedStore,
             CircleNetworkService circleNetworkService,
-            OdinConfiguration configuration)
+            OdinConfiguration configuration,
+            IAppRegistrationService appRegistrationService)
         {
             _logger = logger;
             _dispatcher = dispatcher;
@@ -61,6 +66,7 @@ namespace Odin.Services.AppNotifications.WebSocket
             _liveRelayRetainedStore = liveRelayRetainedStore;
             _circleNetworkService = circleNetworkService;
             _configuration = configuration;
+            _appRegistrationService = appRegistrationService;
         }
 
         //
@@ -225,9 +231,11 @@ namespace Odin.Services.AppNotifications.WebSocket
 
         //
 
-        private Task SendErrorMessageAsync(DeviceSocket deviceSocket, string errorText, CancellationToken cancellationToken = default)
+        /// <param name="appIds">The app a command's error is for, named to a socket that names apps</param>
+        private Task SendErrorMessageAsync(DeviceSocket deviceSocket, string errorText, CancellationToken cancellationToken = default,
+            IReadOnlyList<Guid>? appIds = null)
         {
-            return _dispatcher.SendErrorMessageAsync(deviceSocket, errorText, cancellationToken);
+            return _dispatcher.SendErrorMessageAsync(deviceSocket, errorText, cancellationToken, appIds);
         }
 
         //
@@ -285,7 +293,8 @@ namespace Odin.Services.AppNotifications.WebSocket
 
                     var response = new EstablishConnectionResponse
                     {
-                        StunUrls = _configuration.Stun.ClientUrls(odinContext.Tenant.DomainName)
+                        StunUrls = _configuration.Stun.ClientUrls(odinContext.Tenant.DomainName),
+                        AddsAppTokens = deviceSocket.AppId != null
                     };
                     await SendMessageAsync(
                         deviceSocket,
@@ -296,22 +305,37 @@ namespace Odin.Services.AppNotifications.WebSocket
                     // Hydrate the freshly-connected socket with the last live-relay data point from
                     // every sender for this app, so a (re)connecting/foregrounding client immediately
                     // sees current state without asking for anything.
-                    await FlushRetainedLiveRelayAsync(deviceSocket, cancellationToken);
+                    await FlushRetainedLiveRelayAsync(deviceSocket, deviceSocket.AppId, cancellationToken);
                     break;
 
+                case SocketCommandType.AddAppTokens:
+                    await AddAppTokensAsync(deviceSocket, odinContext, command.Data, cancellationToken);
+                    break;
+
+                // The data is read inside RunAsAppAsync, so an added app's malformed command fails alone too
                 case SocketCommandType.ProcessTransitInstructions:
-                    var d = OdinSystemSerializer.Deserialize<ExternalFileIdentifier>(command.Data);
-                    if (d != null)
+                    if (await CommandContextAsync(deviceSocket, command, odinContext, cancellationToken) is { } transitContext)
                     {
-                        await _peerInboxProcessor.ProcessInboxAsync(d.TargetDrive, odinContext);
+                        await RunAsAppAsync(deviceSocket, command, transitContext, odinContext, async () =>
+                        {
+                            if (OdinSystemSerializer.Deserialize<ExternalFileIdentifier>(command.Data) is { } d)
+                            {
+                                await _peerInboxProcessor.ProcessInboxAsync(d.TargetDrive, transitContext);
+                            }
+                        }, cancellationToken);
                     }
                     break;
 
                 case SocketCommandType.ProcessInbox:
-                    var request = OdinSystemSerializer.Deserialize<ProcessInboxRequest>(command.Data);
-                    if (request != null)
+                    if (await CommandContextAsync(deviceSocket, command, odinContext, cancellationToken) is { } inboxContext)
                     {
-                        await _peerInboxProcessor.ProcessInboxAsync(request.TargetDrive, odinContext, request.BatchSize);
+                        await RunAsAppAsync(deviceSocket, command, inboxContext, odinContext, async () =>
+                        {
+                            if (OdinSystemSerializer.Deserialize<ProcessInboxRequest>(command.Data) is { } request)
+                            {
+                                await _peerInboxProcessor.ProcessInboxAsync(request.TargetDrive, inboxContext, request.BatchSize);
+                            }
+                        }, cancellationToken);
                     }
                     break;
 
@@ -320,15 +344,23 @@ namespace Odin.Services.AppNotifications.WebSocket
                     // PendingEnrollmentsAwaiting notification, and the same shape as ProcessInbox above.
                     // Safe to send on every connect: an app sees only the entries for circles it owns, so
                     // an app with none simply finds nothing to do.
-                    var (connections, enrollments) =
-                        await _circleNetworkService.ProcessPendingEnrollmentsForAppAsync(odinContext);
-
-                    if (enrollments > 0)
+                    if (await CommandContextAsync(deviceSocket, command, odinContext, cancellationToken) is not { } enrollingContext)
                     {
-                        _logger.LogInformation(
-                            "Socket ProcessEnrollments completed {enrollments} enrollment(s) across {connections} connection(s)",
-                            enrollments, connections);
+                        break;
                     }
+
+                    await RunAsAppAsync(deviceSocket, command, enrollingContext, odinContext, async () =>
+                    {
+                        var (connections, enrollments) =
+                            await _circleNetworkService.ProcessPendingEnrollmentsForAppAsync(enrollingContext);
+
+                        if (enrollments > 0)
+                        {
+                            _logger.LogInformation(
+                                "Socket ProcessEnrollments completed {enrollments} enrollment(s) across {connections} connection(s)",
+                                enrollments, connections);
+                        }
+                    }, cancellationToken);
 
                     break;
 
@@ -345,9 +377,246 @@ namespace Odin.Services.AppNotifications.WebSocket
 
         //
 
-        private async Task FlushRetainedLiveRelayAsync(DeviceSocket deviceSocket, CancellationToken cancellationToken)
+        /// <summary>
+        /// The context <paramref name="command"/> runs as: the app it names on a socket that added apps, else the socket's
+        /// own.  An app the socket doesn't carry is the client's error, answered and not run.
+        /// </summary>
+        private async Task<IOdinContext?> CommandContextAsync(DeviceSocket deviceSocket, SocketCommand command,
+            IOdinContext odinContext, CancellationToken cancellationToken)
         {
-            var appId = deviceSocket.AppId;
+            if (command.AppId is not { } appId || appId == deviceSocket.AppId)
+            {
+                return odinContext;
+            }
+
+            if (deviceSocket.AppOf(appId)?.Context is { } context)
+            {
+                return context;
+            }
+
+            await SendErrorMessageAsync(deviceSocket, $"[Command:{command.Command}] app {appId} is not on this socket", cancellationToken,
+                [appId]);
+            return null;
+        }
+
+        /// <summary>
+        /// Runs a command as <paramref name="context"/>.  As the socket's own app, a failure hangs up as it always has; as an
+        /// added app, it is answered with an error and the socket goes on, so one app's failing command doesn't close the
+        /// socket for every other app on it.
+        /// </summary>
+        private async Task RunAsAppAsync(DeviceSocket deviceSocket, SocketCommand command, IOdinContext context,
+            IOdinContext socketsContext, Func<Task> run, CancellationToken cancellationToken)
+        {
+            if (ReferenceEquals(context, socketsContext))
+            {
+                await run();
+                return;
+            }
+
+            try
+            {
+                await run();
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                _logger.LogWarning(e, "Socket command {command} for app {appId} failed: {error}", command.Command, command.AppId, e.Message);
+                await SendErrorMessageAsync(deviceSocket, $"[Command:{command.Command}] failed for app {command.AppId}", cancellationToken,
+                    command.AppId is { } appId ? [appId] : null);
+            }
+        }
+
+        /// <summary>
+        /// Adds the apps <paramref name="data"/> names (<see cref="AddAppTokensRequest"/>) to an app's socket, each with its
+        /// own token's permissions under the socket's shared secret, and answers with a result per app: one refused
+        /// leaves the others and the socket as they are.  An app added again replaces its entry (a renewed token, new
+        /// drives).
+        /// </summary>
+        private async Task AddAppTokensAsync(DeviceSocket deviceSocket, IOdinContext odinContext, string data,
+            CancellationToken cancellationToken)
+        {
+            if (deviceSocket.AppId == null || deviceSocket.DeviceOdinContext?.PermissionsContext?.SharedSecretKey is not { } sharedSecret)
+            {
+                await SendErrorMessageAsync(deviceSocket,
+                    $"[Command:{SocketCommandType.AddAppTokens}] only an app's socket adds apps, after its handshake", cancellationToken);
+                return;
+            }
+
+            AddAppTokensRequest request;
+            try
+            {
+                request = AddAppTokensRequest.Parse(data);
+            }
+            catch (OdinClientException e)
+            {
+                await SendErrorMessageAsync(deviceSocket, $"[Command:{SocketCommandType.AddAppTokens}] {e.Message}", cancellationToken);
+                return;
+            }
+
+            // No more tokens in one command than a socket adds apps: the bound is per command, not per socket
+            if (request.Apps?.Count > DeviceSocket.MaxApps - 1)
+            {
+                await SendErrorMessageAsync(deviceSocket,
+                    $"[Command:{SocketCommandType.AddAppTokens}] at most {DeviceSocket.MaxApps - 1} apps", cancellationToken);
+                return;
+            }
+
+            var apps = deviceSocket.AddedApps.ToList();
+            var results = new List<AddedAppResult>();
+            var added = new List<Guid>();
+            var named = new HashSet<Guid>(); // tokens and apps this command has answered for: one result each
+            foreach (var options in request.Apps ?? [])
+            {
+                var tokenId = ClientAuthenticationToken.TryParse(options?.Token ?? "", out var sent) ? sent.Id : (Guid?)null;
+                if (tokenId is { } once && !named.Add(once))
+                {
+                    results.Add(new AddedAppResult(null, "the token is named twice"));
+                    continue;
+                }
+
+                var (app, refused) = await TryResolveAppAsync(options, odinContext, sharedSecret);
+                var answeredFor = app?.AppId ?? refused?.AppId;
+                if (answeredFor is { } appOnce && !named.Add(appOnce))
+                {
+                    results.Add(new AddedAppResult(appOnce, "the app is named twice"));
+                    continue;
+                }
+
+                if (app?.AppId is not { } appId)
+                {
+                    // An app asked to be replaced and refused is no longer on the socket, what it was added with no longer
+                    // holding: found by its app, or by its token when the token itself was refused.  A token that couldn't
+                    // be checked now (a server error) isn't a refusal, and leaves its app as it is.
+                    if (refused?.Error != CouldNotCheck)
+                    {
+                        apps = apps.Where(a => (refused?.AppId == null || a.AppId != refused.AppId) &&
+                                               (tokenId == null || a.Context?.Caller?.OdinClientContext?.AccessRegistrationId?.Value != tokenId))
+                            .ToList();
+                    }
+
+                    results.Add(refused!);
+                    continue;
+                }
+
+                // An app added again replaces its entry; the socket counts its own app, the others and this one
+                var others = apps.Where(a => a.AppId != appId).ToList();
+                if (appId == deviceSocket.AppId)
+                {
+                    results.Add(new AddedAppResult(appId, "the socket's own app"));
+                }
+                else if (others.Count + 2 > DeviceSocket.MaxApps)
+                {
+                    results.Add(new AddedAppResult(appId, $"a socket carries at most {DeviceSocket.MaxApps} apps"));
+                }
+                else
+                {
+                    apps = [.. others, app];
+                    added.Add(appId);
+                    results.Add(new AddedAppResult(appId, null));
+                }
+            }
+
+            deviceSocket.AddedApps = apps;
+
+            var response = new AppTokensAddedResponse { Apps = results };
+            await SendMessageAsync(deviceSocket, OdinSystemSerializer.Serialize(response), encrypt: true, cancellationToken);
+
+            foreach (var appId in added)
+            {
+                await FlushRetainedLiveRelayAsync(deviceSocket, appId, cancellationToken);
+            }
+        }
+
+        /// <summary>
+        /// The app <paramref name="options"/> names, as its bearer route takes its token, with its drives (each one it may
+        /// read); or, when refused, why (with the app when known).  Its context carries the socket's
+        /// <paramref name="sharedSecret"/>, which every message on the socket is encrypted with.
+        /// </summary>
+        private async Task<(SocketApp? App, AddedAppResult? Refused)> TryResolveAppAsync(AddedAppOptions? options,
+            IOdinContext odinContext, SensitiveByteArray sharedSecret)
+        {
+            IOdinContext? context = null;
+            try
+            {
+                if (ClientAuthenticationToken.TryParse(options?.Token ?? "", out var token))
+                {
+                    context = await AppSocketContext.ResolveAsync(_appRegistrationService, token, odinContext,
+                        odinContext.AuthContext, odinContext.ApiVersion);
+                }
+            }
+            catch (Exception e) when (e is OdinSecurityException or OdinClientException)
+            {
+                _logger.LogDebug("AddAppTokens: an app token was refused: {error}", e.Message);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                // Not a refusal: the token couldn't be checked now, and this app alone is answered so; the others, the
+                // socket and any entry it already has stay as they are
+                _logger.LogWarning(e, "AddAppTokens: an app token could not be checked: {error}", e.Message);
+                return (null, new AddedAppResult(null, CouldNotCheck));
+            }
+
+            if (options == null || context?.Caller?.OdinClientContext?.AppId?.Value is not { } appId ||
+                context.PermissionsContext?.SharedSecretKey is not { } appsSharedSecret)
+            {
+                return (null, new AddedAppResult(null, "the token was refused"));
+            }
+
+            // Answered as a refused token: without the proof, the sender learns nothing of the token, not even its app
+            if (!ProvesSharedSecret(options.SharedSecretProof, appsSharedSecret, odinContext))
+            {
+                return (null, new AddedAppResult(null, "the token was refused"));
+            }
+
+            context.PermissionsContext.SetSharedSecretKey(sharedSecret.Clone());
+
+            List<Guid> drives;
+            try
+            {
+                drives = EstablishConnectionOptions.ReadableDrives(options.Drives, context.PermissionsContext);
+            }
+            catch (Exception e) when (e is OdinSecurityException or OdinClientException)
+            {
+                return (null, new AddedAppResult(appId, e.Message));
+            }
+
+            var ownTokenId = context.Caller.OdinClientContext.AccessRegistrationId?.Value;
+            if (options.ExcludeOwnWrites && ownTokenId == null)
+            {
+                // As the handshake refuses it (EstablishConnectionOptions.ApplyTo)
+                return (null, new AddedAppResult(appId, "excludeOwnWrites is not available for this app"));
+            }
+
+            return (new SocketApp(appId, context, drives, options.ExcludeOwnWrites ? ownTokenId : null), null);
+        }
+
+        private const string CouldNotCheck = "the token could not be checked now; try again";
+
+        /// <summary>
+        /// Whether <paramref name="proof"/> is the socket's own token id encrypted with <paramref name="appsSharedSecret"/>
+        /// (<see cref="AddedAppOptions.SharedSecretProof"/>): so the client holds that secret, not the token alone.  Bound to
+        /// the socket's token, not to one socket: the same proof adds the app on any socket that token opens, which only
+        /// its holder, with its own secret, can send commands on.
+        /// </summary>
+        private static bool ProvesSharedSecret(SharedSecretEncryptedPayload? proof, SensitiveByteArray appsSharedSecret,
+            IOdinContext odinContext)
+        {
+            if (proof == null || odinContext.Caller?.OdinClientContext?.AccessRegistrationId?.Value is not { } socketsTokenId)
+            {
+                return false;
+            }
+
+            try
+            {
+                return proof.Decrypt(appsSharedSecret).ToStringFromUtf8Bytes() == socketsTokenId.ToString("D");
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private async Task FlushRetainedLiveRelayAsync(DeviceSocket deviceSocket, Guid? appId, CancellationToken cancellationToken)
+        {
             if (!appId.HasValue)
             {
                 return;
@@ -367,7 +636,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                         TargetAppId = appId.Value
                     };
 
-                    await _dispatcher.SendClientNotificationToSocketAsync(deviceSocket, notification, cancellationToken);
+                    await _dispatcher.SendClientNotificationToSocketAsync(deviceSocket, notification, cancellationToken, [appId.Value]);
                 }
             }
             catch (Exception e)

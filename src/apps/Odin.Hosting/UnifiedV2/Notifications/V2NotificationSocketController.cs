@@ -374,34 +374,8 @@ namespace Odin.Hosting.UnifiedV2.Notifications
             }
         }
 
-        private async Task<IOdinContext?> ResolveContextAsync(ClientAuthenticationToken clientAuthToken)
-        {
-            IOdinContext? ctx;
-            string authContextName;
-
-            switch (clientAuthToken.ClientTokenType)
-            {
-                case ClientTokenType.App:
-                    ctx = await _appRegistrationService.GetAppPermissionContextAsync(clientAuthToken, WebOdinContext);
-                    authContextName = "websocket-app-token";
-                    break;
-
-                default:
-                    throw new OdinSecurityException("Invalid Client Token Type");
-            }
-
-            // GetAppPermissionContextAsync returns a token-keyed CACHED IOdinContext that is
-            // shared across requests. Calling SetAuthContext on it mutates that shared instance:
-            // the first WS upgrade for a token sets AuthContext, and every subsequent upgrade for
-            // the same token then throws OdinSecurityException("Cannot reset auth context") -> 401
-            // until the cache entry expires. That is the intermittent reconnect-401 flap. Clone
-            // first so the per-connection auth context never touches the cached entry.
-            var resolved = ctx?.Clone();
-            resolved?.SetAuthContext(authContextName);
-            // A V2 socket's events answer what a V2 request does (DriveFileUtility.AnswersVersionUpdated)
-            resolved?.SetApiVersion(2);
-            return resolved;
-        }
+        private Task<IOdinContext?> ResolveContextAsync(ClientAuthenticationToken clientAuthToken) =>
+            AppSocketContext.ResolveAsync(_appRegistrationService, clientAuthToken, WebOdinContext, "websocket-app-token", 2);
 
         internal static string Base64UrlToBase64(string base64Url)
         {
