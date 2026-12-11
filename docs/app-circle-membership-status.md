@@ -36,7 +36,7 @@ depositing app can't itself access aborts the whole deposit — confirmed by
 missing `WriteOnlyKeyPair`. `V11ToV12VersionMigrationService` backfills
 `ManageCircleMembership` onto the stored Chat app registration, and bumps
 `Version.DataVersionNumber` to 12 — necessary because `VersionUpgradeScheduler` only
-re-enters `VersionUpgradeService` when `currentVersion < Version.DataVersionNumber`, so
+re-enters `VersionUpgradeService` when a step that isn't optional waits (`DataUpgradeLevels.MustRun`), so
 without the bump the pre-pass never re-runs for already-migrated tenants. Only the
 **Chat** app gets `ManageCircleMembership` automatically; any other app needs its own
 permission request and owner consent.

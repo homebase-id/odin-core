@@ -23,6 +23,7 @@ public static class CorsPolicies
         OdinHeaderNames.RequiresInitialConfiguration,
         OdinHeaderNames.RequiresUpgrade,
         OdinHeaderNames.UpgradeIsRunning,
+        OdinHeaderNames.UpgradeLevel,
         YouAuthConstants.AppCookieName,
         YouAuthConstants.SubscriberCookieName,
     ];

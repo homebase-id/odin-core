@@ -48,27 +48,37 @@ namespace Odin.Hosting.Controllers.OwnerToken.DataConversion
         [HttpGet(VersionInfoEndpoint)]
         public async Task<ActionResult<VersionInfoResult>> GetVersionInfo()
         {
-            var tenantVersionInfo = await configService.GetVersionInfoAsync();
-            var (requiresUpgrade, tenantVersion, failureInfo) = await versionUpgradeScheduler.RequiresUpgradeAsync();
-
-            return new VersionInfoResult
-            {
-                UpgradeState = versionUpgradeScheduler.GetUpgradeState(requiresUpgrade, tenantVersion, failureInfo),
-                RequiresUpgrade = requiresUpgrade,
-                ServerDataVersionNumber = Version.DataVersionNumber,
-                ActualDataVersionNumber = tenantVersionInfo.DataVersionNumber,
-                LastUpgraded = tenantVersionInfo.LastUpgraded,
-                FailedDataVersionNumber = failureInfo?.FailedDataVersionNumber,
-                LastAttempted = failureInfo?.LastAttempted,
-                FailedBuildVersion = failureInfo?.BuildVersion,
-                FailureCorrelationId = failureInfo?.CorrelationId
-            };
+            return await VersionInfoResult.ReadAsync(configService, versionUpgradeScheduler);
         }
     }
 }
 
 public class VersionInfoResult
 {
+    /// <summary>The identity's data version and its upgrade, as the V1 and V2 version-info endpoints answer it.</summary>
+    public static async Task<VersionInfoResult> ReadAsync(TenantConfigService configService, VersionUpgradeScheduler scheduler)
+    {
+        var tenantVersionInfo = await configService.GetVersionInfoAsync();
+        var (requiresUpgrade, tenantVersion, failureInfo) = await scheduler.RequiresUpgradeAsync();
+
+        return new VersionInfoResult
+        {
+            UpgradeState = scheduler.GetUpgradeState(requiresUpgrade, tenantVersion, failureInfo),
+            RequiresUpgrade = requiresUpgrade,
+            // An identity not yet set up never upgrades (RequiresUpgradeAsync)
+            UpgradeLevel = await configService.IsIdentityServerConfiguredAsync()
+                ? DataUpgradeLevels.Waiting(tenantVersion)
+                : DataUpgradeLevel.None,
+            ServerDataVersionNumber = Version.DataVersionNumber,
+            ActualDataVersionNumber = tenantVersionInfo.DataVersionNumber,
+            LastUpgraded = tenantVersionInfo.LastUpgraded,
+            FailedDataVersionNumber = failureInfo?.FailedDataVersionNumber,
+            LastAttempted = failureInfo?.LastAttempted,
+            FailedBuildVersion = failureInfo?.BuildVersion,
+            FailureCorrelationId = failureInfo?.CorrelationId
+        };
+    }
+
     /// <summary>
     /// What the upgrade is doing. Prefer this over <see cref="RequiresUpgrade"/>, which cannot tell
     /// "needed but not started" from "running" from "gave up".
@@ -80,6 +90,12 @@ public class VersionInfoResult
     /// comparison only, and says nothing about whether the server is currently refusing requests.
     /// </remarks>
     public bool RequiresUpgrade { get; init; }
+
+    /// <summary>
+    /// The most a waiting step asks: <see cref="DataUpgradeLevel.Optional"/> alone leaves <see cref="UpgradeState"/>
+    /// up to date, and a client says nothing.
+    /// </summary>
+    public DataUpgradeLevel UpgradeLevel { get; init; }
 
     public int ServerDataVersionNumber { get; init; }
 
