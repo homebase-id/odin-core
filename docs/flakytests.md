@@ -1473,3 +1473,22 @@ one; Sam's session was fresh and valid throughout. The `postgres/release` job pa
 (`8d21902d4`, run 47487840836), and the seven runs of that workflow on `main` before it passed.
 
 **Cause:** unknown. A guess, not verified: on Postgres the inbox drain ran before the job's deposit was visible to it.
+
+---
+
+## `Odin.Hosting.Tests.V2.DriveWrite.SoftDeleteHeaderReadTests.RenamesRacingASoftDeleteBatchEndAtTheTombstones`
+
+**Where:** CI, `windows/sqlite/debug`, PR #2320 commit `f352ba802`, run 48836481673 attempt 1, 2026-12-11. The ubuntu
+jobs of the same commit passed it.
+
+**Symptom:** a `NullReferenceException` at `delete.Content!.Results`, line 127, after 2 m 16 s. The assert just before it
+checked `IsSuccessStatusCode` and passed. Refit 8 sets that from the HTTP status alone, so the soft-delete batch was
+answered with a success status but no body the client could read. The endpoint never returns null, and the server
+logged no error event (the fixture's teardown checks for them even when a test has failed).
+
+**Evidence it is not the change in flight:** the PR changes how writes and payload reads get a header, not the
+soft-delete batch or how a response is written. The test passed 3 runs of 30 rounds in a row locally on the PR's branch
+(Linux, Debug). None of the 4 earlier failed runs of the Windows workflow, back to 2026-12-09, failed on it.
+
+**Cause:** unknown. The assert now checks `IsSuccessful` and prints the status and Refit's error, so the next failure
+says what the client could not read.
