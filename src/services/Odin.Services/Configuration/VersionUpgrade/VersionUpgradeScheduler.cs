@@ -119,7 +119,7 @@ public sealed class VersionUpgradeScheduler(
         // last attempt failed on the build that is running: retrying it would fail the same way, and
         // the wait is for a new build rather than for a job. The data is still behind, though, and
         // reporting that as up to date is how a client ends up waiting for something that is over.
-        if (failureInfo != null && tenantVersion < Version.DataVersionNumber)
+        if (failureInfo != null && DataUpgradeLevels.Waiting(tenantVersion) > DataUpgradeLevel.Optional)
         {
             return UpgradeState.Failed;
         }
@@ -140,7 +140,8 @@ public sealed class VersionUpgradeScheduler(
         }
 
         bool upgradeRequired;
-        var versionTooLow = currentVersion < Version.DataVersionNumber;
+        // Optional steps wait to be started (DataUpgradeLevel.Optional)
+        var versionTooLow = DataUpgradeLevels.Waiting(currentVersion) > DataUpgradeLevel.Optional;
         if (failure == null)
         {
             upgradeRequired = versionTooLow;

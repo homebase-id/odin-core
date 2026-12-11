@@ -59,6 +59,7 @@ public class V2DataConversionController(
         {
             UpgradeState = versionUpgradeScheduler.GetUpgradeState(requiresUpgrade, tenantVersion, failureInfo),
             RequiresUpgrade = requiresUpgrade,
+            UpgradeLevel = DataUpgradeLevels.Waiting(tenantVersion),
             ServerDataVersionNumber = Version.DataVersionNumber,
             ActualDataVersionNumber = tenantVersionInfo.DataVersionNumber,
             LastUpgraded = tenantVersionInfo.LastUpgraded,

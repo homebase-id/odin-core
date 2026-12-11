@@ -55,6 +55,7 @@ namespace Odin.Hosting.Controllers.OwnerToken.DataConversion
             {
                 UpgradeState = versionUpgradeScheduler.GetUpgradeState(requiresUpgrade, tenantVersion, failureInfo),
                 RequiresUpgrade = requiresUpgrade,
+            UpgradeLevel = DataUpgradeLevels.Waiting(tenantVersion),
                 ServerDataVersionNumber = Version.DataVersionNumber,
                 ActualDataVersionNumber = tenantVersionInfo.DataVersionNumber,
                 LastUpgraded = tenantVersionInfo.LastUpgraded,
@@ -80,6 +81,12 @@ public class VersionInfoResult
     /// comparison only, and says nothing about whether the server is currently refusing requests.
     /// </remarks>
     public bool RequiresUpgrade { get; init; }
+
+    /// <summary>
+    /// The most a waiting step asks: <see cref="DataUpgradeLevel.Optional"/> alone leaves <see cref="UpgradeState"/>
+    /// up to date, and a client says nothing.
+    /// </summary>
+    public DataUpgradeLevel UpgradeLevel { get; init; }
 
     public int ServerDataVersionNumber { get; init; }
 

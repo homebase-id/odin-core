@@ -2033,7 +2033,7 @@ namespace Odin.Services.Membership.Connections.Requests
         }
 
         /// <summary>
-        /// This tenant's data version when it is below the release's, else null.
+        /// This tenant's data version when a step that isn't optional waits for it, else null.
         /// </summary>
         /// <remarks>
         /// A connection's grants, on both sides, are the <see cref="CircleGrantOn.Connect"/> circles, and stored
@@ -2046,7 +2046,7 @@ namespace Odin.Services.Membership.Connections.Requests
         private async Task<int?> DataVersionIfTooOldToConnectAsync()
         {
             var (_, tenantVersion, _) = await versionUpgradeScheduler.RequiresUpgradeAsync();
-            return tenantVersion < Version.DataVersionNumber ? tenantVersion : null;
+            return DataUpgradeLevels.Waiting(tenantVersion) > DataUpgradeLevel.Optional ? tenantVersion : null;
         }
 
         private async Task<List<GuidId>> EnabledConnectCircleIdsAsync()
