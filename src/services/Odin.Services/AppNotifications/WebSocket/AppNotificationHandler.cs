@@ -425,8 +425,12 @@ namespace Odin.Services.AppNotifications.WebSocket
                 var (app, refused) = await TryResolveAppAsync(options, odinContext, sharedSecret);
                 if (app?.AppId is not { } appId)
                 {
-                    // An app asked to be replaced and refused is no longer on the socket: what it was added with no longer holds
-                    apps = apps.Where(a => refused?.AppId == null || a.AppId != refused.AppId).ToList();
+                    // An app asked to be replaced and refused is no longer on the socket, what it was added with no longer
+                    // holding: found by its app, or by its token when the token itself was refused
+                    var tokenId = ClientAuthenticationToken.TryParse(options?.Token ?? "", out var sent) ? sent.Id : (Guid?)null;
+                    apps = apps.Where(a => (refused?.AppId == null || a.AppId != refused.AppId) &&
+                                           (tokenId == null || a.Context?.Caller?.OdinClientContext?.AccessRegistrationId?.Value != tokenId))
+                        .ToList();
                     results.Add(refused!);
                     continue;
                 }
@@ -493,9 +497,10 @@ namespace Odin.Services.AppNotifications.WebSocket
                 return (null, new AddedAppResult(null, "the token was refused"));
             }
 
+            // Answered as a refused token: without the proof, the sender learns nothing of the token, not even its app
             if (!ProvesSharedSecret(options.SharedSecretProof, appsSharedSecret, odinContext))
             {
-                return (null, new AddedAppResult(appId, "no proof of the app's shared secret"));
+                return (null, new AddedAppResult(null, "the token was refused"));
             }
 
             context.PermissionsContext.SetSharedSecretKey(sharedSecret.Clone());

@@ -156,7 +156,7 @@ namespace Odin.Services.AppNotifications.WebSocket
         {
             var json = ClientNotificationJson.Of(notification.NotificationType, notification.GetClientData());
 
-            return SendMessageAsync(deviceSocket, json, encrypt: true, cancellationToken, appIds);
+            return SendMessageAsync(deviceSocket, json, encrypt: true, cancellationToken, deviceSocket.NamesApps ? appIds : null);
         }
 
         //
@@ -185,7 +185,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                     deviceSocket,
                     notification.Json,
                     notification.ShouldEncrypt,
-                    appIds: appIds);
+                    appIds: deviceSocket.NamesApps ? appIds : null);
             }
         }
 
@@ -422,8 +422,8 @@ namespace Odin.Services.AppNotifications.WebSocket
 
         //
 
-        /// <param name="appIds">The apps on the socket <paramref name="message"/> is for, named only to a socket that added
-        /// apps (<see cref="DeviceSocket.NamesApps"/>); null for a message that isn't any app's</param>
+        /// <param name="appIds">The apps on the socket <paramref name="message"/> is for, which the caller gives only to a socket
+        /// that names apps (<see cref="DeviceSocket.NamesApps"/>), deciding that once for the message; null otherwise</param>
         public async Task SendMessageAsync(
             DeviceSocket deviceSocket,
             string message,
@@ -464,7 +464,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                 {
                     IsEncrypted = encrypt,
                     Payload = message,
-                    AppIds = deviceSocket.NamesApps ? appIds : null
+                    AppIds = appIds
                 };
 
                 var json = OdinSystemSerializer.Serialize(payload);

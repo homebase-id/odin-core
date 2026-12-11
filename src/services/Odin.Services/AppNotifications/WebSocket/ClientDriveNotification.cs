@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.Extensions.Logging;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -280,15 +281,17 @@ public sealed class DriveEventMessage(
     /// On a socket carrying several apps, the event once, naming every one of <paramref name="apps"/> that would get it on a
     /// socket of its own (<see cref="MessageForAsync"/>), whatever their order: one that can't open the file's key (it
     /// reads the drive only as anyone may, without the key) misses it rather than the socket being aborted for all of
-    /// them.  The message is the first named app's: they share the socket's secret, and its client holds each of their
-    /// tokens.  Null when none of them gets it.
+    /// them.  The message is the first named app's, a holder of the drive's key first: they share the socket's secret,
+    /// and its client holds each of their tokens.  Null when none of them gets it.
     /// </summary>
     private async Task<(string Json, IReadOnlyList<Guid>? AppIds)?> MessageForAppsAsync(FileResultShape shape,
         IReadOnlyList<SocketApp> apps, IDriveAclAuthorizationService aclService)
     {
         string? json = null;
         var appIds = new List<Guid>();
-        foreach (var app in apps)
+        // An app holding the drive's key first: the message is built with the most it opens (a deposit on a Server Share
+        // drive is opened only for a holder of the key), never with less than any app named gets on its own
+        foreach (var app in apps.OrderByDescending(a => drive != null && a.Context?.PermissionsContext?.HoldsDriveStorageKey(drive.Id) == true))
         {
             if (app.AppId is not { } appId)
             {

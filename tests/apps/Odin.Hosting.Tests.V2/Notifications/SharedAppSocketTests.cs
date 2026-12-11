@@ -104,13 +104,35 @@ public class SharedAppSocketTests : V2Fixture
 
         Assert.That(added.Select(r => (r.AppId, r.Error != null)), Is.EqualTo(new (Guid?, bool)[]
         {
-            (null, true), (notOnOther.AppId, true), (first.AppId, true), (wrongProof.AppId, true), (noProof.AppId, true),
-            (second.AppId, false)
+            // Without the proof, the answer says nothing of the token's app
+            (null, true), (notOnOther.AppId, true), (first.AppId, true), (null, true), (null, true), (second.AppId, false)
         }), string.Join("; ", added));
 
         var uploaded = await AppFileUploads.UploadEncryptedAsync(owner, drive, SampleMetadataData.Create(fileType: 104));
         var frame = (await socket.FramesUntilAsync(f => f.FileId == uploaded.UploadResult.File.FileId)).Last();
         Assert.That(frame.AppIds, Is.EqualTo(new[] { first.AppId, second.AppId }), "the refused apps aren't on the socket");
+    }
+
+    /// <summary>
+    /// An app asked for again and refused is taken off the socket; the socket keeps naming the apps its messages are for,
+    /// so its own app's events don't come back with none named.
+    /// </summary>
+    [Test]
+    public async Task AnAppRefusedWhenAskedAgain_IsTakenOff_AndTheSocketStillNamesApps()
+    {
+        var owner = await LoginAsOwner();
+        var drive = await NewDriveAsync(owner);
+        var first = await NewAppAsync(owner, (drive, DrivePermission.Read));
+        var second = await NewAppAsync(owner, (drive, DrivePermission.Read));
+
+        await using var socket = await AppSocket.OpenAsync(this, first, [drive]);
+        await socket.AddAppsAsync(socket.Entry(second, [drive]));
+        var refused = await socket.AddAppsAsync(socket.Entry(second, [drive], proofSecret: first.SharedSecret));
+        Assert.That(refused.Single().Error, Is.Not.Null);
+
+        var uploaded = await AppFileUploads.UploadEncryptedAsync(owner, drive, SampleMetadataData.Create(fileType: 109));
+        var frame = (await socket.FramesUntilAsync(f => f.FileId == uploaded.UploadResult.File.FileId)).Last();
+        Assert.That(frame.AppIds, Is.EqualTo(new[] { first.AppId }), "the refused app is off the socket, and the event still names its app");
     }
 
     [Test]

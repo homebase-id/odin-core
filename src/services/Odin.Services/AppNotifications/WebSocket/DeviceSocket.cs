@@ -138,13 +138,24 @@ public class DeviceSocket
     /// with its own permissions, all under the socket's shared secret.  Replaced whole, never changed in place, so a
     /// dispatcher reading it while apps are added sees the list before or after.
     /// </summary>
-    public IReadOnlyList<SocketApp> AddedApps { get; set; } = [];
+    public IReadOnlyList<SocketApp> AddedApps
+    {
+        get => _addedApps;
+        set
+        {
+            _addedApps = value;
+            NamesApps |= value.Count > 0;
+        }
+    }
+
+    private IReadOnlyList<SocketApp> _addedApps = [];
 
     /// <summary>
-    /// Whether this socket's messages name the apps they are for (<see cref="ClientNotificationPayload.AppIds"/>): only
-    /// once it added an app, so a socket that never does gets the messages it always has.
+    /// Whether this socket's messages name the apps they are for (<see cref="ClientNotificationPayload.AppIds"/>): from
+    /// the first app it adds on, even if every added app is taken off again, so a socket that never adds one gets the
+    /// messages it always has, and one that did never gets a message for its own app without the app named.
     /// </summary>
-    public bool NamesApps => AddedApps.Count > 0;
+    public bool NamesApps { get; private set; }
 
     /// <summary>
     /// Every app on the socket, the one it opened with first (with no context before its handshake).  Built on each call:
