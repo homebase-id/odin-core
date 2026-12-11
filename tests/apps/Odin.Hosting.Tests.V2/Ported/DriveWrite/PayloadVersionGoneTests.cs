@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
@@ -10,6 +13,7 @@ using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Drives.FileSystem.Base.Upload;
+using Refit;
 
 namespace Odin.Hosting.Tests.V2.Ported.DriveWrite;
 
@@ -80,5 +84,62 @@ public class PayloadVersionGoneTests : V2Fixture
         var current = await owner.V1.Drive.GetThumbnail(file, thumbnail.PixelWidth, thumbnail.PixelHeight, payload.Key);
         Assert.That(current.StatusCode, Is.EqualTo(HttpStatusCode.OK),
             "the version the header names must still read cleanly");
+    }
+
+    /// <summary>
+    /// The read's header and its second look both came from a stale cache entry (#2093) naming a version that has been
+    /// replaced and deleted, while the stored header has moved on: that is a replaced version (404), not a payload lost
+    /// for good (410).  Only the stored header can say a payload is gone, so the second look reads past the cache.  The
+    /// 410 that HammerTimeLocalUpdateBatchTests got on 2026-12-11 (docs/flakytests.md).
+    /// </summary>
+    [Test]
+    public async Task AStaleCachedHeaderNamingAReplacedPayloadAnswersReplacedNotGone()
+    {
+        var owner = await LoginAsOwner();
+        var targetDrive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(targetDrive, "version-gone-stale-cache", allowAnonymousReads: true);
+
+        var payload = SamplePayloadDefinitions.GetPayloadDefinitionWithThumbnail1();
+        var upload = await owner.V1.Drive.UploadNewFile(targetDrive, SampleMetadataData.Create(fileType: 100),
+            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        var file = upload.Content!.File;
+        var beforeTheReplace = await HeaderRowAsync(owner, targetDrive.Alias, file.FileId);
+        var replacedPath = await StoredPayloadPathAsync(owner, targetDrive, file.FileId, payload.Key);
+
+        // Replace the payload: the stored header moves on, and the replaced version's files are deleted
+        var reupload = await owner.V1.Drive.UploadPayloads(file, upload.Content.NewVersionTag,
+            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
+        Assert.That(reupload.StatusCode, Is.EqualTo(HttpStatusCode.OK), reupload.Error?.Content);
+        Assert.That(File.Exists(replacedPath), Is.False, $"precondition: the replaced payload is deleted: {replacedPath}");
+
+        // The server reads the header as it was before the replace
+        await ForgetCachedHeaderRowsAsync(owner);
+        await ServeStaleHeaderRowAsync(owner, beforeTheReplace);
+
+        var thumbnail = payload.Thumbnails.First();
+        var reads = new (string what, Func<Task<IApiResponse>> read)[]
+        {
+            ("V1 payload", async () => await owner.V1.Drive.GetPayload(file, payload.Key)),
+            ("V1 thumbnail", async () => await owner.V1.Drive.GetThumbnail(file, thumbnail.PixelWidth, thumbnail.PixelHeight, payload.Key)),
+            ("V2 payload", async () => await owner.Drives.Reader.GetPayloadAsync(targetDrive.Alias, file.FileId, payload.Key)),
+            ("V2 thumbnail", async () => await owner.Drives.Reader.GetThumbnailAsync(targetDrive.Alias, file.FileId, payload.Key,
+                thumbnail.PixelWidth, thumbnail.PixelHeight)),
+        };
+        var answered = new List<string>();
+        foreach (var (what, read) in reads)
+        {
+            var response = await read();
+            answered.Add($"{what}: {response.StatusCode}");
+            TestContext.Out.WriteLine($"{what} through the stale header: {response.StatusCode} {response.Error?.Content}");
+        }
+
+        Assert.That(string.Join("; ", answered), Is.EqualTo(string.Join("; ", reads.Select(r => $"{r.what}: {HttpStatusCode.NotFound}"))),
+            "each read through the stale header answers that its version was replaced");
+
+        // Once the stale entry is gone the current version reads, so the 404 sent the caller to the right place
+        await ForgetCachedHeaderRowsAsync(owner);
+        var current = await owner.V1.Drive.GetPayload(file, payload.Key);
+        Assert.That(current.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"the current version: {current.Error?.Content}");
     }
 }

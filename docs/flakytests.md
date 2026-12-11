@@ -747,24 +747,31 @@ the file though it was deleted (data loss: every read of it answers 410).
 plants the stale cached header (`ServeStaleHeaderRowAsync`) and updates with the current tag. Before the
 fix the update answered 200 and the header it wrote named the second payload's replaced, deleted uid (the
 server also logged "File metadata ... missing these payloads"). After the fix it passes, and so does the
-whole V2 project locally (2,494 passed, 60 skipped).
+whole V2 project locally (2,494 passed, 60 skipped; run before the read-side change below).
 
 *Fixed:* `UpdateBatchAsync` reads the header again past the cache when the cached read is not at the
 caller's tag, and refuses with 4160 (`VersionTagMismatch`) if it is still not. A write behind the file's
 current version gets the 4160 it got before, only now before any payload is copied. A write at the current
 version is now built on that version.
 
-*Not reproduced, and not established:* how the header read was stale in the first place. 13,200
+*The read side, fixed too:* a stale cached header (#2093, #2241) also explains the 410 itself. Both the
+reader's header and the second look in `AssertPayloadVersionHasNotMovedAsync` came from the cache, so a stale
+entry naming a replaced, deleted payload was answered 410 ("gone for good"). The stored header had moved on,
+so the right answer was the 404 for a replaced version. When the file is missing and the cached header still
+names it, the second look now reads the stored header past the cache. A 410 is answered only if the stored
+header still names the payload too. Payload and thumbnail reads share that path. Nothing else on the read
+paths changes. *Verified by running:*
+`PayloadVersionGoneTests.AStaleCachedHeaderNamingAReplacedPayloadAnswersReplacedNotGone` serves a stale cached
+header after a replace. Before the fix, the V1 and V2 payload and thumbnail GETs all answered 410. After it,
+they answer 404, and the current version reads once the stale entry is gone.
+
+*Not reproduced, and still not established:* where the stale cache entry comes from (#2093, #2241). 13,200
 rounds locally (11 runs at 600 iterations x 2 threads, with temporary logging of every successful
 update-batch built on a header behind the caller's tag, and in 5 of the runs of every cached read that lagged
-the caller's tag while the database did not) saw neither. The V2 host is SQLite with
-an in-memory cache only (`OdinHost`, no Redis), as in CI. A stale cached header (#2093, #2241) would also
-explain the 410 itself, since the reader's header and its re-read in `AssertPayloadVersionHasNotMovedAsync`
-both go through the cache. That is inference. If so, this fix stops the stale read from being written
-into the file, but a reader can still be answered 410 while the stale entry lasts, so the test can still go
-red that way. Reading past the cache in `AssertPayloadVersionHasNotMovedAsync` would turn that answer into
-the 404 the test accepts. It changes the payload and thumbnail read paths, so it was left out of this fix.
-The test's payload and thumbnail asserts now print the version they read and its payload uid.
+the caller's tag while the database did not) saw neither. The V2 host is SQLite with an in-memory cache only
+(`OdinHost`, no Redis), as in CI. With both halves fixed, a stale entry can no longer be written into the
+file or answered as a 410. While it lasts, a reader through it gets 404s, which the test accepts. The test's
+payload and thumbnail asserts now print the version they read and its payload uid.
 
 ## `Odin.Hosting.Tests.V2.Ported.Connections` — the introduction family
 

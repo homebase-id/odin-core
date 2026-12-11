@@ -555,7 +555,8 @@ namespace Odin.Services.Drives.FileSystem.Base
                 await payloadMoveArrivals.AssertNotStillArrivingAsync();
             }
 
-            await AssertPayloadVersionHasNotMovedAsync(file, payloadKey, resolvedUid, odinContext, inner, currentInHand);
+            await AssertPayloadVersionHasNotMovedAsync(file, payloadKey, resolvedUid, odinContext, inner, currentInHand,
+                storedHeaderDecides: isMissing);
 
             if (isMissing)
             {
@@ -581,13 +582,17 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// missing, the payload really is gone, and <see cref="ExplainMissingPayloadAsync"/> says so.
         /// </para>
         /// </remarks>
+        /// <param name="storedHeaderDecides">For a missing file: a cached header that still names it is read again past
+        /// the cache, as only the stored header can say it is gone; a stale cached one (#2093) would answer 410 for a
+        /// version that was replaced</param>
         private async Task AssertPayloadVersionHasNotMovedAsync(
             InternalDriveFileId file,
             string payloadKey,
             UnixTimeUtcUnique resolvedUid,
             IOdinContext odinContext,
             Exception inner,
-            PayloadDescriptor currentInHand = null)
+            PayloadDescriptor currentInHand = null,
+            bool storedHeaderDecides = false)
         {
             // Storage paths are (fileId, key, uid), so "shares storage with" and "is the same version"
             // are one question, and PayloadDescriptor already answers it -- including the case-insensitive
@@ -598,8 +603,11 @@ namespace Odin.Services.Drives.FileSystem.Base
             // still names the missing one is a fresh read needed, to see a replacement that landed since.
             if (currentInHand == null || currentInHand.SharesStorageWith(resolved))
             {
-                var refreshed = await GetServerFileHeader(file, odinContext);
-                if (refreshed?.FileMetadata.GetPayloadDescriptor(payloadKey)?.SharesStorageWith(resolved) == true)
+                async Task<bool> StillNamedAsync(bool pastTheCache) =>
+                    (await ReadHeaderAsync(() => GetServerFileHeader(file, odinContext), pastTheCache))
+                    ?.FileMetadata.GetPayloadDescriptor(payloadKey)?.SharesStorageWith(resolved) == true;
+
+                if (await StillNamedAsync(pastTheCache: false) && (!storedHeaderDecides || await StillNamedAsync(pastTheCache: true)))
                 {
                     return;
                 }
