@@ -26,6 +26,9 @@ public sealed class AppSession : IV2Caller
     public Guid AppId { get; }
     public InProcessApiClientFactory Factory { get; }
     public ClientAuthenticationToken Token { get; }
+
+    /// <summary>The token's shared secret, which a client encrypts with: its notification socket's commands, say</summary>
+    public byte[] SharedSecret { get; }
     public AuthV2Client Auth { get; }
     public DriveHandles Drives { get; }
     public V1Handles V1 { get; }
@@ -42,6 +45,7 @@ public sealed class AppSession : IV2Caller
         Identity = identity;
         AppId = appId;
         Token = token;
+        SharedSecret = sharedSecret;
         Factory = new InProcessApiClientFactory(host, YouAuthConstants.AppCookieName, token,
             sharedSecret.ToSensitiveByteArray(), AppApiPathConstantsV1.BasePathV1);
         Auth = new AuthV2Client(Identity, Factory);

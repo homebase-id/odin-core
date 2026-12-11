@@ -18,6 +18,12 @@ public class EstablishConnectionResponse : IClientNotification
     /// </summary>
     public IReadOnlyList<string> StunUrls { get; init; }
 
+    /// <summary>
+    /// Whether this server takes <see cref="SocketCommandType.AddAppTokens"/>, so a client opens one socket for all its
+    /// apps; one that doesn't know it answers an unknown command with an error.  Only on an app's socket.
+    /// </summary>
+    public bool AddsAppTokens { get; init; }
+
     public string GetClientData()
     {
         return "";

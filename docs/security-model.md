@@ -439,6 +439,27 @@ The full description, today's and Private Share's, is [file-access.md](file-acce
   cookie being `SameSite=Strict`, which doesn't stop a sibling on the same site **(V)**. Both also rely on the first
   command being encrypted with the caller's shared secret (`AppNotificationHandler`): without it, a hijacked socket is
   hung up on **(V)**.
+- One socket serves several apps **(V; tested: adding and each refusal, the cap, drive events and the apps they name,
+  own writes, an app taken off, inbox processing by an added app, a command run as an added app, its failing alone, a
+  command for an app not on the socket)**:
+  - An app's socket adds a device's other apps by their tokens (`AddAppTokens`, at most 16 apps a socket). Each token
+    is checked as its bearer route checks it, and each drive it asks for must be readable by that app. The token alone
+    adds no app: the client proves it holds that app's shared secret too (the socket's own token id encrypted with it,
+    `AddedAppOptions.SharedSecretProof`), as every request of the app's does; without it the answer is that of a
+    refused token, naming no app. A refused app leaves the others and the socket as they are; one refused when asked
+    again is taken off it, but one whose token couldn't be checked at all (any other failure) is answered so and stays.
+    The owner console's socket adds none.
+  - Each added app keeps its own token's permissions; only the shared secret is the socket's, for every message.
+  - A drive event goes once to the socket, naming every app on it that would get the event on a socket of its own
+    (`ClientNotificationPayload.AppIds`), built with the permissions of the first of them, one holding the drive's key
+    first. An app that can't open the file's key misses it rather than the socket being aborted, and one that asked not
+    to hear its own writes isn't named for them. A message for one app names that app; a message for no app names
+    none. A socket that never added an app gets its messages with no app named, as before; one that did names them
+    from then on. The app ids are outside the encrypted payload, under TLS alone.
+  - A command naming an app (`SocketCommand.AppId`) runs as that app: processing a drive's inbox or the enrollments.
+    An added app's failing command is answered with an error naming it; the socket's own app's hangs up, as before.
+    The socket's own inbox processing, when an item arrives, runs as any app on any socket that may: on a socket of
+    several apps, the drive's own app among them.
 
 ## 7. The file (HomebaseFile)
 
