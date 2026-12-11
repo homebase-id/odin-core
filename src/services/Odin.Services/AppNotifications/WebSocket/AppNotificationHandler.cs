@@ -95,14 +95,14 @@ namespace Odin.Services.AppNotifications.WebSocket
             ClientAuthenticationToken? appToken = null)
         {
             var webSocketKey = Guid.NewGuid();
+            var deviceSocket = new DeviceSocket
+            {
+                Key = webSocketKey,
+                Socket = webSocket,
+                Opener = new SocketApp(null, null, [], null, appToken)
+            };
             try
             {
-                var deviceSocket = new DeviceSocket
-                {
-                    Key = webSocketKey,
-                    Socket = webSocket,
-                    Opener = new SocketApp(null, null, [], null, appToken)
-                };
                 _dispatcher.AddSocket(deviceSocket);
 
                 await _dispatcher.SubscribeAsync(cancellationToken);
@@ -116,6 +116,12 @@ namespace Odin.Services.AppNotifications.WebSocket
                                                "The remote party closed the WebSocket connection without completing the close handshake.")
             {
                 // ignore, this exception is expected when the client doesn't play by the rules
+            }
+            catch (Exception e) when (deviceSocket.Closing)
+            {
+                // ignore: the server is closing this socket (its app is no longer authorized), so the pending receive
+                // ends however the aborted socket ends it
+                _logger.LogDebug(e, "WebSocket {key}: receive ended while the server closed it", webSocketKey);
             }
             catch (Exception e)
             {
