@@ -249,7 +249,8 @@ uses on another identity. The original design, with its full argument, is archiv
   model, and whether the caller may write to it (`CallerMayWrite`), which senders need: Shamir dealing refuses a
   holder who doesn't let the dealer write, rather than deal a shard their server will refuse. So any identity can
   list an identity's apps and drives by slug through it; address resolution still answers only a caller with a
-  grant, as it also gives the drive's id and type.
+  grant, as it also gives the drive's id and type. The asking app needs either transit key on its own identity
+  (`UseTransitRead` or `UseTransitWrite`): the fetch reads a public key and puts nothing on the drive **(V, tested)**.
 - **Slug format** (`OdinSlug`) **(V)**: `^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`, 1–14 characters, for `AppSlug`, `DriveSlug`,
   `DriveTypeSlug` and circle slugs alike, plus a reserved list (empty today) for route segments. That is RFC 3986
   *unreserved* narrowed to an RFC 1123 host name label, so a slug never needs escaping in a URL, HTML or JSON.
