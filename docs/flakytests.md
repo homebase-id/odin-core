@@ -1313,6 +1313,35 @@ its close (the broadcast removes sockets with no context; not changed by that br
   full V1 runs that day, and 3 of 3 runs of the class alone on the same tree. The `main` CI runs of 2026-11-06 and
   2026-11-07 passed on all three jobs (ubuntu sqlite and postgres, windows; e.g. run 42337240572), which run this project
   (I: not checked in their logs). Not run on a clean tree locally.
+  **Again 2026-12-11, `ubuntu/sqlite/release`** (run 48709050070, attempt 2), the same pair as in October: `(null)`
+  threw `OperationCanceledException: Aborted` with an inner `ObjectDisposedException` from
+  `ManagedWebSocket.ThrowIfInvalidState`, out of the listener's receive loop through `DisconnectAsync`, after the
+  notification had arrived (358 ms, so not the 30 s wait); `(Minimal)` then got `Unauthorized to read to drive`.
+  **Diagnosed and fixed 2026-12-11, branch `flaky-peer-socket`: two test bugs, no product bug.**
+  1. `DisconnectAsync` (in `PeerTestAppWebSocketListener`, and the same code in `TestOwnerWebSocketListener`) cancels
+     its own receive and caught only `TaskCanceledException`. `ManagedWebSocket.ReceiveAsyncPrivate` (.NET 10 source)
+     registers `Abort()` on the token, enters its receive lock, then calls `ThrowIfDisposed()`; a cancel that lands
+     between the two finds the socket already aborted, and the catch turns the `ObjectDisposedException` into a plain
+     `OperationCanceledException("Aborted")`, which is not a `TaskCanceledException`. Reproduced outside the repo on
+     .NET 10.0.15 (a loopback Kestrel socket, one thread cancelling as another enters `ReceiveAsync`): 1 in 80,000
+     runs gave exactly that exception and inner frame, every other run a `TaskCanceledException`. The client
+     aborted its own socket, not the server: a server close arrives as a close frame or a
+     `WebSocketException(ConnectionClosedPrematurely)`. Fix: `DisconnectAsync` catches `OperationCanceledException`
+     and disposes the socket in a `finally`.
+  2. The test called `Shutdown` (which disconnects the two identities) after `DisconnectAsync`, outside a `finally`,
+     so the throw left Frodo and Sam connected. The next case's `PrepareScenario` creates a new drive and a new circle
+     granting it, but the host's connection request to an identity it is validly connected to is refused
+     (`CannotSendConnectionRequestToValidConnection`, `CircleNetworkRequestService.SendConnectionRequestAsync`), and
+     the accept then finds no pending request; neither result was checked. The member stays in the first case's
+     circle only, so the peer read context (`CircleNetworkService.TryCreatePeerSubscriberReadContextAsync`, built
+     from the connection's circle grants) has no read on the new drive, and the handshake refusal is correct. Not a
+     stale cache (#1909): the circle that would grant the drive was never granted. Fix: the test disconnects in a
+     `finally`, like the rest of the class, and `PrepareScenarioWithCircle` asserts that the request and the accept
+     succeeded, printing the status and body, so a leftover connection fails there by name.
+  Verified by reading the code and the .NET source, and by the reproduction above; the CI log has no server line for
+  the refused request (I: the log level hides it). The V1 project could not be run on the machine where this was
+  fixed (its ports were taken), so the fix is not yet run against this test. The 2026-11-07 local `(Minimal)` timeout
+  is a different symptom and stays unexplained.
 - Four `_Universal` tests that call the admin API fail locally on macOS with `HttpRequestException: nodename
   nor servname provided, or not known (admin.dotyou.cloud:4444)`: `AnUnsentOutboxItemsFileIsAmongTheQueuedFiles`,
   `ItemIsDroppedOnceItHasBeenDeferredForLongerThanTheMaxAge`, `PausedSenderDoesNotSendFromItsOutbox` and
