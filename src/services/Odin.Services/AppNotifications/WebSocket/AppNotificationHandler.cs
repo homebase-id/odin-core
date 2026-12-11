@@ -433,7 +433,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                 // An app with a token follows its grants: its context is resolved again after the stamp is read, as the
                 // upgrade's may predate a change this node has already followed
                 var stamp = _dispatcher.GrantsChangeStamp;
-                var fromCache = _dispatcher.CachedContextIsCurrent;
+                var fromCache = appId is not { } current || _dispatcher.CachedContextIsCurrent(current);
                 IOdinContext context;
                 AppGrants? grants = null;
                 using (fromCache ? null : ReadPastCache.Begin())
@@ -485,7 +485,8 @@ namespace Odin.Services.AppNotifications.WebSocket
                         encrypt: true,
                         cancellationToken);
 
-                    if (_dispatcher.GrantsChangeStamp != stamp && deviceSocket.Opener.Token != null)
+                    // A change heard meanwhile, or grants that couldn't be read: followed once the app is installed
+                    if (deviceSocket.Opener.Token != null && (_dispatcher.GrantsChangeStamp != stamp || grants == null))
                     {
                         followAgain = appId;
                     }
@@ -632,36 +633,35 @@ namespace Odin.Services.AppNotifications.WebSocket
             // Resolved, with their grants, before the lock, which a change of grants waits on, and after the stamp is read,
             // so a change this node hears meanwhile is followed again (HandshakeAsync)
             var stamp = _dispatcher.GrantsChangeStamp;
-            var fromCache = _dispatcher.CachedContextIsCurrent;
             var resolved = new List<ResolvedApp>();
             var tokens = new HashSet<Guid>(); // tokens this command has answered for: one result each
-            using (fromCache ? null : ReadPastCache.Begin())
+            foreach (var options in request.Apps ?? [])
             {
-                foreach (var options in request.Apps ?? [])
+                var tokenId = ClientAuthenticationToken.TryParse(options?.Token ?? "", out var sent) ? sent.Id : (Guid?)null;
+                if (tokenId is { } once && !tokens.Add(once))
                 {
-                    var tokenId = ClientAuthenticationToken.TryParse(options?.Token ?? "", out var sent) ? sent.Id : (Guid?)null;
-                    if (tokenId is { } once && !tokens.Add(once))
-                    {
-                        resolved.Add(new ResolvedApp(null, null, new AddedAppResult(null, "the token is named twice"), null, null, Answered: true));
-                        continue;
-                    }
+                    resolved.Add(new ResolvedApp(null, null, new AddedAppResult(null, "the token is named twice"), null, null, Answered: true));
+                    continue;
+                }
 
-                    var (app, refused) = await TryResolveAppAsync(options, odinContext, sharedSecret, fromCache);
-                    AppGrants? grants = null;
-                    if (app is { AppId: { } appId, Context: { } context })
+                var (app, refused) = await TryResolveAppAsync(options, odinContext, sharedSecret);
+                AppGrants? grants = null;
+                if (app is { AppId: { } appId, Context: { } context })
+                {
+                    using (_dispatcher.CachedContextIsCurrent(appId) ? null : ReadPastCache.Begin())
                     {
                         grants = await TryReadGrantsAsync(appId, context);
-
-                        // As a token that couldn't be checked (TryResolveAppAsync): this app alone, and any entry it has stays
-                        if (grants == null)
-                        {
-                            (app, refused) = (null, new AddedAppResult(appId, CouldNotCheck));
-                        }
                     }
 
-                    resolved.Add(new ResolvedApp(tokenId, app is null ? null : app with { GrantsVersion = grants?.GrantsVersion }, refused, grants,
-                        options?.KnownGrantsVersion));
+                    // As a token that couldn't be checked (TryResolveAppAsync): this app alone, and any entry it has stays
+                    if (grants == null)
+                    {
+                        (app, refused) = (null, new AddedAppResult(appId, CouldNotCheck));
+                    }
                 }
+
+                resolved.Add(new ResolvedApp(tokenId, app is null ? null : app with { GrantsVersion = grants?.GrantsVersion }, refused, grants,
+                    options?.KnownGrantsVersion));
             }
 
             var added = new List<Guid>();
@@ -748,7 +748,7 @@ namespace Odin.Services.AppNotifications.WebSocket
         /// <paramref name="sharedSecret"/>, which every message on the socket is encrypted with.
         /// </summary>
         private async Task<(SocketApp? App, AddedAppResult? Refused)> TryResolveAppAsync(AddedAppOptions? options,
-            IOdinContext odinContext, SensitiveByteArray sharedSecret, bool fromCache)
+            IOdinContext odinContext, SensitiveByteArray sharedSecret)
         {
             IOdinContext? context = null;
             ClientAuthenticationToken? token = null;
@@ -757,7 +757,17 @@ namespace Odin.Services.AppNotifications.WebSocket
                 if (ClientAuthenticationToken.TryParse(options?.Token ?? "", out var parsed))
                 {
                     token = parsed;
-                    context = await AppContextAsync(token, odinContext, fromCache);
+                    context = await AppContextAsync(token, odinContext, fromCache: true);
+
+                    // Its app known only now: built from the stored grants when a change of them was heard lately
+                    if (context?.Caller?.OdinClientContext?.AppId?.Value is { } resolvedAppId &&
+                        !_dispatcher.CachedContextIsCurrent(resolvedAppId))
+                    {
+                        using (ReadPastCache.Begin())
+                        {
+                            context = await AppContextAsync(token, odinContext, fromCache: false);
+                        }
+                    }
                 }
             }
             catch (Exception e) when (e is OdinSecurityException or OdinClientException)

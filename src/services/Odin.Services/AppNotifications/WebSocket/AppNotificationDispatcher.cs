@@ -71,9 +71,17 @@ namespace Odin.Services.AppNotifications.WebSocket
         /// </summary>
         public static readonly TimeSpan CacheInvalidationWindow = TimeSpan.FromSeconds(60);
 
-        // How many changes of app grants this node has heard of (see GrantsChangeStamp), and when it heard the last
+        // How many changes of app grants this node has heard of (see GrantsChangeStamp), and when it heard the last for
+        // every app, and for each app
         private long _grantsChanges;
         private long _lastChangeHeardAt;
+        private readonly ConcurrentDictionary<Guid, long> _lastAppChangeHeardAt = new();
+
+        // A follow that failed on something other than a refusal is tried again a few times, a few seconds apart
+        private const int MaxFollowRetries = 3;
+        private static readonly TimeSpan FollowRetryDelay = TimeSpan.FromSeconds(5);
+        private static readonly Guid EveryApp = Guid.Empty;
+        private readonly ConcurrentDictionary<Guid, int> _followRetries = new();
 
         // The apps whose grants are yet to be followed, and whether all are; one runner at a time drains them
         private readonly object _followGate = new();
@@ -107,7 +115,7 @@ namespace Odin.Services.AppNotifications.WebSocket
             // Nothing was heard while this node had no subscription: as if a change of grants were heard now
             if (await _notificationSubscription.SubscribeAsync(cancellationToken))
             {
-                HearGrantsChange();
+                HearGrantsChange(null);
             }
         }
 
@@ -135,7 +143,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                     await CloseSocketsGrantedDriveAsync(changed.DriveId);
                     return;
                 case AppGrantsMayHaveChangedMessage changed:
-                    HearGrantsChange();
+                    HearGrantsChange(changed.AppId);
                     FollowAppGrants(changed.AppId);
                     return;
                 case null:
@@ -369,13 +377,22 @@ namespace Odin.Services.AppNotifications.WebSocket
         public long GrantsChangeStamp => Interlocked.Read(ref _grantsChanges);
 
         /// <summary>
-        /// Whether this node's caches are taken to hold every change of grants it heard of: none heard, or the last longer
-        /// than <see cref="CacheInvalidationWindow"/> ago.  Otherwise a context is built from the stored grants
-        /// (<see cref="ReadPastCache"/>).
+        /// Whether this node's caches are taken to hold every change of <paramref name="appId"/>'s grants it heard of: none
+        /// heard, or the last, for it or for every app, longer than <see cref="CacheInvalidationWindow"/> ago.  Otherwise a
+        /// context is built from the stored grants (<see cref="ReadPastCache"/>).
         /// </summary>
-        public bool CachedContextIsCurrent =>
-            Interlocked.Read(ref _grantsChanges) == 0 ||
-            Environment.TickCount64 - Interlocked.Read(ref _lastChangeHeardAt) > (long)CacheInvalidationWindow.TotalMilliseconds;
+        public bool CachedContextIsCurrent(Guid appId)
+        {
+            if (Interlocked.Read(ref _grantsChanges) == 0)
+            {
+                return true;
+            }
+
+            var now = Environment.TickCount64;
+            var window = (long)CacheInvalidationWindow.TotalMilliseconds;
+            return now - Interlocked.Read(ref _lastChangeHeardAt) > window &&
+                   (!_lastAppChangeHeardAt.TryGetValue(appId, out var heard) || now - heard > window);
+        }
 
         /// <summary>
         /// Follows <paramref name="appId"/>'s grants (null: every app's) on this node's sockets, detached: on the in-process
@@ -406,10 +423,38 @@ namespace Odin.Services.AppNotifications.WebSocket
             _ = Task.Run(FollowGatheredAppGrantsAsync);
         }
 
-        private void HearGrantsChange()
+        // The window opens for the app the change is for, or for every app; the stamp moves for any
+        private void HearGrantsChange(Guid? appId)
         {
-            Interlocked.Exchange(ref _lastChangeHeardAt, Environment.TickCount64);
+            if (appId is { } id)
+            {
+                _lastAppChangeHeardAt[id] = Environment.TickCount64;
+            }
+            else
+            {
+                Interlocked.Exchange(ref _lastChangeHeardAt, Environment.TickCount64);
+            }
+
             Interlocked.Increment(ref _grantsChanges);
+        }
+
+        /// <summary>
+        /// Follows <paramref name="appId"/> (null: every app) again in a few seconds, after a failure that wasn't a refusal,
+        /// up to <see cref="MaxFollowRetries"/> times in a row
+        /// </summary>
+        private void FollowAgainLater(Guid? appId)
+        {
+            var key = appId ?? EveryApp;
+            var tries = _followRetries.AddOrUpdate(key, 1, (_, count) => count + 1);
+            if (tries > MaxFollowRetries)
+            {
+                _followRetries.TryRemove(key, out _);
+                _logger.LogWarning("Gave up following app {appId}'s grants after {tries} tries", appId?.ToString() ?? "(every app)",
+                    MaxFollowRetries);
+                return;
+            }
+
+            _ = Task.Delay(FollowRetryDelay).ContinueWith(_ => FollowAppGrants(appId), TaskScheduler.Default);
         }
 
         private async Task FollowGatheredAppGrantsAsync()
@@ -439,6 +484,7 @@ namespace Odin.Services.AppNotifications.WebSocket
         // Each of the apps (null: all) on this node's sockets whose context can be built again
         private async Task FollowAppGrantsAsync(IReadOnlySet<Guid>? appIds)
         {
+            HashSet<Guid>? handling = null;
             try
             {
                 var entries = _deviceSocketCollection.GetAll().Values
@@ -453,6 +499,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                     return;
                 }
 
+                handling = entries.Select(entry => entry.AppId).ToHashSet();
                 await using var scope = _tenantRootScope.BeginLifetimeScope();
                 if (scope == null)
                 {
@@ -464,6 +511,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                 var registrations = scope.Resolve<IAppRegistrationService>();
                 var driveManager = scope.Resolve<IDriveManager>();
                 var circles = await scope.Resolve<CircleDefinitionService>().GetCirclesAsync();
+                var failed = new HashSet<Guid>();
                 foreach (var (socket, appId) in entries)
                 {
                     try
@@ -472,16 +520,45 @@ namespace Odin.Services.AppNotifications.WebSocket
                     }
                     catch (Exception e)
                     {
-                        // This one left as it is, the others still followed: the next change, or the client reconnecting,
-                        // reads the grants again
+                        // This one tried again later, the others still followed now
                         _logger.LogWarning(e, "WebSocket {key}: could not follow app {appId}'s grants: {error}", socket.Key, appId,
                             e.Message);
+                        failed.Add(appId);
                     }
+                }
+
+                foreach (var appId in handling)
+                {
+                    if (failed.Contains(appId))
+                    {
+                        FollowAgainLater(appId);
+                    }
+                    else
+                    {
+                        _followRetries.TryRemove(appId, out _);
+                    }
+                }
+
+                if (appIds == null)
+                {
+                    _followRetries.TryRemove(EveryApp, out _);
                 }
             }
             catch (Exception e)
             {
+                // All it was following, tried again later
                 _logger.LogWarning(e, "Could not follow a change of app grants: {error}", e.Message);
+                if (appIds == null)
+                {
+                    FollowAgainLater(null);
+                }
+                else
+                {
+                    foreach (var appId in handling ?? appIds)
+                    {
+                        FollowAgainLater(appId);
+                    }
+                }
             }
         }
 

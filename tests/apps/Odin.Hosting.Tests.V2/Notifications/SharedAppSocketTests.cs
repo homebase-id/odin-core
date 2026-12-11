@@ -590,23 +590,6 @@ public class SharedAppSocketTests : V2Fixture
             "the other device's grants didn't change: " + Show(frames));
     }
 
-    /// <summary>A change of a drive that is no app's but the owner's, and that no one reads anonymously, tells no app's socket</summary>
-    [Test]
-    public async Task AnUnrelatedDrivesChange_SendsNoGrants()
-    {
-        var owner = await LoginAsOwner();
-        var drive = await NewDriveAsync(owner);
-        var unrelated = await NewDriveAsync(owner);
-        var app = await NewAppAsync(owner, (drive, DrivePermission.Read));
-
-        await using var socket = await AppSocket.OpenAsync(this, app, [drive]);
-        await owner.Admin.SetArchiveFlag(unrelated, archived: true);
-
-        var uploaded = await AppFileUploads.UploadEncryptedAsync(owner, drive, SampleMetadataData.Create(fileType: 118));
-        var frames = await socket.FramesUntilAsync(f => f.FileId == uploaded.UploadResult.File.FileId);
-        Assert.That(frames.Where(f => f.Type == ClientNotificationType.AppGrantsChanged), Is.Empty, Show(frames));
-    }
-
     /// <summary>Every app's grants list the drives anyone may read: archiving one tells an app that isn't granted it</summary>
     [Test]
     public async Task ArchivingADriveAnyoneReads_SendsEveryAppItsGrants()

@@ -304,7 +304,7 @@ namespace Odin.Services.Membership.Circles
             }, skipValidation: true);
 
             // Its app's grants list the circles it owns; nothing else tells of this one
-            if (def.AppId is { } appId)
+            if (def.AppId is { } appId && !OwnerConsoleApp.IsOwnerConsole(appId))
             {
                 await scopedConnectionFactory.AfterCommitAsync(() =>
                     mediator.Publish(new AppGrantsMayHaveChangedNotification { AppId = appId }), logFailure: true);
