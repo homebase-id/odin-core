@@ -289,17 +289,21 @@ public class VaultConversionTests : V2Fixture
         var (frodo, zkMasterKey) = await OwnerWithZeroKnowledgeKeysAsync();
         var client = ZkOwnerSteps.Client(frodo);
 
-        var appsDrive = TargetDrive.NewTargetDrive();
-        await frodo.Admin.CreateDrive(appsDrive, "a drive of the owner's", allowAnonymousReads: false);
-        var converted = await ConvertDriveAsync(frodo, zkMasterKey, appsDrive.Alias.Value, DriveSharingModel.SelectiveShare);
-        var after = await frodo.Admin.GetDrive(appsDrive);
+        var ownersDrive = TargetDrive.NewTargetDrive();
+        await frodo.Admin.CreateDrive(ownersDrive, "a drive of the owner's", allowAnonymousReads: false);
+        var converted = await ConvertDriveAsync(frodo, zkMasterKey, ownersDrive.Alias.Value, DriveSharingModel.SelectiveShare);
+        var after = await frodo.Admin.GetDrive(ownersDrive);
         Assert.That(after.SharingModel, Is.EqualTo(DriveSharingModel.SelectiveShare));
         Assert.That(ZkBrowser.Open(after.ZkMasterKeyEncryptedStorageKey!, zkMasterKey), Is.EqualTo(converted.DriveKey),
             "its key is now locked with the zero-knowledge master key");
 
         // System drives don't: the server uses them with its own key (the feed, to send connection requests), and Shard
         // Recovery converts by its own path at login
-        foreach (var system in new[] { FeedApp.FeedDrive, RecoveryApp.ShardRecoveryDrive, SystemDriveConstants.TransientTempDrive })
+        // Nor a community channel, whose posts the server re-locks: refused before its key is handed out
+        var channel = TargetDrive.NewTargetDrive();
+        await frodo.Admin.CreateDrive(channel, "a community channel", allowAnonymousReads: false,
+            attributes: new() { [BuiltInDriveAttributes.IsCollaborativeChannel] = bool.TrueString });
+        foreach (var system in new[] { FeedApp.FeedDrive, RecoveryApp.ShardRecoveryDrive, SystemDriveConstants.TransientTempDrive, channel })
         {
             var refused = await client.GetDriveKeyForConversion(system.Alias.Value);
             Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), system.ToString());

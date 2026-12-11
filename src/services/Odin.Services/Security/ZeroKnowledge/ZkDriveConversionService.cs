@@ -205,7 +205,7 @@ public class ZkDriveConversionService(
             throw new OdinClientException($"Drive {driveId} is already zero knowledge", OdinClientErrorCode.DriveCannotBeConverted);
         }
 
-        if (PlatformApps.DrivesMadeAtSetup.Any(d => d.TargetDrive == drive.TargetDriveInfo))
+        if (PlatformApps.DrivesMadeAtSetup.Any(d => d.TargetDrive.Alias.Value == driveId))
         {
             throw new OdinClientException($"Drive {driveId} is a system drive, which the server uses with its own key",
                 OdinClientErrorCode.DriveCannotBeConverted);

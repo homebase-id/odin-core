@@ -358,7 +358,9 @@ public class AppCreatedDriveTests : V2Fixture
         var drive = TargetDrive.NewTargetDrive();
         Assert.That((await app.RefitFor<IRefitAppDriveManagement>().CreateDrive(Request(drive, TestSlug.New()))).StatusCode,
             Is.EqualTo(HttpStatusCode.OK));
-        Assert.That((await owner.Admin.GetDrive(drive)).AppId, Is.EqualTo(app.AppId), "the owner's session made its copy");
+        Assert.That((await owner.Admin.GetDrive(drive)).AppId, Is.EqualTo(app.AppId));
+        Assert.That((await DriveRowAsync(owner, drive)).MasterKeyEncryptedStorageKeyJson, Is.Not.Null,
+            "the owner's session made the master-key copy, which the conversion needs");
 
         await ZeroKnowledge.ZkAppSteps.ConvertDriveAsync(owner, zkMasterKey, drive.Alias.Value, DriveSharingModel.SelectiveShare);
 

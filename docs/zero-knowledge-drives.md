@@ -456,12 +456,12 @@ with new keys (`ZeroKnowledgeKeyService.ConvertShardRecoveryDriveAsync`) **(V)**
   | Vault, Email | Private: created so on a new identity; an older one's converts from its app **(V)** | Owner reads; others only deposit |
   | Shard Recovery | Private, converted by the owner's browser (at login, **I**) | Friends deposit shards |
   | Chat | Server Share; Private **(to build)** | Owner reads; others only deposit |
-  | Contacts, Feed, Wallet, Mail | Server Share; whether they become Private is **Not decided** | Contacts, Feed and Wallet are `OwnerOnly` **(V)** |
+  | Contacts, Feed, Wallet, Mail | Server Share; whether they become Private is **Not decided**. Contacts and Feed are system drives, never converted; Wallet and Mail, made by their apps, convert at an app's request **(V)** | Contacts, Feed and Wallet are `OwnerOnly` **(V)** |
   | Location | Private Share: created so on a new identity **(V, tested)**; an older one's is converted by the owner's browser, at its app's request **(V, tested)** | Shared with the Emergency Location Access circle, read through the time-boxed read (see [Anonymous and temporal reads](#anonymous-and-temporal-reads)) |
   | Sticker, Moments | Server Share; Private Share is **Not decided** ([selective-share-plan.md](selective-share-plan.md)) | Private, with chosen shares |
   | Lists | Server Share **(V)** | marked as a community channel **(V)**, which a zero-knowledge drive can't be |
   | Homepage Config, Profile, WebDrop, Public Posts | Server Share **(V)** | public (`AllowAnonymousReads`) **(V)**, which a zero-knowledge drive can't be |
-  | Community, transient temp | Server Share **(V)** | Members read everything; the transient drive stages sends |
+  | Community, transient temp | Server Share **(V)**; the transient drive is a system drive, never converted, and Community converts at an app's request **(V)** | Members read everything; the transient drive stages sends |
 
 - Filesync's drive (an app drive, not built in) is Private Share: created so at its app's request, or an older
   one converted at its app's request (`ZkDriveConversionService`) **(V)**; that Filesync asks
