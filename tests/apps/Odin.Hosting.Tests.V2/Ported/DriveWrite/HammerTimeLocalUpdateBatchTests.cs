@@ -203,7 +203,13 @@ public class HammerTimeLocalUpdateBatchTests : V2Fixture
             return served;
         }
 
-        Assert.That(getPayloadToAddResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        // What was read and written, so a failure says which version it was (a header naming a payload whose file is gone
+        // is a 410; see docs/flakytests.md)
+        var round = $"this round wrote version {served.NewVersionTag}; the header read was version " +
+                    $"{header.FileMetadata.VersionTag} with payload uid {header.FileMetadata.Payloads.FirstOrDefault(pd => pd.Key == payload.Key)?.Uid.uniqueTime}";
+
+        Assert.That(getPayloadToAddResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK),
+            $"payload read: {round}; {getPayloadToAddResponse.Error?.Content}");
         Assert.That(getPayloadToAddResponse.ContentHeaders!.LastModified.HasValue, Is.True);
         Assert.That(getPayloadToAddResponse.ContentHeaders.LastModified.GetValueOrDefault(),
             Is.LessThan(DateTimeOffset.Now.AddSeconds(10)));
@@ -224,7 +230,8 @@ public class HammerTimeLocalUpdateBatchTests : V2Fixture
                 return served;
             }
 
-            Assert.That(getThumbnailResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(getThumbnailResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK),
+                $"{thumbnail.PixelWidth}x{thumbnail.PixelHeight} thumbnail read: {round}; {getThumbnailResponse.Error?.Content}");
             Assert.That(getThumbnailResponse.ContentHeaders!.LastModified.HasValue, Is.True);
             Assert.That(getThumbnailResponse.ContentHeaders.LastModified.GetValueOrDefault(),
                 Is.LessThan(DateTimeOffset.Now.AddSeconds(10)));

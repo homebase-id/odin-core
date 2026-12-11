@@ -1,16 +1,24 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
+using Odin.Hosting.Tests.V2.Api;
+using Odin.Hosting.UnifiedV2.Drive.Write;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Base;
 using Odin.Services.Drives;
+using Odin.Services.Drives.DriveCore.Storage;
+using Odin.Services.Drives.FileSystem.Base.Update;
 using Odin.Services.Drives.FileSystem.Base.Upload;
+using Refit;
 
 namespace Odin.Hosting.Tests.V2.DriveWrite;
 
@@ -61,5 +69,88 @@ public class StaleHeaderWriteTests : V2Fixture
             Is.EqualTo(("the edit", edit.Content.NewVersionTag)), "the edit stands");
         Assert.That(header.FileMetadata.Payloads.Select(p => p.Key), Is.EquivalentTo(payloads.Select(p => p.Key)),
             "both payloads are still listed");
+    }
+
+    /// <summary>
+    /// An update-batch builds the header it writes, and the payloads it deletes, from the header it read.  Read stale, it
+    /// used to pass the write's check on the caller's (current) tag: the header written named the payload the edit since
+    /// had replaced and deleted, and the edit's payload was orphaned.  When the stale header's own payload had been
+    /// replaced too, it was deleted a second time ("source payload does not exist", HammerTimeLocalUpdateBatchTests in
+    /// docs/flakytests.md).  A cached read behind the caller's tag is now read again past the cache.
+    /// </summary>
+    [Test]
+    public async Task AnUpdateBatchOverAStaleHeaderBuildsOnTheCurrentOneAndKeepsTheEditSinceIt()
+    {
+        var owner = await LoginAsOwner();
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "stale header update batch", allowAnonymousReads: false);
+
+        var first = SamplePayloadDefinitions.GetPayloadDefinition1();
+        var second = SamplePayloadDefinitions.GetPayloadDefinition2();
+        var metadata = new UploadFileMetadata
+        {
+            IsEncrypted = false,
+            AppData = new UploadAppFileMetaData { Content = "before the edit", FileType = 101 },
+            AccessControlList = AccessControlList.OwnerOnly
+        };
+        var upload = await owner.Drives.Writer.CreateNewUnencryptedFile(drive.Alias, metadata,
+            new UploadManifest { PayloadDescriptors = [first.ToPayloadDescriptor(), second.ToPayloadDescriptor()] }, [first, second]);
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        var fileId = upload.Content!.FileId;
+        var beforeTheEdit = await HeaderRowAsync(owner, drive.Alias, fileId);
+
+        // An edit since: the second payload is replaced, and its first version deleted
+        second.Content = "the edit's second payload".ToUtf8ByteArray();
+        var edit = await UpdatePayloadAsync(owner, drive, fileId, upload.Content.NewVersionTag, second);
+        Assert.That(edit.StatusCode, Is.EqualTo(HttpStatusCode.OK), edit.Error?.Content);
+        var editedSecondPath = await StoredPayloadPathAsync(owner, drive, fileId, second.Key);
+
+        // The caller knows the current version; the server reads the header as it was before the edit (the read of the
+        // path above cached the current one)
+        await ForgetCachedHeaderRowsAsync(owner);
+        await ServeStaleHeaderRowAsync(owner, beforeTheEdit);
+        var replacedFirstPath = await StoredPayloadPathAsync(owner, drive, fileId, first.Key);
+        first.Content = "the stale round's first payload".ToUtf8ByteArray();
+        var update = await UpdatePayloadAsync(owner, drive, fileId, edit.Content!.NewVersionTag, first);
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+
+        await ForgetCachedHeaderRowsAsync(owner);
+        var read = await owner.Drives.Reader.GetFileHeaderAsync(drive.Alias, fileId);
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), read.Error?.Content);
+        var header = read.Content!;
+        Assert.That(header.FileMetadata.VersionTag, Is.EqualTo(update.Content!.NewVersionTag), "the update is the current version");
+        Assert.That(await StoredPayloadPathAsync(owner, drive, fileId, second.Key), Is.EqualTo(editedSecondPath),
+            "the header names the edit's second payload, not the one the edit replaced");
+
+        foreach (var (payload, what) in new[] { (first, "the update's first payload"), (second, "the edit's second payload") })
+        {
+            var payloadRead = await owner.Drives.Reader.GetPayloadAsync(drive.Alias, fileId, payload.Key);
+            var content = payloadRead.IsSuccessStatusCode ? await payloadRead.Content!.ReadAsStringAsync() : payloadRead.Error?.Content;
+            Assert.That((payloadRead.StatusCode, content), Is.EqualTo((HttpStatusCode.OK, payload.Content.ToStringFromUtf8Bytes())),
+                $"{what} reads back");
+        }
+
+        Assert.That(File.Exists(replacedFirstPath), Is.False, $"the first payload the update replaced is deleted: {replacedFirstPath}");
+    }
+
+    private static Task<ApiResponse<UpdateFileResult>> UpdatePayloadAsync(OwnerSession owner, TargetDrive drive, Guid fileId,
+        Guid versionTag, TestPayloadDefinition payload)
+    {
+        var metadata = new UploadFileMetadata
+        {
+            IsEncrypted = false,
+            VersionTag = versionTag,
+            AppData = new UploadAppFileMetaData { Content = "after the edit", FileType = 101 },
+            AccessControlList = AccessControlList.OwnerOnly
+        };
+        return owner.Drives.Writer.UpdateFileByFileId(drive.Alias, fileId, new FileUpdateInstructionSetV2
+        {
+            Locale = UpdateLocale.Local,
+            TransferIv = ByteArrayUtil.GetRndByteArray(16),
+            Manifest = new UploadManifest
+            {
+                PayloadDescriptors = [payload.ToPayloadDescriptor(PayloadUpdateOperationType.AppendOrOverwrite)]
+            }
+        }, metadata, [payload]);
     }
 }

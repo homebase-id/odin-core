@@ -1563,10 +1563,20 @@ namespace Odin.Services.Drives.FileSystem.Base
             await AssertDriveIsNotArchived(targetFile.DriveId, odinContext);
             await AssertCanWriteToDrive(targetFile.DriveId, odinContext);
 
+            // The header written and the payloads deleted are built from this read, and the write checks only the caller's
+            // tag against the row, so the read must be at that tag: built on a stale one it names payloads deleted since and
+            // orphans the current ones.  A cached read behind the caller's tag is read again past the cache
+            var expectedVersionTag = manifest.FileMetadata?.VersionTag;
             var existingHeader = await this.GetServerFileHeaderInternal(targetFile, odinContext);
+            if (existingHeader != null && expectedVersionTag.HasValue && existingHeader.FileMetadata.VersionTag != expectedVersionTag)
+            {
+                existingHeader = await ReadHeaderAsync(() => GetServerFileHeaderInternal(targetFile, odinContext), pastTheCache: true);
+            }
+
             // Before any payload is copied: a tombstone has no payload list, and OverwriteMetadataInternal's
             // own state check runs only after the copy (#1904)
             AssertActiveForUpdate(existingHeader);
+            AssertVersionTagMatches(existingHeader, expectedVersionTag);
 
             // A member's update keeping a shared file's key becomes the file's own key header with the new IV
             manifest.KeyHeader = ZkDriveFiles.KeepFileKey(existingHeader, manifest.KeyHeader);

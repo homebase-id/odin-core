@@ -725,6 +725,47 @@ because there the store really has lost data. The fixture's payload and thumbnai
 claim worth making about a race it cannot prevent. `PayloadVersionGoneTests` pins the same behaviour
 deterministically by handing the read a uid that has already been replaced.
 
+**Recurred 2026-12-11, as a 410: CI, ubuntu/sqlite/release, run 48709050070 attempt 1** (on `main`,
+after #2315). `Assert.That(getPayloadToAddResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK))` got
+**410 Gone** right after a successful round, and the server logged two errors during the test:
+`HardDeletePayloadFile -> source payload does not exist [...-test_key_1-117765675610800129.payload]` and the
+same for its 200x200 thumbnail. A 410 means the header the read resolved, read again, still named a payload
+whose file was missing: not the 404 race above, but a header naming a deleted payload.
+
+*Verified by reading the code:* the error is logged only by a delete of a payload that is already gone.
+After a successful update-batch, `UpdateBatchAsync` deletes the payloads the update replaced, which it works
+out from the header it read before copying (`existingHeader`). The write itself is conditional only on the
+*caller's* version tag (`UPDATE ... WHERE hdrVersionTag = @tag`), and `UpdateBatchAsync`, unlike
+`DeletePayload`, `UpdatePayloads` and the batch writes, never checked that the header it read was at that
+tag (`AssertVersionTagMatches`, "a write that rebuilds a header it read must call it", #2093). With a stale
+header read, a caller holding the current tag wins the write, and the update is built on the stale header:
+its replaced payload, which the writer that replaced it had already deleted, is deleted again (the logged
+error), the current payload is orphaned, and any other payload the stale header names is written back into
+the file though it was deleted (data loss: every read of it answers 410).
+
+*Verified by running:* `StaleHeaderWriteTests.AnUpdateBatchOverAStaleHeaderBuildsOnTheCurrentOneAndKeepsTheEditSinceIt`
+plants the stale cached header (`ServeStaleHeaderRowAsync`) and updates with the current tag. Before the
+fix the update answered 200 and the header it wrote named the second payload's replaced, deleted uid (the
+server also logged "File metadata ... missing these payloads"). After the fix it passes, and so does the
+whole V2 project locally (2,494 passed, 60 skipped).
+
+*Fixed:* `UpdateBatchAsync` reads the header again past the cache when the cached read is not at the
+caller's tag, and refuses with 4160 (`VersionTagMismatch`) if it is still not. A write behind the file's
+current version gets the 4160 it got before, only now before any payload is copied. A write at the current
+version is now built on that version.
+
+*Not reproduced, and not established:* how the header read was stale in the first place. 13,200
+rounds locally (11 runs at 600 iterations x 2 threads, with temporary logging of every successful
+update-batch built on a header behind the caller's tag, and in 5 of the runs of every cached read that lagged
+the caller's tag while the database did not) saw neither. The V2 host is SQLite with
+an in-memory cache only (`OdinHost`, no Redis), as in CI. A stale cached header (#2093, #2241) would also
+explain the 410 itself, since the reader's header and its re-read in `AssertPayloadVersionHasNotMovedAsync`
+both go through the cache. That is inference. If so, this fix stops the stale read from being written
+into the file, but a reader can still be answered 410 while the stale entry lasts, so the test can still go
+red that way. Reading past the cache in `AssertPayloadVersionHasNotMovedAsync` would turn that answer into
+the 404 the test accepts. It changes the payload and thumbnail read paths, so it was left out of this fix.
+The test's payload and thumbnail asserts now print the version they read and its payload uid.
+
 ## `Odin.Hosting.Tests.V2.Ported.Connections` — the introduction family
 
 - `Introductions.IntroductionTestsAutoAcceptEnabledOnAllIdentities.WillHandleWhenAllWhenConnectionsFailsVerification`
