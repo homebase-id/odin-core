@@ -377,6 +377,9 @@ public class AppCreatedDriveTests : V2Fixture
         var refused = await app.RefitFor<IRefitAppDriveManagement>().RequestConversion(
             new DriveConversionRequest { DriveId = othersDrive.Alias.Value, SharingModel = DriveSharingModel.Private });
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "another app's drive");
+        var missing = await app.RefitFor<IRefitAppDriveManagement>().RequestConversion(
+            new DriveConversionRequest { DriveId = Guid.NewGuid(), SharingModel = DriveSharingModel.Private });
+        Assert.That(missing.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "a drive that doesn't exist is answered as another's");
 
         var withoutTicket = await client.GetDriveKeyForConversion(drive.Alias.Value);
         Assert.That(withoutTicket.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "an app's drive without its app's ticket");

@@ -445,8 +445,9 @@ master-key copy **(V)**. An app converts only a drive it owns, never a system dr
 the server keeps for 10 minutes naming the drive and the model; the link that sends the owner to confirm carries it,
 and the owner's browser converts with it. The conversion removes it. The built-in drives the server makes at setup and uses with
 its own key (the feed, contacts, chat, home, profile, the outgoing sends) stay Server Share, as the table below says.
-Without a ticket, only the built-in drives defined zero knowledge (Vault, Email, Filesync, Photos, Location) convert, as
-an older identity's catch up, until their apps ask with one. Refused too: a drive already zero knowledge, one
+Without a ticket, or with one expired, only the built-in drives defined zero knowledge (Vault, Email, Filesync, Photos,
+Location) convert, each only to the model its definition gives it, as an older identity's catch up, until their apps
+ask with one. Refused too: a drive already zero knowledge, one
 whose owner's key copy isn't made yet, and a community channel. The conversion drops every copy the server could open,
 the app's copy of a drive an app created included **(V, tested)**. The Shard Recovery drive converts by its own path,
 with new keys (`ZeroKnowledgeKeyService.ConvertShardRecoveryDriveAsync`) **(V)**: the owner's browser does it at login
@@ -459,7 +460,7 @@ with new keys (`ZeroKnowledgeKeyService.ConvertShardRecoveryDriveAsync`) **(V)**
   | Vault, Email | Private: created so on a new identity; an older one's converts from its app **(V)** | Owner reads; others only deposit |
   | Shard Recovery | Private, converted by the owner's browser (at login, **I**) | Friends deposit shards |
   | Chat | Server Share; Private **(to build)** | Owner reads; others only deposit |
-  | Contacts, Feed, Wallet, Mail | Server Share; whether they become Private is **Not decided**. Contacts and Feed are system drives, never converted; Wallet and Mail, made by their apps, convert at an app's request **(V)** | Contacts, Feed and Wallet are `OwnerOnly` **(V)** |
+  | Contacts, Feed, Wallet, Mail | Server Share; whether they become Private is **Not decided**. Contacts and Feed are system drives, never converted; Wallet and Mail convert only if an app that owns them asks, and no app owns Wallet today (the owner console's) **(V)** | Contacts, Feed and Wallet are `OwnerOnly` **(V)** |
   | Location | Private Share: created so on a new identity **(V, tested)**; an older one's is converted by the owner's browser, at its app's request **(V, tested)** | Shared with the Emergency Location Access circle, read through the time-boxed read (see [Anonymous and temporal reads](#anonymous-and-temporal-reads)) |
   | Sticker, Moments | Server Share; Private Share is **Not decided** ([selective-share-plan.md](selective-share-plan.md)) | Private, with chosen shares |
   | Lists | Server Share **(V)** | marked as a community channel **(V)**, which a zero-knowledge drive can't be |

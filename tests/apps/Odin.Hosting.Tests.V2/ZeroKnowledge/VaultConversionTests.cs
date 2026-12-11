@@ -19,6 +19,7 @@ using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Drives;
+using Odin.Services.Drives.Management;
 using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Util;
@@ -316,7 +317,23 @@ public class VaultConversionTests : V2Fixture
             new DriveConversionRequest { DriveId = ChatApp.ChatDrive.Alias.Value, SharingModel = DriveSharingModel.Private });
         Assert.That(chatsOwn.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "Chat's own drive, a system drive");
 
-        await ConvertVaultAsync(frodo, zkMasterKey);
+        // A built-in drive without a ticket converts only to the model its definition gives it: Filesync is Selective Share
+        var (scope, context) = await MigrationContextAsync(frodo);
+        var filesync = PlatformApps.DriveDefinition(FilesyncApp.FilesyncDrive);
+        await scope.Resolve<IDriveManager>().CreateDriveAsync(new CreateDriveRequest
+        {
+            Name = filesync.Name, TargetDrive = filesync.TargetDrive, Metadata = filesync.Metadata, AppId = filesync.AppId,
+            DriveSlug = filesync.DriveSlug, DriveTypeSlug = filesync.DriveTypeSlug
+        }, context); // Server Share, as an older identity's
+        var (filesyncAsPrivate, _) = await MakeConversionAsync(frodo, zkMasterKey, driveId: FilesyncApp.FilesyncDrive.Alias.Value,
+            sharingModel: DriveSharingModel.Private);
+        Assert.That((await client.ConvertDrive(filesyncAsPrivate)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest),
+            "Filesync as Private");
+
+        // A ticket the server doesn't hold (expired) falls back to that rule: Vault, Private by its definition, converts
+        var (vault, _) = await MakeConversionAsync(frodo, zkMasterKey, ticket: Guid.NewGuid());
+        var converted = await client.ConvertDrive(vault);
+        Assert.That(converted.StatusCode, Is.EqualTo(HttpStatusCode.OK), converted.Error?.Content);
         var again = await client.GetDriveKeyForConversion(VaultId);
         Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "Vault, a second time: the server holds no key to hand over");
         Assert.That(again.Error!.Content, Does.Contain(nameof(OdinClientErrorCode.DriveCannotBeConverted)).IgnoreCase);

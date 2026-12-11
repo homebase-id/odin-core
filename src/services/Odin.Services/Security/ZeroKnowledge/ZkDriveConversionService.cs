@@ -64,8 +64,9 @@ public class ZkDriveConversionService(
         var appId = CallingApp.Id(odinContext, "Only an app asks to make its drive zero knowledge");
         request.Validate();
 
-        var drive = (await driveManager.GetDriveAsync(request.DriveId, failIfInvalid: true))!; // never null: it throws instead
-        if (!CallingApp.Owns(drive.AppId, appId))
+        // A missing drive is refused as another's: the answer tells an app nothing of drives it doesn't own
+        var drive = await driveManager.GetDriveAsync(request.DriveId);
+        if (drive == null || !CallingApp.Owns(drive.AppId, appId))
         {
             throw new OdinSecurityException($"Drive {request.DriveId} isn't the app's own");
         }
@@ -86,7 +87,8 @@ public class ZkDriveConversionService(
     public async Task<string> GetDriveKeyForConversionAsync(Guid driveId, Guid? ticket, IOdinContext odinContext)
     {
         odinContext.Caller.AssertHasMasterKey();
-        await AssertAskedForAsync(await GetConvertibleDriveAsync(driveId), ticket, sharingModel: null);
+        await GetConvertibleDriveAsync(driveId);
+        await AssertAskedForAsync(driveId, ticket, sharingModel: null);
 
         var key = odinContext.PermissionsContext.GetDriveStorageKey(driveId);
         return key.GetKey().ToBase64();
@@ -104,13 +106,15 @@ public class ZkDriveConversionService(
 
         var writeOnlyPublicKey = DriveWriteOnlyKey.FromPublicKeyJwk(request.WriteOnlyPublicKeyJwk);
 
+        // Before the transaction: the ticket may be read from another node's cache, which the write shouldn't wait for
+        await AssertAskedForAsync(request.DriveId, request.Ticket, request.SharingModel);
+
         int relabelled;
         StorageDrive drive;
         await using (var tx = await db.BeginStackedTransactionAsync())
         {
             // In the transaction, which reads past the drive cache: a second conversion at once finds it converted
             drive = await GetConvertibleDriveAsync(request.DriveId);
-            await AssertAskedForAsync(drive, request.Ticket, request.SharingModel);
             AssertLockedWithTheDriveKey(request, odinContext.PermissionsContext.GetDriveStorageKey(drive.Id));
 
             await driveManager.ApplyZeroKnowledgeKeysKeepingKeyAsync(drive.Id, request.SharingModel,
@@ -273,28 +277,40 @@ public class ZkDriveConversionService(
     }
 
     /// <summary>
-    /// Whether <paramref name="drive"/>'s own app asked for it (<see cref="RequestConversionAsync"/>), as the ticket says,
-    /// for <paramref name="sharingModel"/> when given.  Without a ticket, only a built-in drive defined zero knowledge.
+    /// Whether <paramref name="driveId"/>'s own app asked for it (<see cref="RequestConversionAsync"/>), as the ticket says,
+    /// for <paramref name="sharingModel"/> when given.  Without a ticket, or with one expired, only a built-in drive defined
+    /// zero knowledge, and only in the model its definition gives it.
     /// </summary>
-    private async Task AssertAskedForAsync(StorageDrive drive, Guid? ticket, DriveSharingModel? sharingModel)
+    private async Task AssertAskedForAsync(Guid driveId, Guid? ticket, DriveSharingModel? sharingModel)
     {
-        if (ticket is not { } id)
+        if (ticket is { } id)
         {
-            if (!PlatformApps.BrowserMadeDrives.Any(d => d.TargetDrive.Alias.Value == drive.Id))
+            // The ticket's drive was its app's when the app asked, and only the owner moves a drive to another app
+            var asked = await tickets.TryGetAsync<DriveConversionTicket>(id.ToString());
+            if (asked.HasValue)
             {
-                throw new OdinClientException($"Drive {drive.Id} converts only when its own app asks (a conversion ticket)",
-                    OdinClientErrorCode.DriveCannotBeConverted);
-            }
+                if (asked.Value.DriveId != driveId || (sharingModel != null && asked.Value.SharingModel != sharingModel))
+                {
+                    throw new OdinClientException($"Conversion ticket {id} is for another drive or model",
+                        OdinClientErrorCode.DriveCannotBeConverted);
+                }
 
-            return;
+                return;
+            }
         }
 
-        // The ticket's drive was its app's when the app asked, and only the owner moves a drive to another app
-        var asked = await tickets.TryGetAsync<DriveConversionTicket>(id.ToString());
-        if (!asked.HasValue || asked.Value.DriveId != drive.Id ||
-            (sharingModel != null && asked.Value.SharingModel != sharingModel))
+        var builtIn = PlatformApps.BrowserMadeDrives.FirstOrDefault(d => d.TargetDrive.Alias.Value == driveId);
+        if (builtIn == null)
         {
-            throw new OdinClientException($"No conversion ticket {id} for drive {drive.Id}, or it expired",
+            throw new OdinClientException(ticket == null
+                    ? $"Drive {driveId} converts only when its own app asks (a conversion ticket)"
+                    : $"Conversion ticket {ticket} expired: the app asks again",
+                OdinClientErrorCode.DriveCannotBeConverted);
+        }
+
+        if (sharingModel != null && sharingModel != builtIn.SharingModel)
+        {
+            throw new OdinClientException($"Drive {driveId} is {builtIn.SharingModel} by its definition, not {sharingModel}",
                 OdinClientErrorCode.DriveCannotBeConverted);
         }
     }
