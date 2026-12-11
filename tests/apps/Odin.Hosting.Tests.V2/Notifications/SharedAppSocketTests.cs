@@ -264,6 +264,68 @@ public class SharedAppSocketTests : V2Fixture
             "the receipt was processed by the drive's app on the socket, with no inbox call");
     }
 
+    /// <summary>
+    /// A command naming an added app runs as that app: its drive's inbox, which the socket's own app can't process, is
+    /// processed.  The receipt arrives before the app is added, so nothing on the socket processed it on arrival.
+    /// </summary>
+    [Test]
+    public async Task ACommandNamingAnAddedApp_RunsAsThatApp()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        var drive = await PeerFlow.CreatePeerDriveAsync(frodo, sam, DrivePermission.Write, "command as an added app",
+            recipientPermissionOnSenderDrive: DrivePermission.Write);
+        var opener = await NewAppAsync(frodo);
+        var drivesApp = await NewAppAsync(frodo, (drive, DrivePermission.ReadWrite));
+
+        var metadata = SampleMetadataData.Create(fileType: 111, acl: AccessControlList.Connected, allowDistribution: true);
+        var sent = await frodo.Drives.Writer.UploadNewMetadata(drive.Alias, metadata,
+            new TransitOptions { Recipients = [sam.Identity] });
+        Assert.That(sent.IsSuccessStatusCode, Is.True, $"upload failed: {sent.StatusCode}");
+        await PeerFlow.DistributeAsync(frodo, sam, drive);
+
+        await using var socket = await AppSocket.OpenAsync(this, opener, []);
+        var samsCopy = await TransitScenario.QueryByGlobalTransitIdAsync(sam,
+            new GlobalTransitIdFileIdentifier { GlobalTransitId = sent.Content!.GlobalTransitId!.Value, TargetDrive = drive });
+        await sam.Drives.Writer.SendReadReceipt(drive.Alias, [samsCopy.Single().FileId]);
+        await sam.Sync.DrainOutboxAsync();
+
+        await socket.AddAppsAsync(socket.Entry(drivesApp, []));
+        await socket.SendAsync(new SocketCommand
+        {
+            Command = SocketCommandType.ProcessInbox,
+            Data = OdinSystemSerializer.Serialize(new ProcessInboxRequest { TargetDrive = drive }),
+            AppId = drivesApp.AppId
+        });
+
+        // A command has no answer: the ping after it is answered once it ran, as the socket runs its commands in order
+        await socket.SendAsync(new SocketCommand { Command = SocketCommandType.Ping });
+        await socket.FramesUntilAsync(f => f.Type == ClientNotificationType.Pong);
+
+        var history = await frodo.Drives.Reader.GetTransferHistoryAsync(drive.Alias, sent.Content.FileId);
+        Assert.That(history.Content!.GetHistoryItem(sam.Identity)?.ReadByRecipientTimestamp, Is.Not.Null,
+            "the receipt was processed by the command run as the drive's app");
+    }
+
+    [Test]
+    public async Task AnAddedAppsMalformedCommand_FailsAlone()
+    {
+        var owner = await LoginAsOwner();
+        var drive = await NewDriveAsync(owner);
+        var first = await NewAppAsync(owner, (drive, DrivePermission.Read));
+        var second = await NewAppAsync(owner, (drive, DrivePermission.ReadWrite));
+
+        await using var socket = await AppSocket.OpenAsync(this, first, [drive]);
+        await socket.AddAppsAsync(socket.Entry(second, [drive]));
+        await socket.SendAsync(new SocketCommand { Command = SocketCommandType.ProcessInbox, Data = "not json", AppId = second.AppId });
+
+        var error = (await socket.FramesUntilAsync(f => f.Type == ClientNotificationType.Error)).Last();
+        Assert.That(error.AppIds, Is.EqualTo(new[] { second.AppId }), "the error names the app whose command failed");
+
+        await socket.SendAsync(new SocketCommand { Command = SocketCommandType.Ping });
+        await socket.FramesUntilAsync(f => f.Type == ClientNotificationType.Pong);
+    }
+
     [Test]
     public async Task ACommandForAnAppNotOnTheSocket_IsRefused()
     {

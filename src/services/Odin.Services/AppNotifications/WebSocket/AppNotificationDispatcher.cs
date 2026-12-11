@@ -410,14 +410,16 @@ namespace Odin.Services.AppNotifications.WebSocket
 
         //
 
-        public async Task SendErrorMessageAsync(DeviceSocket deviceSocket, string errorText, CancellationToken cancellationToken = default)
+        public async Task SendErrorMessageAsync(DeviceSocket deviceSocket, string errorText, CancellationToken cancellationToken = default,
+            IReadOnlyList<Guid>? appIds = null)
         {
             var json = ClientNotificationJson.Of(ClientNotificationType.Error, errorText);
             await SendMessageAsync(
                 deviceSocket,
                 json,
                 deviceSocket.HasSharedSecret,
-                cancellationToken);
+                cancellationToken,
+                deviceSocket.NamesApps ? appIds : null);
         }
 
         //

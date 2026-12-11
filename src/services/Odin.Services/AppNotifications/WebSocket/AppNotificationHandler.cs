@@ -231,9 +231,11 @@ namespace Odin.Services.AppNotifications.WebSocket
 
         //
 
-        private Task SendErrorMessageAsync(DeviceSocket deviceSocket, string errorText, CancellationToken cancellationToken = default)
+        /// <param name="appIds">The app a command's error is for, named to a socket that names apps</param>
+        private Task SendErrorMessageAsync(DeviceSocket deviceSocket, string errorText, CancellationToken cancellationToken = default,
+            IReadOnlyList<Guid>? appIds = null)
         {
-            return _dispatcher.SendErrorMessageAsync(deviceSocket, errorText, cancellationToken);
+            return _dispatcher.SendErrorMessageAsync(deviceSocket, errorText, cancellationToken, appIds);
         }
 
         //
@@ -310,22 +312,30 @@ namespace Odin.Services.AppNotifications.WebSocket
                     await AddAppTokensAsync(deviceSocket, odinContext, command.Data, cancellationToken);
                     break;
 
+                // The data is read inside RunAsAppAsync, so an added app's malformed command fails alone too
                 case SocketCommandType.ProcessTransitInstructions:
-                    var d = OdinSystemSerializer.Deserialize<ExternalFileIdentifier>(command.Data);
-                    if (d != null && await CommandContextAsync(deviceSocket, command, odinContext, cancellationToken) is { } transitContext)
+                    if (await CommandContextAsync(deviceSocket, command, odinContext, cancellationToken) is { } transitContext)
                     {
-                        await RunAsAppAsync(deviceSocket, command, transitContext, odinContext,
-                            () => _peerInboxProcessor.ProcessInboxAsync(d.TargetDrive, transitContext), cancellationToken);
+                        await RunAsAppAsync(deviceSocket, command, transitContext, odinContext, async () =>
+                        {
+                            if (OdinSystemSerializer.Deserialize<ExternalFileIdentifier>(command.Data) is { } d)
+                            {
+                                await _peerInboxProcessor.ProcessInboxAsync(d.TargetDrive, transitContext);
+                            }
+                        }, cancellationToken);
                     }
                     break;
 
                 case SocketCommandType.ProcessInbox:
-                    var request = OdinSystemSerializer.Deserialize<ProcessInboxRequest>(command.Data);
-                    if (request != null && await CommandContextAsync(deviceSocket, command, odinContext, cancellationToken) is { } inboxContext)
+                    if (await CommandContextAsync(deviceSocket, command, odinContext, cancellationToken) is { } inboxContext)
                     {
-                        await RunAsAppAsync(deviceSocket, command, inboxContext, odinContext,
-                            () => _peerInboxProcessor.ProcessInboxAsync(request.TargetDrive, inboxContext, request.BatchSize),
-                            cancellationToken);
+                        await RunAsAppAsync(deviceSocket, command, inboxContext, odinContext, async () =>
+                        {
+                            if (OdinSystemSerializer.Deserialize<ProcessInboxRequest>(command.Data) is { } request)
+                            {
+                                await _peerInboxProcessor.ProcessInboxAsync(request.TargetDrive, inboxContext, request.BatchSize);
+                            }
+                        }, cancellationToken);
                     }
                     break;
 
@@ -384,7 +394,8 @@ namespace Odin.Services.AppNotifications.WebSocket
                 return context;
             }
 
-            await SendErrorMessageAsync(deviceSocket, $"[Command:{command.Command}] app {appId} is not on this socket", cancellationToken);
+            await SendErrorMessageAsync(deviceSocket, $"[Command:{command.Command}] app {appId} is not on this socket", cancellationToken,
+                [appId]);
             return null;
         }
 
@@ -409,7 +420,8 @@ namespace Odin.Services.AppNotifications.WebSocket
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 _logger.LogWarning(e, "Socket command {command} for app {appId} failed: {error}", command.Command, command.AppId, e.Message);
-                await SendErrorMessageAsync(deviceSocket, $"[Command:{command.Command}] failed for app {command.AppId}", cancellationToken);
+                await SendErrorMessageAsync(deviceSocket, $"[Command:{command.Command}] failed for app {command.AppId}", cancellationToken,
+                    command.AppId is { } appId ? [appId] : null);
             }
         }
 
