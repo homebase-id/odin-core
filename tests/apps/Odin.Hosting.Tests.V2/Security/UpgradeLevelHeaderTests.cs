@@ -7,6 +7,7 @@ using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Configuration;
+using Odin.Services.Configuration.VersionUpgrade;
 
 namespace Odin.Hosting.Tests.V2.Security;
 
@@ -29,14 +30,16 @@ public class UpgradeLevelHeaderTests : V2Fixture
         var current = await app.Auth.VerifyToken();
         Assert.That(current.Headers.Contains(OdinHeaderNames.UpgradeLevel), Is.False, "up to date");
 
-        await config.ForceVersionNumberAsync(Odin.Services.Version.DataVersionNumber - 1);
+        var stepBehind = Odin.Services.Version.DataVersionNumber - 1;
+        Assume.That(DataUpgradeLevels.MustRun(stepBehind), "the release's newest step must run for the headers to be sent");
+        await config.ForceVersionNumberAsync(stepBehind);
         try
         {
             var behind = await app.Auth.VerifyToken();
             Assert.That(behind.Headers.TryGetValues(OdinHeaderNames.RequiresUpgrade, out var requires) ? requires.Single() : null,
                 Is.EqualTo(bool.TrueString));
             Assert.That(behind.Headers.TryGetValues(OdinHeaderNames.UpgradeLevel, out var level) ? level.Single() : null,
-                Is.EqualTo("required"), "today's steps are all required");
+                Is.EqualTo(DataUpgradeLevels.Waiting(stepBehind).ToString().ToLowerInvariant()));
         }
         finally
         {

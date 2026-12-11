@@ -23,7 +23,10 @@ public enum DataUpgradeLevel
     /// </remarks>
     Optional = 1,
 
-    /// <summary>As <see cref="Required"/> on the server; clients mention it but don't insist.</summary>
+    /// <summary>
+    /// As <see cref="Required"/> on the server and in the owner console, which sends an app sign-in to the upgrade page;
+    /// an app that reads the level (X-UPGRADE-LEVEL, upgradeLevel) mentions it but doesn't insist.
+    /// </summary>
     Nudge = 2,
 
     /// <summary>The owner's login starts it, connecting waits for it, and clients insist.</summary>
