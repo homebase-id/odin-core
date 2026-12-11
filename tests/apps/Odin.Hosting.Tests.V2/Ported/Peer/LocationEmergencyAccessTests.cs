@@ -75,6 +75,8 @@ public class LocationEmergencyAccessTests : V2Fixture
     {
         var frodo = await FrodoAsAnOlderIdentityAsync();
         var sam = await WithSamInHisEmergencyCircleAsync(frodo);
+        // Sam's Location drive and app, whose drive key Frodo's app fetches: as an older identity has them
+        await GiveTheDrivesAnOlderIdentityHasAsync(sam, LocationApp.AppId);
 
         // A location file a connection may read (the app's own files are the owner's alone until they are shared)
         var metadata = SampleMetadataData.Create(fileType: 5610, acl: AccessControlList.Connected, allowDistribution: false);
@@ -238,7 +240,10 @@ public class LocationEmergencyAccessTests : V2Fixture
     [Test]
     public async Task TheLocationAppReachesItsEmergencyContactsOnItsOwnToken()
     {
-        var (frodo, sam) = await FrodoWithSamInHisEmergencyCircleAsync();
+        var frodo = await FrodoAsAnOlderIdentityAsync();
+        var sam = await WithSamInHisEmergencyCircleAsync(frodo);
+        // Sam's Location drive and app, whose drive key Frodo's app fetches: as an older identity has them
+        await GiveTheDrivesAnOlderIdentityHasAsync(sam, LocationApp.AppId);
 
         // Frodo's Location app seals the circle key to Sam's Location drive: it fetches that drive's public key
         var location = await AppSession.ForRegisteredAppAsync(frodo, LocationApp.AppId);
