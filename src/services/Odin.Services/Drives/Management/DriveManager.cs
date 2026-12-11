@@ -457,8 +457,8 @@ public class DriveManager : IDriveManager
     /// <remarks>
     /// No permission key: owning the drive is the whole of an app's authority over it (<see cref="CallingApp"/>), and none
     /// of these changes uses the master key for cryptography.  A system drive keeps what its tree definition says, so
-    /// an app may change none, its own included.  Moving a drive to another app and zero-knowledge conversion stay the owner
-    /// console's.
+    /// an app may change none, its own included.  Moving a drive to another app stays the owner console's; zero-knowledge
+    /// conversion the app asks for and the owner's browser does (ZkDriveConversionService).
     /// </remarks>
     internal static void AssertCallerMayManage(Guid driveId, Guid driveAppId, IOdinContext odinContext)
     {

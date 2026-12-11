@@ -15,6 +15,7 @@ using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Services.AppNotifications.WebSocket;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Base;
+using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
@@ -52,27 +53,23 @@ public class ZkDriveConversionService(
     public static readonly TimeSpan TicketLifetime = TimeSpan.FromMinutes(10);
 
     /// <summary>
-    /// An app asks for a drive it owns to become zero knowledge in <paramref name="sharingModel"/>: a ticket, which the
+    /// An app asks for a drive it owns to become zero knowledge: a ticket, which the
     /// owner's browser converts the drive with once the owner confirms.  Only the drive's own app may ask
     /// (OdinSecurityException otherwise), and only for a drive that may convert (<see cref="GetConvertibleDriveAsync"/>).
     /// </summary>
-    public async Task<Guid> RequestConversionAsync(Guid driveId, DriveSharingModel sharingModel, IOdinContext odinContext)
+    public async Task<Guid> RequestConversionAsync(DriveConversionRequest request, IOdinContext odinContext)
     {
-        var appId = odinContext.Caller?.OdinClientContext?.AppId?.Value ??
-                    throw new OdinSecurityException("Only an app asks to make its drive zero knowledge");
-        if (!sharingModel.IsZeroKnowledgeDrive())
-        {
-            throw new OdinClientException($"{sharingModel} isn't zero knowledge", OdinClientErrorCode.ArgumentError);
-        }
+        var appId = CallingApp.Id(odinContext, "Only an app asks to make its drive zero knowledge");
+        request.Validate();
 
-        var drive = await GetConvertibleDriveAsync(driveId);
-        if (drive.AppId != appId)
+        var drive = await GetConvertibleDriveAsync(request.DriveId);
+        if (!CallingApp.Owns(drive.AppId, appId))
         {
-            throw new OdinSecurityException($"Drive {driveId} isn't the app's own");
+            throw new OdinSecurityException($"Drive {request.DriveId} isn't the app's own");
         }
 
         var ticket = Guid.NewGuid();
-        await tickets.SetAsync(TicketKey(ticket), new DriveConversionTicket { DriveId = driveId, SharingModel = sharingModel, AppId = appId },
+        await tickets.SetAsync(ticket.ToString(), new DriveConversionTicket { DriveId = drive.Id, SharingModel = request.SharingModel },
             TicketLifetime);
         return ticket;
     }
@@ -129,7 +126,7 @@ public class ZkDriveConversionService(
             tx.AddPostCommitAction(() => notificationDispatcher.PublishDriveKeysChangedAsync(drive.Id));
             if (request.Ticket is { } used)
             {
-                tx.AddPostCommitAction(() => tickets.RemoveAsync(TicketKey(used)).AsTask());
+                tx.AddPostCommitAction(() => tickets.RemoveAsync(used.ToString()).AsTask());
             }
 
             tx.Commit();
@@ -281,16 +278,15 @@ public class ZkDriveConversionService(
             return;
         }
 
-        var asked = await tickets.TryGetAsync<DriveConversionTicket>(TicketKey(id));
-        if (!asked.HasValue || asked.Value.DriveId != drive.Id || asked.Value.AppId != drive.AppId ||
+        // The ticket's drive was its app's when the app asked, and only the owner moves a drive to another app
+        var asked = await tickets.TryGetAsync<DriveConversionTicket>(id.ToString());
+        if (!asked.HasValue || asked.Value.DriveId != drive.Id ||
             (sharingModel != null && asked.Value.SharingModel != sharingModel))
         {
             throw new OdinClientException($"No conversion ticket {id} for drive {drive.Id}, or it expired",
                 OdinClientErrorCode.DriveCannotBeConverted);
         }
     }
-
-    private static string TicketKey(Guid ticket) => $"drive-conversion-ticket:{ticket}";
 }
 
 /// <summary>An app's request that its drive become zero knowledge, as <see cref="ZkDriveConversionService"/> keeps it.</summary>
@@ -298,7 +294,27 @@ public sealed class DriveConversionTicket
 {
     public Guid DriveId { get; init; }
     public DriveSharingModel SharingModel { get; init; }
-    public Guid AppId { get; init; }
+}
+
+/// <summary>A drive the calling app owns, by its alias, and the zero-knowledge model it asks for.</summary>
+public class DriveConversionRequest
+{
+    public Guid DriveId { get; set; }
+    public DriveSharingModel SharingModel { get; set; }
+
+    public void Validate()
+    {
+        if (!SharingModel.IsZeroKnowledgeDrive())
+        {
+            throw new OdinClientException($"{SharingModel} isn't zero knowledge", OdinClientErrorCode.ArgumentError);
+        }
+    }
+}
+
+public class DriveConversionRequestResponse
+{
+    public Guid Ticket { get; set; }
+    public int ExpiresInSeconds { get; set; }
 }
 
 /// <summary>What the browser made to convert a drive that keeps its key (docs/zero-knowledge-drive-api-plan.md, 3.3).</summary>

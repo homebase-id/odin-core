@@ -21,8 +21,8 @@ namespace Odin.Hosting.UnifiedV2.Drive;
 /// </summary>
 /// <remarks>
 /// The rule is the services': the owner console may change any drive, an app only a non-system drive it owns
-/// (<see cref="DriveManager.AssertCallerMayManage"/>).  Moving a drive to another app and zero-knowledge drives stay the
-/// owner console's.  A drive an app creates has no master-key copy of its key until the owner's next session
+/// (<see cref="DriveManager.AssertCallerMayManage"/>).  Moving a drive to another app stays the owner console's; making one
+/// zero knowledge the app asks for (<see cref="RequestConversion"/>) and the owner's browser does.  A drive an app creates has no master-key copy of its key until the owner's next session
 /// (<see cref="AppDriveService"/>).
 /// </remarks>
 [ApiController]
@@ -46,7 +46,7 @@ public class V2AppDriveManagementController(
     public async Task<DriveConversionRequestResponse> RequestConversion([FromBody] DriveConversionRequest request)
     {
         OdinValidationUtils.AssertNotNull(request, nameof(request));
-        var ticket = await driveConversionService.RequestConversionAsync(request.DriveId, request.SharingModel, WebOdinContext);
+        var ticket = await driveConversionService.RequestConversionAsync(request, WebOdinContext);
         return new DriveConversionRequestResponse
         {
             Ticket = ticket, ExpiresInSeconds = (int)ZkDriveConversionService.TicketLifetime.TotalSeconds
@@ -146,17 +146,4 @@ public class V2AppDriveManagementController(
         OdinValidationUtils.AssertIsValidTargetDriveValue(targetDrive);
         return targetDrive.Alias;
     }
-}
-
-/// <summary>A drive the calling app owns, by its alias, and the zero-knowledge model it asks for.</summary>
-public class DriveConversionRequest
-{
-    public Guid DriveId { get; set; }
-    public DriveSharingModel SharingModel { get; set; }
-}
-
-public class DriveConversionRequestResponse
-{
-    public Guid Ticket { get; set; }
-    public int ExpiresInSeconds { get; set; }
 }
