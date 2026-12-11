@@ -13,6 +13,10 @@ using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Auth;
 using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Hosting.UnifiedV2.Drive.Write;
+using Odin.Services.Authorization.Acl;
+using Odin.Services.Authorization.ExchangeGrants;
+using Odin.Services.Authorization.Permissions;
+using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base.Update;
@@ -63,6 +67,47 @@ public class CopyPayloadsOnUploadTests : V2Fixture
 
         Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.OK), copy.Error?.Content);
         await AssertIsCopy(owner, ZkTestFiles.Drive, copy.Content!.FileId, source);
+    }
+
+    [Test]
+    public async Task AFileTheServerCantOpenIsCopiedOnlyToAZeroKnowledgeDrive()
+    {
+        // The copy has the source's file key, and a Server Share drive's the server opens
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var (_, _, driveKey) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(owner, OwnerLogin.DefaultPassword);
+        var source = await UploadSource(owner, ZkTestFiles.Drive, driveKey: driveKey);
+
+        var serverShare = await ZkTestFiles.CreateServerShareDriveAsync(owner);
+        AssertRefused(() => Copy(owner, serverShare, source), OdinClientErrorCode.InvalidUpload);
+
+        var fileKey = ZkTestFiles.WithNewIv(source.FileKey);
+        var copy = await Copy(owner, ZkTestFiles.Drive, source, fileKey, ZkBrowser.LockFileKey(fileKey, driveKey));
+        Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.OK), copy.Error?.Content);
+        await AssertIsCopy(owner, ZkTestFiles.Drive, copy.Content!.FileId, source);
+    }
+
+    [Test]
+    public async Task ACopyRefusedAsItsFileIsMadeLeavesNothingStored()
+    {
+        // With only Write the app holds no storage key to lock the new file's key header with
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var readable = await ZkTestFiles.CreateServerShareDriveAsync(owner);
+        var writable = await ZkTestFiles.CreateServerShareDriveAsync(owner);
+        var source = await UploadSource(owner, readable);
+        var app = await AppSession.SetupAsync(owner, new PermissionSetGrantRequest
+        {
+            Drives =
+            [
+                new DriveGrantRequest { PermissionedDrive = new PermissionedDrive { Drive = readable, Permission = DrivePermission.Read } },
+                new DriveGrantRequest { PermissionedDrive = new PermissionedDrive { Drive = writable, Permission = DrivePermission.Write } }
+            ],
+            PermissionSet = new PermissionSet()
+        });
+
+        var copy = await Copy(app, writable, source);
+
+        Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+        await AssertNoPayloadFilesAsync(owner, writable);
     }
 
     [Test]
@@ -118,10 +163,18 @@ public class CopyPayloadsOnUploadTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
-        var source = await UploadSource(owner, drive);
+        var payload = SamplePayloadDefinitions.GetPayloadDefinition1();
+        var metadata = Metadata();
+        metadata.AccessControlList = AccessControlList.Authenticated;
+        var upload = await owner.Drives.Writer.CreateNewUnencryptedFile(drive.Alias, metadata,
+            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        var source = new Source(drive, upload.Content!.FileId, KeyHeader.Empty(), payload);
         var guest = await GuestSession.SetupAsync(owner, drive, DrivePermission.ReadWrite);
+        var read = await guest.Drives.Reader.GetPayloadAsync(drive.Alias, source.FileId, payload.Key);
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), "precondition: the guest may read what it may not copy");
 
-        var copy = await Copy(guest, drive, source);
+        var copy = await guest.Drives.Writer.CreateNewUnencryptedFile(drive.Alias, Metadata(), CopyOf(source), []);
 
         Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
     }
@@ -202,7 +255,8 @@ public class CopyPayloadsOnUploadTests : V2Fixture
 
     private static UploadFileMetadata Metadata() => SampleMetadataData.CreateWithContent(fileType: 100, "a file's content");
 
-    internal static async Task<Source> UploadSource(OwnerSession owner, TargetDrive drive, long ttl = FileTtl.Never)
+    internal static async Task<Source> UploadSource(OwnerSession owner, TargetDrive drive, long ttl = FileTtl.Never,
+        byte[]? driveKey = null)
     {
         var payload = SamplePayloadDefinitions.GetPayloadDefinitionWithThumbnail1();
         payload.Iv = ByteArrayUtil.GetRndByteArray(16);
@@ -212,7 +266,8 @@ public class CopyPayloadsOnUploadTests : V2Fixture
         metadata.Ttl = ttl;
 
         var (upload, _, _, _) = await owner.Drives.Writer.CreateEncryptedFile(drive.Alias, metadata, new TransitOptions(),
-            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload], keyHeader: fileKey);
+            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload], keyHeader: fileKey,
+            lockedKeyHeader: driveKey == null ? null : ZkBrowser.LockFileKey(fileKey, driveKey));
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
         return new Source(drive, upload.Content!.FileId, fileKey, payload);
     }

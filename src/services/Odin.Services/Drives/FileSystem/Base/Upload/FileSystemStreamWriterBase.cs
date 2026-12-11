@@ -433,11 +433,10 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
             return;
         }
 
-        await QuotaGuard.AssertCanAddPayloadBytesAsync();
-
+        var bytesToCopy = 0L;
         foreach (var descriptor in Package.InstructionSet.Manifest.PayloadDescriptors.Where(pd => pd.CopyFrom != null))
         {
-            var payloadToCopy = await FileSystem.Storage.GetPayloadToCopyAsync(descriptor.CopyFrom,
+            var payloadToCopy = await FileSystem.Storage.GetPayloadToCopyAsync(descriptor.CopyFrom, Package.InternalFile.DriveId,
                 Package.Descriptor.FileMetadata.IsEncrypted, odinContext);
             var source = payloadToCopy.Descriptor;
             await FileSystem.Storage.AssertPayloadHashPresentIfRequiredAsync(Package.InternalFile.DriveId, descriptor.PayloadKey, source.Hash);
@@ -458,7 +457,10 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
                 ContentType = thumbnail.ContentType,
                 BytesWritten = thumbnail.BytesWritten
             }));
+            bytesToCopy += source.BytesWritten + (source.Thumbnails?.Sum(thumbnail => thumbnail.BytesWritten) ?? 0);
         }
+
+        await QuotaGuard.AssertCanAddPayloadBytesAsync(bytesToCopy);
     }
 
     /// <summary>

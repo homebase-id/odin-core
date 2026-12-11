@@ -873,11 +873,20 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
         /// <summary>
-        /// The stored payload <paramref name="source"/> names, for a new file of the caller's to copy: an owner caller, since only
-        /// the owner's own clients copy within the identity, who must be able to read it.  Not from a file with a Ttl, whose copy would outlive it, nor one whose payloads another identity
-        /// stores.  The new file is encrypted as the source is, since the bytes are copied as they are.
+        /// The largest payload <see cref="GetPayloadToCopyAsync"/> allows: on S3 the copy is one request, which must finish
+        /// within the S3 client's request timeout.  A client uploads a larger one.
         /// </summary>
-        public async Task<PayloadToCopy> GetPayloadToCopyAsync(PayloadCopySource source, bool isEncrypted, IOdinContext odinContext)
+        private const long MaxBytesToCopy = 1024L * 1024 * 1024;
+
+        /// <summary>
+        /// The stored payload <paramref name="source"/> names, for a new file on <paramref name="targetDriveId"/> to copy: an
+        /// owner caller, since only the owner's own clients copy within the identity, who must be able to read it.  Not from a
+        /// file with a Ttl, whose copy would outlive it, nor one whose payloads another identity stores.  The new file is
+        /// encrypted as the source is, since the bytes are copied as they are, and has its file key: so one a client locked
+        /// is copied only to a zero-knowledge drive, as anywhere else the server would be given that key.
+        /// </summary>
+        public async Task<PayloadToCopy> GetPayloadToCopyAsync(PayloadCopySource source, Guid targetDriveId, bool isEncrypted,
+            IOdinContext odinContext)
         {
             odinContext.Caller.AssertCallerIsOwner();
 
@@ -900,6 +909,18 @@ namespace Odin.Services.Drives.FileSystem.Base
             {
                 throw new OdinClientException("A payload is copied as it is stored, so both files must be encrypted or neither",
                     OdinClientErrorCode.InvalidUpload);
+            }
+
+            if (ZkDriveFiles.IsClientLocked(header) && !(await DriveManager.GetDriveAsync(targetDriveId, failIfInvalid: true)).IsZeroKnowledge)
+            {
+                throw new OdinClientException("A payload whose file key the server doesn't hold is copied only to a zero-knowledge drive",
+                    OdinClientErrorCode.InvalidUpload);
+            }
+
+            if (descriptor.BytesWritten > MaxBytesToCopy)
+            {
+                throw new OdinClientException($"A payload over {MaxBytesToCopy} bytes can't be copied, only uploaded",
+                    OdinClientErrorCode.MaxContentLengthExceeded);
             }
 
             return new PayloadToCopy(file, descriptor);
@@ -1129,6 +1150,13 @@ namespace Odin.Services.Drives.FileSystem.Base
             newMetadata.File = targetFile; // this is a new file so we can use the same fileId from the incoming file
             serverMetadata.FileSystemType = GetFileSystemType();
 
+            // set the version tag null on a new file sine it will be handled by the
+            // db and this stops conflicts if someone passes in useThisVersionTag 
+            newMetadata.VersionTag = null;
+
+            // Before any payload is copied: it refuses a caller without the drive's storage key, and the copies would stay
+            var serverHeader = await CreateServerHeaderInternal(targetFile, keyHeader, newMetadata, serverMetadata, odinContext);
+
             // First copy and prepare everything we need
             if (!ignorePayload.GetValueOrDefault(false))
             {
@@ -1136,11 +1164,6 @@ namespace Odin.Services.Drives.FileSystem.Base
                     payloadsToCopy: payloadsToCopy);
             }
 
-            // set the version tag null on a new file sine it will be handled by the
-            // db and this stops conflicts if someone passes in useThisVersionTag 
-            newMetadata.VersionTag = null;
-
-            var serverHeader = await CreateServerHeaderInternal(targetFile, keyHeader, newMetadata, serverMetadata, odinContext);
             bool success = false;
 
             try
