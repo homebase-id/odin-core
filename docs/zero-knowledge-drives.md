@@ -440,10 +440,10 @@ A drive made before sharing models existed is Server Share. A new
 drive takes the model its app asks for, Server Share when it asks nothing (`CreateDriveRequest.SharingModel`)
 **(V)**. An existing drive becomes zero knowledge only when the browser converts it, so the label never claims
 zero knowledge the drive doesn't have, and `DriveManager` refuses to save a zero-knowledge drive that still has a
-master-key copy **(V)**. Any drive converts this way at an app's request, with no list of drives that may: the request
-wins, as for a new drive's model (`ZkDriveConversionService`, **V, tested**); one already zero knowledge is refused. And the
-Shard Recovery drive (`ZeroKnowledgeKeyService.ConvertShardRecoveryDriveAsync`) **(V)**, which the owner's
-browser does at login **(I: client behaviour not read)**.
+master-key copy **(V)**. Any drive converts this way at an app's request: the request wins, as for a new drive's model
+(`ZkDriveConversionService`) **(V, tested)**. One already zero knowledge is refused, and so is the Shard Recovery drive,
+which converts by its own path, with new keys (`ZeroKnowledgeKeyService.ConvertShardRecoveryDriveAsync`) **(V)**: the
+owner's browser does it at login **(I: client behaviour not read)**.
 
 - **The built-in drives** (the app files under `Apps/Platform/` **(V)**):
 

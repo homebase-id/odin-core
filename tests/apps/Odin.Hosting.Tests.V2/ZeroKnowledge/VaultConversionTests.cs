@@ -280,8 +280,8 @@ public class VaultConversionTests : V2Fixture
     }
 
     /// <summary>
-    /// The request wins: any drive the owner's browser asks to convert converts, not only the built-in ones that used to be
-    /// listed; one already zero knowledge is refused.
+    /// The request wins: any drive the owner's browser asks to convert converts, here one an app made; one already zero
+    /// knowledge is refused, and so is the Shard Recovery drive, which converts at login by its own path.
     /// </summary>
     [Test]
     public async Task AnyDriveConvertsOnRequestAndAConvertedOneDoesNotConvertAgain()
@@ -291,12 +291,15 @@ public class VaultConversionTests : V2Fixture
 
         var appsDrive = TargetDrive.NewTargetDrive();
         await frodo.Admin.CreateDrive(appsDrive, "an app's own drive", allowAnonymousReads: false);
-        var (request, _) = await MakeConversionAsync(frodo, zkMasterKey, driveId: appsDrive.Alias.Value,
-            sharingModel: DriveSharingModel.SelectiveShare);
-        var converted = await client.ConvertDrive(request);
-        Assert.That(converted.StatusCode, Is.EqualTo(HttpStatusCode.OK), converted.Error?.Content);
+        var converted = await ConvertDriveAsync(frodo, zkMasterKey, appsDrive.Alias.Value, DriveSharingModel.SelectiveShare);
         var after = await frodo.Admin.GetDrive(appsDrive);
-        Assert.That((after.ZkMasterKeyEncryptedStorageKey != null, after.SharingModel), Is.EqualTo((true, DriveSharingModel.SelectiveShare)));
+        Assert.That(after.SharingModel, Is.EqualTo(DriveSharingModel.SelectiveShare));
+        Assert.That(ZkBrowser.Open(after.ZkMasterKeyEncryptedStorageKey!, zkMasterKey), Is.EqualTo(converted.DriveKey),
+            "its key is now locked with the zero-knowledge master key");
+
+        var shards = await client.GetDriveKeyForConversion(RecoveryApp.ShardRecoveryDrive.Alias.Value);
+        Assert.That(shards.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the Shard Recovery drive");
+        Assert.That(shards.Error!.Content, Does.Contain(nameof(OdinClientErrorCode.DriveCannotBeConverted)).IgnoreCase);
 
         await ConvertVaultAsync(frodo, zkMasterKey);
         var again = await client.GetDriveKeyForConversion(VaultId);

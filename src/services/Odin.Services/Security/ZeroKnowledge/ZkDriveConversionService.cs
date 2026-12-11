@@ -19,7 +19,6 @@ using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Membership.Connections.Requests;
 using Odin.Services.Peer.Encryption;
-using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Security.ZeroKnowledge;
 
@@ -27,7 +26,7 @@ namespace Odin.Services.Security.ZeroKnowledge;
 /// Converts a drive to zero knowledge while it keeps its key (docs/zero-knowledge-drive-api-plan.md, step 3): the owner's
 /// browser re-locks the drive key with the zero-knowledge master key, and the server drops every copy it could open.
 /// No file is re-encrypted.  Any drive the owner's browser asks for, at an app's request: the request wins, as for a new
-/// drive's model, with no list of drives that may convert.
+/// drive's model.  Not the Shard Recovery drive, which converts by its own path at login.
 /// </summary>
 /// <remarks>
 /// The trade, accepted: the server opened the key every time it served the drive before, so a key leaked then still
@@ -189,7 +188,10 @@ public class ZkDriveConversionService(
         throw new OdinClientException("The new write-only key isn't locked with the drive's key", OdinClientErrorCode.ArgumentError);
     }
 
-    /// <summary>A drive that exists and is not yet zero knowledge.</summary>
+    /// <summary>
+    /// A drive that exists and is not yet zero knowledge.  Not the Shard Recovery drive: it converts by its own path, at the
+    /// owner's login, with new keys (ZeroKnowledgeKeyService.ConvertShardRecoveryDriveAsync).
+    /// </summary>
     private async Task<StorageDrive> GetConvertibleDriveAsync(Guid driveId)
     {
         var drive = (await driveManager.GetDriveAsync(driveId, failIfInvalid: true))!; // never null: it throws instead
@@ -197,6 +199,12 @@ public class ZkDriveConversionService(
         if (drive.IsZeroKnowledge)
         {
             throw new OdinClientException($"Drive {driveId} is already zero knowledge", OdinClientErrorCode.DriveCannotBeConverted);
+        }
+
+        if (drive.ShardsStaySealed)
+        {
+            throw new OdinClientException("The Shard Recovery drive converts at login, by its own path",
+                OdinClientErrorCode.DriveCannotBeConverted);
         }
 
         return drive;
