@@ -13,6 +13,7 @@ using Odin.Core.Serialization;
 using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Core.Storage.Database.Identity.Table;
+using Odin.Core.Storage.Factory;
 using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
@@ -1105,20 +1106,16 @@ namespace Odin.Services.Authorization.Apps
         {
             await cache.ResetAsync();
 
-            // The sockets carrying the app read its grants again, only once they are committed
-            var changed = () => mediator.Publish(new AppGrantsMayHaveChangedNotification { AppId = appId });
-
             // In a transaction (a reinstall restoring Chat's grants, a browser-made drive's app): a context rebuilt
             // before the commit would be cached with the old grants, so again once it's committed
             if (scopedConnectionFactory.HasTransaction)
             {
                 scopedConnectionFactory.AddPostCommitAction(cache.ResetAsync);
-                scopedConnectionFactory.AddPostCommitAction(changed);
             }
-            else
-            {
-                await changed();
-            }
+
+            // The sockets carrying the app read its grants again, only once they are committed
+            await scopedConnectionFactory.AfterCommitAsync(() =>
+                mediator.Publish(new AppGrantsMayHaveChangedNotification { AppId = appId }));
         }
 
         /// <summary>

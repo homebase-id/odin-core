@@ -64,12 +64,16 @@ namespace Odin.Services.AppNotifications.WebSocket
         // value factory races never start more than one drain task.
         private readonly ConcurrentDictionary<Guid, Lazy<Task>> _inFlightDrains = new();
 
-        private readonly OdinContextCache _contextCache;
+        /// <summary>
+        /// How long after a change of grants is heard this node's caches may still hold what it replaced: other nodes'
+        /// cache invalidations travel over Redis, which takes milliseconds when it works.  A minute leaves room for a slow
+        /// or reconnecting subscriber and costs only uncached builds of the sockets that join meanwhile.
+        /// </summary>
+        public static readonly TimeSpan CacheInvalidationWindow = TimeSpan.FromSeconds(60);
 
-        // How many changes of app grants this node has heard of (see GrantsChangeStamp), and the context cache's resets
-        // when it heard the last
+        // How many changes of app grants this node has heard of (see GrantsChangeStamp), and when it heard the last
         private long _grantsChanges;
-        private long _contextCacheResetsAtLastChange;
+        private long _lastChangeHeardAt;
 
         // The apps whose grants are yet to be followed, and whether all are; one runner at a time drains them
         private readonly object _followGate = new();
@@ -81,10 +85,8 @@ namespace Odin.Services.AppNotifications.WebSocket
             ILogger<AppNotificationDispatcher> logger,
             ITenantRootScope tenantRootScope,
             ITenantPubSub pubSub,
-            SharedDeviceSocketCollection<AppNotificationHandler> deviceSocketCollection,
-            OdinContextCache contextCache)
+            SharedDeviceSocketCollection<AppNotificationHandler> deviceSocketCollection)
         {
-            _contextCache = contextCache;
             _logger = logger;
             _tenantRootScope = tenantRootScope;
             _pubSub = pubSub;
@@ -127,7 +129,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                     await CloseSocketsGrantedDriveAsync(changed.DriveId);
                     return;
                 case AppGrantsMayHaveChangedMessage changed:
-                    Interlocked.Exchange(ref _contextCacheResetsAtLastChange, _contextCache.Resets);
+                    Interlocked.Exchange(ref _lastChangeHeardAt, Environment.TickCount64);
                     Interlocked.Increment(ref _grantsChanges);
                     FollowAppGrants(changed.AppId);
                     return;
@@ -362,12 +364,13 @@ namespace Odin.Services.AppNotifications.WebSocket
         public long GrantsChangeStamp => Interlocked.Read(ref _grantsChanges);
 
         /// <summary>
-        /// Whether a context from the cache is as new as the last change this node heard of: none heard, or the cache was
-        /// reset since.  Otherwise the reset that change brings may not have reached this node yet, and a context is built
-        /// from the stored grants (<see cref="ReadPastCache"/>).
+        /// Whether this node's caches are taken to hold every change of grants it heard of: none heard, or the last longer
+        /// than <see cref="CacheInvalidationWindow"/> ago.  Otherwise a context is built from the stored grants
+        /// (<see cref="ReadPastCache"/>).
         /// </summary>
         public bool CachedContextIsCurrent =>
-            Interlocked.Read(ref _grantsChanges) == 0 || _contextCache.Resets > Interlocked.Read(ref _contextCacheResetsAtLastChange);
+            Interlocked.Read(ref _grantsChanges) == 0 ||
+            Environment.TickCount64 - Interlocked.Read(ref _lastChangeHeardAt) > (long)CacheInvalidationWindow.TotalMilliseconds;
 
         /// <summary>
         /// Follows <paramref name="appId"/>'s grants (null: every app's) on this node's sockets, detached: on the in-process
@@ -535,11 +538,24 @@ namespace Odin.Services.AppNotifications.WebSocket
 
                 if (closeSocket)
                 {
-                    await SendGrantsAsync(socket, AppGrants.RemovedFor(appId), waitForSend: true);
-                    await _deviceSocketCollection.RemoveSocket(socket.Key, WebSocketCloseStatus.PolicyViolation, "the app is no longer authorized");
+                    // Detached: the runner follows the other sockets rather than wait on this client
+                    _ = Task.Run(() => TellAndCloseAsync(socket, appId));
                 }
 
                 return;
+            }
+        }
+
+        private async Task TellAndCloseAsync(DeviceSocket socket, Guid appId)
+        {
+            try
+            {
+                await SendGrantsAsync(socket, AppGrants.RemovedFor(appId), waitForSend: true);
+                await _deviceSocketCollection.RemoveSocket(socket.Key, WebSocketCloseStatus.PolicyViolation, "the app is no longer authorized");
+            }
+            catch (Exception e)
+            {
+                _logger.LogWarning(e, "WebSocket {key}: could not close the socket of app {appId}: {error}", socket.Key, appId, e.Message);
             }
         }
 

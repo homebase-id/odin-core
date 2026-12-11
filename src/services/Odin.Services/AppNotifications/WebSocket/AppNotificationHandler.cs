@@ -433,10 +433,23 @@ namespace Odin.Services.AppNotifications.WebSocket
                 AppGrants? grants = null;
                 using (fromCache ? null : ReadPastCache.Begin())
                 {
-                    context = appId != null && deviceSocket.Opener.Token is { } token
-                        ? await AppContextAsync(token, odinContext, fromCache) ?? throw new OdinSecurityException("Invalid token")
-                        : odinContext.Clone();
-                    if (appId is { } id)
+                    context = odinContext.Clone();
+                    var resolved = true;
+                    if (appId != null && deviceSocket.Opener.Token is { } token)
+                    {
+                        try
+                        {
+                            context = await AppContextAsync(token, odinContext, fromCache) ?? throw new OdinSecurityException("Invalid token");
+                        }
+                        catch (Exception e) when (e is not (OdinSecurityException or OdinClientException or OperationCanceledException))
+                        {
+                            // The upgrade's context, without grants: the app's next change follows them
+                            _logger.LogWarning(e, "App {appId}'s socket context could not be resolved again: {error}", appId, e.Message);
+                            resolved = false;
+                        }
+                    }
+
+                    if (resolved && appId is { } id)
                     {
                         grants = await TryReadGrantsAsync(id, context);
                     }

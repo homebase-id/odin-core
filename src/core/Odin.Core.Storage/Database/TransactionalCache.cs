@@ -47,9 +47,6 @@ public sealed class TransactionalCache
 
     public bool InDatabaseTransaction => _scopedConnectionFactory.HasTransaction;
 
-    /// <summary>Whether reads go to the database: in a transaction, or while <see cref="ReadPastCache"/> is begun</summary>
-    public bool ReadsPastCache => InDatabaseTransaction || ReadPastCache.IsActive;
-
     //
 
     public TransactionalCache(
@@ -172,7 +169,7 @@ public sealed class TransactionalCache
         }
 
         // Bypass cache if connection is in a transaction, or the flow asked to read past it
-        if (ReadsPastCache)
+        if (InDatabaseTransaction || ReadPastCache.IsActive)
         {
             return await factory(cancellationToken);
         }

@@ -14,6 +14,7 @@ using Odin.Core.Serialization;
 using Odin.Core.Storage.Cache;
 using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Core.Storage.Database.Identity.Table;
+using Odin.Core.Storage.Factory;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
@@ -81,16 +82,8 @@ public class DriveManager : IDriveManager
     // Defer until commit so observers only see committed state.
     private Task PublishDriveDefinitionAddedAsync(DriveDefinitionAddedNotification notification) => PublishAfterCommitAsync(notification);
 
-    private Task PublishAfterCommitAsync(INotification notification)
-    {
-        if (_scopedConnectionFactory.HasTransaction)
-        {
-            _scopedConnectionFactory.AddPostCommitAction(() => _mediator.Publish(notification));
-            return Task.CompletedTask;
-        }
-
-        return _mediator.Publish(notification);
-    }
+    private Task PublishAfterCommitAsync(INotification notification) =>
+        _scopedConnectionFactory.AfterCommitAsync(() => _mediator.Publish(notification));
 
     public async Task<StorageDrive> CreateDriveAsync(CreateDriveRequest request, IOdinContext odinContext)
     {
@@ -399,14 +392,16 @@ public class DriveManager : IDriveManager
             return;
         }
 
-        var anonymousChanged = storageDrive.AllowAnonymousReads != definition.AllowAnonymousReads;
+        // Anyone reads it before or after: its anonymous reads, or its archiving, changes every app's grants
+        var everyApp = storageDrive.AllowAnonymousReads != definition.AllowAnonymousReads ||
+                       (storageDrive.IsArchived && (storageDrive.AllowAnonymousReads || definition.AllowAnonymousReads));
         storageDrive.IsArchived = false;
         storageDrive.AllowAnonymousReads = definition.AllowAnonymousReads;
         storageDrive.AllowSubscriptions = definition.AllowSubscriptions;
         storageDrive.BlockEnumeration = definition.BlockEnumeration;
         await SaveDriveChangeAsync(storageDrive, odinContext);
 
-        if (anonymousChanged)
+        if (everyApp)
         {
             await EveryAppsGrantsMayHaveChangedAsync(odinContext);
         }
@@ -556,6 +551,12 @@ public class DriveManager : IDriveManager
                 Drive = storageDrive,
                 OdinContext = odinContext,
             });
+
+            // Only a drive that isn't archived is among the drives anyone may read, which every app's grants list
+            if (storageDrive.AllowAnonymousReads)
+            {
+                await EveryAppsGrantsMayHaveChangedAsync(odinContext);
+            }
         }
     }
 
@@ -978,8 +979,10 @@ public class DriveManager : IDriveManager
 
     public async Task<StorageDrive?> GetDriveAsync(Guid driveId, bool failIfInvalid = false)
     {
-        var driveData = _tableDrives.ReadsPastCache
+        var driveData = _tableDrives.InDatabaseTransaction
             ? await GetDriveInternal(driveId)
+            : ReadPastCache.IsActive
+            ? await ReadPastCache.OnceAsync(CacheKeyDrive + driveId, () => GetDriveInternal(driveId))
             : await _driveCache.GetOrSetAsync(
             CacheKeyDrive + driveId,
             _ => GetDriveInternal(driveId),
@@ -1237,8 +1240,10 @@ public class DriveManager : IDriveManager
             return drives.Select(ToStorageDriveData).ToList();
         }
 
-        var allDrivesData = _tableDrives.ReadsPastCache
+        var allDrivesData = _tableDrives.InDatabaseTransaction
             ? await AllDrivesDataReader(CancellationToken.None)
+            : ReadPastCache.IsActive
+            ? await ReadPastCache.OnceAsync(CacheKeyAllDrives, () => AllDrivesDataReader(CancellationToken.None))
             : await _driveCache.GetOrSetAsync(
             CacheKeyAllDrives,
             AllDrivesDataReader,

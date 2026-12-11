@@ -607,6 +607,25 @@ public class SharedAppSocketTests : V2Fixture
         Assert.That(frames.Where(f => f.Type == ClientNotificationType.AppGrantsChanged), Is.Empty, Show(frames));
     }
 
+    /// <summary>Every app's grants list the drives anyone may read: archiving one tells an app that isn't granted it</summary>
+    [Test]
+    public async Task ArchivingADriveAnyoneReads_SendsEveryAppItsGrants()
+    {
+        var owner = await LoginAsOwner();
+        var drive = await NewDriveAsync(owner);
+        var anyoneReads = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(anyoneReads, "anyone reads", allowAnonymousReads: true);
+        var app = await NewAppAsync(owner, (drive, DrivePermission.Read));
+
+        await using var socket = await AppSocket.OpenAsync(this, app, [drive]);
+        Assert.That(DrivesIn(socket.Handshake!.Grants), Does.Contain(anyoneReads.Alias.Value), Show(socket.Handshake));
+
+        await owner.Admin.SetArchiveFlag(anyoneReads, archived: true);
+
+        var changed = (await socket.FramesUntilAsync(f => f.Type == ClientNotificationType.AppGrantsChanged)).Last();
+        Assert.That(DrivesIn(changed.Grants), Does.Not.Contain(anyoneReads.Alias.Value).And.Contain(drive.Alias.Value), changed.Data);
+    }
+
     private static IEnumerable<Guid> DrivesIn(AppGrants? grants) =>
         grants?.PermissionContext?.PermissionGroups.SelectMany(g => g.DriveGrants).Select(d => d.PermissionedDrive.Drive.Alias.Value) ?? [];
 

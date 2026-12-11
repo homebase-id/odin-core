@@ -11,6 +11,7 @@ using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Storage.Database.Identity.Wrappers;
 using Odin.Core.Storage.Exceptions;
+using Odin.Core.Storage.Factory;
 using Odin.Core.Time;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
@@ -306,15 +307,8 @@ namespace Odin.Services.Membership.Circles
             // Its app's grants list the circles it owns; nothing else tells of this one
             if (def.AppId is { } appId)
             {
-                Func<Task> changed = () => mediator.Publish(new AppGrantsMayHaveChangedNotification { AppId = appId });
-                if (scopedConnectionFactory.HasTransaction)
-                {
-                    scopedConnectionFactory.AddPostCommitAction(changed);
-                }
-                else
-                {
-                    await changed();
-                }
+                await scopedConnectionFactory.AfterCommitAsync(() =>
+                    mediator.Publish(new AppGrantsMayHaveChangedNotification { AppId = appId }));
             }
         }
 
