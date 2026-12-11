@@ -38,8 +38,8 @@ public class CopyPayloadsOnUploadTests : V2Fixture
     public async Task ACopyHasTheSourcesBytesAndThumbnailsAndOutlivesIt()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var source = await UploadSource(owner, await CreateDrive(owner));
-        var target = await CreateDrive(owner);
+        var source = await UploadSource(owner, await ZkTestFiles.CreateServerShareDriveAsync(owner));
+        var target = await ZkTestFiles.CreateServerShareDriveAsync(owner);
 
         var copy = await Copy(owner, target, source);
 
@@ -56,7 +56,7 @@ public class CopyPayloadsOnUploadTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var (_, _, driveKey) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(owner, OwnerLogin.DefaultPassword);
-        var source = await UploadSource(owner, await CreateDrive(owner));
+        var source = await UploadSource(owner, await ZkTestFiles.CreateServerShareDriveAsync(owner));
 
         var fileKey = ZkTestFiles.WithNewIv(source.FileKey);
         var copy = await Copy(owner, ZkTestFiles.Drive, source, fileKey, ZkBrowser.LockFileKey(fileKey, driveKey));
@@ -69,8 +69,8 @@ public class CopyPayloadsOnUploadTests : V2Fixture
     public async Task ACopySaysWhatItsDescriptorSaysAndOtherwiseWhatTheSourcesDid()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var source = await UploadSource(owner, await CreateDrive(owner));
-        var target = await CreateDrive(owner);
+        var source = await UploadSource(owner, await ZkTestFiles.CreateServerShareDriveAsync(owner));
+        var target = await ZkTestFiles.CreateServerShareDriveAsync(owner);
 
         var manifest = CopyOf(source);
         manifest.PayloadDescriptors.Single().DescriptorContent = "the copy's own";
@@ -88,9 +88,9 @@ public class CopyPayloadsOnUploadTests : V2Fixture
     public async Task AnAppCopiesOnlyFromADriveItMayRead()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var drive = await CreateDrive(owner);
+        var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
         var ownSource = await UploadSource(owner, drive);
-        var otherSource = await UploadSource(owner, await CreateDrive(owner));
+        var otherSource = await UploadSource(owner, await ZkTestFiles.CreateServerShareDriveAsync(owner));
         var app = await AppSession.SetupAsync(owner, drive, DrivePermission.ReadWrite);
 
         var allowed = await Copy(app, drive, ownSource);
@@ -104,7 +104,7 @@ public class CopyPayloadsOnUploadTests : V2Fixture
     public async Task AnAppThatMayOnlyWriteCopiesNothing()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var drive = await CreateDrive(owner);
+        var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
         var source = await UploadSource(owner, drive);
         var app = await AppSession.SetupAsync(owner, drive, DrivePermission.Write);
 
@@ -117,7 +117,7 @@ public class CopyPayloadsOnUploadTests : V2Fixture
     public async Task AGuestCopiesNothing()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var drive = await CreateDrive(owner);
+        var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
         var source = await UploadSource(owner, drive);
         var guest = await GuestSession.SetupAsync(owner, drive, DrivePermission.ReadWrite);
 
@@ -131,7 +131,7 @@ public class CopyPayloadsOnUploadTests : V2Fixture
     {
         // A view-once photo's copy would outlive it
         var owner = await LoginAsOwner(Identities.Frodo);
-        var drive = await CreateDrive(owner);
+        var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
         var source = await UploadSource(owner, drive, ttl: FileTtl.AfterFirstRead(TimeSpan.FromDays(1)));
 
         AssertRefused(() => Copy(owner, drive, source), OdinClientErrorCode.InvalidUpload);
@@ -141,7 +141,7 @@ public class CopyPayloadsOnUploadTests : V2Fixture
     public async Task AnEncryptedPayloadIsNotCopiedToAnUnencryptedFile()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var drive = await CreateDrive(owner);
+        var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
         var source = await UploadSource(owner, drive);
 
         var copy = await owner.Drives.Writer.CreateNewUnencryptedFile(drive.Alias, Metadata(), CopyOf(source), []);
@@ -153,7 +153,7 @@ public class CopyPayloadsOnUploadTests : V2Fixture
     public async Task APayloadThatIsNotThereIsRefused()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var drive = await CreateDrive(owner);
+        var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
         var source = await UploadSource(owner, drive);
         var manifest = CopyOf(source);
         manifest.PayloadDescriptors.Single().CopyFrom.PayloadKey = "not_there";
@@ -165,7 +165,7 @@ public class CopyPayloadsOnUploadTests : V2Fixture
     public async Task ACopiedPayloadIsNotUploadedToo()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var drive = await CreateDrive(owner);
+        var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
         var source = await UploadSource(owner, drive);
         var payload = SamplePayloadDefinitions.GetPayloadDefinition1();
         payload.Key = CopyKey;
@@ -178,7 +178,7 @@ public class CopyPayloadsOnUploadTests : V2Fixture
     public async Task AnUpdateCopiesNoPayloads()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var drive = await CreateDrive(owner);
+        var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
         var source = await UploadSource(owner, drive);
         var file = await owner.Drives.Writer.UploadNewMetadata(drive.Alias, Metadata());
         var metadata = Metadata();
@@ -199,13 +199,6 @@ public class CopyPayloadsOnUploadTests : V2Fixture
     // Internal: S3PayloadStorageTests copies on S3 with them
 
     internal record Source(TargetDrive Drive, Guid FileId, KeyHeader FileKey, TestPayloadDefinition Payload);
-
-    internal static async Task<TargetDrive> CreateDrive(OwnerSession owner)
-    {
-        var drive = TargetDrive.NewTargetDrive();
-        await owner.Admin.CreateDrive(drive, "a drive", allowAnonymousReads: false);
-        return drive;
-    }
 
     private static UploadFileMetadata Metadata() => SampleMetadataData.CreateWithContent(fileType: 100, "a file's content");
 

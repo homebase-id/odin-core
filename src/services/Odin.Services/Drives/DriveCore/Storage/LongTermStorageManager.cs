@@ -502,17 +502,10 @@ namespace Odin.Services.Drives.DriveCore.Storage
         public async Task MovePayloadWithinLongTermAsync(StorageDrive drive, Guid originFileId, Guid targetFileId,
             PayloadDescriptor descriptor)
         {
-            await MoveOneWithinLongTermAsync(
-                _tenantPathManager.GetPayloadDirectoryAndFileName(drive.Id, originFileId, descriptor.Key, descriptor.Uid),
-                _tenantPathManager.GetPayloadDirectoryAndFileName(drive.Id, targetFileId, descriptor.Key, descriptor.Uid));
-
-            foreach (var thumb in descriptor.Thumbnails ?? [])
+            var source = new PayloadToCopy(new InternalDriveFileId(drive.Id, originFileId), descriptor);
+            foreach (var (sourcePath, destPath) in GetStoredPaths(source, new InternalDriveFileId(drive.Id, targetFileId), descriptor))
             {
-                await MoveOneWithinLongTermAsync(
-                    _tenantPathManager.GetThumbnailDirectoryAndFileName(drive.Id, originFileId, descriptor.Key, descriptor.Uid,
-                        thumb.PixelWidth, thumb.PixelHeight),
-                    _tenantPathManager.GetThumbnailDirectoryAndFileName(drive.Id, targetFileId, descriptor.Key, descriptor.Uid,
-                        thumb.PixelWidth, thumb.PixelHeight));
+                await MoveOneWithinLongTermAsync(sourcePath, destPath);
             }
         }
 
@@ -522,15 +515,27 @@ namespace Odin.Services.Drives.DriveCore.Storage
         /// </summary>
         public async Task CopyPayloadWithinLongTermAsync(PayloadToCopy source, InternalDriveFileId target, PayloadDescriptor descriptor)
         {
-            var from = source.File;
-            await longTermPayloadStore.CopyFromAsync(longTermPayloadStore,
-                _tenantPathManager.GetPayloadDirectoryAndFileName(from.DriveId, from.FileId, source.PayloadKey, source.Uid),
+            foreach (var (sourcePath, destPath) in GetStoredPaths(source, target, descriptor))
+            {
+                await longTermPayloadStore.CopyFromAsync(longTermPayloadStore, sourcePath, destPath);
+            }
+        }
+
+        /// <summary>
+        /// Where a stored payload and each of its thumbnails are, and where they go in <paramref name="target"/>
+        /// </summary>
+        private IEnumerable<(string sourcePath, string destPath)> GetStoredPaths(PayloadToCopy source, InternalDriveFileId target,
+            PayloadDescriptor descriptor)
+        {
+            var (from, stored) = source;
+            yield return (
+                _tenantPathManager.GetPayloadDirectoryAndFileName(from.DriveId, from.FileId, stored.Key, stored.Uid),
                 _tenantPathManager.GetPayloadDirectoryAndFileName(target.DriveId, target.FileId, descriptor.Key, descriptor.Uid));
 
-            foreach (var thumb in descriptor.Thumbnails ?? [])
+            foreach (var thumb in stored.Thumbnails ?? [])
             {
-                await longTermPayloadStore.CopyFromAsync(longTermPayloadStore,
-                    _tenantPathManager.GetThumbnailDirectoryAndFileName(from.DriveId, from.FileId, source.PayloadKey, source.Uid,
+                yield return (
+                    _tenantPathManager.GetThumbnailDirectoryAndFileName(from.DriveId, from.FileId, stored.Key, stored.Uid,
                         thumb.PixelWidth, thumb.PixelHeight),
                     _tenantPathManager.GetThumbnailDirectoryAndFileName(target.DriveId, target.FileId, descriptor.Key, descriptor.Uid,
                         thumb.PixelWidth, thumb.PixelHeight));

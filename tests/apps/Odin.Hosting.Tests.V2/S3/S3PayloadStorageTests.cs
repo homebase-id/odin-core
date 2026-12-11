@@ -11,6 +11,7 @@ using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.DriveWrite;
 using Odin.Hosting.Tests.V2.Hosting;
+using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Services.Admin.Tenants;
 using Odin.Services.Drives;
 using Testcontainers.Minio;
@@ -100,8 +101,8 @@ public class S3PayloadStorageTests : V2Fixture
     public async Task APayloadIsCopiedToANewFileOnS3()
     {
         var frodo = await LoginAsOwner(Identities.Frodo);
-        var source = await CopyPayloadsOnUploadTests.UploadSource(frodo, await CopyPayloadsOnUploadTests.CreateDrive(frodo));
-        var target = await CopyPayloadsOnUploadTests.CreateDrive(frodo);
+        var source = await CopyPayloadsOnUploadTests.UploadSource(frodo, await ZkTestFiles.CreateServerShareDriveAsync(frodo));
+        var target = await ZkTestFiles.CreateServerShareDriveAsync(frodo);
 
         var copy = await CopyPayloadsOnUploadTests.Copy(frodo, target, source);
 

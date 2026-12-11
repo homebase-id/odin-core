@@ -873,13 +873,14 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
         /// <summary>
-        /// The stored payload <paramref name="source"/> names, for a new file of the caller's to copy: the caller must be able
-        /// to read it.  Not from a file with a Ttl, whose copy would outlive it, nor one whose payloads another identity
+        /// The stored payload <paramref name="source"/> names, for a new file of the caller's to copy: an owner caller, since only
+        /// the owner's own clients copy within the identity, who must be able to read it.  Not from a file with a Ttl, whose copy would outlive it, nor one whose payloads another identity
         /// stores.  The new file is encrypted as the source is, since the bytes are copied as they are.
         /// </summary>
-        public async Task<(InternalDriveFileId file, PayloadDescriptor descriptor)> GetPayloadToCopyAsync(PayloadCopySource source,
-            bool isEncrypted, IOdinContext odinContext)
+        public async Task<PayloadToCopy> GetPayloadToCopyAsync(PayloadCopySource source, bool isEncrypted, IOdinContext odinContext)
         {
+            odinContext.Caller.AssertCallerIsOwner();
+
             var file = new InternalDriveFileId(source.DriveId, source.FileId);
             await DriveManager.GetDriveAsync(file.DriveId, failIfInvalid: true);
             var header = await GetServerFileHeader(file, odinContext);
@@ -901,7 +902,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                     OdinClientErrorCode.InvalidUpload);
             }
 
-            return (file, descriptor);
+            return new PayloadToCopy(file, descriptor);
         }
 
         /// <summary>
@@ -3133,13 +3134,8 @@ namespace Odin.Services.Drives.FileSystem.Base
             {
                 foreach (var descriptor in descriptors)
                 {
-                    if (payloadsToCopy != null && payloadsToCopy.TryGetValue(descriptor.Key, out var source))
-                    {
-                        await longTermStorageManager.CopyPayloadWithinLongTermAsync(source, targetFile, descriptor);
-                        continue;
-                    }
-
-                    await CopyPayloadAndThumbnailsToLongTermStorage(originFile, targetFile, drive, descriptor, sourceArea);
+                    await CopyPayloadAndThumbnailsToLongTermStorage(originFile, targetFile, drive, descriptor, sourceArea,
+                        payloadsToCopy?.GetValueOrDefault(descriptor.Key));
                 }
 
                 _logger.LogInformation(
@@ -3161,8 +3157,14 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// Copies payload and thumbs to long term storage
         /// </summary>
         private async Task CopyPayloadAndThumbnailsToLongTermStorage(InternalDriveFileId originFile, InternalDriveFileId targetFile,
-            StorageDrive drive, PayloadDescriptor descriptor, StagingArea sourceArea)
+            StorageDrive drive, PayloadDescriptor descriptor, StagingArea sourceArea, PayloadToCopy payloadToCopy)
         {
+            if (payloadToCopy != null)
+            {
+                await longTermStorageManager.CopyPayloadWithinLongTermAsync(payloadToCopy, targetFile, descriptor);
+                return;
+            }
+
             if (sourceArea == StagingArea.LongTerm)
             {
                 // The peer receive path already streamed this payload straight to long-term under
