@@ -531,7 +531,7 @@ public abstract class V2Fixture
 
     /// <summary>
     /// The protected built-in drives a new identity has before its owner's browser has run: all but the ones the
-    /// browser creates zero knowledge (Vault, Email, Filesync, Photos), which the server leaves out at setup.
+    /// browser creates zero knowledge (PlatformApps.BrowserMadeDrives), which the server leaves out at setup.
     /// </summary>
     protected static List<TargetDrive> ProtectedDrivesMadeAtSetup =>
         PlatformApps.ProtectedDrives
@@ -546,9 +546,9 @@ public abstract class V2Fixture
     /// <summary>
     /// The Vault and Email drives an identity made before they were created private (docs/zero-knowledge-drive-api-plan.md,
     /// 4.7, 4.8) has: Collaborative, created by the server at setup, with their provisioned apps and circles.  What the
-    /// upgrade tests start from; an identity made now has neither until the owner's browser creates them.  Not Filesync's
-    /// or Photobase's: an older identity has those only if the owner installed the app, which
-    /// <paramref name="installedApp"/> names.
+    /// upgrade tests start from; an identity made now has neither until the owner's browser creates them.  Of the other
+    /// browser-made drives (Filesync's, Photobase's, Location's), only that of the app <paramref name="installedApp"/>
+    /// names, as an older identity with that app has it.
     /// </summary>
     protected async Task GiveTheDrivesAnOlderIdentityHasAsync(OwnerSession owner, Guid? installedApp = null)
     {
