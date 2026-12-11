@@ -557,6 +557,39 @@ public class SharedAppSocketTests : V2Fixture
         Assert.That(await socket.ClosedAsync(), Is.EqualTo(WebSocketCloseStatus.PolicyViolation));
     }
 
+    /// <summary>
+    /// Every socket's token is checked again on a change of its app, even one that leaves the grants as they are: two
+    /// devices of one app, one of them revoked, and only its socket is told and closed.
+    /// </summary>
+    [Test]
+    public async Task ARevokedDevice_IsTakenOff_AtItsAppsNextChange_TheOtherStays()
+    {
+        var owner = await LoginAsOwner();
+        var drive = await NewDriveAsync(owner);
+        var kept = await NewAppAsync(owner, (drive, DrivePermission.Read));
+        var revoked = await AppSession.ForRegisteredAppAsync(owner, kept.AppId);
+
+        await using var keptSocket = await AppSocket.OpenAsync(this, kept, [drive]);
+        await using var revokedSocket = await AppSocket.OpenAsync(this, revoked, [drive]);
+
+        var revoke = await owner.RefitFor<Odin.Hosting.Tests.OwnerApi.ApiClient.Apps.IRefitOwnerAppRegistration>()
+            .RevokeClient(new Odin.Hosting.Controllers.OwnerToken.AppManagement.GetAppClientRequest { AccessRegistrationId = revoked.Token.Id });
+        Assert.That(revoke.IsSuccessStatusCode, Is.True, $"revoking the client: {revoke.StatusCode}");
+
+        // The same grants again: a change of the app that changes nothing in them
+        await owner.Admin.SetAppGrants(kept.AppId, new PermissionSetGrantRequest { Drives = [AppCircles.On(drive, DrivePermission.Read)] });
+
+        var removed = (await revokedSocket.FramesUntilAsync(f => f.Type == ClientNotificationType.AppGrantsChanged)).Last();
+        Assert.That((removed.Grants?.AppId, removed.Grants?.Removed), Is.EqualTo(((Guid?)kept.AppId, (bool?)true)), removed.Data);
+        Assert.That(removed.Data, Does.Not.Contain("grantsVersion"), "a removed app has no version");
+        Assert.That(await revokedSocket.ClosedAsync(), Is.EqualTo(WebSocketCloseStatus.PolicyViolation));
+
+        var uploaded = await AppFileUploads.UploadEncryptedAsync(owner, drive, SampleMetadataData.Create(fileType: 117));
+        var frames = await keptSocket.FramesUntilAsync(f => f.FileId == uploaded.UploadResult.File.FileId);
+        Assert.That(frames.Where(f => f.Type == ClientNotificationType.AppGrantsChanged), Is.Empty,
+            "the other device's grants didn't change: " + Show(frames));
+    }
+
     private static IEnumerable<Guid> DrivesIn(AppGrants? grants) =>
         grants?.PermissionContext?.PermissionGroups.SelectMany(g => g.DriveGrants).Select(d => d.PermissionedDrive.Drive.Alias.Value) ?? [];
 

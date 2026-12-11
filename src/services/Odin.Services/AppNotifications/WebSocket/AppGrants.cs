@@ -27,6 +27,7 @@ public sealed class AppGrants
     public Guid AppId { get; init; }
 
     /// <summary>A hash of the rest, stored nowhere: a client that sends it back gets the rest left out while it is the same</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GrantsVersion { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

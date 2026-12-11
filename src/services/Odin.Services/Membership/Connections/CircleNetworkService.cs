@@ -2076,11 +2076,14 @@ namespace Odin.Services.Membership.Connections
                 Change = CircleDefinitionChangeType.Updated,
             }));
             // The circle's notification names only its new app
-            tx.AddPostCommitAction(() => mediator.Publish(new AppGrantsMayHaveChangedNotification
+            if (previousAppId is { } previous)
             {
-                OdinContext = odinContext,
-                AppId = previousAppId
-            }));
+                tx.AddPostCommitAction(() => mediator.Publish(new AppGrantsMayHaveChangedNotification
+                {
+                    OdinContext = odinContext,
+                    AppId = previous
+                }));
+            }
             tx.Commit();
 
             logger.LogInformation(

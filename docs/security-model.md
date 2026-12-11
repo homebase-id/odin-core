@@ -463,14 +463,16 @@ The full description, today's and Private Share's, is [file-access.md](file-acce
 - An app's socket tells the client each app's grants (`AppGrants`: `appId`, `grantsVersion`, `permissionContext` as
   `/auth/context` gives it, `ownedDrives`, `ownedCircles`), so it needn't ask `/auth/context` per app **(V; tested: the
   handshake's and each added app's, a known version, a change of an added app's and of the opener's drive grants and
-  the events that follow it, a drive made the app's, an added app and the opener revoked)**:
+  the events that follow it, a drive made the app's, an added app and the opener revoked, a revoked device at its app's next change)**:
   - The handshake answer carries the opening app's (`EstablishConnectionResponse.grants`), and each added app's result its
     own (`AddedAppResult.grants`). The owner console's socket carries none.
   - `grantsVersion` is a hash of the rest, computed when answering and stored nowhere. A client that sends it back
     (`knownGrantsVersion`, in the handshake's options or an `AddedAppOptions`) gets only `appId` and `grantsVersion` while
     it is the same.
-  - When an app's grants may have changed, each node reads again the grants of the apps on its sockets, once an app,
-    from their tokens and the stored grants rather than the context cache (`AppNotificationDispatcher`). Which apps:
+  - When an app's grants may have changed, each node reads again the grants of the apps on its sockets, each socket's
+    from its own token (which checks it) and the stored grants rather than the context cache
+    (`AppNotificationDispatcher`); changes heard while a sweep runs are gathered into the next. The handshake and
+    `AddAppTokens` build their contexts the same way, and follow again a change heard while they did. Which apps:
     the app whose registration changed (permissions or drive grants, authorized circles, revoke and allow,
     zero-knowledge keys, uninstall); every app for a new drive, one anyone reads (or no longer does), a zero-knowledge
     one, or a deleted circle; otherwise the drive's or circle's owning app, and the one it was moved from. A circle's
@@ -478,7 +480,7 @@ The full description, today's and Private Share's, is [file-access.md](file-acce
     context of now, keeps only the drives it may still read, and the client gets `AppGrantsChanged` (7002) with them in
     full, naming the app as a drive event does. Its commands and events follow the new grants, the opening app's too.
   - An app whose token no longer resolves when they are read again (the app revoked or uninstalled; a revoked client
-    is noticed only at the next such change) is taken off: `AppGrantsChanged` with `removed: true`, no `grantsVersion`
+    is noticed only at its app's next such change) is taken off: `AppGrantsChanged` with `removed: true`, no `grantsVersion`
     and empty grants. For the opening app the socket is then closed (`PolicyViolation`).
   - A V1 socket's opening app has no token kept, so it gets its grants in the handshake but not their changes.
 
