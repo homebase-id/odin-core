@@ -94,7 +94,6 @@ public static class ChatApp
             Grant(ContactsApp.ProfileDrive, DrivePermission.Read),
             Grant(MomentsApp.MomentsDrive, DrivePermission.ReadWrite),
             Grant(StickerDrive, DrivePermission.ReadWrite),
-            Grant(LocationApp.LocationDrive, DrivePermission.ReadWrite),
             Grant(FeedApp.PublicPostsChannelDrive, DrivePermission.ReadWrite),
             Grant(WebDropApp.WebDropDrive, ReadWriteOnly),
             // Browser-made, so absent at setup when Chat is registered: Chat is granted each when the owner's browser
@@ -103,6 +102,7 @@ public static class ChatApp
             Grant(VaultApp.VaultDrive, ReadWriteOnly),
             Grant(EmailApp.EmailDrive, ReadWriteOnly),
             Grant(FilesyncApp.FilesyncDrive, DrivePermission.ReadWrite),
+            Grant(LocationApp.LocationDrive, DrivePermission.ReadWrite),
             Grant(PhotosApp.PhotosDrive, DrivePermission.ReadWrite)
         ],
         Permissions: new PermissionSet(

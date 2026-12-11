@@ -54,7 +54,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
         CircleNetworkService circleNetworkService,
         CircleDefinitionService circleDefinitionService,
         AppRegistrationService appRegistrationService,
-        UninstalledApps uninstalledApps,
+        Provisioner provisioner,
         IdentityDatabase db)
     {
         public async Task UpgradeAsync(IOdinContext odinContext, CancellationToken cancellationToken)
@@ -63,22 +63,24 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
             cancellationToken.ThrowIfCancellationRequested();
 
             // The v9 system drives (Sticker, Lists) are created up front by the EnsureSystemDrivesExist
-            // pre-pass in VersionUpgradeService, so they exist before we grant them below.
+            // pre-pass in VersionUpgradeService, so they exist before we grant them below.  Not the browser-made ones, nor an
+            // uninstalled app's: the steps skip the apps without their drives (#2138; Location before the browser made its).
+            var withoutDrives = await provisioner.AppsWithoutTheirDrivesAsync();
 
             // 1. App-level permissions: ManageContacts + the new system-drive grants (Sticker, Lists).
-            await UpgradeAppPermissionsAsync(odinContext, cancellationToken);
+            await UpgradeAppPermissionsAsync(withoutDrives, odinContext, cancellationToken);
 
             // 1b. Backfill the new v9 circle-member drive grants onto the system apps' stored
             // CircleMemberPermissionGrant (today: the Chat app's ListsDrive Write+React grant to
             // connection-circle members). UpdateAppPermissionsAsync above only rewrites the app's own
             // grant, so without this an upgraded install never receives the circle-member grant that a
             // fresh v9 install ships with.
-            await UpgradeCircleMemberGrantsAsync(odinContext, cancellationToken);
+            await UpgradeCircleMemberGrantsAsync(withoutDrives, odinContext, cancellationToken);
 
             // 2. v9 is where Emergency Location Access arrives.  It is created here from the tree, which is
             // what a v13 identity gets and carries the owning app with it.
-            // Not when the owner uninstalled Location (#2138): the circle went with it.
-            if (!await uninstalledApps.ContainsAsync(LocationApp.AppId))
+            // Not without its drive: an uninstall took the circle with it, and the browser's making the drive brings it.
+            if (!withoutDrives.Contains(LocationApp.AppId))
             {
                 await circleDefinitionService.EnsureCircleExistsAsync(LocationApp.EmergencyLocationAccessCircle);
             }
@@ -98,13 +100,13 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
             // connected identities — only the definition itself needs to exist.
             var emergencyLocationCircleId = LocationApp.EmergencyLocationAccessCircle.Id;
             var emergencyLocationCircle = await circleDefinitionService.GetCircleAsync(emergencyLocationCircleId);
-            if (emergencyLocationCircle == null && !await uninstalledApps.ContainsAsync(LocationApp.AppId))
+            var withoutDrives = await provisioner.AppsWithoutTheirDrivesAsync();
+            if (emergencyLocationCircle == null && !withoutDrives.Contains(LocationApp.AppId))
             {
                 throw new OdinSystemException(
                     $"Built-in circle {emergencyLocationCircleId} (Emergency Location Access) was not created");
             }
 
-            var uninstalled = await uninstalledApps.GetAsync();
             var apps = await appRegistrationService.GetRegisteredAppsAsync(odinContext);
             foreach (var app in apps)
             {
@@ -122,7 +124,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
                         $"App {app.Name} ({app.AppId}) has ContactDrive write access but was not granted ManageContacts");
                 }
 
-                foreach (var drive in RequiredSystemDriveGrants(app, uninstalled))
+                foreach (var drive in RequiredSystemDriveGrants(app, withoutDrives))
                 {
                     if (!HasDriveReadWrite(app, drive))
                     {
@@ -132,7 +134,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
                 }
 
                 // The new v9 circle-member drive grants must be present on the stored CircleMemberPermissionGrant.
-                foreach (var grant in RequiredCircleMemberDriveGrants(app, uninstalled))
+                foreach (var grant in RequiredCircleMemberDriveGrants(app, withoutDrives))
                 {
                     var hasGrant = app.CircleMemberPermissionSetGrantRequest?.Drives?.Any(d =>
                         d.PermissionedDrive.Drive == grant.PermissionedDrive.Drive &&
@@ -148,9 +150,9 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
             }
         }
 
-        private async Task UpgradeAppPermissionsAsync(IOdinContext odinContext, CancellationToken cancellationToken)
+        private async Task UpgradeAppPermissionsAsync(IReadOnlySet<Guid> withoutDrives, IOdinContext odinContext,
+            CancellationToken cancellationToken)
         {
-            var uninstalled = await uninstalledApps.GetAsync();
             var apps = await appRegistrationService.GetRegisteredAppsAsync(odinContext);
             foreach (var app in apps)
             {
@@ -168,7 +170,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
                 var needsManageContacts = HasContactDriveWriteAccess(app) &&
                                           app.Grant.PermissionSet?.HasKey(PermissionKeys.ManageContacts) != true;
 
-                var missingDriveGrants = RequiredSystemDriveGrants(app, uninstalled)
+                var missingDriveGrants = RequiredSystemDriveGrants(app, withoutDrives)
                     .Where(drive => !HasDriveReadWrite(app, drive))
                     .ToList();
 
@@ -217,9 +219,9 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
             }
         }
 
-        private async Task UpgradeCircleMemberGrantsAsync(IOdinContext odinContext, CancellationToken cancellationToken)
+        private async Task UpgradeCircleMemberGrantsAsync(IReadOnlySet<Guid> withoutDrives, IOdinContext odinContext,
+            CancellationToken cancellationToken)
         {
-            var uninstalled = await uninstalledApps.GetAsync();
             var apps = await appRegistrationService.GetRegisteredAppsAsync(odinContext);
             foreach (var app in apps)
             {
@@ -232,7 +234,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
                     continue;
                 }
 
-                var required = RequiredCircleMemberDriveGrants(app, uninstalled);
+                var required = RequiredCircleMemberDriveGrants(app, withoutDrives);
                 if (required.Length == 0)
                 {
                     continue;
@@ -325,8 +327,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
         private static readonly Guid MailAppId = Guid.Parse("6e8ecfff-7c15-40e4-94f4-d6e83bfb5857");
 
         // The app-level system-drive grants introduced in v9, by app. All are granted ReadWrite.  None on the drive
-        // of an app the owner uninstalled (#2138): it isn't there.
-        private static TargetDrive[] RequiredSystemDriveGrants(RedactedAppRegistration app, IReadOnlySet<Guid> uninstalled)
+        // of an app without its drive (Provisioner.AppsWithoutTheirDrivesAsync): it isn't there.
+        private static TargetDrive[] RequiredSystemDriveGrants(RedactedAppRegistration app, IReadOnlySet<Guid> withoutDrives)
         {
             TargetDrive[] required =
                 app.AppId == ChatApp.AppId
@@ -334,17 +336,17 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version8tov9
                     : app.AppId == FeedApp.AppId || app.AppId == MailAppId
                         ? [ChatApp.StickerDrive]
                         : [];
-            return required.Where(d => !Provisioner.IsOwnedByAny(d, uninstalled)).ToArray();
+            return required.Where(d => !Provisioner.IsOwnedByAny(d, withoutDrives)).ToArray();
         }
 
         // The circle-member drive grants introduced in v9, by app. Members of the app's authorized
         // (connection) circles receive these through the app's CircleMemberPermissionGrant, mirroring
         // the platform apps. Today only the Chat app gains a grant (ListsDrive Write+React).  The ListsDrive is
-        // Chat's since v22, so the uninstalled-app guard below no longer excludes it.
+        // Chat's since v22, so the without-drives guard below no longer excludes it.
         private static DriveGrantRequest[] RequiredCircleMemberDriveGrants(RedactedAppRegistration app,
-            IReadOnlySet<Guid> uninstalled)
+            IReadOnlySet<Guid> withoutDrives)
         {
-            if (app.AppId == ChatApp.AppId && !Provisioner.IsOwnedByAny(ChatApp.ListsDrive, uninstalled))
+            if (app.AppId == ChatApp.AppId && !Provisioner.IsOwnedByAny(ChatApp.ListsDrive, withoutDrives))
             {
                 return
                 [

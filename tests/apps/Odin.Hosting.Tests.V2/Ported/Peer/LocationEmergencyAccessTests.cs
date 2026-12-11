@@ -33,9 +33,10 @@ using Odin.Services.Util;
 namespace Odin.Hosting.Tests.V2.Ported.Peer;
 
 /// <summary>
-/// The Location app's Emergency Location Access circle, as a new identity has it: an emergency contact reads the Location
-/// drive only through the time-boxed read, inside the drive's own 7-day window, never through a normal read; and the
-/// drive converts to Private Share, whose files the owner shares with the circle (chat-kmp #3172).
+/// The Location app's Emergency Location Access circle: an emergency contact reads the Location drive only through the
+/// time-boxed read, inside the drive's 7-day window, never through a normal read, and only the files the Location app
+/// shares with the circle (chat-kmp #3172).  A new identity's drive is Private Share, made by the owner's browser; an
+/// older identity's is Server Share until its app converts it.
 /// </summary>
 [TestFixture]
 public class LocationEmergencyAccessTests : V2Fixture
@@ -49,9 +50,31 @@ public class LocationEmergencyAccessTests : V2Fixture
     private const long SevenDaysInSeconds = 7 * 24 * 60 * 60;
 
     [Test]
-    public async Task AnEmergencyContactReadsTheLocationDriveOnlyThroughTheTimeBoxedRead()
+    public async Task ANewIdentitysBrowserMakesTheLocationDrivePrivateShareWithItsWindowAndCircle()
     {
-        var (frodo, sam) = await FrodoWithSamInHisEmergencyCircleAsync();
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        Assert.That((await frodo.Admin.GetDrives()).Any(d => d.TargetDriveInfo == LocationApp.LocationDrive), Is.False,
+            "the server doesn't make it");
+        var definitions = Host.GetTenantScope(frodo.Identity.DomainName).Resolve<CircleDefinitionService>();
+        Assert.That(await definitions.GetCircleAsync(EmergencyCircleId), Is.Null, "the circle waits for its drive");
+
+        var made = await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+        Assert.That(made.Keys, Does.Contain(LocationDriveId), "the browser makes it at the password login");
+
+        var drive = await frodo.Admin.GetDrive(LocationApp.LocationDrive);
+        Assert.That(drive.SharingModel, Is.EqualTo(DriveSharingModel.SelectiveShare));
+        Assert.That(drive.Attributes?.GetValueOrDefault(TemporalRead.MaxAgeAttributeKey), Is.EqualTo(SevenDaysInSeconds.ToString()),
+            "the drive states its own window");
+        var circle = await definitions.GetCircleAsync(EmergencyCircleId);
+        Assert.That(circle!.DriveGrants.Single().PermissionedDrive.Permission, Is.EqualTo(DrivePermission.ConditionalTemporalRead),
+            "its circle comes with it, with the time-boxed read");
+    }
+
+    [Test]
+    public async Task OnAnOlderIdentitysServerShareDriveAnEmergencyContactReadsOnlyThroughTheTimeBoxedRead()
+    {
+        var frodo = await FrodoAsAnOlderIdentityAsync();
+        var sam = await WithSamInHisEmergencyCircleAsync(frodo);
 
         // A location file a connection may read (the app's own files are the owner's alone until they are shared)
         var metadata = SampleMetadataData.Create(fileType: 5610, acl: AccessControlList.Connected, allowDistribution: false);
@@ -60,9 +83,7 @@ public class LocationEmergencyAccessTests : V2Fixture
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
         var fileId = upload.Content!.FileId;
 
-        // The drive states its own window, and Sam's grant is time-boxed by it: with full Read there would be no window
-        var drive = await frodo.Admin.GetDrive(LocationApp.LocationDrive);
-        Assert.That(drive.Attributes?.GetValueOrDefault(TemporalRead.MaxAgeAttributeKey), Is.EqualTo(SevenDaysInSeconds.ToString()));
+        // Sam's grant is time-boxed, by the server's default window: with full Read there would be no window
         var verify = await sam.Drives.Peer.VerifyTemporalAccessAsync(frodo.Identity, LocationDriveId);
         Assert.That(verify.StatusCode, Is.EqualTo(HttpStatusCode.OK), verify.Error?.Content);
         Assert.That(verify.Content!.HasAccess, Is.True);
@@ -78,9 +99,9 @@ public class LocationEmergencyAccessTests : V2Fixture
     }
 
     [Test]
-    public async Task TheLocationDriveConvertsToPrivateShare()
+    public async Task AnOlderIdentitysLocationDriveConvertsToPrivateShare()
     {
-        var frodo = await LoginAsOwner(Identities.Frodo);
+        var frodo = await FrodoAsAnOlderIdentityAsync();
         var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
 
         var converted = await ZkAppSteps.ConvertDriveAsync(frodo, zkMasterKey, LocationDriveId, DriveSharingModel.SelectiveShare);
@@ -91,12 +112,25 @@ public class LocationEmergencyAccessTests : V2Fixture
             "the drive keeps its key, now only in the browser's copy");
     }
 
-    [Test]
-    public async Task OnTheConvertedDriveAnEmergencyContactReadsASharedFileAndItsPayloadOnlyThroughTheTimeBoxedRead()
+    [TestCase(false, TestName = "OnANewIdentityAnEmergencyContactReadsASharedFileAndItsPayloadOnlyThroughTheTimeBoxedRead")]
+    [TestCase(true, TestName = "OnAnOlderIdentitysConvertedDriveAnEmergencyContactReadsASharedFileAndItsPayloadOnlyThroughTheTimeBoxedRead")]
+    public async Task AnEmergencyContactReadsASharedFileAndItsPayloadOnlyThroughTheTimeBoxedRead(bool olderIdentity)
     {
-        var (frodo, sam) = await FrodoWithSamInHisEmergencyCircleAsync();
-        var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
-        var converted = await ZkAppSteps.ConvertDriveAsync(frodo, zkMasterKey, LocationDriveId, DriveSharingModel.SelectiveShare);
+        OwnerSession frodo, sam;
+        byte[] zkMasterKey, driveKey;
+        if (olderIdentity)
+        {
+            // Sam joined while the drive was Server Share; then the owner's browser converts it
+            frodo = await FrodoAsAnOlderIdentityAsync();
+            sam = await WithSamInHisEmergencyCircleAsync(frodo);
+            (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
+            driveKey = (await ZkAppSteps.ConvertDriveAsync(frodo, zkMasterKey, LocationDriveId, DriveSharingModel.SelectiveShare)).DriveKey;
+        }
+        else
+        {
+            (frodo, zkMasterKey, driveKey) = await FrodoAsANewIdentityAsync();
+            sam = await WithSamInHisEmergencyCircleAsync(frodo);
+        }
 
         // The Location app signs in with its own token and its zero-knowledge key, as the phone does since multi-app sign-in
         var (location, _) = await ZkAppSteps.SignInAsync(frodo, LocationApp.AppId, zkMasterKey);
@@ -112,7 +146,7 @@ public class LocationEmergencyAccessTests : V2Fixture
         var refusedMetadata = SampleMetadataData.Create(fileType: 5610, acl: AccessControlList.OwnerOnly, allowDistribution: false);
         refusedMetadata.AppData.Content = "not for writing";
         var refused = Assert.ThrowsAsync<Exception>(() => location.Drives.Writer.CreateEncryptedFile(LocationDriveId, refusedMetadata,
-            transitOptions: null!, keyHeader: refusedKey, lockedKeyHeader: ZkBrowser.LockFileKey(refusedKey, converted.DriveKey),
+            transitOptions: null!, keyHeader: refusedKey, lockedKeyHeader: ZkBrowser.LockFileKey(refusedKey, driveKey),
             shares: [new ShareRequest { CircleId = EmergencyCircleId, Permissions = DrivePermission.Read | DrivePermission.Write, LockedFileKey = LockedFileKey() }]),
             "a share asking Write of a circle that may only read");
         Assert.That(refused!.Message, Does.EndWith(nameof(OdinClientErrorCode.ArgumentError)));
@@ -124,7 +158,7 @@ public class LocationEmergencyAccessTests : V2Fixture
         metadata.AppData.Content = "an hour of positions";
         var (upload, _, _, uploadedPayloads) = await location.Drives.Writer.CreateEncryptedFile(LocationDriveId, metadata, transitOptions: null!,
             new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload], keyHeader: fileKey,
-            lockedKeyHeader: ZkBrowser.LockFileKey(fileKey, converted.DriveKey),
+            lockedKeyHeader: ZkBrowser.LockFileKey(fileKey, driveKey),
             shares: [new ShareRequest { CircleId = EmergencyCircleId, Permissions = DrivePermission.Read, LockedFileKey = LockedFileKey() }]);
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
         var fileId = upload.Content!.FileId;
@@ -163,7 +197,7 @@ public class LocationEmergencyAccessTests : V2Fixture
     public async Task TheLocationAppSetsItsOlderEmergencyCircleToTheTimeBoxedRead()
     {
         // A circle made before: full Read.  The Location app, which reads its drive, moves it to the declared grant itself
-        var frodo = await LoginAsOwner(Identities.Frodo);
+        var frodo = await FrodoAsAnOlderIdentityAsync();
         var (scope, _) = await MigrationContextAsync(frodo);
         var definitions = scope.Resolve<CircleDefinitionService>();
         var older = await definitions.GetCircleAsync(EmergencyCircleId);
@@ -183,7 +217,7 @@ public class LocationEmergencyAccessTests : V2Fixture
     [Test]
     public async Task TheLocationAppAddsAnEmergencyContactAfterTheConversion()
     {
-        var frodo = await LoginAsOwner(Identities.Frodo);
+        var frodo = await FrodoAsAnOlderIdentityAsync();
         var sam = await LoginAsOwner(Identities.Sam);
         await PeerFlow.ConnectAsync(frodo, sam);
         var review = await new V2ConnectionNetworkClient(frodo.Identity, frodo.Factory).MarkReviewedAsync(sam.Identity);
@@ -206,16 +240,31 @@ public class LocationEmergencyAccessTests : V2Fixture
         PermissionedDrive = new PermissionedDrive { Drive = LocationApp.LocationDrive, Permission = permission }
     };
 
-    // Sam asks, and Frodo puts him in his Emergency Location Access circle
-    private async Task<(OwnerSession Frodo, OwnerSession Sam)> FrodoWithSamInHisEmergencyCircleAsync()
+    // Frodo's Location drive, app and circle as an older identity has them: the drive Server Share, made by the server
+    private async Task<OwnerSession> FrodoAsAnOlderIdentityAsync()
     {
         var frodo = await LoginAsOwner(Identities.Frodo);
+        await GiveTheDrivesAnOlderIdentityHasAsync(frodo, LocationApp.AppId);
+        return frodo;
+    }
+
+    // As a new identity's browser makes them at the first password login: the drive Private Share, with its keys
+    private async Task<(OwnerSession Frodo, byte[] ZkMasterKey, byte[] DriveKey)> FrodoAsANewIdentityAsync()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var made = await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+        return (frodo, zkMasterKey, made[LocationDriveId].DriveKey);
+    }
+
+    // Sam asks, and Frodo puts him in his Emergency Location Access circle
+    private async Task<OwnerSession> WithSamInHisEmergencyCircleAsync(OwnerSession frodo)
+    {
         var sam = await LoginAsOwner(Identities.Sam);
         var send = await sam.Connections.SendConnectionRequest(frodo.Identity);
         Assert.That(send.StatusCode, Is.EqualTo(HttpStatusCode.OK), send.Error?.Content);
         var accept = await frodo.Connections.AcceptConnectionRequest(sam.Identity, [EmergencyCircleId]);
         Assert.That(accept.StatusCode, Is.EqualTo(HttpStatusCode.OK), accept.Error?.Content);
-        return (frodo, sam);
+        return sam;
     }
 
     // A file key locked with the circle key: a stand-in of the right shape, which the server can't open

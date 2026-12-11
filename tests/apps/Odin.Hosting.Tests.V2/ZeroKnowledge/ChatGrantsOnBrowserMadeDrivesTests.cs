@@ -13,7 +13,7 @@ using Odin.Services.Drives;
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
 /// <summary>
-/// Chat is registered at identity creation, before the owner's browser makes Vault, Email, Filesync and Photos: it is
+/// Chat is registered at identity creation, before the owner's browser makes the browser-made drives: it is
 /// registered without its grants on those, is granted each when the browser makes it, and the login's backfill then
 /// locks its copy of each drive's key, as for the drive's own app.
 /// </summary>
@@ -25,7 +25,8 @@ public class ChatGrantsOnBrowserMadeDrivesTests : V2Fixture
         (VaultApp.VaultDrive, DrivePermission.Read | DrivePermission.Write),
         (EmailApp.EmailDrive, DrivePermission.Read | DrivePermission.Write),
         (FilesyncApp.FilesyncDrive, DrivePermission.ReadWrite),
-        (PhotosApp.PhotosDrive, DrivePermission.ReadWrite)
+        (PhotosApp.PhotosDrive, DrivePermission.ReadWrite),
+        (LocationApp.LocationDrive, DrivePermission.ReadWrite)
     ];
 
     private static readonly (TargetDrive Drive, DrivePermission Permission)[] OnServerMadeDrives =
