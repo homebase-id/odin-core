@@ -128,24 +128,12 @@ public class DeviceSocket
 
     private SocketApp _opener = new(null, null, [], null);
 
-    public IOdinContext? DeviceOdinContext
-    {
-        get => Opener.Context;
-        set => Opener = Opener with { Context = value };
-    }
+    public IOdinContext? DeviceOdinContext => Opener.Context;
 
     /// <summary>App-scoped notifications (e.g. live relay data) go only to sockets carrying the matching app</summary>
-    public Guid? AppId
-    {
-        get => Opener.AppId;
-        set => Opener = Opener with { AppId = value };
-    }
+    public Guid? AppId => Opener.AppId;
 
-    public IReadOnlyList<Guid> Drives
-    {
-        get => Opener.Drives;
-        set => Opener = Opener with { Drives = value };
-    }
+    public IReadOnlyList<Guid> Drives => Opener.Drives;
 
     /// <summary>
     /// Held while the apps on the socket are compared and replaced, and until a handshake's or an added app's answer is
@@ -166,11 +154,7 @@ public class DeviceSocket
     /// <summary>
     /// The token whose drive writes this socket does not get, as it asked at its handshake; null for all writes
     /// </summary>
-    public Guid? ExcludedWriterTokenId
-    {
-        get => Opener.ExcludedWriterTokenId;
-        set => Opener = Opener with { ExcludedWriterTokenId = value };
-    }
+    public Guid? ExcludedWriterTokenId => Opener.ExcludedWriterTokenId;
 
     public TimeSpan Timeout { get; init; } = DefaultTimeout;
 

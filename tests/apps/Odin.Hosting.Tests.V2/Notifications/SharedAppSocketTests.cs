@@ -590,6 +590,23 @@ public class SharedAppSocketTests : V2Fixture
             "the other device's grants didn't change: " + Show(frames));
     }
 
+    /// <summary>A change of a drive that is no app's but the owner's, and that no one reads anonymously, tells no app's socket</summary>
+    [Test]
+    public async Task AnUnrelatedDrivesChange_SendsNoGrants()
+    {
+        var owner = await LoginAsOwner();
+        var drive = await NewDriveAsync(owner);
+        var unrelated = await NewDriveAsync(owner);
+        var app = await NewAppAsync(owner, (drive, DrivePermission.Read));
+
+        await using var socket = await AppSocket.OpenAsync(this, app, [drive]);
+        await owner.Admin.SetArchiveFlag(unrelated, archived: true);
+
+        var uploaded = await AppFileUploads.UploadEncryptedAsync(owner, drive, SampleMetadataData.Create(fileType: 118));
+        var frames = await socket.FramesUntilAsync(f => f.FileId == uploaded.UploadResult.File.FileId);
+        Assert.That(frames.Where(f => f.Type == ClientNotificationType.AppGrantsChanged), Is.Empty, Show(frames));
+    }
+
     private static IEnumerable<Guid> DrivesIn(AppGrants? grants) =>
         grants?.PermissionContext?.PermissionGroups.SelectMany(g => g.DriveGrants).Select(d => d.PermissionedDrive.Drive.Alias.Value) ?? [];
 
@@ -748,6 +765,14 @@ public class SharedAppSocketTests : V2Fixture
         public async Task<WebSocketCloseStatus?> ClosedAsync()
         {
             await Task.WhenAny(_reading, Task.Delay(Wait));
+
+            // Answered at once, as a client should: the server waits for it, and logs a connection dropped without it
+            if (_socket.State == WebSocketState.CloseReceived)
+            {
+                using var cts = new CancellationTokenSource(Wait);
+                await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", cts.Token);
+            }
+
             return _socket.CloseStatus;
         }
 
@@ -800,7 +825,7 @@ public class SharedAppSocketTests : V2Fixture
         public async ValueTask DisposeAsync()
         {
             // A close handshake, as a client should: the server logs a connection dropped without one as an error
-            if (_socket.State == WebSocketState.Open)
+            if (_socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
             {
                 using var cts = new CancellationTokenSource(Wait);
                 await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", cts.Token);

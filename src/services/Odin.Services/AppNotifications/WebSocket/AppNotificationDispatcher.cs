@@ -12,6 +12,7 @@ using Odin.Core.Exceptions;
 using Odin.Core.Json;
 using Odin.Core.Serialization;
 using Odin.Core.Storage;
+using Odin.Core.Storage.Cache;
 using Odin.Core.Storage.PubSub;
 using Odin.Services.AppNotifications.ClientNotifications;
 using Odin.Services.Authorization.Acl;
@@ -63,8 +64,12 @@ namespace Odin.Services.AppNotifications.WebSocket
         // value factory races never start more than one drain task.
         private readonly ConcurrentDictionary<Guid, Lazy<Task>> _inFlightDrains = new();
 
-        // How many changes of app grants this node has heard of; see GrantsChangeStamp
+        private readonly OdinContextCache _contextCache;
+
+        // How many changes of app grants this node has heard of (see GrantsChangeStamp), and the context cache's resets
+        // when it heard the last
         private long _grantsChanges;
+        private long _contextCacheResetsAtLastChange;
 
         // The apps whose grants are yet to be followed, and whether all are; one runner at a time drains them
         private readonly object _followGate = new();
@@ -76,8 +81,10 @@ namespace Odin.Services.AppNotifications.WebSocket
             ILogger<AppNotificationDispatcher> logger,
             ITenantRootScope tenantRootScope,
             ITenantPubSub pubSub,
-            SharedDeviceSocketCollection<AppNotificationHandler> deviceSocketCollection)
+            SharedDeviceSocketCollection<AppNotificationHandler> deviceSocketCollection,
+            OdinContextCache contextCache)
         {
+            _contextCache = contextCache;
             _logger = logger;
             _tenantRootScope = tenantRootScope;
             _pubSub = pubSub;
@@ -120,6 +127,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                     await CloseSocketsGrantedDriveAsync(changed.DriveId);
                     return;
                 case AppGrantsMayHaveChangedMessage changed:
+                    Interlocked.Exchange(ref _contextCacheResetsAtLastChange, _contextCache.Resets);
                     Interlocked.Increment(ref _grantsChanges);
                     FollowAppGrants(changed.AppId);
                     return;
@@ -354,6 +362,14 @@ namespace Odin.Services.AppNotifications.WebSocket
         public long GrantsChangeStamp => Interlocked.Read(ref _grantsChanges);
 
         /// <summary>
+        /// Whether a context from the cache is as new as the last change this node heard of: none heard, or the cache was
+        /// reset since.  Otherwise the reset that change brings may not have reached this node yet, and a context is built
+        /// from the stored grants (<see cref="ReadPastCache"/>).
+        /// </summary>
+        public bool CachedContextIsCurrent =>
+            Interlocked.Read(ref _grantsChanges) == 0 || _contextCache.Resets > Interlocked.Read(ref _contextCacheResetsAtLastChange);
+
+        /// <summary>
         /// Follows <paramref name="appId"/>'s grants (null: every app's) on this node's sockets, detached: on the in-process
         /// broker a message is handled on the channel's reader, which the drive events wait on.  Changes that come while a
         /// follow runs are gathered and followed once it is done, by the same runner.
@@ -428,6 +444,8 @@ namespace Odin.Services.AppNotifications.WebSocket
                     return;
                 }
 
+                // This node's caches may not have dropped what the change replaced yet
+                using var pastCache = ReadPastCache.Begin();
                 var registrations = scope.Resolve<IAppRegistrationService>();
                 var driveManager = scope.Resolve<IDriveManager>();
                 var circles = await scope.Resolve<CircleDefinitionService>().GetCirclesAsync();
@@ -437,9 +455,10 @@ namespace Odin.Services.AppNotifications.WebSocket
                     {
                         await FollowAppGrantsAsync(socket, appId, registrations, driveManager, circles);
                     }
-                    catch (Exception e) when (e is not OperationCanceledException)
+                    catch (Exception e)
                     {
-                        // Left as it is: the next change, or the client reconnecting, reads the grants again
+                        // This one left as it is, the others still followed: the next change, or the client reconnecting,
+                        // reads the grants again
                         _logger.LogWarning(e, "WebSocket {key}: could not follow app {appId}'s grants: {error}", socket.Key, appId,
                             e.Message);
                     }

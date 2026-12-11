@@ -391,7 +391,7 @@ public partial class SelectiveShareTests
         {
             _context = context;
             Name = appId is { } id ? $"app {id}'s socket" : $"{context.Caller.SecurityLevel} {context.Caller.OdinId}'s socket of no app";
-            Device = new DeviceSocket { Key = Guid.NewGuid(), Socket = _socket, DeviceOdinContext = _context, AppId = appId };
+            Device = new DeviceSocket { Key = Guid.NewGuid(), Socket = _socket, Opener = new SocketApp(appId, _context, [], null) };
         }
 
         public DeviceSocket Device { get; }

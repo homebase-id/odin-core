@@ -137,7 +137,7 @@ public class ShareEventMessageTests
         context.SetPermissionContext(new PermissionContext(
             new Dictionary<string, PermissionGroup> { ["circle"] = new(new PermissionSet(), [grant], null, null) },
             ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray()));
-        return new DeviceSocket { DeviceOdinContext = context };
+        return new DeviceSocket { Opener = new SocketApp(null, context, [], null) };
     }
 
     private sealed class Envelope

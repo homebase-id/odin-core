@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core.Exceptions;
@@ -22,6 +23,10 @@ public class OdinContextCache(
     private const string InvalidateMessage = "cache_invalidation";
     private readonly RedisChannel _channel = new(cacheKeyPrefix, RedisChannel.PatternMode.Literal);
     private ISubscriber? _pubSub;
+    private long _resets;
+
+    /// <summary>How many times this node's entries were all dropped, here or by another node's <see cref="ResetAsync"/></summary>
+    public long Resets => Interlocked.Read(ref _resets);
 
     //
 
@@ -40,6 +45,7 @@ public class OdinContextCache(
                 if (message == InvalidateMessage)
                 {
                     await level1Cache.RemoveByTagAsync(_cacheTags);
+                    Interlocked.Increment(ref _resets);
                 }
             }
             catch (Exception e)
@@ -109,6 +115,7 @@ public class OdinContextCache(
     public async Task ResetAsync()
     {
         await level1Cache.RemoveByTagAsync(_cacheTags);
+        Interlocked.Increment(ref _resets);
         if (_pubSub != null)
         {
             await _pubSub.PublishAsync(_channel, InvalidateMessage);

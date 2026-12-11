@@ -141,9 +141,10 @@ namespace Odin.Services.AppNotifications.WebSocket
                                 nameof(authenticationPackage.SharedSecretEncryptedOptions));
 
                             var clientAuthToken64 = authenticationPackage.ClientAuthToken64;
-                            deviceSocket.DeviceOdinContext = await HandleAuthentication(clientAuthToken64, currentOdinContext, apiVersion);
+                            var authenticated = await HandleAuthentication(clientAuthToken64, currentOdinContext, apiVersion);
+                            deviceSocket.Opener = deviceSocket.Opener with { Context = authenticated };
                             decryptedBytes =
-                                authenticationPackage.SharedSecretEncryptedOptions!.Decrypt(deviceSocket.DeviceOdinContext
+                                authenticationPackage.SharedSecretEncryptedOptions!.Decrypt(authenticated
                                     .PermissionsContext.SharedSecretKey);
                         }
                         else

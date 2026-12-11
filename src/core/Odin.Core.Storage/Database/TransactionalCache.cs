@@ -47,6 +47,9 @@ public sealed class TransactionalCache
 
     public bool InDatabaseTransaction => _scopedConnectionFactory.HasTransaction;
 
+    /// <summary>Whether reads go to the database: in a transaction, or while <see cref="ReadPastCache"/> is begun</summary>
+    public bool ReadsPastCache => InDatabaseTransaction || ReadPastCache.IsActive;
+
     //
 
     public TransactionalCache(
@@ -168,8 +171,8 @@ public sealed class TransactionalCache
             throw new OdinSystemException("TTL must be positive.");
         }
 
-        // Bypass cache if connection is in a transaction
-        if (InDatabaseTransaction)
+        // Bypass cache if connection is in a transaction, or the flow asked to read past it
+        if (ReadsPastCache)
         {
             return await factory(cancellationToken);
         }

@@ -317,7 +317,7 @@ public partial class SelectiveShareTests
         {
             Drive = drive;
             Context = context;
-            Device = new DeviceSocket { Key = Guid.NewGuid(), Socket = _socket, DeviceOdinContext = context, Drives = [drive.Alias] };
+            Device = new DeviceSocket { Key = Guid.NewGuid(), Socket = _socket, Opener = new SocketApp(null, context, [drive.Alias], null) };
         }
 
         public TargetDrive Drive { get; }

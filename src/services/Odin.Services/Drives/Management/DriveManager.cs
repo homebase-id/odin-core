@@ -319,12 +319,7 @@ public class DriveManager : IDriveManager
             DriveSettings.AssertChangeFits(storageDrive.SharingModel, allowAnonymousReads: allowAnonymous);
             storageDrive.AllowAnonymousReads = allowAnonymous;
             await SaveDriveChangeAsync(storageDrive, odinContext);
-
-            // Every app's grants list the drives anyone may read; the drive's notification can't say it stopped being one
-            if (!allowAnonymous)
-            {
-                await PublishAfterCommitAsync(new AppGrantsMayHaveChangedNotification { OdinContext = odinContext });
-            }
+            await EveryAppsGrantsMayHaveChangedAsync(odinContext);
         }
     }
 
@@ -404,12 +399,25 @@ public class DriveManager : IDriveManager
             return;
         }
 
+        var anonymousChanged = storageDrive.AllowAnonymousReads != definition.AllowAnonymousReads;
         storageDrive.IsArchived = false;
         storageDrive.AllowAnonymousReads = definition.AllowAnonymousReads;
         storageDrive.AllowSubscriptions = definition.AllowSubscriptions;
         storageDrive.BlockEnumeration = definition.BlockEnumeration;
         await SaveDriveChangeAsync(storageDrive, odinContext);
+
+        if (anonymousChanged)
+        {
+            await EveryAppsGrantsMayHaveChangedAsync(odinContext);
+        }
     }
+
+    /// <summary>
+    /// Every app's grants list the drives anyone may read, and whether a drive they hold is zero knowledge; the drive's
+    /// own notification, which can't say what changed, re-checks only its owning app
+    /// </summary>
+    private Task EveryAppsGrantsMayHaveChangedAsync(IOdinContext odinContext) =>
+        PublishAfterCommitAsync(new AppGrantsMayHaveChangedNotification { OdinContext = odinContext });
 
     public async Task SetDriveAllowCdnAsync(Guid driveId, bool allowCdn, IOdinContext odinContext)
     {
@@ -725,6 +733,7 @@ public class DriveManager : IDriveManager
         }
 
         _logger.LogInformation("Drive {driveId} is now zero knowledge", driveId);
+        await EveryAppsGrantsMayHaveChangedAsync(odinContext);
         if (settingsTurnedOff)
         {
             _logger.LogInformation("Converting drive {driveId} turned off anonymous reads: {anonymous}, CDN: {cdn}, subscriptions: {subscriptions}",
@@ -951,7 +960,10 @@ public class DriveManager : IDriveManager
         });
 
         // The drive's notification names only its new app
-        await PublishAfterCommitAsync(new AppGrantsMayHaveChangedNotification { AppId = previousAppId, OdinContext = odinContext });
+        if (!OwnerConsoleApp.IsOwnerConsole(previousAppId))
+        {
+            await PublishAfterCommitAsync(new AppGrantsMayHaveChangedNotification { AppId = previousAppId, OdinContext = odinContext });
+        }
     }
 
     public async Task UpdateAttributesAsync(Guid driveId, Dictionary<string, string> attributes, IOdinContext odinContext)
@@ -966,7 +978,7 @@ public class DriveManager : IDriveManager
 
     public async Task<StorageDrive?> GetDriveAsync(Guid driveId, bool failIfInvalid = false)
     {
-        var driveData = _tableDrives.InDatabaseTransaction
+        var driveData = _tableDrives.ReadsPastCache
             ? await GetDriveInternal(driveId)
             : await _driveCache.GetOrSetAsync(
             CacheKeyDrive + driveId,
@@ -1225,7 +1237,7 @@ public class DriveManager : IDriveManager
             return drives.Select(ToStorageDriveData).ToList();
         }
 
-        var allDrivesData = _tableDrives.InDatabaseTransaction
+        var allDrivesData = _tableDrives.ReadsPastCache
             ? await AllDrivesDataReader(CancellationToken.None)
             : await _driveCache.GetOrSetAsync(
             CacheKeyAllDrives,

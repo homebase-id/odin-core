@@ -12,8 +12,10 @@ using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Core.Serialization;
+using Odin.Core.Storage.Cache;
 using Odin.Core.Time;
 using Odin.Services.AppNotifications.ClientNotifications;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
@@ -254,13 +256,19 @@ namespace Odin.Services.AppNotifications.WebSocket
             return _dispatcher.PublishAppGrantsMayHaveChangedAsync(notification.AppId);
         }
 
-        // A new drive, or one anyone reads, is in every app's grants, and so is whether a drive is zero knowledge; any other
-        // change is only its owner's
+        // A new drive may be in every app's grants; any other change is its owner's, but for its anonymous reads and zero
+        // knowledge, which DriveManager announces for every app where they change
         public Task Handle(DriveDefinitionAddedNotification notification, CancellationToken cancellationToken = default)
         {
             var drive = notification.Drive;
-            var anyApp = notification.IsNewDrive || drive.AllowAnonymousReads || drive.IsZeroKnowledge;
-            return _dispatcher.PublishAppGrantsMayHaveChangedAsync(anyApp ? null : drive.AppId);
+            if (notification.IsNewDrive)
+            {
+                return _dispatcher.PublishAppGrantsMayHaveChangedAsync(null);
+            }
+
+            return OwnerConsoleApp.IsOwnerConsole(drive.AppId)
+                ? Task.CompletedTask
+                : _dispatcher.PublishAppGrantsMayHaveChangedAsync(drive.AppId);
         }
 
         // An app's grants list the circles it owns, never what a circle grants: a change is its owner's, its state (enabled)
@@ -275,9 +283,19 @@ namespace Odin.Services.AppNotifications.WebSocket
                     await _dispatcher.PublishAppGrantsMayHaveChangedAsync(null);
                     break;
                 case CircleDefinitionChangeType.Created or CircleDefinitionChangeType.Updated:
-                    if ((await _circleDefinitionService.GetCircleAsync(notification.CircleId))?.AppId is { } owner)
+                    // After the commit the caller published from: a failure here is logged, not thrown back at it
+                    try
                     {
-                        await _dispatcher.PublishAppGrantsMayHaveChangedAsync(owner);
+                        if ((await _circleDefinitionService.GetCircleAsync(notification.CircleId))?.AppId is { } owner &&
+                            !OwnerConsoleApp.IsOwnerConsole(owner))
+                        {
+                            await _dispatcher.PublishAppGrantsMayHaveChangedAsync(owner);
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        _logger.LogWarning(e, "Circle {circleId}'s owning app could not be told its grants may have changed: {error}",
+                            notification.CircleId, e.Message);
                     }
 
                     break;
@@ -407,16 +425,22 @@ namespace Odin.Services.AppNotifications.WebSocket
                 // The app this socket is authenticated as, so app-scoped notifications (e.g. live relay) reach only its sockets
                 var appId = odinContext.Caller.OdinClientContext?.AppId?.Value;
 
-                // An app with a token follows its grants: its context is built from the stored grants after the stamp is
-                // read, as the upgrade's may predate a change this node has already followed
+                // An app with a token follows its grants: its context is resolved again after the stamp is read, as the
+                // upgrade's may predate a change this node has already followed
                 var stamp = _dispatcher.GrantsChangeStamp;
-                var context = appId != null && deviceSocket.Opener.Token is { } token
-                    ? await AppSocketContext.RebuildAsync(_appRegistrationService, token, odinContext, odinContext.AuthContext,
-                          odinContext.ApiVersion) ?? throw new OdinSecurityException("Invalid token")
-                    : odinContext.Clone();
-                var grants = appId is { } id
-                    ? await AppGrants.OfAsync(id, context, _driveManager, await _circleDefinitionService.GetCirclesAsync())
-                    : null;
+                var fromCache = _dispatcher.CachedContextIsCurrent;
+                IOdinContext context;
+                AppGrants? grants = null;
+                using (fromCache ? null : ReadPastCache.Begin())
+                {
+                    context = appId != null && deviceSocket.Opener.Token is { } token
+                        ? await AppContextAsync(token, odinContext, fromCache) ?? throw new OdinSecurityException("Invalid token")
+                        : odinContext.Clone();
+                    if (appId is { } id)
+                    {
+                        grants = await TryReadGrantsAsync(id, context);
+                    }
+                }
 
                 using (await deviceSocket.AppsLock.LockAsync(cancellationToken))
                 {
@@ -526,6 +550,29 @@ namespace Odin.Services.AppNotifications.WebSocket
             }
         }
 
+        /// <summary>
+        /// An app's context for a socket: from the cache when it is as new as the last change this node heard of
+        /// (<see cref="AppNotificationDispatcher.CachedContextIsCurrent"/>), else from the stored grants
+        /// </summary>
+        private Task<IOdinContext?> AppContextAsync(ClientAuthenticationToken token, IOdinContext odinContext, bool fromCache) =>
+            fromCache
+                ? AppSocketContext.ResolveAsync(_appRegistrationService, token, odinContext, odinContext.AuthContext, odinContext.ApiVersion)
+                : AppSocketContext.RebuildAsync(_appRegistrationService, token, odinContext, odinContext.AuthContext, odinContext.ApiVersion);
+
+        /// <summary>The app's grants; null when they couldn't be read now, logged (the client can still ask /auth/context)</summary>
+        private async Task<AppGrants?> TryReadGrantsAsync(Guid appId, IOdinContext appContext)
+        {
+            try
+            {
+                return await AppGrants.OfAsync(appId, appContext, _driveManager, await _circleDefinitionService.GetCirclesAsync());
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                _logger.LogWarning(e, "App {appId}'s grants could not be read for its socket: {error}", appId, e.Message);
+                return null;
+            }
+        }
+
         private static bool IsOpenersCommand(DeviceSocket deviceSocket, SocketCommand command) =>
             command.AppId is not { } appId || appId == deviceSocket.AppId;
 
@@ -564,39 +611,39 @@ namespace Odin.Services.AppNotifications.WebSocket
                 return;
             }
 
-            // Resolved, with their grants, before the lock, which a change of grants waits on; built from the stored grants
-            // after the stamp is read, so a change this node hears meanwhile is followed again (HandshakeAsync)
+            // Resolved, with their grants, before the lock, which a change of grants waits on, and after the stamp is read,
+            // so a change this node hears meanwhile is followed again (HandshakeAsync)
             var stamp = _dispatcher.GrantsChangeStamp;
-            var circles = await _circleDefinitionService.GetCirclesAsync();
+            var fromCache = _dispatcher.CachedContextIsCurrent;
             var resolved = new List<ResolvedApp>();
             var tokens = new HashSet<Guid>(); // tokens this command has answered for: one result each
-            foreach (var options in request.Apps ?? [])
+            using (fromCache ? null : ReadPastCache.Begin())
             {
-                var tokenId = ClientAuthenticationToken.TryParse(options?.Token ?? "", out var sent) ? sent.Id : (Guid?)null;
-                if (tokenId is { } once && !tokens.Add(once))
+                foreach (var options in request.Apps ?? [])
                 {
-                    resolved.Add(new ResolvedApp(null, null, new AddedAppResult(null, "the token is named twice"), null, null, Answered: true));
-                    continue;
-                }
-
-                var (app, refused) = await TryResolveAppAsync(options, odinContext, sharedSecret);
-                AppGrants? grants = null;
-                if (app is { AppId: { } appId, Context: { } context })
-                {
-                    try
+                    var tokenId = ClientAuthenticationToken.TryParse(options?.Token ?? "", out var sent) ? sent.Id : (Guid?)null;
+                    if (tokenId is { } once && !tokens.Add(once))
                     {
-                        grants = await AppGrants.OfAsync(appId, context, _driveManager, circles);
+                        resolved.Add(new ResolvedApp(null, null, new AddedAppResult(null, "the token is named twice"), null, null, Answered: true));
+                        continue;
                     }
-                    catch (Exception e) when (e is not OperationCanceledException)
+
+                    var (app, refused) = await TryResolveAppAsync(options, odinContext, sharedSecret, fromCache);
+                    AppGrants? grants = null;
+                    if (app is { AppId: { } appId, Context: { } context })
                     {
+                        grants = await TryReadGrantsAsync(appId, context);
+
                         // As a token that couldn't be checked (TryResolveAppAsync): this app alone, and any entry it has stays
-                        _logger.LogWarning(e, "AddAppTokens: app {appId}'s grants could not be read: {error}", appId, e.Message);
-                        (app, refused) = (null, new AddedAppResult(appId, CouldNotCheck));
+                        if (grants == null)
+                        {
+                            (app, refused) = (null, new AddedAppResult(appId, CouldNotCheck));
+                        }
                     }
-                }
 
-                resolved.Add(new ResolvedApp(tokenId, app is null ? null : app with { GrantsVersion = grants?.GrantsVersion }, refused, grants,
-                    options?.KnownGrantsVersion));
+                    resolved.Add(new ResolvedApp(tokenId, app is null ? null : app with { GrantsVersion = grants?.GrantsVersion }, refused, grants,
+                        options?.KnownGrantsVersion));
+                }
             }
 
             var added = new List<Guid>();
@@ -683,7 +730,7 @@ namespace Odin.Services.AppNotifications.WebSocket
         /// <paramref name="sharedSecret"/>, which every message on the socket is encrypted with.
         /// </summary>
         private async Task<(SocketApp? App, AddedAppResult? Refused)> TryResolveAppAsync(AddedAppOptions? options,
-            IOdinContext odinContext, SensitiveByteArray sharedSecret)
+            IOdinContext odinContext, SensitiveByteArray sharedSecret, bool fromCache)
         {
             IOdinContext? context = null;
             ClientAuthenticationToken? token = null;
@@ -692,8 +739,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                 if (ClientAuthenticationToken.TryParse(options?.Token ?? "", out var parsed))
                 {
                     token = parsed;
-                    context = await AppSocketContext.RebuildAsync(_appRegistrationService, token, odinContext,
-                        odinContext.AuthContext, odinContext.ApiVersion);
+                    context = await AppContextAsync(token, odinContext, fromCache);
                 }
             }
             catch (Exception e) when (e is OdinSecurityException or OdinClientException)

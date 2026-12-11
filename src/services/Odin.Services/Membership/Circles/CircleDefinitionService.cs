@@ -2,14 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using MediatR;
 using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Database.Identity;
+using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Storage.Database.Identity.Wrappers;
 using Odin.Core.Storage.Exceptions;
 using Odin.Core.Time;
+using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Apps;
@@ -40,7 +43,9 @@ namespace Odin.Services.Membership.Circles
         IdentityDatabase db,
         LegacyDefinitionStore legacyStore,
         OdinContextCache odinContextCache,
-        UninstalledApps uninstalledApps)
+        UninstalledApps uninstalledApps,
+        IMediator mediator,
+        ScopedIdentityConnectionFactory scopedConnectionFactory)
     {
 
         public async Task<CircleDefinition> CreateAsync(CreateCircleRequest request)
@@ -297,6 +302,20 @@ namespace Odin.Services.Membership.Circles
                 Designation = def.Designation,
                 Emoji = def.Emoji
             }, skipValidation: true);
+
+            // Its app's grants list the circles it owns; nothing else tells of this one
+            if (def.AppId is { } appId)
+            {
+                Func<Task> changed = () => mediator.Publish(new AppGrantsMayHaveChangedNotification { AppId = appId });
+                if (scopedConnectionFactory.HasTransaction)
+                {
+                    scopedConnectionFactory.AddPostCommitAction(changed);
+                }
+                else
+                {
+                    await changed();
+                }
+            }
         }
 
         public async Task UpdateAsync(CircleDefinition newCircleDefinition, bool skipValidation = false)
