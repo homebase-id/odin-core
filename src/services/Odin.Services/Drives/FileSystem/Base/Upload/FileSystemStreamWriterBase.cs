@@ -90,6 +90,12 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
 
         bool isUpdateOperation = false;
 
+        // An update has the payloads its file has, and a comment's are its own
+        if (overwriteFileId != Guid.Empty || FileSystem.Storage.GetFileSystemType() != FileSystemType.Standard)
+        {
+            instructionSet.Manifest?.AssertCopiesNoPayloads();
+        }
+
         if (overwriteFileId == Guid.Empty)
         {
             //get a new file id
@@ -144,6 +150,8 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
             throw new OdinClientException($"Cannot find descriptor for payload key {key}", OdinClientErrorCode.InvalidUpload);
         }
 
+        AssertNotCopied(descriptor);
+
         await FileSystem.Storage.AssertPayloadHashPresentIfRequiredAsync(Package.InternalFile.DriveId, key, descriptor.Hash);
 
         var extension = TenantPathManager.GetBasePayloadFileNameAndExtension(key, descriptor.PayloadUid);
@@ -180,8 +188,7 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
         {
             return new
             {
-                pd.PayloadKey,
-                pd.PayloadUid,
+                Payload = pd,
                 ThumbnailDescriptor = pd.Thumbnails?.SingleOrDefault(th => th.ThumbnailKey == thumbnailUploadKey)
             };
         }).SingleOrDefault(p => p.ThumbnailDescriptor != null);
@@ -194,10 +201,12 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
                 OdinClientErrorCode.InvalidUpload);
         }
 
+        AssertNotCopied(result.Payload);
+
         //TODO: should i validate width and height are > 0?
         string extension = TenantPathManager.GetThumbnailFileNameAndExtension(
-            result.PayloadKey,
-            result.PayloadUid,
+            result.Payload.PayloadKey,
+            result.Payload.PayloadUid,
             result.ThumbnailDescriptor.PixelWidth,
             result.ThumbnailDescriptor.PixelHeight
         );
@@ -216,7 +225,7 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
             ContentType = string.IsNullOrEmpty(result.ThumbnailDescriptor.ContentType?.Trim())
                 ? overrideContentType
                 : result.ThumbnailDescriptor.ContentType,
-            PayloadKey = result.PayloadKey,
+            PayloadKey = result.Payload.PayloadKey,
             BytesWritten = bytesWritten
         });
     }
@@ -229,7 +238,15 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
         // [UploadTiming] Diagnostic: phase breakdown of the finalize step (metadata -> commit -> transit enqueue).
         var phaseSw = System.Diagnostics.Stopwatch.StartNew();
 
+        await AddPayloadsToCopyAsync(odinContext);
+
         var (keyHeader, metadata, serverMetadata) = await UnpackMetadata(Package, odinContext);
+
+        // The new file has the source's file key, so with its IV too their contents would be encrypted alike
+        foreach (var payloadToCopy in Package.PayloadsToCopy.Values.Where(_ => metadata.IsEncrypted))
+        {
+            KeyHeader.AssertIvRotated(keyHeader.Iv, payloadToCopy.KeyHeaderIv);
+        }
 
         await this.ValidateUploadCoreAsync(Package, keyHeader, metadata, serverMetadata, odinContext);
 
@@ -399,6 +416,57 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
             throw new OdinClientException($"File already exists with ClientUniqueId: [{uniqueId}]",
                 OdinClientErrorCode.ExistingFileWithUniqueId);
         }
+    }
+
+    private static void AssertNotCopied(UploadManifestPayloadDescriptor descriptor)
+    {
+        if (descriptor.CopyFrom != null)
+        {
+            throw new OdinClientException(
+                $"Payload {descriptor.PayloadKey} is copied from another file with its thumbnails, so neither can be uploaded too",
+                OdinClientErrorCode.InvalidUpload);
+        }
+    }
+
+    /// <summary>
+    /// Adds the payloads to copy to the package as if they had been uploaded, so every check an uploaded payload passes
+    /// they pass too. Their bytes are copied as the file is committed.
+    /// </summary>
+    private async Task AddPayloadsToCopyAsync(IOdinContext odinContext)
+    {
+        if (!(Package.InstructionSet.Manifest?.CopiesPayloads() ?? false))
+        {
+            return;
+        }
+
+        var bytesToCopy = 0L;
+        foreach (var descriptor in Package.InstructionSet.Manifest.PayloadDescriptors.Where(pd => pd.CopyFrom != null))
+        {
+            var payloadToCopy = await FileSystem.Storage.GetPayloadToCopyAsync(descriptor.CopyFrom, Package.InternalFile.DriveId,
+                Package.Descriptor.FileMetadata.IsEncrypted, odinContext);
+            var source = payloadToCopy.Descriptor;
+            await FileSystem.Storage.AssertPayloadHashPresentIfRequiredAsync(Package.InternalFile.DriveId, descriptor.PayloadKey, source.Hash);
+
+            var payload = descriptor.PackagePayloadDescriptor(source.BytesWritten, source.ContentType);
+            payload.Iv = source.Iv;
+            payload.Hash = source.Hash;
+            payload.DescriptorContent ??= source.DescriptorContent;
+            payload.PreviewThumbnail ??= source.PreviewThumbnail;
+            Package.Payloads.Add(payload);
+            Package.PayloadsToCopy.Add(descriptor.PayloadKey, payloadToCopy);
+
+            Package.Thumbnails.AddRange((source.Thumbnails ?? []).Select(thumbnail => new PackageThumbnailDescriptor
+            {
+                PayloadKey = descriptor.PayloadKey,
+                PixelWidth = thumbnail.PixelWidth,
+                PixelHeight = thumbnail.PixelHeight,
+                ContentType = thumbnail.ContentType,
+                BytesWritten = thumbnail.BytesWritten
+            }));
+            bytesToCopy += source.BytesWritten + (source.Thumbnails?.Sum(thumbnail => thumbnail.BytesWritten) ?? 0);
+        }
+
+        await QuotaGuard.AssertCanAddPayloadBytesAsync(bytesToCopy);
     }
 
     /// <summary>

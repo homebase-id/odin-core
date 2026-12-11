@@ -137,7 +137,9 @@ The model in short; the reasons, alternatives and work are in
 - **Server Share drives:** zero knowledge at rest. The server stores the keys locked, but holds them in memory
   while the owner, an app or a member calls the API.
 - **Private and Private Share drives:** zero knowledge. The server never sees a drive key or a file key, even
-  briefly. Keys are opened only on the owner's own devices, and a member's.
+  briefly. Keys are opened only on the owner's own devices, and a member's. One exception: a file whose payload was
+  copied on the server from a Server Share drive's file has that file's key, which the server can open there
+  ([file-access.md](file-access.md), "Writing").
 - **Also:** a peer you share with never gets your drive key.
 
 ## Where the server sees keys on a Server Share drive

@@ -873,6 +873,72 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
         /// <summary>
+        /// The largest payload <see cref="GetPayloadToCopyAsync"/> allows: on S3 the copy is one request, which must finish
+        /// within the S3 client's request timeout.  A client uploads a larger one.
+        /// </summary>
+        private const long MaxBytesToCopy = 256L * 1024 * 1024;
+
+        /// <summary>
+        /// The stored payload <paramref name="source"/> names, for a new file on <paramref name="targetDriveId"/> to copy: an
+        /// owner caller, since only the owner's own clients copy within the identity, who must be able to read it.  Not from a
+        /// file with a Ttl, whose copy would outlive it, nor one whose payloads another identity stores.  The new file is
+        /// encrypted as the source is, since the bytes are copied as they are, and has its file key: so one a client locked
+        /// is copied only to a zero-knowledge drive, as anywhere else the server would be given that key.
+        /// </summary>
+        public async Task<PayloadToCopy> GetPayloadToCopyAsync(PayloadCopySource source, Guid targetDriveId, bool isEncrypted,
+            IOdinContext odinContext)
+        {
+            odinContext.Caller.AssertCallerIsOwner();
+
+            var file = new InternalDriveFileId(source.DriveId, source.FileId);
+            var drive = await DriveManager.GetDriveAsync(file.DriveId, failIfInvalid: true);
+            var header = await GetServerFileHeader(file, odinContext);
+            AssertNotDeletedForPayloads(header);
+
+            var descriptor = header?.FileMetadata.GetPayloadDescriptor(source.PayloadKey)
+                             ?? throw new OdinClientException("The payload to copy does not exist", OdinClientErrorCode.FileNotFound);
+
+            var metadata = header.FileMetadata;
+            if (!FileTtl.IsNever(metadata.Ttl) || metadata.PayloadsAreRemote)
+            {
+                throw new OdinClientException("A payload can't be copied from a file that expires, or whose payloads are remote",
+                    OdinClientErrorCode.InvalidUpload);
+            }
+
+            if (metadata.IsEncrypted != isEncrypted)
+            {
+                throw new OdinClientException("A payload is copied as it is stored, so both files must be encrypted or neither",
+                    OdinClientErrorCode.InvalidUpload);
+            }
+
+            if (ZkDriveFiles.IsClientLocked(header) && !(await DriveManager.GetDriveAsync(targetDriveId, failIfInvalid: true)).IsZeroKnowledge)
+            {
+                throw new OdinClientException("A payload whose file key the server doesn't hold is copied only to a zero-knowledge drive",
+                    OdinClientErrorCode.InvalidUpload);
+            }
+
+            if (descriptor.BytesWritten > MaxBytesToCopy)
+            {
+                throw new OdinClientException($"A payload over {MaxBytesToCopy} bytes can't be copied, only uploaded",
+                    OdinClientErrorCode.MaxContentLengthExceeded);
+            }
+
+            var isStored = await longTermStorageManager.PayloadExistsOnDiskAsync(drive, file.FileId, descriptor);
+            foreach (var thumbnail in descriptor.Thumbnails ?? [])
+            {
+                isStored = isStored && await longTermStorageManager.ThumbnailExistsOnDiskAsync(drive, file.FileId, descriptor, thumbnail);
+            }
+
+            if (!isStored)
+            {
+                await ExplainMissingPayloadAsync(file, descriptor.Key, descriptor.Uid, odinContext,
+                    new OdinFileHeaderHasCorruptPayloadException($"The payload to copy, {descriptor.Key} of {file}, or a thumbnail of it, is not in the store"));
+            }
+
+            return new PayloadToCopy(file, descriptor, header.EncryptedKeyHeader?.Iv);
+        }
+
+        /// <summary>
         /// Opens the payload, or <paramref name="range"/> of it (already resolved against the payload).
         /// </summary>
         private async Task<PayloadStream> OpenPayloadStreamAsync(StorageDrive drive, Guid fileId, PayloadDescriptor descriptor,
@@ -1083,7 +1149,8 @@ namespace Odin.Services.Drives.FileSystem.Base
         public async Task<(bool success, List<PayloadDescriptor> payloads)> CommitNewFile(
             InternalDriveFileId originFile, KeyHeader keyHeader,
             FileMetadata newMetadata, ServerMetadata serverMetadata,
-            bool? ignorePayload, IOdinContext odinContext, StagingArea sourceArea, Guid? useThisVersionTag = null, WriteSecondDatabaseRowBase markComplete = null)
+            bool? ignorePayload, IOdinContext odinContext, StagingArea sourceArea, Guid? useThisVersionTag = null, WriteSecondDatabaseRowBase markComplete = null,
+            IReadOnlyDictionary<string, PayloadToCopy> payloadsToCopy = null)
         {
             await AssertDriveIsNotArchived(originFile.DriveId, odinContext);
             await AssertCanWriteToDrive(originFile.DriveId, odinContext);
@@ -1095,17 +1162,20 @@ namespace Odin.Services.Drives.FileSystem.Base
             newMetadata.File = targetFile; // this is a new file so we can use the same fileId from the incoming file
             serverMetadata.FileSystemType = GetFileSystemType();
 
-            // First copy and prepare everything we need
-            if (!ignorePayload.GetValueOrDefault(false))
-            {
-                await CopyPayloadsAndThumbnailsToLongTermStorage(originFile, targetFile, newMetadata.Payloads ?? [], drive, sourceArea);
-            }
-
             // set the version tag null on a new file sine it will be handled by the
             // db and this stops conflicts if someone passes in useThisVersionTag 
             newMetadata.VersionTag = null;
 
+            // Before any payload is copied: it refuses a caller without the drive's storage key, and the copies would stay
             var serverHeader = await CreateServerHeaderInternal(targetFile, keyHeader, newMetadata, serverMetadata, odinContext);
+
+            // First copy and prepare everything we need
+            if (!ignorePayload.GetValueOrDefault(false))
+            {
+                await CopyPayloadsAndThumbnailsToLongTermStorage(originFile, targetFile, newMetadata.Payloads ?? [], drive, sourceArea,
+                    payloadsToCopy: payloadsToCopy);
+            }
+
             bool success = false;
 
             try
@@ -2476,7 +2546,8 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// The tombstone a soft delete stores: the file's ids, group, types, dates and ACL, no content or payloads, and no
         /// unique id unless <paramref name="options"/> keeps it.  Not what a Selective Share member gets for a file no
         /// longer shared with them, which holds less
-        /// (<see cref="NoLongerSharedTombstoneOf"/>).  It keeps the key header, which opens nothing, for who may see it: on a
+        /// (<see cref="NoLongerSharedTombstoneOf"/>).  It keeps the key header, which opens nothing here (a copy of a payload
+        /// on another drive keeps its key), for who may see it: on a
         /// zero-knowledge drive a client-locked one keeps it from callers without the drive's key (ZkDriveFiles.VisibleTo), and
         /// a Server Share drive's are relabelled with the rest when it is converted to one (ZkDriveConversionService).
         /// </summary>
@@ -3082,9 +3153,11 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// "undo the copy" would delete live bytes rather than the copy. Null/empty for a brand-new file, where
         /// nothing is committed yet and every incoming payload is genuinely an orphan.
         /// </param>
+        /// <param name="payloadsToCopy">Those copied from another stored file, not from <paramref name="sourceArea"/>, by payload key</param>
         private async Task CopyPayloadsAndThumbnailsToLongTermStorage(InternalDriveFileId originFile, InternalDriveFileId targetFile,
             List<PayloadDescriptor> descriptors, StorageDrive drive, StagingArea sourceArea,
-            List<PayloadDescriptor> committedPayloads = null)
+            List<PayloadDescriptor> committedPayloads = null,
+            IReadOnlyDictionary<string, PayloadToCopy> payloadsToCopy = null)
         {
             // [UploadTiming] Diagnostic: time the whole commit-to-long-term loop (payloads uploaded sequentially here).
             var totalSw = System.Diagnostics.Stopwatch.StartNew();
@@ -3097,7 +3170,8 @@ namespace Odin.Services.Drives.FileSystem.Base
             {
                 foreach (var descriptor in descriptors)
                 {
-                    await CopyPayloadAndThumbnailsToLongTermStorage(originFile, targetFile, drive, descriptor, sourceArea);
+                    await CopyPayloadAndThumbnailsToLongTermStorage(originFile, targetFile, drive, descriptor, sourceArea,
+                        payloadsToCopy?.GetValueOrDefault(descriptor.Key));
                 }
 
                 _logger.LogInformation(
@@ -3119,8 +3193,14 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// Copies payload and thumbs to long term storage
         /// </summary>
         private async Task CopyPayloadAndThumbnailsToLongTermStorage(InternalDriveFileId originFile, InternalDriveFileId targetFile,
-            StorageDrive drive, PayloadDescriptor descriptor, StagingArea sourceArea)
+            StorageDrive drive, PayloadDescriptor descriptor, StagingArea sourceArea, PayloadToCopy payloadToCopy)
         {
+            if (payloadToCopy != null)
+            {
+                await longTermStorageManager.CopyPayloadWithinLongTermAsync(payloadToCopy, targetFile, descriptor);
+                return;
+            }
+
             if (sourceArea == StagingArea.LongTerm)
             {
                 // The peer receive path already streamed this payload straight to long-term under

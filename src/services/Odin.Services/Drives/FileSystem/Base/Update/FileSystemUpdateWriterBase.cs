@@ -61,6 +61,7 @@ public abstract class FileSystemUpdateWriterBase : IUploadPartWriter
     {
         OdinValidationUtils.AssertNotNull(instructionSet, nameof(instructionSet));
         instructionSet.AssertIsValid();
+        instructionSet.Manifest.AssertCopiesNoPayloads();
         // Before anything is stored: a peer update committed to the transient drive first stayed behind (#2155)
         var sending = instructionSet.Recipients is { Count: > 0 };
         if (sending)

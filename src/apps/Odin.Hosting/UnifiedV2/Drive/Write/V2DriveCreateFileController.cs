@@ -26,7 +26,7 @@ namespace Odin.Hosting.UnifiedV2.Drive.Write
         /// </summary>
         [SwaggerOperation(
             Summary = "Create a new file",
-            Description = "Uploads a new file using multipart/form-data.",
+            Description = "Uploads a new file using multipart/form-data. A payload descriptor with copyFrom copies that payload, with its thumbnails, from another of the owner's files instead of uploading it.",
             Tags = [SwaggerInfo.FileWrite]
         )]
         [Consumes("multipart/form-data")]

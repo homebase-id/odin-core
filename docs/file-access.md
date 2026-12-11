@@ -94,6 +94,16 @@ the page comes back short.
 
 - **Upload:** drive `Write` (`StandardFileDriveStorageService.AssertCanWriteToDrive`) **(V)**, then the new ACL's checks
   below.
+- **Copying a payload on upload:** a new standard file's payload can be copied on the server from another of the
+  identity's files (the manifest descriptor's `copyFrom`), instead of uploaded. An owner caller only, who must also be
+  able to read the source file (drive `Read` and the read rule). Not from a file with a TTL, whose copy would outlive it,
+  nor one whose payloads are remote. The bytes are copied as stored, so the client gives the new file the source's file
+  key, with a new IV for its key header; the server checks only the IV. So a file a client locked (a zero-knowledge drive's) is copied only to a
+  zero-knowledge drive: anywhere else the server would be given its key. The other way is allowed, but **the copy isn't
+  zero knowledge**: the server can open its key on the Server Share drive, and still has it, locked, on the source's
+  tombstone after a delete. Whoever the new file is shared with or sent to also gets the
+  source's file key, with only the server's ACL then keeping them from what else it opens
+  (`DriveStorageServiceBase.GetPayloadToCopyAsync`) **(V, tested)**.
 - **Update, overwrite, delete:** the drive isn't archived, drive `Write`, then **the existing header is loaded through
   steps 3 to 5**, so the writer must also pass the read rule (`GetServerFileHeaderForWriting`,
   `SoftDeleteLongTermFile`) **(V)**. There is no per-file write permission: drive `Write` plus passing the read rule is

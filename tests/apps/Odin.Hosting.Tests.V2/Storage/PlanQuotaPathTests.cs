@@ -13,6 +13,7 @@ using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
 using Odin.Hosting.Tests.V2.Api;
+using Odin.Hosting.Tests.V2.DriveWrite;
 using Odin.Hosting.Tests.V2.Ported.Transit;
 using Odin.Hosting.Tests.V2.Hosting;
 using Odin.Hosting.Tests.V2.Peer;
@@ -105,6 +106,24 @@ public class PlanQuotaPathTests : V2Fixture
 
         var headerOnly = await owner.V1.Drive.UploadNewMetadata(drive, comment, FileSystemType.Comment);
         Assert.That(headerOnly.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+
+    [Test]
+    public async Task ACopyThatWouldNotFitIsRefused()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var drive = await PlanQuotaTests.CreateDriveAsync(owner);
+        var source = await CopyPayloadsOnUploadTests.UploadSource(owner, drive);
+        var used = (await owner.RefitFor<IPlanClient>().GetPlan()).Content!.Storage.UsedBytes;
+
+        // Not full yet, so an upload, whose size isn't known, would go in
+        await TestAdminApi.SetPlanAsync(Host, Identities.Frodo, DevPlan, used + source.Payload.Content.Length - 1);
+        var refused = await CopyPayloadsOnUploadTests.Copy(owner, drive, source);
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.InsufficientStorage), refused.Error?.Content);
+
+        await TestAdminApi.SetPlanAsync(Host, Identities.Frodo, DevPlan, RoomyQuota);
+        var copy = await CopyPayloadsOnUploadTests.Copy(owner, drive, source);
+        Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.OK), copy.Error?.Content);
     }
 
     [Test]

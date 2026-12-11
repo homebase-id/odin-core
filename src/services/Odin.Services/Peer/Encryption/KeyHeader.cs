@@ -72,12 +72,12 @@ namespace Odin.Services.Peer.Encryption
             };
         }
 
-        /// <summary>An update of an encrypted file must change its key header's IV.</summary>
+        /// <summary>An update of an encrypted file must change its key header's IV, as must a new file with another's file key.</summary>
         public static void AssertIvRotated(byte[] newIv, byte[] existingIv)
         {
             if (ByteArrayUtil.EquiByteArrayCompare(newIv, existingIv))
             {
-                throw new OdinClientException("When updating a file, you must change the Iv",
+                throw new OdinClientException("When updating a file, or copying its payload to a new one, you must change the Iv",
                     OdinClientErrorCode.MustRotateKeyHeaderIvWhenUpdating);
             }
         }
