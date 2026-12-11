@@ -135,6 +135,25 @@ public class SharedAppSocketTests : V2Fixture
         Assert.That(frame.AppIds, Is.EqualTo(new[] { first.AppId }), "the refused app is off the socket, and the event still names its app");
     }
 
+    /// <summary>One answer per app in a command: a second entry for the same token is refused and changes nothing</summary>
+    [Test]
+    public async Task AnAppNamedTwiceInOneCommand_IsAnsweredOnce()
+    {
+        var owner = await LoginAsOwner();
+        var drive = await NewDriveAsync(owner);
+        var other = await NewDriveAsync(owner);
+        var first = await NewAppAsync(owner, (drive, DrivePermission.Read));
+        var second = await NewAppAsync(owner, (drive, DrivePermission.Read));
+
+        await using var socket = await AppSocket.OpenAsync(this, first, [drive]);
+        var added = await socket.AddAppsAsync(socket.Entry(second, [drive]), socket.Entry(second, [other]));
+        Assert.That(added.Select(r => r.Error == null), Is.EqualTo(new[] { true, false }), string.Join("; ", added));
+
+        var uploaded = await AppFileUploads.UploadEncryptedAsync(owner, drive, SampleMetadataData.Create(fileType: 110));
+        var frame = (await socket.FramesUntilAsync(f => f.FileId == uploaded.UploadResult.File.FileId)).Last();
+        Assert.That(frame.AppIds, Is.EqualTo(new[] { first.AppId, second.AppId }), "the second entry didn't take the app off");
+    }
+
     [Test]
     public async Task ASocketCarriesAtMostSixteenApps()
     {
