@@ -38,6 +38,13 @@ public class AddedAppOptions
     /// <summary>The app's <c>ClientAuthenticationToken</c>, as its bearer route takes it (base64)</summary>
     public string? Token { get; set; }
 
+    /// <summary>
+    /// Proof the client holds the app's shared secret, as every request of the app's does: the socket's own token id (the
+    /// <c>ClientAuthenticationToken</c> id it opened with), as a lowercase GUID string in UTF-8, encrypted with this app's
+    /// shared secret.  The token alone adds no app.
+    /// </summary>
+    public SharedSecretEncryptedPayload? SharedSecretProof { get; set; }
+
     public List<TargetDrive> Drives { get; set; } = [];
 
     public bool ExcludeOwnWrites { get; set; }

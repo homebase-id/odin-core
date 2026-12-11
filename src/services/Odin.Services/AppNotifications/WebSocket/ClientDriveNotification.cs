@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
+using Odin.Core.Exceptions;
 using Odin.Core.Serialization;
 using Odin.Services.AppNotifications.ClientNotifications;
 using Odin.Services.Apps;
@@ -298,7 +299,17 @@ public sealed class DriveEventMessage(
 
             if (json == null)
             {
-                json = await MessageForAsync(shape, app.Context, aclService);
+                try
+                {
+                    json = await MessageForAsync(shape, app.Context, aclService);
+                }
+                catch (OdinSecurityException)
+                {
+                    // This app can't open the file's key (e.g. it reads the drive only as anyone may, without the key):
+                    // it misses the event, and the next app is asked, rather than the socket being aborted for all of them
+                    continue;
+                }
+
                 if (json != null)
                 {
                     appIds.Add(appId);

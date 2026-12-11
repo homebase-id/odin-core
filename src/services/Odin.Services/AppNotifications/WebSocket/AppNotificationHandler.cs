@@ -409,11 +409,11 @@ namespace Odin.Services.AppNotifications.WebSocket
                 return;
             }
 
-            // No more tokens than a socket carries apps, so a command can't ask for any number of token lookups
-            if (request.Apps?.Count > DeviceSocket.MaxApps)
+            // No more tokens than a socket adds apps, so a command can't ask for any number of token lookups
+            if (request.Apps?.Count > DeviceSocket.MaxApps - 1)
             {
                 await SendErrorMessageAsync(deviceSocket,
-                    $"[Command:{SocketCommandType.AddAppTokens}] at most {DeviceSocket.MaxApps} apps", cancellationToken);
+                    $"[Command:{SocketCommandType.AddAppTokens}] at most {DeviceSocket.MaxApps - 1} apps", cancellationToken);
                 return;
             }
 
@@ -425,6 +425,8 @@ namespace Odin.Services.AppNotifications.WebSocket
                 var (app, refused) = await TryResolveAppAsync(options, odinContext, sharedSecret);
                 if (app?.AppId is not { } appId)
                 {
+                    // An app asked to be replaced and refused is no longer on the socket: what it was added with no longer holds
+                    apps = apps.Where(a => refused?.AppId == null || a.AppId != refused.AppId).ToList();
                     results.Add(refused!);
                     continue;
                 }
@@ -463,13 +465,13 @@ namespace Odin.Services.AppNotifications.WebSocket
         /// read); or, when refused, why (with the app when known).  Its context carries the socket's
         /// <paramref name="sharedSecret"/>, which every message on the socket is encrypted with.
         /// </summary>
-        private async Task<(SocketApp? App, AddedAppResult? Refused)> TryResolveAppAsync(AddedAppOptions options,
+        private async Task<(SocketApp? App, AddedAppResult? Refused)> TryResolveAppAsync(AddedAppOptions? options,
             IOdinContext odinContext, SensitiveByteArray sharedSecret)
         {
             IOdinContext? context = null;
             try
             {
-                if (ClientAuthenticationToken.TryParse(options.Token ?? "", out var token))
+                if (ClientAuthenticationToken.TryParse(options?.Token ?? "", out var token))
                 {
                     context = await AppSocketContext.ResolveAsync(_appRegistrationService, token, odinContext,
                         odinContext.AuthContext, odinContext.ApiVersion);
@@ -479,10 +481,21 @@ namespace Odin.Services.AppNotifications.WebSocket
             {
                 _logger.LogDebug("AddAppTokens: an app token was refused: {error}", e.Message);
             }
+            catch (Exception e)
+            {
+                // Refuses this app alone: the others, and the socket, stay as they are
+                _logger.LogWarning(e, "AddAppTokens: an app token could not be resolved: {error}", e.Message);
+            }
 
-            if (context?.Caller?.OdinClientContext?.AppId?.Value is not { } appId || context.PermissionsContext == null)
+            if (options == null || context?.Caller?.OdinClientContext?.AppId?.Value is not { } appId ||
+                context.PermissionsContext?.SharedSecretKey is not { } appsSharedSecret)
             {
                 return (null, new AddedAppResult(null, "the token was refused"));
+            }
+
+            if (!ProvesSharedSecret(options.SharedSecretProof, appsSharedSecret, odinContext))
+            {
+                return (null, new AddedAppResult(appId, "no proof of the app's shared secret"));
             }
 
             context.PermissionsContext.SetSharedSecretKey(sharedSecret.Clone());
@@ -498,7 +511,35 @@ namespace Odin.Services.AppNotifications.WebSocket
             }
 
             var ownTokenId = context.Caller.OdinClientContext.AccessRegistrationId?.Value;
+            if (options.ExcludeOwnWrites && ownTokenId == null)
+            {
+                // As the handshake refuses it (EstablishConnectionOptions.ApplyTo)
+                return (null, new AddedAppResult(appId, "excludeOwnWrites is not available for this app"));
+            }
+
             return (new SocketApp(appId, context, drives, options.ExcludeOwnWrites ? ownTokenId : null), null);
+        }
+
+        /// <summary>
+        /// Whether <paramref name="proof"/> is the socket's own token id encrypted with <paramref name="appsSharedSecret"/>
+        /// (<see cref="AddedAppOptions.SharedSecretProof"/>): so the client holds that secret, not the token alone.
+        /// </summary>
+        private static bool ProvesSharedSecret(SharedSecretEncryptedPayload? proof, SensitiveByteArray appsSharedSecret,
+            IOdinContext odinContext)
+        {
+            if (proof == null || odinContext.Caller?.OdinClientContext?.AccessRegistrationId?.Value is not { } socketsTokenId)
+            {
+                return false;
+            }
+
+            try
+            {
+                return proof.Decrypt(appsSharedSecret).ToStringFromUtf8Bytes() == socketsTokenId.ToString("D");
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         private async Task FlushRetainedLiveRelayAsync(DeviceSocket deviceSocket, Guid? appId, CancellationToken cancellationToken)
