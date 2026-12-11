@@ -127,7 +127,6 @@ public class SoftDeleteBatchPeerTests : V2Fixture
         var told = forEveryone.Content!.Results.Single();
         Assert.That((told.ErrorCode, Status(told.RecipientStatus)), Is.EqualTo(((OdinClientErrorCode?)null, $"{recipient.Identity}=Enqueued")));
 
-        await ForgetCachedHeaderRowsAsync(recipient);
         await ServeStaleHeaderRowAsync(recipient, beforeTheDelete);
         await sender.Sync.DrainOutboxAsync();
         var inbox = await recipient.Sync.ProcessInboxAsync(drive);

@@ -118,7 +118,8 @@ public class SoftDeleteHeaderReadTests : V2Fixture
 
             await Task.Delay(20);
             var delete = await caller.Drives.Writer.SoftDeleteBatch(drive.Alias, Batch(files.Select(id => File(id)).ToArray()));
-            Assert.That(delete.IsSuccessStatusCode, Is.True, delete.Error?.Content);
+            // IsSuccessful, not IsSuccessStatusCode: a 200 whose body could not be read leaves Content null with only Error set
+            Assert.That(delete.IsSuccessful, Is.True, $"round {round}: {delete.StatusCode}, {delete.Error?.Content ?? delete.Error?.ToString()}");
             await stop.CancelAsync();
             await renamer;
 

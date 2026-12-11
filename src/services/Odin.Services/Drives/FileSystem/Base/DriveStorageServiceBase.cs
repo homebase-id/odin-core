@@ -598,10 +598,21 @@ namespace Odin.Services.Drives.FileSystem.Base
             // still names the missing one is a fresh read needed, to see a replacement that landed since.
             if (currentInHand == null || currentInHand.SharesStorageWith(resolved))
             {
-                var refreshed = await GetServerFileHeader(file, odinContext);
+                // Only the stored header can say a missing file is gone: a cached one may be stale (#2093).  Read without a
+                // transaction, which would take the writer lock on a read
+                var isMissing = inner is OdinFileHeaderHasCorruptPayloadException;
+                var refreshed = isMissing
+                    ? await longTermStorageManager.GetStoredFileHeaderAsync(file.DriveId, file.FileId, GetFileSystemType())
+                    : await GetServerFileHeader(file, odinContext);
                 if (refreshed?.FileMetadata.GetPayloadDescriptor(payloadKey)?.SharesStorageWith(resolved) == true)
                 {
                     return;
+                }
+
+                if (isMissing)
+                {
+                    // The cached header named a version the stored one doesn't: drop it, so later reads don't serve it too
+                    await longTermStorageManager.ForgetCachedHeaderAsync(file.DriveId, file.FileId, refreshed);
                 }
             }
 
@@ -663,18 +674,14 @@ namespace Odin.Services.Drives.FileSystem.Base
         public async Task<Guid> DeletePayload(InternalDriveFileId file, string key, Guid targetVersionTag, IOdinContext odinContext)
         {
             await AssertDriveIsNotArchived(file.DriveId, odinContext);
-            //Note: calling to get the file header, so we can ensure the caller can read this file
-            var header = await this.GetServerFileHeader(file, odinContext);
-
+            // The header written back is this one less the payload; the read also ensures the caller can read the file
+            var header = await ReadHeaderAtVersionAsync(() => GetServerFileHeader(file, odinContext), targetVersionTag,
+                read => _ = read ?? throw new OdinClientException($"No such file {file.FileId}", OdinClientErrorCode.FileNotFound));
             var descriptorIndex = header.FileMetadata.Payloads?.FindIndex(p => p.KeyEquals(key)) ?? -1;
-
             if (descriptorIndex == -1)
             {
                 return Guid.Empty;
             }
-
-            // The header written back is this one less the payload
-            AssertVersionTagMatches(header, targetVersionTag);
 
             var descriptor = header.FileMetadata.Payloads![descriptorIndex];
 
@@ -1011,9 +1018,9 @@ namespace Odin.Services.Drives.FileSystem.Base
 
         /// <summary>
         /// Refuses with <see cref="OdinClientErrorCode.VersionTagMismatch"/> unless <paramref name="header"/> is at
-        /// <paramref name="expectedVersionTag"/> (no tag, no check).  A write that rebuilds a header it read must call it:
-        /// the write itself checks only the caller's tag against the row, so a header read at another version (a stale
-        /// cache, #2093) would pass and undo whatever changed since.
+        /// <paramref name="expectedVersionTag"/> (no tag, no check).  A write that rebuilds a header it read reads it through
+        /// <see cref="ReadHeaderAtVersionAsync"/>, which calls it: the write itself checks only the caller's tag against the
+        /// row, so a header read at another version (a stale cache, #2093) would pass and undo whatever changed since.
         /// </summary>
         public static void AssertVersionTagMatches(ServerFileHeader header, Guid? expectedVersionTag)
         {
@@ -1046,12 +1053,12 @@ namespace Odin.Services.Drives.FileSystem.Base
             await AssertDriveIsNotArchived(file.DriveId, odinContext);
             await AssertCanWriteToDrive(file.DriveId, odinContext);
 
-            var fileHeader = await GetServerFileHeaderInternal(file, odinContext, includeExpired: true, aclDeniedAsMissing: true)
-                             ?? throw new OdinClientException("Cannot delete a file that does not exist", OdinClientErrorCode.FileNotFound);
-
             // Not redundant with the DELETE's own check: the payloads removed and the header published are this read's,
             // so it must be the version the DELETE removes (a stale cached read would otherwise strand the newer payloads)
-            AssertVersionTagMatches(fileHeader, expectedVersionTag);
+            var fileHeader = await ReadHeaderAtVersionAsync(
+                () => GetServerFileHeaderInternal(file, odinContext, includeExpired: true, aclDeniedAsMissing: true),
+                expectedVersionTag, header => _ = header ??
+                    throw new OdinClientException("Cannot delete a file that does not exist", OdinClientErrorCode.FileNotFound));
             await HardDeleteHeaderAsync(file, fileHeader, expectedVersionTag, odinContext);
         }
 
@@ -1171,8 +1178,12 @@ namespace Odin.Services.Drives.FileSystem.Base
             var copyPayloads = !keepStoredPayloads && !newMetadata.PayloadsAreRemote;
 
             List<PayloadDescriptor> payloads = [];
-            var (existingServerHeader, shares) = await GetServerFileHeaderAndSharesAsync(targetFile, odinContext);
-            AssertActiveForUpdate(existingServerHeader);
+            CallerShares shares = null;
+            var existingServerHeader = await ReadHeaderAtVersionAsync(async () =>
+            {
+                (var header, shares) = await GetServerFileHeaderAndSharesAsync(targetFile, odinContext);
+                return header;
+            }, newMetadata.VersionTag, AssertActiveForUpdate);
 
             // A member overwrites a shared file through a live share with Write on it: asked before any payload is
             // copied, since a copy may land on a live object (a sender's own uid), with the shares its read was let in by.
@@ -1308,11 +1319,9 @@ namespace Odin.Services.Drives.FileSystem.Base
 
             var drive = await DriveManager.GetDriveAsync(targetFile.DriveId);
 
-            var existingServerHeader = await this.GetServerFileHeader(targetFile, odinContext);
-
-            AssertActiveForUpdate(existingServerHeader);
             // The payloads replaced below are the ones this header lists
-            AssertVersionTagMatches(existingServerHeader, expectedVersionTag);
+            var existingServerHeader = await ReadHeaderAtVersionAsync(() => GetServerFileHeader(targetFile, odinContext),
+                expectedVersionTag, AssertActiveForUpdate);
 
             AssertPayloadsAreStoredHere(existingServerHeader);
 
@@ -1376,7 +1385,8 @@ namespace Odin.Services.Drives.FileSystem.Base
             await AssertDriveIsNotArchived(targetFile.DriveId, odinContext);
             await AssertCanWriteToDrive(targetFile.DriveId, odinContext);
 
-            var existingServerHeader = await this.GetServerFileHeader(targetFile, odinContext);
+            var existingServerHeader = await ReadHeaderAtVersionAsync(() => GetServerFileHeader(targetFile, odinContext),
+                newMetadata.VersionTag, AssertActiveForUpdate);
 
             await OverwriteMetadataInternal(newKeyHeader, existingServerHeader, newMetadata, newServerMetadata, odinContext);
 
@@ -1563,10 +1573,10 @@ namespace Odin.Services.Drives.FileSystem.Base
             await AssertDriveIsNotArchived(targetFile.DriveId, odinContext);
             await AssertCanWriteToDrive(targetFile.DriveId, odinContext);
 
-            var existingHeader = await this.GetServerFileHeaderInternal(targetFile, odinContext);
             // Before any payload is copied: a tombstone has no payload list, and OverwriteMetadataInternal's
             // own state check runs only after the copy (#1904)
-            AssertActiveForUpdate(existingHeader);
+            var existingHeader = await ReadHeaderAtVersionAsync(() => GetServerFileHeaderInternal(targetFile, odinContext),
+                manifest.FileMetadata?.VersionTag, AssertActiveForUpdate);
 
             // A member's update keeping a shared file's key becomes the file's own key header with the new IV
             manifest.KeyHeader = ZkDriveFiles.KeepFileKey(existingHeader, manifest.KeyHeader);
@@ -1906,10 +1916,8 @@ namespace Odin.Services.Drives.FileSystem.Base
         private async Task<ServerFileHeader> GetActiveHeaderAtVersionAsync(InternalDriveFileId file, Guid expectedVersionTag,
             IOdinContext odinContext)
         {
-            var header = await GetServerFileHeaderForWriting(file, odinContext, aclDeniedAsMissing: true);
-            AssertActiveForUpdate(header);
-            AssertVersionTagMatches(header, expectedVersionTag);
-            return header;
+            return await ReadHeaderAtVersionAsync(() => GetServerFileHeaderForWriting(file, odinContext, aclDeniedAsMissing: true),
+                expectedVersionTag, AssertActiveForUpdate);
         }
 
         /// <summary>
@@ -2145,6 +2153,24 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// round means another writer, so this bounds the writers racing at once, not time
         /// </summary>
         private const int RacingWriteAttempts = 10;
+
+        /// <summary>
+        /// The header a write rebuilds, at the tag the write is conditional on (none, no check): a read at another is read
+        /// again past the cache, which may lag (#2093), and then refused with 4160.  <paramref name="assertFirst"/> runs before.
+        /// </summary>
+        private async Task<ServerFileHeader> ReadHeaderAtVersionAsync(Func<Task<ServerFileHeader>> read, Guid? expectedVersionTag,
+            Action<ServerFileHeader> assertFirst = null)
+        {
+            var header = await read();
+            if (expectedVersionTag.HasValue && header?.FileMetadata.VersionTag != expectedVersionTag)
+            {
+                header = await ReadHeaderAsync(read, pastTheCache: true);
+            }
+
+            assertFirst?.Invoke(header);
+            AssertVersionTagMatches(header, expectedVersionTag);
+            return header;
+        }
 
         /// <summary>
         /// <paramref name="read"/>, in a transaction when <paramref name="pastTheCache"/>, which reads past the cache: for

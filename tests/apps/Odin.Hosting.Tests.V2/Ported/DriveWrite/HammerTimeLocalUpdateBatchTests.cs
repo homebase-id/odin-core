@@ -203,7 +203,12 @@ public class HammerTimeLocalUpdateBatchTests : V2Fixture
             return served;
         }
 
-        Assert.That(getPayloadToAddResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        // So a failure names the version it read
+        var round = $"this round wrote version {served.NewVersionTag}; the header read was version " +
+                    $"{header.FileMetadata.VersionTag} with payload uid {header.FileMetadata.GetPayloadDescriptor(payload.Key)?.Uid}";
+
+        Assert.That(getPayloadToAddResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK),
+            $"payload read: {round}; {getPayloadToAddResponse.Error?.Content}");
         Assert.That(getPayloadToAddResponse.ContentHeaders!.LastModified.HasValue, Is.True);
         Assert.That(getPayloadToAddResponse.ContentHeaders.LastModified.GetValueOrDefault(),
             Is.LessThan(DateTimeOffset.Now.AddSeconds(10)));
@@ -224,7 +229,8 @@ public class HammerTimeLocalUpdateBatchTests : V2Fixture
                 return served;
             }
 
-            Assert.That(getThumbnailResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(getThumbnailResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK),
+                $"{thumbnail.PixelWidth}x{thumbnail.PixelHeight} thumbnail read: {round}; {getThumbnailResponse.Error?.Content}");
             Assert.That(getThumbnailResponse.ContentHeaders!.LastModified.HasValue, Is.True);
             Assert.That(getThumbnailResponse.ContentHeaders.LastModified.GetValueOrDefault(),
                 Is.LessThan(DateTimeOffset.Now.AddSeconds(10)));

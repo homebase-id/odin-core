@@ -86,6 +86,26 @@ public class TableDriveMainIndexCached : AbstractTableCaching
         return _cacheKeys.InvalidateDriveAsync(driveId);
     }
 
+    /// <summary>The stored row, read past the cache and without a transaction</summary>
+    public Task<DriveMainIndexRecord?> GetUncachedAsync(Guid driveId, Guid fileId) => _table.GetAsync(driveId, fileId);
+
+    /// <summary>Drops one file's cached rows: by its file id, and by the unique id and global transit id given</summary>
+    public Task InvalidateFileAsync(Guid driveId, Guid fileId, Guid? uniqueId, Guid? globalTransitId)
+    {
+        List<Func<Task>> removes = [Cache.CreateRemoveByKeyAction(GetFileIdCacheKey(driveId, fileId))];
+        if (uniqueId.HasValue)
+        {
+            removes.Add(Cache.CreateRemoveByKeyAction(GetUniqueIdCacheKey(driveId, uniqueId)));
+        }
+
+        if (globalTransitId.HasValue)
+        {
+            removes.Add(Cache.CreateRemoveByKeyAction(GetGlobalTransitIdCacheKey(driveId, globalTransitId)));
+        }
+
+        return Cache.InvalidateAsync(removes);
+    }
+
     //
 
     public async Task<List<DriveMainIndexRecord>> GetAllByDriveIdAsync(Guid driveId, TimeSpan? ttl = null)

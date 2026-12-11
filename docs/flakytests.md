@@ -725,6 +725,60 @@ because there the store really has lost data. The fixture's payload and thumbnai
 claim worth making about a race it cannot prevent. `PayloadVersionGoneTests` pins the same behaviour
 deterministically by handing the read a uid that has already been replaced.
 
+**Recurred 2026-12-11, as a 410: CI, ubuntu/sqlite/release, run 48709050070 attempt 1** (on `main`,
+after #2315). `Assert.That(getPayloadToAddResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK))` got
+**410 Gone** right after a successful round, and the server logged two errors during the test:
+`HardDeletePayloadFile -> source payload does not exist [...-test_key_1-117765675610800129.payload]` and the
+same for its 200x200 thumbnail. A 410 means the header the read resolved, read again, still named a payload
+whose file was missing: not the 404 race above, but a header naming a deleted payload.
+
+*Verified by reading the code:* the error is logged only by a delete of a payload that is already gone.
+After a successful update-batch, `UpdateBatchAsync` deletes the payloads the update replaced, which it works
+out from the header it read before copying (`existingHeader`). The write itself is conditional only on the
+*caller's* version tag (`UPDATE ... WHERE hdrVersionTag = @tag`), and `UpdateBatchAsync`, unlike
+`DeletePayload`, `UpdatePayloads` and the batch writes, never checked that the header it read was at that
+tag (`AssertVersionTagMatches`, "a write that rebuilds a header it read must call it", #2093). With a stale
+header read, a caller holding the current tag wins the write, and the update is built on the stale header:
+its replaced payload, which the writer that replaced it had already deleted, is deleted again (the logged
+error), the current payload is orphaned, and any other payload the stale header names is written back into
+the file though it was deleted (data loss: every read of it answers 410).
+
+*Verified by running:* `StaleHeaderWriteTests.AnUpdateBatchOverAStaleHeaderBuildsOnTheCurrentOneAndKeepsTheEditSinceIt`
+plants the stale cached header (`ServeStaleHeaderRowAsync`) and updates with the current tag. Before the
+fix the update answered 200 and the header it wrote named the second payload's replaced, deleted uid (the
+server also logged "File metadata ... missing these payloads"). After the fix it passes, and so does the
+whole V2 project locally (2,494 passed, 60 skipped; run before the read-side change below).
+
+*Fixed:* every write that rebuilds the header it read now reads it through one helper,
+`ReadHeaderAtVersionAsync`. The writers are update-batch, the metadata-only and full overwrites, payload
+delete, payload upload, the versioned hard delete and the batch writes. The helper reads the header again
+past the cache when the cached read is not at the caller's tag, and refuses with 4160 (`VersionTagMismatch`)
+if it is still not. A write behind the file's current version gets the 4160 it got before, now before
+anything is copied or deleted. A write at the current version is built on that version, where before it
+was built on the stale header (overwrites, update-batch) or refused with a false 4160 (payload delete,
+payload upload, hard delete, batch writes). `StaleHeaderWriteTests` covers the update-batch, both
+overwrites and the payload delete. Before the fix, the metadata overwrite named the deleted payload, and
+the full overwrite deleted it a second time and orphaned the current one.
+
+*The read side, fixed too:* a stale cached header (#2093, #2241) also explains the 410 itself. Both the
+reader's header and the second look in `AssertPayloadVersionHasNotMovedAsync` came from the cache, so a stale
+entry naming a replaced, deleted payload was answered 410 ("gone for good"). The stored header had moved on,
+so the right answer was the 404 for a replaced version. When the file is missing, the second look now reads
+the stored header past the cache, without a transaction. A 410 is answered only if the stored header still names the payload. If
+it doesn't, the file's cached rows are dropped, so the next read gets the current header. Payload and
+thumbnail reads share that path. Nothing else on the read paths changes. *Verified by running:*
+`PayloadVersionGoneTests.AStaleCachedHeaderNamingAReplacedPayloadAnswersReplacedNotGone` serves a stale cached
+header after a replace. Before the fix, the V1 and V2 payload and thumbnail GETs all answered 410. After it,
+they answer 404, and the read after each one gets the current version.
+
+*Not reproduced, and still not established:* where the stale cache entry comes from (#2093, #2241). 13,200
+rounds locally (11 runs at 600 iterations x 2 threads, with temporary logging of every successful
+update-batch built on a header behind the caller's tag, and in 5 of the runs of every cached read that lagged
+the caller's tag while the database did not) saw neither. The V2 host is SQLite with an in-memory cache only
+(`OdinHost`, no Redis), as in CI. With both halves fixed, a stale entry can no longer be written into the
+file or answered as a 410. The first reader through it gets a 404, which the test accepts, and drops it. The test's
+payload and thumbnail asserts now print the version they read and its payload uid.
+
 ## `Odin.Hosting.Tests.V2.Ported.Connections` — the introduction family
 
 - `Introductions.IntroductionTestsAutoAcceptEnabledOnAllIdentities.WillHandleWhenAllWhenConnectionsFailsVerification`
@@ -1419,3 +1473,22 @@ one; Sam's session was fresh and valid throughout. The `postgres/release` job pa
 (`8d21902d4`, run 47487840836), and the seven runs of that workflow on `main` before it passed.
 
 **Cause:** unknown. A guess, not verified: on Postgres the inbox drain ran before the job's deposit was visible to it.
+
+---
+
+## `Odin.Hosting.Tests.V2.DriveWrite.SoftDeleteHeaderReadTests.RenamesRacingASoftDeleteBatchEndAtTheTombstones`
+
+**Where:** CI, `windows/sqlite/debug`, PR #2320 commit `f352ba802`, run 48836481673 attempt 1, 2026-12-11. The ubuntu
+jobs of the same commit passed it.
+
+**Symptom:** a `NullReferenceException` at `delete.Content!.Results`, line 127, after 2 m 16 s. The assert just before it
+checked `IsSuccessStatusCode` and passed. Refit 8 sets that from the HTTP status alone, so the soft-delete batch was
+answered with a success status but no body the client could read. The endpoint never returns null, and the server
+logged no error event (the fixture's teardown checks for them even when a test has failed).
+
+**Evidence it is not the change in flight:** the PR changes how writes and payload reads get a header, not the
+soft-delete batch or how a response is written. The test passed 3 runs of 30 rounds in a row locally on the PR's branch
+(Linux, Debug). None of the 4 earlier failed runs of the Windows workflow, back to 2026-12-09, failed on it.
+
+**Cause:** unknown. The assert now checks `IsSuccessful` and prints the status and Refit's error, so the next failure
+says what the client could not read.

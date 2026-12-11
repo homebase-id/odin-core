@@ -432,22 +432,28 @@ public abstract class V2Fixture
     /// <summary>
     /// Makes <paramref name="owner"/>'s server read a file's header as <paramref name="staleRow"/>, an earlier row of it,
     /// until <see cref="ForgetCachedHeaderRowsAsync"/> or the file's next write: the stale cache entry a lost invalidation
-    /// leaves (#2093), for a test of a write that must not build on one.  Call it after the write that made the row stale.
+    /// leaves (#2093), for a test of a write that must not build on one.  Call it after the write that made the row stale;
+    /// it forgets the rows already cached first, as a cached entry would be kept over the stale one.
     /// </summary>
     /// <remarks>
     /// Fills the entry the server's own read fills (<see cref="TableDriveMainIndexCached"/>: the table's prefix, the
     /// file's key, the drive's tag), through the cache's public get-or-set, so the server serves it as its own.  Checked:
     /// the server's read answers the stale row after.
     /// </remarks>
-    protected async Task ServeStaleHeaderRowAsync(OwnerSession owner, DriveMainIndexRecord staleRow)
+    protected Task ServeStaleHeaderRowAsync(OwnerSession owner, DriveMainIndexRecord staleRow) =>
+        ServeStaleHeaderRowAsync(owner, staleRow.driveId, staleRow.fileId, staleRow);
+
+    /// <summary><see cref="ServeStaleHeaderRowAsync(OwnerSession, DriveMainIndexRecord)"/>, or with no row: a file read as missing</summary>
+    protected async Task ServeStaleHeaderRowAsync(OwnerSession owner, Guid driveId, Guid fileId, DriveMainIndexRecord? staleRow)
     {
+        await ForgetCachedHeaderRowsAsync(owner);
         await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
         var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
-        await cache.GetOrSetAsync($"{staleRow.driveId}:file:{staleRow.fileId}",
-            _ => Task.FromResult(staleRow), TimeSpan.FromHours(1), tags: [$"driveId:{staleRow.driveId}"]);
+        await cache.GetOrSetAsync($"{driveId}:file:{fileId}",
+            _ => Task.FromResult(staleRow), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
 
-        var served = await scope.Resolve<TableDriveMainIndexCached>().GetAsync(staleRow.driveId, staleRow.fileId);
-        Assert.That(served?.hdrVersionTag, Is.EqualTo(staleRow.hdrVersionTag),
+        var served = await scope.Resolve<TableDriveMainIndexCached>().GetAsync(driveId, fileId);
+        Assert.That(served?.hdrVersionTag, Is.EqualTo(staleRow?.hdrVersionTag),
             "precondition: the server reads the stale row (has the cache key of TableDriveMainIndexCached changed?)");
     }
 
