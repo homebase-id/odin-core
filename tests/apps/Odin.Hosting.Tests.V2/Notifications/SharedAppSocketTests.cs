@@ -11,9 +11,11 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Serialization;
+using Odin.Hosting.Tests._Universal.ApiClient;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Peer;
+using Odin.Hosting.Tests.V2.Ported.Transit;
 using Odin.Hosting.UnifiedV2;
 using Odin.Services.AppNotifications.WebSocket;
 using Odin.Services.Authentication.Owner;
@@ -21,8 +23,6 @@ using Odin.Services.Authorization.Acl;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
 using Odin.Services.Drives;
-using Odin.Services.Drives.DriveCore.Query;
-using Odin.Hosting.UnifiedV2.Drive.Read;
 using Odin.Services.Peer.Incoming.Drive.Transfer;
 using Odin.Services.Peer.Outgoing.Drive;
 
@@ -111,7 +111,7 @@ public class SharedAppSocketTests : V2Fixture
         var owner = await LoginAsOwner();
         var drive = await NewDriveAsync(owner);
         var first = await NewAppAsync(owner, (drive, DrivePermission.Read));
-        var others = new List<RegisteredApp>();
+        var others = new List<AppSession>();
         for (var i = 0; i < DeviceSocket.MaxApps; i++)
         {
             others.Add(await NewAppAsync(owner, (drive, DrivePermission.Read)));
@@ -139,7 +139,7 @@ public class SharedAppSocketTests : V2Fixture
         await using var socket = await AppSocket.OpenAsync(this, first, [drive]);
         await socket.AddAppsAsync(new AddedAppOptions { Token = writer.Token.ToString(), Drives = [drive], ExcludeOwnWrites = true });
 
-        var writersOwn = await AppFileUploads.UploadEncryptedAsync(writer.Session(owner), drive, SampleMetadataData.Create(fileType: 105));
+        var writersOwn = await AppFileUploads.UploadEncryptedAsync(writer, drive, SampleMetadataData.Create(fileType: 105));
         var ownersFile = await AppFileUploads.UploadEncryptedAsync(owner, drive, SampleMetadataData.Create(fileType: 106));
 
         var frames = await socket.FramesUntilAsync(f => f.FileId == ownersFile.UploadResult.File.FileId);
@@ -167,18 +167,14 @@ public class SharedAppSocketTests : V2Fixture
         var sent = await frodo.Drives.Writer.UploadNewMetadata(drive.Alias, metadata,
             new TransitOptions { Recipients = [sam.Identity] });
         Assert.That(sent.IsSuccessStatusCode, Is.True, $"upload failed: {sent.StatusCode}");
-        await frodo.Sync.DrainOutboxAsync();
-        await sam.Sync.ProcessInboxAsync(drive);
+        await PeerFlow.DistributeAsync(frodo, sam, drive);
 
         await using var socket = await AppSocket.OpenAsync(this, opener, []);
         await socket.AddAppsAsync(new AddedAppOptions { Token = drivesApp.Token.ToString(), Drives = [drive] });
 
-        var samsCopy = await sam.Drives.Reader.GetBatchAsync(drive.Alias, new QueryBatchRequest
-        {
-            QueryParams = new FileQueryParamsV1 { GlobalTransitId = [sent.Content!.GlobalTransitId!.Value] },
-            ResultOptionsRequest = new QueryBatchResultOptionsRequest { MaxRecords = 1 }
-        });
-        var receipt = await sam.Drives.Writer.SendReadReceipt(drive.Alias, [samsCopy.Content!.SearchResults.Single().FileId]);
+        var samsCopy = await TransitScenario.QueryByGlobalTransitIdAsync(sam,
+            new GlobalTransitIdFileIdentifier { GlobalTransitId = sent.Content!.GlobalTransitId!.Value, TargetDrive = drive });
+        var receipt = await sam.Drives.Writer.SendReadReceipt(drive.Alias, [samsCopy.Single().FileId]);
         Assert.That(receipt.IsSuccessStatusCode, Is.True, $"read receipt failed: {receipt.StatusCode}");
         await sam.Sync.DrainOutboxAsync();
 
@@ -243,11 +239,6 @@ public class SharedAppSocketTests : V2Fixture
 
     //
 
-    private sealed record RegisteredApp(Guid AppId, ClientAuthenticationToken Token, byte[] SharedSecret)
-    {
-        public AppSession Session(OwnerSession owner) => AppSession.FromToken(owner, AppId, Token, SharedSecret);
-    }
-
     private static async Task<TargetDrive> NewDriveAsync(OwnerSession owner)
     {
         var drive = TargetDrive.NewTargetDrive();
@@ -255,19 +246,14 @@ public class SharedAppSocketTests : V2Fixture
         return drive;
     }
 
-    private static async Task<RegisteredApp> NewAppAsync(OwnerSession owner, params (TargetDrive Drive, DrivePermission Permission)[] grants)
-    {
-        var appId = Guid.NewGuid();
-        await owner.Admin.RegisterApp(appId, new PermissionSetGrantRequest
+    private static Task<AppSession> NewAppAsync(OwnerSession owner, params (TargetDrive Drive, DrivePermission Permission)[] grants) =>
+        AppSession.SetupAsync(owner, new PermissionSetGrantRequest
         {
             Drives = grants.Select(g => new DriveGrantRequest
             {
                 PermissionedDrive = new PermissionedDrive { Drive = g.Drive, Permission = g.Permission }
             }).ToList()
         });
-        var (token, sharedSecret) = await owner.Admin.RegisterAppClient(appId);
-        return new RegisteredApp(appId, token, sharedSecret);
-    }
 
     /// <summary>A message the socket got: its app ids, and what it decrypts to</summary>
     private sealed record Frame(string Raw, IReadOnlyList<Guid>? AppIds, ClientNotificationType Type, string? Data)
@@ -278,12 +264,6 @@ public class SharedAppSocketTests : V2Fixture
         public Guid? FileId => Type is ClientNotificationType.FileAdded or ClientNotificationType.FileModified
             ? Notification.Header?.FileId
             : null;
-    }
-
-    private sealed class Message
-    {
-        public ClientNotificationType NotificationType { get; set; }
-        public string? Data { get; set; }
     }
 
     /// <summary>A client's socket, encrypting each command and decrypting each message with its one shared secret</summary>
@@ -303,13 +283,12 @@ public class SharedAppSocketTests : V2Fixture
             _reading = ReadAsync();
         }
 
-        public static async Task<AppSocket> OpenAsync(V2Fixture fixture, RegisteredApp app, TargetDrive[] drives, string? identity = null)
+        public static async Task<AppSocket> OpenAsync(V2Fixture fixture, AppSession app, TargetDrive[] drives, string? identity = null)
         {
             var self = (SharedAppSocketTests)fixture;
             var client = self.Host.Server.CreateWebSocketClient();
             client.SubProtocols.Add("odin.notify.v1");
-            client.SubProtocols.Add("odin.bearer." + Convert.ToBase64String(app.Token.ToPortableBytes())
-                .TrimEnd('=').Replace('+', '-').Replace('/', '_'));
+            client.SubProtocols.Add("odin.bearer." + Base64UrlEncoder.Encode(app.Token.ToPortableBytes()));
 
             using var cts = new CancellationTokenSource(Wait);
             var webSocket = await client.ConnectAsync(new Uri($"wss://{identity ?? self.PrimaryIdentity}{UnifiedApiRouteConstants.NotifySocket}"),
@@ -343,7 +322,7 @@ public class SharedAppSocketTests : V2Fixture
             while (true)
             {
                 var json = Decrypt(await NextAsync());
-                if (OdinSystemSerializer.Deserialize<Message>(json)!.NotificationType == ClientNotificationType.AppTokensAdded)
+                if (OdinSystemSerializer.Deserialize<TestClientNotification>(json)!.NotificationType == ClientNotificationType.AppTokensAdded)
                 {
                     return OdinSystemSerializer.Deserialize<AppTokensAddedResponse>(json)!.Apps;
                 }
@@ -366,7 +345,7 @@ public class SharedAppSocketTests : V2Fixture
                 var raw = await NextAsync();
                 var payload = OdinSystemSerializer.Deserialize<ClientNotificationPayload>(raw)!;
                 var json = payload.IsEncrypted ? Decrypt(raw) : payload.Payload;
-                var message = OdinSystemSerializer.Deserialize<Message>(json)!;
+                var message = OdinSystemSerializer.Deserialize<TestClientNotification>(json)!;
                 var frame = new Frame(raw, payload.AppIds, message.NotificationType, message.Data);
                 frames.Add(frame);
                 if (last(frame))

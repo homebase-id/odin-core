@@ -75,15 +75,19 @@ public class EstablishConnectionOptions
     /// The handshake's options; malformed JSON (e.g. an unknown resultShape name) is the client's error
     /// (InvalidQuery), not the server's
     /// </summary>
-    public static EstablishConnectionOptions Parse(string data)
+    public static EstablishConnectionOptions Parse(string data) =>
+        ParseCommandData<EstablishConnectionOptions>(data, "Invalid connection options");
+
+    /// <summary>A command's data; malformed JSON is the client's error (InvalidQuery), named <paramref name="what"/></summary>
+    internal static T ParseCommandData<T>(string data, string what) where T : new()
     {
         try
         {
-            return OdinSystemSerializer.Deserialize<EstablishConnectionOptions>(data) ?? new EstablishConnectionOptions();
+            return OdinSystemSerializer.Deserialize<T>(data) ?? new T();
         }
         catch (JsonException e)
         {
-            throw new OdinClientException($"Invalid connection options: {e.Message}", OdinClientErrorCode.InvalidQuery);
+            throw new OdinClientException($"{what}: {e.Message}", OdinClientErrorCode.InvalidQuery);
         }
     }
 }
@@ -142,7 +146,10 @@ public class DeviceSocket
     /// </summary>
     public bool NamesApps => AddedApps.Count > 0;
 
-    /// <summary>Every app on the socket, the one it opened with first (with no context before its handshake)</summary>
+    /// <summary>
+    /// Every app on the socket, the one it opened with first (with no context before its handshake).  Built on each call:
+    /// the paths every event takes ask <see cref="Hears"/> and <see cref="Carries"/> instead.
+    /// </summary>
     public IEnumerable<SocketApp> Apps =>
         [new SocketApp(AppId, DeviceOdinContext, Drives, ExcludedWriterTokenId), .. AddedApps];
 
@@ -151,11 +158,51 @@ public class DeviceSocket
     /// token made the write when it asked not to hear its own writes (<paramref name="writerTokenId"/>)
     /// </summary>
     public List<SocketApp> AppsHearing(Guid driveId, Guid? writerTokenId) =>
-        Apps.Where(app => app.Drives.Contains(driveId) &&
-                          (app.ExcludedWriterTokenId == null || app.ExcludedWriterTokenId != writerTokenId)).ToList();
+        Apps.Where(app => GetsEventsOf(app.Drives, app.ExcludedWriterTokenId, driveId, writerTokenId)).ToList();
+
+    /// <summary>Whether any app on the socket gets <paramref name="driveId"/>'s events (<see cref="AppsHearing"/>), with no list built</summary>
+    public bool Hears(Guid driveId, Guid? writerTokenId)
+    {
+        if (GetsEventsOf(Drives, ExcludedWriterTokenId, driveId, writerTokenId))
+        {
+            return true;
+        }
+
+        foreach (var app in AddedApps)
+        {
+            if (GetsEventsOf(app.Drives, app.ExcludedWriterTokenId, driveId, writerTokenId))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether <paramref name="appId"/> is on this socket</summary>
+    public bool Carries(Guid appId)
+    {
+        if (AppId == appId)
+        {
+            return true;
+        }
+
+        foreach (var app in AddedApps)
+        {
+            if (app.AppId == appId)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>The app on this socket with <paramref name="appId"/>, or null</summary>
     public SocketApp? AppOf(Guid appId) => Apps.FirstOrDefault(app => app.AppId == appId);
+
+    private static bool GetsEventsOf(IReadOnlyList<Guid> drives, Guid? excludedWriterTokenId, Guid driveId, Guid? writerTokenId) =>
+        drives.Contains(driveId) && (excludedWriterTokenId == null || excludedWriterTokenId != writerTokenId);
 
     //
 

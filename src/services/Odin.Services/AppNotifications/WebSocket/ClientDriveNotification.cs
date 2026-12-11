@@ -116,10 +116,13 @@ public sealed class DriveEventMessage(
     /// enumeration only a caller who may list it hears of its files: an event would hand everyone else each new file's
     /// address (a WebDrop drop's unique id) without their having been given it.
     /// </summary>
-    public Task<bool> VisibleToAsync(DeviceSocket socket, IDriveAclAuthorizationService aclService)
+    public Task<bool> VisibleToAsync(DeviceSocket socket, IDriveAclAuthorizationService aclService) =>
+        VisibleToAsync(socket.DeviceOdinContext, aclService);
+
+    private Task<bool> VisibleToAsync(IOdinContext? deviceOdinContext, IDriveAclAuthorizationService aclService)
     {
-        var (current, previous) = HeadersFor(socket.DeviceOdinContext);
-        return MayReadAsync(socket.DeviceOdinContext, previous ?? current, aclService);
+        var (current, previous) = HeadersFor(deviceOdinContext);
+        return MayReadAsync(deviceOdinContext, previous ?? current, aclService);
     }
 
     private async Task<bool> MayReadAsync(IOdinContext? deviceOdinContext, ServerFileHeader? file,
@@ -239,10 +242,13 @@ public sealed class DriveEventMessage(
     /// section 9): the file with their share's key while they may read it, and once a share naming them ends, the
     /// tombstone their sync gets (section 8).  Every other socket: <see cref="VisibleToAsync"/>, then <see cref="JsonFor"/>.
     /// </summary>
-    public async Task<string?> MessageForAsync(DeviceSocket socket, IDriveAclAuthorizationService aclService)
+    // Read once: a handshake may change them while this runs, and the cached message must be what was built
+    public Task<string?> MessageForAsync(DeviceSocket socket, IDriveAclAuthorizationService aclService) =>
+        MessageForAsync(socket.ResultShape, socket.DeviceOdinContext, aclService);
+
+    private async Task<string?> MessageForAsync(FileResultShape shape, IOdinContext? deviceOdinContext,
+        IDriveAclAuthorizationService aclService)
     {
-        var deviceOdinContext = socket.DeviceOdinContext;
-        var shape = socket.ResultShape; // read once, as JsonFor does: a handshake may change it while this runs
         var headers = HeadersFor(deviceOdinContext);
         var (current, previous) = headers;
         var file = previous ?? current;
@@ -256,7 +262,7 @@ public sealed class DriveEventMessage(
             : await aclService.FilesSharedWithCallerAsync(drive, [file], deviceOdinContext!);
         if (shares == null)
         {
-            return await MayReadAsync(deviceOdinContext, file, aclService) ? JsonFor(socket, headers) : null;
+            return await MayReadAsync(deviceOdinContext, file, aclService) ? JsonFor(shape, deviceOdinContext, headers) : null;
         }
 
         if (await aclService.CallerMayReadAsync(drive, file!, deviceOdinContext!, shares))
@@ -273,10 +279,10 @@ public sealed class DriveEventMessage(
     }
 
     /// <summary>
-    /// On a socket carrying several apps, the event once, for every one of <paramref name="apps"/> that may read the file,
-    /// built for the first of them: they share the socket's secret, and its client holds each of their tokens.  Each is an
-    /// app of the owner's, which no share row decides for, so each is judged by the read rule alone
-    /// (<see cref="VisibleToAsync"/>).  Null when none of them may read it.
+    /// On a socket carrying several apps, the event once, for every one of <paramref name="apps"/> that gets it: the message
+    /// as the first of them gets it (<see cref="MessageForAsync"/>), as they share the socket's secret and its client
+    /// holds each of their tokens; each other one by the read rule (<see cref="VisibleToAsync"/>), all the message asks of
+    /// an app of the owner's, which no share row decides for.  Null when none of them gets it.
     /// </summary>
     private async Task<(string Json, IReadOnlyList<Guid>? AppIds)?> MessageForAppsAsync(FileResultShape shape,
         IReadOnlyList<SocketApp> apps, IDriveAclAuthorizationService aclService)
@@ -285,14 +291,23 @@ public sealed class DriveEventMessage(
         var appIds = new List<Guid>();
         foreach (var app in apps)
         {
-            var headers = HeadersFor(app.Context);
-            if (app.AppId is not { } appId || !await MayReadAsync(app.Context, headers.Previous ?? headers.Header, aclService))
+            if (app.AppId is not { } appId)
             {
                 continue;
             }
 
-            json ??= JsonFor(shape, app.Context, headers);
-            appIds.Add(appId);
+            if (json == null)
+            {
+                json = await MessageForAsync(shape, app.Context, aclService);
+                if (json != null)
+                {
+                    appIds.Add(appId);
+                }
+            }
+            else if (await VisibleToAsync(app.Context, aclService))
+            {
+                appIds.Add(appId);
+            }
         }
 
         return json == null ? null : (json, appIds);
@@ -306,10 +321,6 @@ public sealed class DriveEventMessage(
                 ? OdinSystemSerializer.Serialize(notification, MinimalOptions)
                 : OdinSystemSerializer.Serialize(notification)
         });
-
-    // Read once: a handshake may change them while this runs, and the cached message must be what was built
-    private string JsonFor(DeviceSocket socket, (ServerFileHeader? Header, ServerFileHeader? Previous) headers) =>
-        JsonFor(socket.ResultShape, socket.DeviceOdinContext, headers);
 
     private string JsonFor(FileResultShape shape, IOdinContext? deviceOdinContext,
         (ServerFileHeader? Header, ServerFileHeader? Previous) headers)

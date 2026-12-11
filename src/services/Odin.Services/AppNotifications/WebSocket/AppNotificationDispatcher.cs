@@ -175,7 +175,7 @@ namespace Odin.Services.AppNotifications.WebSocket
             }
             else if (notification.TargetAppId is { } targetAppId)
             {
-                sockets = sockets.Where(ds => ds.AppOf(targetAppId) != null);
+                sockets = sockets.Where(ds => ds.Carries(targetAppId));
                 appIds = [targetAppId];
             }
 
@@ -217,7 +217,7 @@ namespace Odin.Services.AppNotifications.WebSocket
         private async Task WsPublishAsync(DriveNotificationMessage notification)
         {
             var sockets = _deviceSocketCollection.GetAll().Values
-                .Where(ds => ds.AppsHearing(notification.File.DriveId, notification.OriginTokenId).Count > 0)
+                .Where(ds => ds.Hears(notification.File.DriveId, notification.OriginTokenId))
                 .ToList();
 
             if (sockets.Count == 0)
@@ -379,10 +379,10 @@ namespace Odin.Services.AppNotifications.WebSocket
 
             foreach (var deviceSocket in _deviceSocketCollection.GetAll().Values)
             {
-                var apps = deviceSocket.AppsHearing(targetDriveId, writerTokenId: null);
-                if (apps.Count > 0 && !cancellationToken.IsCancellationRequested)
+                if (deviceSocket.Hears(targetDriveId, writerTokenId: null) && !cancellationToken.IsCancellationRequested)
                 {
-                    await SendMessageAsync(deviceSocket, json, encrypt, cancellationToken, AppIdsOf(apps));
+                    var appIds = deviceSocket.NamesApps ? AppIdsOf(deviceSocket.AppsHearing(targetDriveId, writerTokenId: null)) : null;
+                    await SendMessageAsync(deviceSocket, json, encrypt, cancellationToken, appIds);
                 }
             }
         }

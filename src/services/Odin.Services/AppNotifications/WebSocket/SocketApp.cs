@@ -1,8 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Text.Json;
-using Odin.Core.Exceptions;
-using Odin.Core.Serialization;
 using Odin.Services.AppNotifications.ClientNotifications;
 using Odin.Services.Base;
 using Odin.Services.Drives;
@@ -28,17 +25,8 @@ public class AddAppTokensRequest
     public List<AddedAppOptions> Apps { get; set; } = [];
 
     /// <summary>Malformed JSON is the client's error (InvalidQuery), not the server's</summary>
-    public static AddAppTokensRequest Parse(string data)
-    {
-        try
-        {
-            return OdinSystemSerializer.Deserialize<AddAppTokensRequest>(data) ?? new AddAppTokensRequest();
-        }
-        catch (JsonException e)
-        {
-            throw new OdinClientException($"Invalid app tokens: {e.Message}", OdinClientErrorCode.InvalidQuery);
-        }
-    }
+    public static AddAppTokensRequest Parse(string data) =>
+        EstablishConnectionOptions.ParseCommandData<AddAppTokensRequest>(data, "Invalid app tokens");
 }
 
 /// <summary>
