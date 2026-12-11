@@ -28,7 +28,7 @@ Deeper docs: [app-circle-membership-plan.md](app-circle-membership-plan.md) (key
   key path, inferred)**.
 - **Zero-knowledge drives** (sharing model Private or Private Share: a new identity's Vault and Email, and the Filesync, Photos and Location drives the owner's browser makes for any identity that lacks them, from the start
   (the app definitions in `Apps/Platform/`), an older identity's Vault, Email, Filesync and Location, and every identity's Shard Recovery once the
-  browser converts them (`ZkDriveConversionService.ConvertibleDrives`), and apps' own, such as Filesync's Private Share
+  browser converts them at an app's request (`ZkDriveConversionService`, any drive an app asks for), and apps' own, such as Filesync's Private Share
   drive) are zero knowledge: the server never holds a key that opens them, not even in memory. They have no master-key
   copy of their key: the only copy is locked by the owner's zero-knowledge master key, which only the browser opens
   (`StorageDrive.IsZeroKnowledge`). The server never encrypts for one, and no grant on one carries its key

@@ -52,7 +52,7 @@ public static class LocationApp
         [
             // SelectiveShare, so its files can be shared with the Emergency circle: the owner's browser makes it with its
             // keys at a password login (PlatformApps.BrowserMadeDrives), never the server; an older identity's Server
-            // Share drive is converted by the owner's browser, at its app's request (ZkDriveConversionService.ConvertibleDrives)
+            // Share drive is converted by the owner's browser, at its app's request (ZkDriveConversionService)
             new CreateDriveRequest
             {
                 Name = "Location Drive", TargetDrive = LocationDrive, Metadata = "",

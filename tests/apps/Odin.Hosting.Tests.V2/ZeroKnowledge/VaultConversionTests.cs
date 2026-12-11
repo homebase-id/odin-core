@@ -279,15 +279,24 @@ public class VaultConversionTests : V2Fixture
         Assert.That((await GrantOnAsync(app, Vault)).HasStorageKey, Is.True);
     }
 
+    /// <summary>
+    /// The request wins: any drive the owner's browser asks to convert converts, not only the built-in ones that used to be
+    /// listed; one already zero knowledge is refused.
+    /// </summary>
     [Test]
-    public async Task ADriveNotListedIsRefusedAndAConvertedOneDoesNotConvertAgain()
+    public async Task AnyDriveConvertsOnRequestAndAConvertedOneDoesNotConvertAgain()
     {
         var (frodo, zkMasterKey) = await OwnerWithZeroKnowledgeKeysAsync();
         var client = ZkOwnerSteps.Client(frodo);
 
-        var other = await client.GetDriveKeyForConversion(ChatApp.ChatDrive.Alias.Value);
-        Assert.That(other.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "another drive");
-        Assert.That(other.Error!.Content, Does.Contain(nameof(OdinClientErrorCode.DriveCannotBeConverted)).IgnoreCase);
+        var appsDrive = TargetDrive.NewTargetDrive();
+        await frodo.Admin.CreateDrive(appsDrive, "an app's own drive", allowAnonymousReads: false);
+        var (request, _) = await MakeConversionAsync(frodo, zkMasterKey, driveId: appsDrive.Alias.Value,
+            sharingModel: DriveSharingModel.SelectiveShare);
+        var converted = await client.ConvertDrive(request);
+        Assert.That(converted.StatusCode, Is.EqualTo(HttpStatusCode.OK), converted.Error?.Content);
+        var after = await frodo.Admin.GetDrive(appsDrive);
+        Assert.That((after.ZkMasterKeyEncryptedStorageKey != null, after.SharingModel), Is.EqualTo((true, DriveSharingModel.SelectiveShare)));
 
         await ConvertVaultAsync(frodo, zkMasterKey);
         var again = await client.GetDriveKeyForConversion(VaultId);

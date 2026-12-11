@@ -26,7 +26,8 @@ namespace Odin.Services.Security.ZeroKnowledge;
 /// <summary>
 /// Converts a drive to zero knowledge while it keeps its key (docs/zero-knowledge-drive-api-plan.md, step 3): the owner's
 /// browser re-locks the drive key with the zero-knowledge master key, and the server drops every copy it could open.
-/// No file is re-encrypted.  Only the drives in <see cref="ConvertibleDrives"/>, for now.
+/// No file is re-encrypted.  Any drive the owner's browser asks for, at an app's request: the request wins, as for a new
+/// drive's model, with no list of drives that may convert.
 /// </summary>
 /// <remarks>
 /// The trade, accepted: the server opened the key every time it served the drive before, so a key leaked then still
@@ -188,20 +189,7 @@ public class ZkDriveConversionService(
         throw new OdinClientException("The new write-only key isn't locked with the drive's key", OdinClientErrorCode.ArgumentError);
     }
 
-    /// <summary>
-    /// The drives that existed before they could be made zero knowledge and are upgraded this way, for now (plan 3.7).
-    /// A new drive is made zero knowledge when it is created, never converted; an older identity's Location drive, made
-    /// Server Share, converts too.
-    /// </summary>
-    private static readonly HashSet<Guid> ConvertibleDrives =
-    [
-        VaultApp.VaultDrive.Alias.Value,
-        FilesyncApp.FilesyncDrive.Alias.Value,
-        EmailApp.EmailDrive.Alias.Value,
-        LocationApp.LocationDrive.Alias.Value
-    ];
-
-    /// <summary>A drive of <see cref="ConvertibleDrives"/>, not yet zero knowledge.</summary>
+    /// <summary>A drive that exists and is not yet zero knowledge.</summary>
     private async Task<StorageDrive> GetConvertibleDriveAsync(Guid driveId)
     {
         var drive = (await driveManager.GetDriveAsync(driveId, failIfInvalid: true))!; // never null: it throws instead
@@ -209,12 +197,6 @@ public class ZkDriveConversionService(
         if (drive.IsZeroKnowledge)
         {
             throw new OdinClientException($"Drive {driveId} is already zero knowledge", OdinClientErrorCode.DriveCannotBeConverted);
-        }
-
-        if (!ConvertibleDrives.Contains(driveId))
-        {
-            throw new OdinClientException($"Drive {driveId} isn't one that converts to zero knowledge",
-                OdinClientErrorCode.DriveCannotBeConverted);
         }
 
         return drive;
