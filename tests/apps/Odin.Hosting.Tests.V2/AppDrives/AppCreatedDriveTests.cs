@@ -387,6 +387,12 @@ public class AppCreatedDriveTests : V2Fixture
         var forAnother = await client.GetDriveKeyForConversion(othersDrive.Alias.Value, ticket);
         Assert.That(forAnother.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the ticket names another drive");
 
+        // One ticket a drive: asking again replaces the first
+        var first = ticket;
+        ticket = await TicketAsync(app, drive, DriveSharingModel.Private);
+        Assert.That((await client.GetDriveKeyForConversion(drive.Alias.Value, first)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest),
+            "a newer ticket replaced it");
+
         var (asSelectiveShare, _) = await ZeroKnowledge.ZkAppSteps.MakeConversionAsync(owner, zkMasterKey,
             driveId: drive.Alias.Value, sharingModel: DriveSharingModel.SelectiveShare, ticket: ticket);
         Assert.That((await client.ConvertDrive(asSelectiveShare)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest),
@@ -397,7 +403,7 @@ public class AppCreatedDriveTests : V2Fixture
             Is.EqualTo(HttpStatusCode.BadRequest), "converted");
         await using (var tenant = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope())
         {
-            var kept = await tenant.Resolve<ITenantLevel2Cache<ZkDriveConversionService>>().TryGetAsync<DriveConversionTicket>(ticket.ToString());
+            var kept = await tenant.Resolve<ITenantLevel2Cache<ZkDriveConversionService>>().TryGetAsync<DriveConversionTicket>(drive.Alias.Value.ToString());
             Assert.That(kept.HasValue, Is.False, "the conversion removed its ticket");
         }
 

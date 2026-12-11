@@ -74,9 +74,10 @@ public class ZkDriveConversionService(
         AssertConvertible(drive);
         DriveSettings.AssertFit(request.SharingModel, drive.OwnerOnly, false, false, false, drive.Attributes);
 
+        // One ticket a drive, the latest: asking again replaces it, so an app can't fill the cache
         var ticket = Guid.NewGuid();
-        await tickets.SetAsync(ticket.ToString(), new DriveConversionTicket { DriveId = drive.Id, SharingModel = request.SharingModel },
-            TicketLifetime);
+        await tickets.SetAsync(drive.Id.ToString(),
+            new DriveConversionTicket { Ticket = ticket, SharingModel = request.SharingModel, AppId = appId }, TicketLifetime);
         return ticket;
     }
 
@@ -135,7 +136,7 @@ public class ZkDriveConversionService(
             tx.AddPostCommitAction(() => notificationDispatcher.PublishDriveKeysChangedAsync(drive.Id));
             if (request.Ticket is { } used)
             {
-                tx.AddPostCommitAction(() => tickets.RemoveAsync(used.ToString()).AsTask());
+                tx.AddPostCommitAction(() => tickets.RemoveAsync(drive.Id.ToString()).AsTask());
             }
 
             tx.Commit();
@@ -285,13 +286,15 @@ public class ZkDriveConversionService(
     {
         if (ticket is { } id)
         {
-            // The ticket's drive was its app's when the app asked, and only the owner moves a drive to another app
-            var asked = await tickets.TryGetAsync<DriveConversionTicket>(id.ToString());
-            if (asked.HasValue)
+            var asked = await tickets.TryGetAsync<DriveConversionTicket>(driveId.ToString());
+            if (asked.HasValue && asked.Value.Ticket == id)
             {
-                if (asked.Value.DriveId != driveId || (sharingModel != null && asked.Value.SharingModel != sharingModel))
+                // Still the app that asked: the owner may have given the drive to another app since
+                var drive = await driveManager.GetDriveAsync(driveId);
+                if (drive?.AppId != asked.Value.AppId ||
+                    (sharingModel != null && asked.Value.SharingModel != sharingModel))
                 {
-                    throw new OdinClientException($"Conversion ticket {id} is for another drive or model",
+                    throw new OdinClientException($"Conversion ticket {id} is for another model, or another app's drive",
                         OdinClientErrorCode.DriveCannotBeConverted);
                 }
 
@@ -319,8 +322,9 @@ public class ZkDriveConversionService(
 /// <summary>An app's request that its drive become zero knowledge, as <see cref="ZkDriveConversionService"/> keeps it.</summary>
 public sealed class DriveConversionTicket
 {
-    public Guid DriveId { get; init; }
+    public Guid Ticket { get; init; }
     public DriveSharingModel SharingModel { get; init; }
+    public Guid AppId { get; init; }
 }
 
 /// <summary>A drive the calling app owns, by its alias, and the zero-knowledge model it asks for.</summary>
