@@ -11,12 +11,15 @@ public enum DataUpgradeLevel
     None = 0,
 
     /// <summary>
-    /// Runs only when started (the owner console's run-upgrade button), or with the next step that isn't optional.  The
-    /// identity counts as up to date: no client says anything, the owner's login doesn't start it, and connecting works.
+    /// Runs whenever an upgrade runs: one the owner starts (the console's run-upgrade button), or one a step that isn't
+    /// optional starts.  While only optional steps wait the identity counts as up to date: no client says anything, the
+    /// owner's login doesn't start an upgrade, and connecting works.
     /// </summary>
     /// <remarks>
-    /// It may never run, so only a step nothing depends on is optional: no code may read what it writes without
-    /// checking the version, and connecting mustn't need it (as the Connect circles do, #2105).
+    /// It may never run, so only a step nothing depends on is optional: no code may read what it writes without checking
+    /// the version, connecting mustn't need it (as the Connect circles do, #2105), and it mustn't need the pre-passes every
+    /// upgrade runs first (a new system drive, say), which wait with it.  The ladder stops at a step that fails, so an
+    /// optional one that fails holds back the steps after it.
     /// </remarks>
     Optional = 1,
 

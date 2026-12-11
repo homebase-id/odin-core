@@ -85,6 +85,8 @@ public abstract class OdinControllerBase : ControllerBase
                 failureInfo?.BuildVersion ?? "none");
 
             VersionUpgradeScheduler.SetRequiresUpgradeResponse(HttpContext);
+            HttpContext.Response.Headers.Append(OdinHeaderNames.UpgradeLevel,
+                DataUpgradeLevels.Waiting(tenantVersion).ToString().ToLowerInvariant());
         }
     }
     

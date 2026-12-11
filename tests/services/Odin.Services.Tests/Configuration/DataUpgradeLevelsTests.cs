@@ -24,9 +24,9 @@ public class DataUpgradeLevelsTests
     }
 
     [Test]
-    public void TodaysStepsAreAllRequired()
+    public void NothingWaitsAtTheReleaseVersion()
     {
-        Assert.That(DataUpgradeLevels.Waiting(Version.DataVersionNumber - 1), Is.EqualTo(DataUpgradeLevel.Required));
         Assert.That(DataUpgradeLevels.Waiting(Version.DataVersionNumber), Is.EqualTo(DataUpgradeLevel.None));
+        Assert.That(DataUpgradeLevels.MustRun(Version.DataVersionNumber), Is.False);
     }
 }

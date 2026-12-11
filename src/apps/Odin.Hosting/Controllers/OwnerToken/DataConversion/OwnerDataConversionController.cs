@@ -65,7 +65,10 @@ public class VersionInfoResult
         {
             UpgradeState = scheduler.GetUpgradeState(requiresUpgrade, tenantVersion, failureInfo),
             RequiresUpgrade = requiresUpgrade,
-            UpgradeLevel = DataUpgradeLevels.Waiting(tenantVersion),
+            // An identity not yet set up never upgrades (RequiresUpgradeAsync)
+            UpgradeLevel = await configService.IsIdentityServerConfiguredAsync()
+                ? DataUpgradeLevels.Waiting(tenantVersion)
+                : DataUpgradeLevel.None,
             ServerDataVersionNumber = Version.DataVersionNumber,
             ActualDataVersionNumber = tenantVersionInfo.DataVersionNumber,
             LastUpgraded = tenantVersionInfo.LastUpgraded,
