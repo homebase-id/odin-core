@@ -52,21 +52,6 @@ public class V2DataConversionController(
     [SwaggerOperation(Tags = [SwaggerInfo.OwnerSecurity])]
     public async Task<ActionResult<VersionInfoResult>> GetVersionInfo()
     {
-        var tenantVersionInfo = await configService.GetVersionInfoAsync();
-        var (requiresUpgrade, tenantVersion, failureInfo) = await versionUpgradeScheduler.RequiresUpgradeAsync();
-
-        return new VersionInfoResult
-        {
-            UpgradeState = versionUpgradeScheduler.GetUpgradeState(requiresUpgrade, tenantVersion, failureInfo),
-            RequiresUpgrade = requiresUpgrade,
-            UpgradeLevel = DataUpgradeLevels.Waiting(tenantVersion),
-            ServerDataVersionNumber = Version.DataVersionNumber,
-            ActualDataVersionNumber = tenantVersionInfo.DataVersionNumber,
-            LastUpgraded = tenantVersionInfo.LastUpgraded,
-            FailedDataVersionNumber = failureInfo?.FailedDataVersionNumber,
-            LastAttempted = failureInfo?.LastAttempted,
-            FailedBuildVersion = failureInfo?.BuildVersion,
-            FailureCorrelationId = failureInfo?.CorrelationId
-        };
+        return await VersionInfoResult.ReadAsync(configService, versionUpgradeScheduler);
     }
 }

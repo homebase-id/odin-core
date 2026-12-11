@@ -48,28 +48,34 @@ namespace Odin.Hosting.Controllers.OwnerToken.DataConversion
         [HttpGet(VersionInfoEndpoint)]
         public async Task<ActionResult<VersionInfoResult>> GetVersionInfo()
         {
-            var tenantVersionInfo = await configService.GetVersionInfoAsync();
-            var (requiresUpgrade, tenantVersion, failureInfo) = await versionUpgradeScheduler.RequiresUpgradeAsync();
-
-            return new VersionInfoResult
-            {
-                UpgradeState = versionUpgradeScheduler.GetUpgradeState(requiresUpgrade, tenantVersion, failureInfo),
-                RequiresUpgrade = requiresUpgrade,
-            UpgradeLevel = DataUpgradeLevels.Waiting(tenantVersion),
-                ServerDataVersionNumber = Version.DataVersionNumber,
-                ActualDataVersionNumber = tenantVersionInfo.DataVersionNumber,
-                LastUpgraded = tenantVersionInfo.LastUpgraded,
-                FailedDataVersionNumber = failureInfo?.FailedDataVersionNumber,
-                LastAttempted = failureInfo?.LastAttempted,
-                FailedBuildVersion = failureInfo?.BuildVersion,
-                FailureCorrelationId = failureInfo?.CorrelationId
-            };
+            return await VersionInfoResult.ReadAsync(configService, versionUpgradeScheduler);
         }
     }
 }
 
 public class VersionInfoResult
 {
+    /// <summary>The identity's data version and its upgrade, as the V1 and V2 version-info endpoints answer it.</summary>
+    public static async Task<VersionInfoResult> ReadAsync(TenantConfigService configService, VersionUpgradeScheduler scheduler)
+    {
+        var tenantVersionInfo = await configService.GetVersionInfoAsync();
+        var (requiresUpgrade, tenantVersion, failureInfo) = await scheduler.RequiresUpgradeAsync();
+
+        return new VersionInfoResult
+        {
+            UpgradeState = scheduler.GetUpgradeState(requiresUpgrade, tenantVersion, failureInfo),
+            RequiresUpgrade = requiresUpgrade,
+            UpgradeLevel = DataUpgradeLevels.Waiting(tenantVersion),
+            ServerDataVersionNumber = Version.DataVersionNumber,
+            ActualDataVersionNumber = tenantVersionInfo.DataVersionNumber,
+            LastUpgraded = tenantVersionInfo.LastUpgraded,
+            FailedDataVersionNumber = failureInfo?.FailedDataVersionNumber,
+            LastAttempted = failureInfo?.LastAttempted,
+            FailedBuildVersion = failureInfo?.BuildVersion,
+            FailureCorrelationId = failureInfo?.CorrelationId
+        };
+    }
+
     /// <summary>
     /// What the upgrade is doing. Prefer this over <see cref="RequiresUpgrade"/>, which cannot tell
     /// "needed but not started" from "running" from "gave up".

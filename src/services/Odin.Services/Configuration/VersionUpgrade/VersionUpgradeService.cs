@@ -811,6 +811,7 @@ public class VersionUpgradeService(
                 return;
             }
 
+            // A new step's level, when it isn't Required, goes in DataUpgradeLevels
             if (currentVersion == 21)
             {
                 runState.SetRunning(true);

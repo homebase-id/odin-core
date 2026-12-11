@@ -2046,7 +2046,7 @@ namespace Odin.Services.Membership.Connections.Requests
         private async Task<int?> DataVersionIfTooOldToConnectAsync()
         {
             var (_, tenantVersion, _) = await versionUpgradeScheduler.RequiresUpgradeAsync();
-            return DataUpgradeLevels.Waiting(tenantVersion) > DataUpgradeLevel.Optional ? tenantVersion : null;
+            return DataUpgradeLevels.MustRun(tenantVersion) ? tenantVersion : null;
         }
 
         private async Task<List<GuidId>> EnabledConnectCircleIdsAsync()

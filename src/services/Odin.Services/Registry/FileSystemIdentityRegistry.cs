@@ -892,8 +892,9 @@ public class FileSystemIdentityRegistry : IIdentityRegistry
             }
             else
             {
-                _logger.LogDebug("{tenant} is on latest data version number v{latestVersion}",
+                _logger.LogDebug("{tenant} is on data version v{currentVersion}, with no upgrade it must run (latest v{latestVersion})",
                     registration.PrimaryDomainName,
+                    tenantVersion,
                     Version.DataVersionNumber);
             }
 
