@@ -172,11 +172,15 @@ public sealed class DriveEventMessage(
     /// <summary>
     /// A dispatcher's drive event, sent to each of its <paramref name="sockets"/> on the drive that gets it (#1966): when
     /// the drive can't be read, every one of them misses it and is aborted, so each reconnects and catches up; when one
-    /// socket's message can't be built, that socket alone (<see cref="TryMessageForAsync"/>).
+    /// socket's message can't be built, that socket alone (<see cref="TryMessageForAsync"/>).  A socket carrying several
+    /// apps gets it once, with the apps it is for (<see cref="MessageForAppsAsync"/>); the others, with none.
     /// </summary>
+    /// <param name="writerTokenId">The token of the request that made the write, which an app on a socket that added
+    /// apps may have asked not to hear (the dispatcher leaves out a socket of one app itself)</param>
     public static async Task PublishAsync(Guid driveId, ClientNotificationType notificationType, ServerFileHeader? header,
         ServerFileHeader? previousHeader, IReadOnlyList<DeviceSocket> sockets, IDriveManager driveManager,
-        IDriveAclAuthorizationService aclService, Func<DeviceSocket, string, Task> send, ILogger logger)
+        IDriveAclAuthorizationService aclService, Func<DeviceSocket, string, IReadOnlyList<Guid>?, Task> send, ILogger logger,
+        Guid? writerTokenId = null)
     {
         DriveEventMessage driveEvent;
         try
@@ -197,22 +201,29 @@ public sealed class DriveEventMessage(
 
         foreach (var deviceSocket in sockets)
         {
-            if (await driveEvent.TryMessageForAsync(deviceSocket, aclService, logger) is { } json)
+            if (await driveEvent.TryMessageForAsync(deviceSocket, driveId, writerTokenId, aclService, logger) is { } message)
             {
-                await send(deviceSocket, json);
+                await send(deviceSocket, message.Json, message.AppIds);
             }
         }
     }
 
     /// <summary>
-    /// <see cref="MessageForAsync"/> for a dispatcher's loop: when the message can't be built, that socket alone misses the
-    /// event and is aborted, so its client reconnects and catches up, and the others still get it (#1966).
+    /// <see cref="MessageForAsync"/>, or on a socket that added apps <see cref="MessageForAppsAsync"/>, for a dispatcher's
+    /// loop: when the message can't be built, that socket alone misses the event and is aborted, so its client reconnects
+    /// and catches up, and the others still get it (#1966).
     /// </summary>
-    private async Task<string?> TryMessageForAsync(DeviceSocket socket, IDriveAclAuthorizationService aclService, ILogger logger)
+    private async Task<(string Json, IReadOnlyList<Guid>? AppIds)?> TryMessageForAsync(DeviceSocket socket, Guid driveId,
+        Guid? writerTokenId, IDriveAclAuthorizationService aclService, ILogger logger)
     {
         try
         {
-            return await MessageForAsync(socket, aclService);
+            if (socket.NamesApps)
+            {
+                return await MessageForAppsAsync(socket.ResultShape, socket.AppsHearing(driveId, writerTokenId), aclService);
+            }
+
+            return await MessageForAsync(socket, aclService) is { } json ? (json, null) : null;
         }
         catch (Exception e)
         {
@@ -261,6 +272,32 @@ public sealed class DriveEventMessage(
             : null;
     }
 
+    /// <summary>
+    /// On a socket carrying several apps, the event once, for every one of <paramref name="apps"/> that may read the file,
+    /// built for the first of them: they share the socket's secret, and its client holds each of their tokens.  Each is an
+    /// app of the owner's, which no share row decides for, so each is judged by the read rule alone
+    /// (<see cref="VisibleToAsync"/>).  Null when none of them may read it.
+    /// </summary>
+    private async Task<(string Json, IReadOnlyList<Guid>? AppIds)?> MessageForAppsAsync(FileResultShape shape,
+        IReadOnlyList<SocketApp> apps, IDriveAclAuthorizationService aclService)
+    {
+        string? json = null;
+        var appIds = new List<Guid>();
+        foreach (var app in apps)
+        {
+            var headers = HeadersFor(app.Context);
+            if (app.AppId is not { } appId || !await MayReadAsync(app.Context, headers.Previous ?? headers.Header, aclService))
+            {
+                continue;
+            }
+
+            json ??= JsonFor(shape, app.Context, headers);
+            appIds.Add(appId);
+        }
+
+        return json == null ? null : (json, appIds);
+    }
+
     private static string Json(ClientNotificationType type, ClientDriveNotification notification, FileResultShape shape) =>
         OdinSystemSerializer.Serialize(new
         {
@@ -270,12 +307,13 @@ public sealed class DriveEventMessage(
                 : OdinSystemSerializer.Serialize(notification)
         });
 
-    private string JsonFor(DeviceSocket socket, (ServerFileHeader? Header, ServerFileHeader? Previous) headers)
-    {
-        // Read once: a handshake may change them while this runs, and the cached message must be what was built
-        var shape = socket.ResultShape;
-        var deviceOdinContext = socket.DeviceOdinContext;
+    // Read once: a handshake may change them while this runs, and the cached message must be what was built
+    private string JsonFor(DeviceSocket socket, (ServerFileHeader? Header, ServerFileHeader? Previous) headers) =>
+        JsonFor(socket.ResultShape, socket.DeviceOdinContext, headers);
 
+    private string JsonFor(FileResultShape shape, IOdinContext? deviceOdinContext,
+        (ServerFileHeader? Header, ServerFileHeader? Previous) headers)
+    {
         var shared = shape == FileResultShape.Minimal && deviceOdinContext?.PermissionsContext?.SharedSecretKey != null;
         // One message for the sockets answered versionUpdated and one for the rest (DriveFileUtility.AnswersVersionUpdated)
         var slot = shared && DriveFileUtility.AnswersVersionUpdated(deviceOdinContext!) ? 1 : 0;

@@ -151,11 +151,12 @@ namespace Odin.Services.AppNotifications.WebSocket
         public Task SendClientNotificationToSocketAsync(
             DeviceSocket deviceSocket,
             IClientNotification notification,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            IReadOnlyList<Guid>? appIds = null)
         {
             var json = ClientNotificationJson.Of(notification.NotificationType, notification.GetClientData());
 
-            return SendMessageAsync(deviceSocket, json, encrypt: true, cancellationToken);
+            return SendMessageAsync(deviceSocket, json, encrypt: true, cancellationToken, appIds);
         }
 
         //
@@ -165,15 +166,17 @@ namespace Odin.Services.AppNotifications.WebSocket
         private async Task WsPublishAsync(ClientNotificationMessage notification)
         {
             IEnumerable<DeviceSocket> sockets = _deviceSocketCollection.GetAll().Values;
+            IReadOnlyList<Guid>? appIds = null;
 
-            // App-targeted notifications only reach sockets authenticated as that app, or the owner's of no app
+            // App-targeted notifications only reach sockets carrying that app, or the owner's of no app
             if (notification.TargetAppId == IAppTargetedClientNotification.OwnersOwnClient)
             {
                 sockets = sockets.Where(ds => ds.AppId == null && ds.DeviceOdinContext?.Caller?.IsOwner == true);
             }
-            else if (notification.TargetAppId.HasValue)
+            else if (notification.TargetAppId is { } targetAppId)
             {
-                sockets = sockets.Where(ds => ds.AppId == notification.TargetAppId.Value);
+                sockets = sockets.Where(ds => ds.AppOf(targetAppId) != null);
+                appIds = [targetAppId];
             }
 
             foreach (var deviceSocket in sockets)
@@ -181,7 +184,8 @@ namespace Odin.Services.AppNotifications.WebSocket
                 await SendMessageAsync(
                     deviceSocket,
                     notification.Json,
-                    notification.ShouldEncrypt);
+                    notification.ShouldEncrypt,
+                    appIds: appIds);
             }
         }
 
@@ -213,8 +217,7 @@ namespace Odin.Services.AppNotifications.WebSocket
         private async Task WsPublishAsync(DriveNotificationMessage notification)
         {
             var sockets = _deviceSocketCollection.GetAll().Values
-                .Where(ds => ds.Drives.Any(driveId => driveId == notification.File.DriveId))
-                .Where(ds => ds.ExcludedWriterTokenId == null || ds.ExcludedWriterTokenId != notification.OriginTokenId)
+                .Where(ds => ds.AppsHearing(notification.File.DriveId, notification.OriginTokenId).Count > 0)
                 .ToList();
 
             if (sockets.Count == 0)
@@ -230,7 +233,9 @@ namespace Odin.Services.AppNotifications.WebSocket
 
             await DriveEventMessage.PublishAsync(notification.File.DriveId, notification.NotificationType,
                 notification.ServerFileHeader, notification.PreviousServerFileHeader, sockets, scope.Resolve<IDriveManager>(),
-                scope.Resolve<IDriveAclAuthorizationService>(), (socket, json) => SendMessageAsync(socket, json, encrypt: true), _logger);
+                scope.Resolve<IDriveAclAuthorizationService>(),
+                (socket, json, appIds) => SendMessageAsync(socket, json, encrypt: true, appIds: appIds), _logger,
+                notification.OriginTokenId);
         }
 
         //
@@ -301,8 +306,8 @@ namespace Odin.Services.AppNotifications.WebSocket
         private async Task CloseSocketsGrantedDriveAsync(Guid driveId)
         {
             var closed = await _deviceSocketCollection.RemoveSocketsAsync(
-                ds => ds.DeviceOdinContext is not { } context || (context.Caller?.HasMasterKey != true &&
-                    context.PermissionsContext is { } permissions &&
+                ds => ds.DeviceOdinContext == null || ds.Apps.Any(app => app.Context is { } context &&
+                    context.Caller?.HasMasterKey != true && context.PermissionsContext is { } permissions &&
                     (permissions.HasDrivePermission(driveId, DrivePermission.Read) ||
                      permissions.HasDrivePermission(driveId, DrivePermission.Write))),
                 WebSocketCloseStatus.NormalClosure, "a drive's keys changed; reconnect");
@@ -317,8 +322,10 @@ namespace Odin.Services.AppNotifications.WebSocket
 
         private async Task TryDrainInboxForDriveAsync(Guid driveId)
         {
+            // Any app on any socket may: on a socket carrying several apps, the drive's own app among them
             var deviceOdinContext = _deviceSocketCollection.GetAll().Values
-                .Select(ds => ds.DeviceOdinContext)
+                .SelectMany(ds => ds.Apps)
+                .Select(app => app.Context)
                 .FirstOrDefault(ctx => ctx != null && PeerInboxDriveQueue.IsAuthorizedToDrain(driveId, ctx));
 
             if (deviceOdinContext == null)
@@ -370,14 +377,12 @@ namespace Odin.Services.AppNotifications.WebSocket
         {
             var json = ClientNotificationJson.Of(notification.NotificationType, notification.GetClientData());
 
-            var sockets = _deviceSocketCollection.GetAll().Values
-                .Where(ds => ds.Drives.Any(driveId => driveId == targetDriveId));
-
-            foreach (var deviceSocket in sockets)
+            foreach (var deviceSocket in _deviceSocketCollection.GetAll().Values)
             {
-                if (!cancellationToken.IsCancellationRequested)
+                var apps = deviceSocket.AppsHearing(targetDriveId, writerTokenId: null);
+                if (apps.Count > 0 && !cancellationToken.IsCancellationRequested)
                 {
-                    await SendMessageAsync(deviceSocket, json, encrypt, cancellationToken);
+                    await SendMessageAsync(deviceSocket, json, encrypt, cancellationToken, AppIdsOf(apps));
                 }
             }
         }
@@ -396,11 +401,14 @@ namespace Odin.Services.AppNotifications.WebSocket
 
         //
 
+        /// <param name="appIds">The apps on the socket <paramref name="message"/> is for, named only to a socket that added
+        /// apps (<see cref="DeviceSocket.NamesApps"/>); null for a message that isn't any app's</param>
         public async Task SendMessageAsync(
             DeviceSocket deviceSocket,
             string message,
             bool encrypt,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            IReadOnlyList<Guid>? appIds = null)
         {
             var socket = deviceSocket.Socket;
 
@@ -434,7 +442,8 @@ namespace Odin.Services.AppNotifications.WebSocket
                 var payload = new ClientNotificationPayload()
                 {
                     IsEncrypted = encrypt,
-                    Payload = message
+                    Payload = message,
+                    AppIds = deviceSocket.NamesApps ? appIds : null
                 };
 
                 var json = OdinSystemSerializer.Serialize(payload);
@@ -457,6 +466,9 @@ namespace Odin.Services.AppNotifications.WebSocket
         }
 
         //
+
+        private static List<Guid> AppIdsOf(IEnumerable<SocketApp> apps) =>
+            apps.Select(app => app.AppId).OfType<Guid>().ToList();
 
         private class ClientNotificationMessage
         {

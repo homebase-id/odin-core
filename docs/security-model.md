@@ -438,6 +438,18 @@ The full description, today's and Private Share's, is [file-access.md](file-acce
   cookie being `SameSite=Strict`, which doesn't stop a sibling on the same site **(V)**. Both also rely on the first
   command being encrypted with the caller's shared secret (`AppNotificationHandler`): without it, a hijacked socket is
   hung up on **(V)**.
+- One socket serves several apps **(V, tested)**:
+  - An app's socket adds a device's other apps by their tokens (`AddAppTokens`, at most 16 apps a socket). Each token
+    is checked as its bearer route checks it, and each drive it asks for must be readable by that app. A refused app
+    leaves the others and the socket as they are. The owner console's socket adds none.
+  - Each added app keeps its own token's permissions; only the shared secret is the socket's, for every message.
+  - A drive event goes once to the socket, naming every app on it that may read the file (`ClientNotificationPayload.AppIds`),
+    built with the first of their permissions; an app that asked not to hear its own writes isn't named for them. A
+    message for one app names that app; a message for no app names none. A socket that added no app gets its messages
+    with no app named, as before.
+  - A command naming an app (`SocketCommand.AppId`) runs as that app: processing a drive's inbox or the enrollments.
+    The socket's own inbox processing, when an item arrives, runs as any app on any socket that may: on a socket of
+    several apps, the drive's own app among them.
 
 ## 7. The file (HomebaseFile)
 

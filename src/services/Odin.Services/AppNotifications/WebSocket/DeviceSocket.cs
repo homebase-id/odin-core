@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.WebSockets;
 using System.Threading;
 using System.Threading.Tasks;
@@ -44,12 +45,7 @@ public class EstablishConnectionOptions
     /// </summary>
     public void ApplyTo(DeviceSocket socket, PermissionContext permissions, Guid? ownTokenId)
     {
-        var drives = new List<Guid>();
-        foreach (var td in Drives ?? [])
-        {
-            permissions.AssertCanReadDrive(td.Alias);
-            drives.Add(td.Alias);
-        }
+        var drives = ReadableDrives(Drives, permissions);
 
         if (ExcludeOwnWrites && ownTokenId == null)
         {
@@ -60,6 +56,19 @@ public class EstablishConnectionOptions
         socket.ResultShape = FileResultShapes.Resolve(ResultShape, whenAbsent: FileResultShape.Full);
         socket.ExcludedWriterTokenId = ExcludeOwnWrites ? ownTokenId : null;
         socket.Drives = drives;
+    }
+
+    /// <summary>The drives' ids, each of which <paramref name="permissions"/> must be able to read (OdinSecurityException otherwise)</summary>
+    internal static List<Guid> ReadableDrives(IEnumerable<TargetDrive>? drives, PermissionContext permissions)
+    {
+        var ids = new List<Guid>();
+        foreach (var td in drives ?? [])
+        {
+            permissions.AssertCanReadDrive(td.Alias);
+            ids.Add(td.Alias);
+        }
+
+        return ids;
     }
 
     /// <summary>
@@ -93,8 +102,8 @@ public class DeviceSocket
     public IOdinContext? DeviceOdinContext { get; set; }
 
     /// <summary>
-    /// The app this socket is authenticated as, if any. Used to deliver app-scoped notifications
-    /// (e.g. live relay data) only to sockets belonging to the matching app.
+    /// The app this socket is authenticated as, if any: the one it opened with (see <see cref="AddedApps"/> for the
+    /// others). App-scoped notifications (e.g. live relay data) go only to sockets carrying the matching app.
     /// </summary>
     public Guid? AppId { get; set; }
 
@@ -116,6 +125,37 @@ public class DeviceSocket
     public Guid? ExcludedWriterTokenId { get; set; }
 
     public TimeSpan Timeout { get; init; } = DefaultTimeout;
+
+    /// <summary>How many apps a socket carries at most, the one it opened with included</summary>
+    public const int MaxApps = 16;
+
+    /// <summary>
+    /// The apps this app socket added besides the one it opened with (<see cref="SocketCommandType.AddAppTokens"/>), each
+    /// with its own permissions, all under the socket's shared secret.  Replaced whole, never changed in place, so a
+    /// dispatcher reading it while apps are added sees the list before or after.
+    /// </summary>
+    public IReadOnlyList<SocketApp> AddedApps { get; set; } = [];
+
+    /// <summary>
+    /// Whether this socket's messages name the apps they are for (<see cref="ClientNotificationPayload.AppIds"/>): only
+    /// once it added an app, so a socket that never does gets the messages it always has.
+    /// </summary>
+    public bool NamesApps => AddedApps.Count > 0;
+
+    /// <summary>Every app on the socket, the one it opened with first (with no context before its handshake)</summary>
+    public IEnumerable<SocketApp> Apps =>
+        [new SocketApp(AppId, DeviceOdinContext, Drives, ExcludedWriterTokenId), .. AddedApps];
+
+    /// <summary>
+    /// The apps on this socket that get <paramref name="driveId"/>'s events: subscribed to it, less the one whose own
+    /// token made the write when it asked not to hear its own writes (<paramref name="writerTokenId"/>)
+    /// </summary>
+    public List<SocketApp> AppsHearing(Guid driveId, Guid? writerTokenId) =>
+        Apps.Where(app => app.Drives.Contains(driveId) &&
+                          (app.ExcludedWriterTokenId == null || app.ExcludedWriterTokenId != writerTokenId)).ToList();
+
+    /// <summary>The app on this socket with <paramref name="appId"/>, or null</summary>
+    public SocketApp? AppOf(Guid appId) => Apps.FirstOrDefault(app => app.AppId == appId);
 
     //
 
