@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using Odin.Core.Identity;
 using Odin.Services.AppNotifications.ClientNotifications;
 
@@ -23,6 +24,10 @@ public class EstablishConnectionResponse : IClientNotification
     /// apps; one that doesn't know it answers an unknown command with an error.  Only on an app's socket.
     /// </summary>
     public bool AddsAppTokens { get; init; }
+
+    /// <summary>Only on an app's socket</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AppGrants Grants { get; init; }
 
     public string GetClientData()
     {

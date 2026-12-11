@@ -123,6 +123,12 @@ public interface IScopedConnectionFactory
     void AddPreCommitAction(Func<Task> action);
     void AddPostCommitAction(Func<Task> action);
     void AddPostRollbackAction(Func<Task> action);
+
+    /// <summary>
+    /// Runs <paramref name="action"/> once the scope's transaction commits, where a failure is logged, or now when there
+    /// is none, where a failure is thrown unless <paramref name="logFailure"/>
+    /// </summary>
+    Task AfterCommitAsync(Func<Task> action, bool logFailure = false);
 }
 
 //
@@ -273,6 +279,31 @@ public class ScopedConnectionFactory<T>(
         using var _ = NoParallelism(nameof(AddPostCommitAction));
         AssertCanAddAction("post-commit");
         _postCommitActions.Add(action);
+    }
+
+    //
+
+    public Task AfterCommitAsync(Func<Task> action, bool logFailure = false)
+    {
+        if (HasTransaction)
+        {
+            AddPostCommitAction(action);
+            return Task.CompletedTask;
+        }
+
+        return logFailure ? RunLoggingFailureAsync(action) : action();
+    }
+
+    private async Task RunLoggingFailureAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+        }
+        catch (Exception e)
+        {
+            _logger.LogWarning(e, "after-commit action failed: {message}", e.Message);
+        }
     }
 
     //

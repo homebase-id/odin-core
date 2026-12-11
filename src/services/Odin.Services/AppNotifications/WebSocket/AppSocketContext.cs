@@ -18,17 +18,35 @@ public static class AppSocketContext
     public static async Task<IOdinContext?> ResolveAsync(IAppRegistrationService appRegistrationService,
         ClientAuthenticationToken token, IOdinContext odinContext, string? authContext, int apiVersion)
     {
-        if (token.ClientTokenType != ClientTokenType.App)
-        {
-            throw new OdinSecurityException("Invalid Client Token Type");
-        }
+        AssertAppToken(token);
 
         // GetAppPermissionContextAsync returns a token-keyed CACHED IOdinContext that is shared across requests. Calling
         // SetAuthContext on it mutates that shared instance: the first WS upgrade for a token sets AuthContext, and every
         // subsequent upgrade for the same token then throws OdinSecurityException("Cannot reset auth context") -> 401
         // until the cache entry expires. That is the intermittent reconnect-401 flap. Clone first so the per-connection
         // auth context never touches the cached entry.
-        var resolved = (await appRegistrationService.GetAppPermissionContextAsync(token, odinContext))?.Clone();
+        return Prepared((await appRegistrationService.GetAppPermissionContextAsync(token, odinContext))?.Clone(), authContext,
+            apiVersion);
+    }
+
+    /// <summary>As <see cref="ResolveAsync"/>, built from the stored grants (<see cref="IAppRegistrationService.BuildAppPermissionContextAsync"/>)</summary>
+    public static async Task<IOdinContext?> RebuildAsync(IAppRegistrationService appRegistrationService,
+        ClientAuthenticationToken token, IOdinContext odinContext, string? authContext, int apiVersion)
+    {
+        AssertAppToken(token);
+        return Prepared(await appRegistrationService.BuildAppPermissionContextAsync(token, odinContext), authContext, apiVersion);
+    }
+
+    private static void AssertAppToken(ClientAuthenticationToken token)
+    {
+        if (token.ClientTokenType != ClientTokenType.App)
+        {
+            throw new OdinSecurityException("Invalid Client Token Type");
+        }
+    }
+
+    private static IOdinContext? Prepared(IOdinContext? resolved, string? authContext, int apiVersion)
+    {
         if (authContext != null)
         {
             resolved?.SetAuthContext(authContext);

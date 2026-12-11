@@ -2075,6 +2075,15 @@ namespace Odin.Services.Membership.Connections
                 CircleId = circleId.Value,
                 Change = CircleDefinitionChangeType.Updated,
             }));
+            // The circle's notification names only its new app
+            if (previousAppId is { } previous && !OwnerConsoleApp.IsOwnerConsole(previous))
+            {
+                tx.AddPostCommitAction(() => mediator.Publish(new AppGrantsMayHaveChangedNotification
+                {
+                    OdinContext = odinContext,
+                    AppId = previous
+                }));
+            }
             tx.Commit();
 
             logger.LogInformation(

@@ -73,11 +73,8 @@ public class AppUninstallService(
         await using var noCreations = await appDriveService.LockCreationsAsync(appId);
         await appDriveService.EnsureOwnerKeyCopiesAsync(odinContext);
 
-        var drives = await driveManager.GetDrivesByAppIdAsync(appId, odinContext);
-        var circleIds = (await circleDefinitionService.GetCirclesAsync())
-            .Where(c => c.AppId == appId)
-            .Select(c => c.Id.Value)
-            .ToList();
+        var (drives, circleIds) = await CallingApp.OwnedAsync(appId, driveManager, await circleDefinitionService.GetCirclesAsync(),
+            odinContext);
 
         if ((drives.Count > 0 || circleIds.Count > 0) && !deleteOwnedCirclesAndDrives)
         {

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using Odin.Services.AppNotifications.ClientNotifications;
+using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 
@@ -14,7 +16,10 @@ namespace Odin.Services.AppNotifications.WebSocket;
 /// is encrypted with.
 /// </summary>
 /// <param name="ExcludedWriterTokenId">The app's token, when it asked not to hear its own writes; null for all writes</param>
-public sealed record SocketApp(Guid? AppId, IOdinContext? Context, IReadOnlyList<Guid> Drives, Guid? ExcludedWriterTokenId);
+/// <param name="Token">To build the app's context again when its grants change; null where the route keeps none (owner, V1)</param>
+/// <param name="GrantsVersion">The grants the client was last given</param>
+public sealed record SocketApp(Guid? AppId, IOdinContext? Context, IReadOnlyList<Guid> Drives, Guid? ExcludedWriterTokenId,
+    ClientAuthenticationToken? Token = null, string? GrantsVersion = null);
 
 /// <summary>
 /// <see cref="SocketCommandType.AddAppTokens"/>: apps an app socket carries besides the one it opened with, so one socket
@@ -48,6 +53,8 @@ public class AddedAppOptions
     public List<TargetDrive> Drives { get; set; } = [];
 
     public bool ExcludeOwnWrites { get; set; }
+
+    public string? KnownGrantsVersion { get; set; }
 }
 
 /// <summary>The answer to <see cref="SocketCommandType.AddAppTokens"/>: one result per app asked for, in its order</summary>
@@ -63,4 +70,8 @@ public class AppTokensAddedResponse : IClientNotification
 
 /// <param name="AppId">The app the token is for; null when the token was refused before that was known</param>
 /// <param name="Error">Why the app was not added; null when it was</param>
-public sealed record AddedAppResult(Guid? AppId, string? Error);
+/// <param name="Grants">Null when it was not added</param>
+public sealed record AddedAppResult(
+    Guid? AppId,
+    string? Error,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppGrants? Grants = null);

@@ -199,6 +199,8 @@ public static class TenantServices
             .As<INotificationHandler<ConnectionFinalizedNotification>>()
             .As<INotificationHandler<ConnectionChangedNotification>>()
             .As<INotificationHandler<CircleDefinitionChangedNotification>>()
+            .As<INotificationHandler<AppGrantsMayHaveChangedNotification>>()
+            .As<INotificationHandler<DriveDefinitionAddedNotification>>()
             .As<INotificationHandler<PublicProfileContentPublishedNotification>>()
             .As<INotificationHandler<LiveRelayNotification>>()
             .As<INotificationHandler<PeerSendResultNotification>>()

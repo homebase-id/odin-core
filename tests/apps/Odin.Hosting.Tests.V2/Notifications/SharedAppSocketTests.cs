@@ -50,7 +50,7 @@ public class SharedAppSocketTests : V2Fixture
 
         await using var socket = await AppSocket.OpenAsync(this, first, [shared]);
         var added = await socket.AddAppsAsync(socket.Entry(second, [shared, secondOnly]));
-        Assert.That(added, Is.EqualTo(new[] { new AddedAppResult(second.AppId, null) }));
+        Assert.That(added.Select(r => (r.AppId, r.Error)), Is.EqualTo(new (Guid?, string?)[] { (second.AppId, null) }), string.Join("; ", added));
 
         var onShared = await AppFileUploads.UploadEncryptedAsync(owner, shared, SampleMetadataData.Create(fileType: 101));
         var onSecondOnly = await AppFileUploads.UploadEncryptedAsync(owner, secondOnly, SampleMetadataData.Create(fileType: 102));
@@ -366,6 +366,7 @@ public class SharedAppSocketTests : V2Fixture
         await using var socket = new AppSocket(webSocket, owner.SharedSecret.GetKey());
         var answer = await socket.HandshakeAsync([]);
         Assert.That(answer.AddsAppTokens, Is.False);
+        Assert.That(answer.Grants, Is.Null, "the owner's socket carries no app's grants");
 
         await socket.SendAsync(new SocketCommand
         {
@@ -375,6 +376,246 @@ public class SharedAppSocketTests : V2Fixture
         var error = (await socket.FramesUntilAsync(f => f.Type == ClientNotificationType.Error)).Last();
         Assert.That(error.Data, Does.Contain("only an app's socket adds apps"));
     }
+
+    //
+    // Each app's grants
+    //
+
+    [Test]
+    public async Task TheHandshakeAndEachAddedApp_CarryTheirGrants()
+    {
+        var owner = await LoginAsOwner();
+        var drive = await NewDriveAsync(owner);
+        var secondOnly = await NewDriveAsync(owner);
+        var first = await NewAppAsync(owner, (drive, DrivePermission.Read));
+        var second = await NewAppAsync(owner, (secondOnly, DrivePermission.ReadWrite));
+        var owned = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(owned, "the first app's", allowAnonymousReads: false, appId: first.AppId);
+        var circleId = Guid.NewGuid();
+        await owner.Admin.CreateCircle(circleId, "the first app's circle",
+            new PermissionSetGrantRequest { Drives = [AppCircles.On(drive, DrivePermission.Read)] }, first.AppId);
+
+        await using var socket = await AppSocket.OpenAsync(this, first, [drive]);
+        var own = socket.Handshake!.Grants;
+        Assert.That(own?.AppId, Is.EqualTo(first.AppId), Show(socket.Handshake));
+        Assert.That(own!.GrantsVersion, Is.Not.Null.And.Not.Empty, Show(own));
+        Assert.That(DrivesIn(own), Does.Contain(drive.Alias.Value).And.Not.Contain(secondOnly.Alias.Value), Show(own));
+        Assert.That(own.OwnedDrives?.Select(d => d.Alias.Value), Is.EqualTo(new[] { owned.Alias.Value }), Show(own));
+        Assert.That(own.OwnedCircles, Is.EqualTo(new[] { circleId }), Show(own));
+
+        var added = await socket.AddAppsAsync(socket.Entry(second, [secondOnly]));
+        var theirs = added.Single().Grants;
+        Assert.That(theirs?.AppId, Is.EqualTo(second.AppId), Show(added));
+        Assert.That(DrivesIn(theirs), Does.Contain(secondOnly.Alias.Value).And.Not.Contain(drive.Alias.Value), Show(theirs));
+        Assert.That((theirs!.OwnedDrives, theirs.OwnedCircles), Is.EqualTo((new List<TargetDrive>(), new List<Guid>())), Show(theirs));
+
+        // The version is the grants', not the socket's: the app's next socket gets the same one
+        await using var again = await AppSocket.OpenAsync(this, first, [drive]);
+        Assert.That(again.Handshake!.Grants?.GrantsVersion, Is.EqualTo(own.GrantsVersion), Show(again.Handshake));
+    }
+
+    [Test]
+    public async Task AKnownGrantsVersion_LeavesTheGrantsOut_WhileTheyAreTheSame()
+    {
+        var owner = await LoginAsOwner();
+        var drive = await NewDriveAsync(owner);
+        var first = await NewAppAsync(owner, (drive, DrivePermission.Read));
+        var second = await NewAppAsync(owner, (drive, DrivePermission.ReadWrite));
+
+        string firstsVersion, secondsVersion;
+        await using (var socket = await AppSocket.OpenAsync(this, first, [drive]))
+        {
+            firstsVersion = socket.Handshake!.Grants!.GrantsVersion!;
+            secondsVersion = (await socket.AddAppsAsync(socket.Entry(second, [drive]))).Single().Grants!.GrantsVersion!;
+        }
+
+        await using var known = await AppSocket.OpenAsync(this, first, [drive], knownGrantsVersion: firstsVersion);
+        AssertLeftOut(known.Handshake!.Grants, first.AppId, firstsVersion);
+        var added = await known.AddAppsAsync(known.Entry(second, [drive], knownGrantsVersion: secondsVersion));
+        AssertLeftOut(added.Single().Grants, second.AppId, secondsVersion);
+
+        await using var stale = await AppSocket.OpenAsync(this, first, [drive], knownGrantsVersion: "not the version");
+        Assert.That(stale.Handshake!.Grants?.PermissionContext, Is.Not.Null, Show(stale.Handshake));
+        Assert.That(stale.Handshake.Grants!.GrantsVersion, Is.EqualTo(firstsVersion), Show(stale.Handshake));
+        var addedStale = await stale.AddAppsAsync(stale.Entry(second, [drive], knownGrantsVersion: firstsVersion));
+        Assert.That(addedStale.Single().Grants?.PermissionContext, Is.Not.Null, "another app's version is not this one's: " + Show(addedStale));
+
+        static void AssertLeftOut(AppGrants? grants, Guid appId, string version)
+        {
+            Assert.That((grants?.AppId, grants?.GrantsVersion), Is.EqualTo(((Guid?)appId, version)), Show(grants));
+            Assert.That(new object?[] { grants!.PermissionContext, grants.OwnedDrives, grants.OwnedCircles }, Is.All.Null, Show(grants));
+        }
+    }
+
+    [Test]
+    public async Task AChangeOfAnAddedAppsGrants_IsSent_AndItsEventsFollowIt()
+    {
+        var owner = await LoginAsOwner();
+        var shared = await NewDriveAsync(owner);
+        var dropped = await NewDriveAsync(owner);
+        var first = await NewAppAsync(owner, (shared, DrivePermission.Read));
+        var second = await NewAppAsync(owner, (shared, DrivePermission.Read), (dropped, DrivePermission.Read));
+
+        await using var socket = await AppSocket.OpenAsync(this, first, [shared]);
+        var before = (await socket.AddAppsAsync(socket.Entry(second, [shared, dropped]))).Single().Grants!.GrantsVersion;
+
+        await owner.Admin.SetAppGrants(second.AppId, new PermissionSetGrantRequest { Drives = [AppCircles.On(shared, DrivePermission.Read)] });
+
+        var changed = (await socket.FramesUntilAsync(f => f.Type == ClientNotificationType.AppGrantsChanged)).Last();
+        Assert.That(changed.AppIds, Is.EqualTo(new[] { second.AppId }), changed.Raw);
+        Assert.That(changed.Grants?.AppId, Is.EqualTo(second.AppId), changed.Data);
+        Assert.That(changed.Grants!.GrantsVersion, Is.Not.Null.And.Not.EqualTo(before), changed.Data);
+        Assert.That(DrivesIn(changed.Grants), Does.Contain(shared.Alias.Value).And.Not.Contain(dropped.Alias.Value), changed.Data);
+
+        var onDropped = await AppFileUploads.UploadEncryptedAsync(owner, dropped, SampleMetadataData.Create(fileType: 112));
+        var onShared = await AppFileUploads.UploadEncryptedAsync(owner, shared, SampleMetadataData.Create(fileType: 113));
+        var frames = await socket.FramesUntilAsync(f => f.FileId == onShared.UploadResult.File.FileId);
+        Assert.That(frames.Where(f => f.FileId == onDropped.UploadResult.File.FileId), Is.Empty,
+            "the app no longer hears the drive it lost: " + Show(frames));
+        Assert.That(frames.Last().AppIds, Is.EqualTo(new[] { first.AppId, second.AppId }), Show(frames));
+    }
+
+    [Test]
+    public async Task AChangeOfTheOpenersGrants_IsSent_AndItsEventsFollowIt()
+    {
+        var owner = await LoginAsOwner();
+        var shared = await NewDriveAsync(owner);
+        var dropped = await NewDriveAsync(owner);
+        var app = await NewAppAsync(owner, (shared, DrivePermission.Read), (dropped, DrivePermission.Read));
+
+        await using var socket = await AppSocket.OpenAsync(this, app, [shared, dropped]);
+        var before = socket.Handshake!.Grants!.GrantsVersion;
+
+        await owner.Admin.SetAppGrants(app.AppId, new PermissionSetGrantRequest { Drives = [AppCircles.On(shared, DrivePermission.Read)] });
+
+        var changed = (await socket.FramesUntilAsync(f => f.Type == ClientNotificationType.AppGrantsChanged)).Last();
+        Assert.That(changed.Raw, Does.Not.Contain("\"appIds\""), "a socket of one app is sent no app ids");
+        Assert.That(changed.Grants?.AppId, Is.EqualTo(app.AppId), changed.Data);
+        Assert.That(changed.Grants!.GrantsVersion, Is.Not.Null.And.Not.EqualTo(before), changed.Data);
+        Assert.That(DrivesIn(changed.Grants), Does.Not.Contain(dropped.Alias.Value), changed.Data);
+
+        var onDropped = await AppFileUploads.UploadEncryptedAsync(owner, dropped, SampleMetadataData.Create(fileType: 114));
+        var onShared = await AppFileUploads.UploadEncryptedAsync(owner, shared, SampleMetadataData.Create(fileType: 115));
+        var frames = await socket.FramesUntilAsync(f => f.FileId == onShared.UploadResult.File.FileId);
+        Assert.That(frames.Where(f => f.FileId == onDropped.UploadResult.File.FileId), Is.Empty,
+            "the socket no longer hears the drive its app lost: " + Show(frames));
+    }
+
+    [Test]
+    public async Task ADriveMadeTheApps_IsSentAsOwned()
+    {
+        var owner = await LoginAsOwner();
+        var drive = await NewDriveAsync(owner);
+        var app = await NewAppAsync(owner, (drive, DrivePermission.Read));
+
+        await using var socket = await AppSocket.OpenAsync(this, app, [drive]);
+        Assert.That(socket.Handshake!.Grants!.OwnedDrives, Is.Empty, Show(socket.Handshake));
+
+        var owned = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(owned, "now the app's", allowAnonymousReads: false, appId: app.AppId);
+
+        var changed = (await socket.FramesUntilAsync(f => f.Type == ClientNotificationType.AppGrantsChanged)).Last();
+        Assert.That(changed.Grants?.OwnedDrives?.Select(d => d.Alias.Value), Is.EqualTo(new[] { owned.Alias.Value }), changed.Data);
+    }
+
+    [Test]
+    public async Task ARevokedAddedApp_IsTakenOff()
+    {
+        var owner = await LoginAsOwner();
+        var drive = await NewDriveAsync(owner);
+        var first = await NewAppAsync(owner, (drive, DrivePermission.Read));
+        var second = await NewAppAsync(owner, (drive, DrivePermission.Read));
+
+        await using var socket = await AppSocket.OpenAsync(this, first, [drive]);
+        await socket.AddAppsAsync(socket.Entry(second, [drive]));
+
+        await owner.Admin.RevokeApp(second.AppId);
+
+        var removed = (await socket.FramesUntilAsync(f => f.Type == ClientNotificationType.AppGrantsChanged)).Last();
+        Assert.That(removed.AppIds, Is.EqualTo(new[] { second.AppId }), removed.Raw);
+        Assert.That((removed.Grants?.AppId, removed.Grants?.Removed, removed.Grants?.GrantsVersion),
+            Is.EqualTo(((Guid?)second.AppId, (bool?)true, (string?)null)), removed.Data);
+        Assert.That(removed.Grants!.PermissionContext?.PermissionGroups, Is.Empty, removed.Data);
+
+        var uploaded = await AppFileUploads.UploadEncryptedAsync(owner, drive, SampleMetadataData.Create(fileType: 116));
+        var frame = (await socket.FramesUntilAsync(f => f.FileId == uploaded.UploadResult.File.FileId)).Last();
+        Assert.That(frame.AppIds, Is.EqualTo(new[] { first.AppId }), "the revoked app is off the socket");
+    }
+
+    [Test]
+    public async Task ARevokedOpener_IsTold_AndItsSocketClosed()
+    {
+        var owner = await LoginAsOwner();
+        var drive = await NewDriveAsync(owner);
+        var app = await NewAppAsync(owner, (drive, DrivePermission.Read));
+
+        await using var socket = await AppSocket.OpenAsync(this, app, [drive]);
+        await owner.Admin.RevokeApp(app.AppId);
+
+        var removed = (await socket.FramesUntilAsync(f => f.Type == ClientNotificationType.AppGrantsChanged)).Last();
+        Assert.That((removed.Grants?.AppId, removed.Grants?.Removed), Is.EqualTo(((Guid?)app.AppId, (bool?)true)), removed.Data);
+        Assert.That(await socket.ClosedAsync(), Is.EqualTo(WebSocketCloseStatus.PolicyViolation));
+    }
+
+    /// <summary>
+    /// Every socket's token is checked again on a change of its app, even one that leaves the grants as they are: two
+    /// devices of one app, one of them revoked, and only its socket is told and closed.
+    /// </summary>
+    [Test]
+    public async Task ARevokedDevice_IsTakenOff_AtItsAppsNextChange_TheOtherStays()
+    {
+        var owner = await LoginAsOwner();
+        var drive = await NewDriveAsync(owner);
+        var kept = await NewAppAsync(owner, (drive, DrivePermission.Read));
+        var revoked = await AppSession.ForRegisteredAppAsync(owner, kept.AppId);
+
+        await using var keptSocket = await AppSocket.OpenAsync(this, kept, [drive]);
+        await using var revokedSocket = await AppSocket.OpenAsync(this, revoked, [drive]);
+
+        var revoke = await owner.RefitFor<Odin.Hosting.Tests.OwnerApi.ApiClient.Apps.IRefitOwnerAppRegistration>()
+            .RevokeClient(new Odin.Hosting.Controllers.OwnerToken.AppManagement.GetAppClientRequest { AccessRegistrationId = revoked.Token.Id });
+        Assert.That(revoke.IsSuccessStatusCode, Is.True, $"revoking the client: {revoke.StatusCode}");
+
+        // The same grants again: a change of the app that changes nothing in them
+        await owner.Admin.SetAppGrants(kept.AppId, new PermissionSetGrantRequest { Drives = [AppCircles.On(drive, DrivePermission.Read)] });
+
+        var removed = (await revokedSocket.FramesUntilAsync(f => f.Type == ClientNotificationType.AppGrantsChanged)).Last();
+        Assert.That((removed.Grants?.AppId, removed.Grants?.Removed), Is.EqualTo(((Guid?)kept.AppId, (bool?)true)), removed.Data);
+        Assert.That(removed.Data, Does.Not.Contain("grantsVersion"), "a removed app has no version");
+        Assert.That(await revokedSocket.ClosedAsync(), Is.EqualTo(WebSocketCloseStatus.PolicyViolation));
+
+        var uploaded = await AppFileUploads.UploadEncryptedAsync(owner, drive, SampleMetadataData.Create(fileType: 117));
+        var frames = await keptSocket.FramesUntilAsync(f => f.FileId == uploaded.UploadResult.File.FileId);
+        Assert.That(frames.Where(f => f.Type == ClientNotificationType.AppGrantsChanged), Is.Empty,
+            "the other device's grants didn't change: " + Show(frames));
+    }
+
+    /// <summary>Every app's grants list the drives anyone may read: archiving one tells an app that isn't granted it</summary>
+    [Test]
+    public async Task ArchivingADriveAnyoneReads_SendsEveryAppItsGrants()
+    {
+        var owner = await LoginAsOwner();
+        var drive = await NewDriveAsync(owner);
+        var anyoneReads = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(anyoneReads, "anyone reads", allowAnonymousReads: true);
+        var app = await NewAppAsync(owner, (drive, DrivePermission.Read));
+
+        await using var socket = await AppSocket.OpenAsync(this, app, [drive]);
+        Assert.That(DrivesIn(socket.Handshake!.Grants), Does.Contain(anyoneReads.Alias.Value), Show(socket.Handshake));
+
+        await owner.Admin.SetArchiveFlag(anyoneReads, archived: true);
+
+        var changed = (await socket.FramesUntilAsync(f => f.Type == ClientNotificationType.AppGrantsChanged)).Last();
+        Assert.That(DrivesIn(changed.Grants), Does.Not.Contain(anyoneReads.Alias.Value).And.Contain(drive.Alias.Value), changed.Data);
+    }
+
+    private static IEnumerable<Guid> DrivesIn(AppGrants? grants) =>
+        grants?.PermissionContext?.PermissionGroups.SelectMany(g => g.DriveGrants).Select(d => d.PermissionedDrive.Drive.Alias.Value) ?? [];
+
+    private static string Show(object? value) => OdinSystemSerializer.Serialize(value);
+
+    private static string Show(IEnumerable<Frame> frames) =>
+        string.Join("; ", frames.Select(f => $"{f.Type} {f.FileId} [{string.Join(",", f.AppIds ?? [])}]"));
 
     //
 
@@ -403,6 +644,8 @@ public class SharedAppSocketTests : V2Fixture
         public Guid? FileId => Type is ClientNotificationType.FileAdded or ClientNotificationType.FileModified
             ? Notification.Header?.FileId
             : null;
+
+        public AppGrants? Grants => Type == ClientNotificationType.AppGrantsChanged ? OdinSystemSerializer.Deserialize<AppGrants>(Data!) : null;
     }
 
     /// <summary>A client's socket, encrypting each command and decrypting each message with its one shared secret</summary>
@@ -424,7 +667,11 @@ public class SharedAppSocketTests : V2Fixture
             _reading = ReadAsync();
         }
 
-        public static async Task<AppSocket> OpenAsync(V2Fixture fixture, AppSession app, TargetDrive[] drives, string? identity = null)
+        /// <summary>The answer to the handshake <see cref="OpenAsync"/> made</summary>
+        public EstablishConnectionResponse? Handshake { get; private set; }
+
+        public static async Task<AppSocket> OpenAsync(V2Fixture fixture, AppSession app, TargetDrive[] drives, string? identity = null,
+            string? knownGrantsVersion = null)
         {
             var self = (SharedAppSocketTests)fixture;
             var client = self.Host.Server.CreateWebSocketClient();
@@ -435,8 +682,9 @@ public class SharedAppSocketTests : V2Fixture
             var webSocket = await client.ConnectAsync(new Uri($"wss://{identity ?? self.PrimaryIdentity}{UnifiedApiRouteConstants.NotifySocket}"),
                 cts.Token);
             var socket = new AppSocket(webSocket, app.SharedSecret, app.Token.Id);
-            var answer = await socket.HandshakeAsync(drives);
+            var answer = await socket.HandshakeAsync(drives, knownGrantsVersion);
             Assert.That(answer.AddsAppTokens, Is.True, "an app's socket says it adds app tokens");
+            socket.Handshake = answer;
             return socket;
         }
 
@@ -444,21 +692,27 @@ public class SharedAppSocketTests : V2Fixture
         /// <paramref name="app"/> to add, with its proof: the socket's own token id encrypted with the app's shared secret
         /// (or with <paramref name="proofSecret"/>, to send a wrong one)
         /// </summary>
-        public AddedAppOptions Entry(AppSession app, TargetDrive[] drives, bool excludeOwnWrites = false, byte[]? proofSecret = null) => new()
+        public AddedAppOptions Entry(AppSession app, TargetDrive[] drives, bool excludeOwnWrites = false, byte[]? proofSecret = null,
+            string? knownGrantsVersion = null) => new()
         {
             Token = app.Token.ToString(),
             Drives = drives.ToList(),
             ExcludeOwnWrites = excludeOwnWrites,
+            KnownGrantsVersion = knownGrantsVersion,
             SharedSecretProof = SharedSecretEncryptedPayload.Encrypt(_openerTokenId!.Value.ToString("D").ToUtf8ByteArray(),
                 (proofSecret ?? app.SharedSecret).ToSensitiveByteArray())
         };
 
-        public async Task<EstablishConnectionResponse> HandshakeAsync(TargetDrive[] drives)
+        public async Task<EstablishConnectionResponse> HandshakeAsync(TargetDrive[] drives, string? knownGrantsVersion = null)
         {
             await SendAsync(new SocketCommand
             {
                 Command = SocketCommandType.EstablishConnectionRequest,
-                Data = OdinSystemSerializer.Serialize(new EstablishConnectionOptions { Drives = drives.ToList() })
+                Data = OdinSystemSerializer.Serialize(new EstablishConnectionOptions
+                {
+                    Drives = drives.ToList(),
+                    KnownGrantsVersion = knownGrantsVersion
+                })
             });
 
             var json = Decrypt(await NextAsync());
@@ -507,6 +761,21 @@ public class SharedAppSocketTests : V2Fixture
                     return frames;
                 }
             }
+        }
+
+        /// <summary>Waits for the server to close the socket; how it closed it</summary>
+        public async Task<WebSocketCloseStatus?> ClosedAsync()
+        {
+            await Task.WhenAny(_reading, Task.Delay(Wait));
+
+            // Answered at once, as a client should: the server waits for it, and logs a connection dropped without it
+            if (_socket.State == WebSocketState.CloseReceived)
+            {
+                using var cts = new CancellationTokenSource(Wait);
+                await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", cts.Token);
+            }
+
+            return _socket.CloseStatus;
         }
 
         private string Decrypt(string raw)
@@ -558,7 +827,7 @@ public class SharedAppSocketTests : V2Fixture
         public async ValueTask DisposeAsync()
         {
             // A close handshake, as a client should: the server logs a connection dropped without one as an error
-            if (_socket.State == WebSocketState.Open)
+            if (_socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
             {
                 using var cts = new CancellationTokenSource(Wait);
                 await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", cts.Token);

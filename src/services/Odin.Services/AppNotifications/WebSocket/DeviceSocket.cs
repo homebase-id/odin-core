@@ -36,6 +36,9 @@ public class EstablishConnectionOptions
     /// </summary>
     public bool ExcludeOwnWrites { get; set; }
 
+    /// <summary>The opening app's <see cref="AppGrants.GrantsVersion"/> the client holds</summary>
+    public string? KnownGrantsVersion { get; set; }
+
     /// <summary>
     /// What both socket handshakes take from these options: the drives, each of which the caller must be able to read
     /// (OdinSecurityException otherwise), the shape (OdinClientException when unknown) and whose writes to leave
@@ -52,10 +55,9 @@ public class EstablishConnectionOptions
             throw new OdinClientException("excludeOwnWrites is not available on this connection", OdinClientErrorCode.InvalidQuery);
         }
 
-        // All but the drives first: drives are what route events to the socket, so the rest is in place by then
+        // The shape first: drives are what route events to the socket, so the rest is in place by then
         socket.ResultShape = FileResultShapes.Resolve(ResultShape, whenAbsent: FileResultShape.Full);
-        socket.ExcludedWriterTokenId = ExcludeOwnWrites ? ownTokenId : null;
-        socket.Drives = drives;
+        socket.Opener = socket.Opener with { ExcludedWriterTokenId = ExcludeOwnWrites ? ownTokenId : null, Drives = drives };
     }
 
     /// <summary>The drives' ids, each of which <paramref name="permissions"/> must be able to read (OdinSecurityException otherwise)</summary>
@@ -113,15 +115,41 @@ public class DeviceSocket
 
     public Guid Key { get; init; }
     public System.Net.WebSockets.WebSocket? Socket { get; init; }
-    public IOdinContext? DeviceOdinContext { get; set; }
 
     /// <summary>
-    /// The app this socket is authenticated as, if any: the one it opened with (see <see cref="AddedApps"/> for the
-    /// others). App-scoped notifications (e.g. live relay data) go only to sockets carrying the matching app.
+    /// What the socket opened with: its context, and its app if any (see <see cref="AddedApps"/> for the others).  Replaced
+    /// whole, never changed in place, so a reader sees one handshake's or one change of grants' state, never a mix.
     /// </summary>
-    public Guid? AppId { get; set; }
+    public SocketApp Opener
+    {
+        get => Volatile.Read(ref _opener);
+        set => Volatile.Write(ref _opener, value);
+    }
 
-    public List<Guid> Drives { get; set; } = [];
+    private SocketApp _opener = new(null, null, [], null);
+
+    public IOdinContext? DeviceOdinContext => Opener.Context;
+
+    /// <summary>App-scoped notifications (e.g. live relay data) go only to sockets carrying the matching app</summary>
+    public Guid? AppId => Opener.AppId;
+
+    public IReadOnlyList<Guid> Drives => Opener.Drives;
+
+    /// <summary>
+    /// Held while the apps on the socket are compared and replaced, and until a handshake's or an added app's answer is
+    /// queued, so a change of grants is sent after the answer that gave the grants it changes
+    /// </summary>
+    public AsyncLock AppsLock { get; } = new();
+
+    /// <summary>
+    /// The app it opened with is no longer authorized: nothing is routed to it or run on it any more, but the message
+    /// that tells it so before it is closed
+    /// </summary>
+    public bool Closing => Volatile.Read(ref _closing);
+
+    private bool _closing;
+
+    public void MarkClosing() => Volatile.Write(ref _closing, true);
 
     /// <summary>
     /// True once the socket's handshake gave it a context with a shared secret, which encrypted messages need
@@ -136,7 +164,7 @@ public class DeviceSocket
     /// <summary>
     /// The token whose drive writes this socket does not get, as it asked at its handshake; null for all writes
     /// </summary>
-    public Guid? ExcludedWriterTokenId { get; set; }
+    public Guid? ExcludedWriterTokenId => Opener.ExcludedWriterTokenId;
 
     public TimeSpan Timeout { get; init; } = DefaultTimeout;
 
@@ -172,8 +200,7 @@ public class DeviceSocket
     /// Every app on the socket, the one it opened with first (with no context before its handshake).  Built on each call:
     /// the paths every event takes ask <see cref="Hears"/> and <see cref="Carries"/> instead.
     /// </summary>
-    public IEnumerable<SocketApp> Apps =>
-        [new SocketApp(AppId, DeviceOdinContext, Drives, ExcludedWriterTokenId), .. AddedApps];
+    public IEnumerable<SocketApp> Apps => [Opener, .. AddedApps];
 
     /// <summary>
     /// The apps on this socket that get <paramref name="driveId"/>'s events: subscribed to it, less the one whose own
@@ -185,7 +212,13 @@ public class DeviceSocket
     /// <summary>Whether any app on the socket gets <paramref name="driveId"/>'s events (<see cref="AppsHearing"/>), with no list built</summary>
     public bool Hears(Guid driveId, Guid? writerTokenId)
     {
-        if (GetsEventsOf(Drives, ExcludedWriterTokenId, driveId, writerTokenId))
+        if (Closing)
+        {
+            return false;
+        }
+
+        var opener = Opener;
+        if (GetsEventsOf(opener.Drives, opener.ExcludedWriterTokenId, driveId, writerTokenId))
         {
             return true;
         }
@@ -204,6 +237,11 @@ public class DeviceSocket
     /// <summary>Whether <paramref name="appId"/> is on this socket</summary>
     public bool Carries(Guid appId)
     {
+        if (Closing)
+        {
+            return false;
+        }
+
         if (AppId == appId)
         {
             return true;

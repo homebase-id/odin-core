@@ -247,7 +247,7 @@ public class VaultConversionTests : V2Fixture
         }
     }
 
-    private static DeviceSocket Socket(IOdinContext? context) => new() { Key = Guid.NewGuid(), DeviceOdinContext = context };
+    private static DeviceSocket Socket(IOdinContext? context) => new() { Key = Guid.NewGuid(), Opener = new SocketApp(null, context, [], null) };
 
     private static OdinContext GrantedOn(Guid driveId, SensitiveByteArray? masterKey = null)
     {
