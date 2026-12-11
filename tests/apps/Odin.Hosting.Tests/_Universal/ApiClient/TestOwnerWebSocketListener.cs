@@ -110,11 +110,16 @@ public sealed class TestOwnerWebSocketListener
             {
                 await _receivingTask;
             }
-            _clientWebSocket.Dispose();
         }
-        catch (TaskCanceledException)
+        catch (OperationCanceledException)
         {
-            //expected
+            // Expected: the cancel above aborts the pending receive.  Usually that surfaces as a TaskCanceledException, but
+            // a cancel landing just as ReceiveAsync starts finds the socket already aborted and throws the base
+            // OperationCanceledException("Aborted").  Anything else the receive loop threw still fails the test.
+        }
+        finally
+        {
+            _clientWebSocket.Dispose();
         }
     }
 
