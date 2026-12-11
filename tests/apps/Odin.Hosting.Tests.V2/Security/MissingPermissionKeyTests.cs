@@ -68,6 +68,18 @@ public class MissingPermissionKeyTests : V2Fixture
         AssertMissing(refused, PermissionKeys.UseTransitWrite, PermissionKeys.UseTransitRead);
     }
 
+    /// <summary>Fetching a peer drive's public key reads it, so either transit key does: both are named</summary>
+    [Test]
+    public async Task FetchingAPeerDrivePublicKeyWithNeitherTransitKeyNamesBoth()
+    {
+        var app = await AppWithAsync(PermissionKeys.ReadConnections);
+
+        var refused = await app.RefitFor<IPeerAppDriveHttpClientApiV2>()
+            .GetDriveWriteOnlyPublicKey(Identities.Frodo, "some-app", "some-drive");
+
+        AssertMissing(refused, PermissionKeys.UseTransitWrite, PermissionKeys.UseTransitRead);
+    }
+
     /// <summary>An app of Pippin's holding only <paramref name="key"/></summary>
     private async Task<AppSession> AppWithAsync(int key)
     {
