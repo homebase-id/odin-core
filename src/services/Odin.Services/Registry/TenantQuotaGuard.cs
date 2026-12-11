@@ -197,7 +197,13 @@ public class TenantQuotaGuard(
     {
         // The count before the sum: a write that commits between them is counted twice, never missed
         var before = await addedBytes.GetAsync(identity.IdentityId);
-        var sumBytes = await driveMainIndex.GetTotalSizeAllDrivesUncachedAsync();
+        long sumBytes;
+        // Read from the database: the guard keeps its own total (#2253), so this doesn't fill the table's cache with a
+        // total that a write in progress is about to change
+        using (ReadPastCache.Begin())
+        {
+            sumBytes = await driveMainIndex.GetTotalSizeAllDrivesAsync();
+        }
 
         await cache.SetAsync(UsageKey, new UsageSum(sumBytes, before, UnixTimeUtc.Now()),
             before.HasValue ? UsageTtl : UncountedUsageTtl);

@@ -238,12 +238,8 @@ public class DriveQuery(
     /// <summary>The stored header of <paramref name="fileId"/> when it is of <paramref name="fileSystemType"/>, read past the cache without a transaction</summary>
     public async Task<ServerFileHeader> GetStoredFileHeaderAsync(Guid driveId, Guid fileId, FileSystemType fileSystemType)
     {
-        DriveMainIndexRecord record;
-        using (ReadPastCache.Begin())
-        {
-            record = await tblDriveMainIndex.GetAsync(driveId, fileId);
-        }
-
+        using var pastCache = ReadPastCache.Begin();
+        var record = await tblDriveMainIndex.GetAsync(driveId, fileId);
         return record?.fileSystemType == (int)fileSystemType ? ServerFileHeader.FromDriveMainIndexRecord(record) : null;
     }
 
