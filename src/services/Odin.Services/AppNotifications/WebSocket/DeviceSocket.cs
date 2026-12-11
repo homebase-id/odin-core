@@ -142,6 +142,16 @@ public class DeviceSocket
     public AsyncLock AppsLock { get; } = new();
 
     /// <summary>
+    /// The app it opened with is no longer authorized: nothing is routed to it or run on it any more, but the message
+    /// that tells it so before it is closed
+    /// </summary>
+    public bool Closing => Volatile.Read(ref _closing);
+
+    private bool _closing;
+
+    public void MarkClosing() => Volatile.Write(ref _closing, true);
+
+    /// <summary>
     /// True once the socket's handshake gave it a context with a shared secret, which encrypted messages need
     /// </summary>
     public bool HasSharedSecret => DeviceOdinContext?.PermissionsContext?.SharedSecretKey != null;
@@ -202,6 +212,11 @@ public class DeviceSocket
     /// <summary>Whether any app on the socket gets <paramref name="driveId"/>'s events (<see cref="AppsHearing"/>), with no list built</summary>
     public bool Hears(Guid driveId, Guid? writerTokenId)
     {
+        if (Closing)
+        {
+            return false;
+        }
+
         var opener = Opener;
         if (GetsEventsOf(opener.Drives, opener.ExcludedWriterTokenId, driveId, writerTokenId))
         {
@@ -222,6 +237,11 @@ public class DeviceSocket
     /// <summary>Whether <paramref name="appId"/> is on this socket</summary>
     public bool Carries(Guid appId)
     {
+        if (Closing)
+        {
+            return false;
+        }
+
         if (AppId == appId)
         {
             return true;

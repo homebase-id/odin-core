@@ -102,8 +102,14 @@ namespace Odin.Services.AppNotifications.WebSocket
 
         public Task RemoveSocket(Guid key) => _deviceSocketCollection.RemoveSocket(key);
 
-        public Task SubscribeAsync(CancellationToken cancellationToken = default) =>
-            _notificationSubscription.SubscribeAsync(cancellationToken);
+        public async Task SubscribeAsync(CancellationToken cancellationToken = default)
+        {
+            // Nothing was heard while this node had no subscription: as if a change of grants were heard now
+            if (await _notificationSubscription.SubscribeAsync(cancellationToken))
+            {
+                HearGrantsChange();
+            }
+        }
 
         public Task UnsubscribeAsync(CancellationToken cancellationToken = default) =>
             _notificationSubscription.UnsubscribeAsync(cancellationToken);
@@ -129,8 +135,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                     await CloseSocketsGrantedDriveAsync(changed.DriveId);
                     return;
                 case AppGrantsMayHaveChangedMessage changed:
-                    Interlocked.Exchange(ref _lastChangeHeardAt, Environment.TickCount64);
-                    Interlocked.Increment(ref _grantsChanges);
+                    HearGrantsChange();
                     FollowAppGrants(changed.AppId);
                     return;
                 case null:
@@ -401,6 +406,12 @@ namespace Odin.Services.AppNotifications.WebSocket
             _ = Task.Run(FollowGatheredAppGrantsAsync);
         }
 
+        private void HearGrantsChange()
+        {
+            Interlocked.Exchange(ref _lastChangeHeardAt, Environment.TickCount64);
+            Interlocked.Increment(ref _grantsChanges);
+        }
+
         private async Task FollowGatheredAppGrantsAsync()
         {
             while (true)
@@ -431,6 +442,7 @@ namespace Odin.Services.AppNotifications.WebSocket
             try
             {
                 var entries = _deviceSocketCollection.GetAll().Values
+                    .Where(socket => !socket.Closing)
                     .SelectMany(socket => socket.Apps
                         .Where(app => app.Token != null && app.AppId is { } id && (appIds == null || appIds.Contains(id)))
                         .Select(app => (Socket: socket, AppId: app.AppId!.Value)))
@@ -499,6 +511,11 @@ namespace Odin.Services.AppNotifications.WebSocket
                 var closeSocket = false;
                 using (await socket.AppsLock.LockAsync())
                 {
+                    if (socket.Closing)
+                    {
+                        return;
+                    }
+
                     // Replaced meanwhile (added again, or followed by another change): build it again
                     if (!ReferenceEquals(socket.AppOf(appId), app))
                     {
@@ -509,7 +526,11 @@ namespace Odin.Services.AppNotifications.WebSocket
                     if (grants == null)
                     {
                         closeSocket = isOpener;
-                        if (!isOpener)
+                        if (isOpener)
+                        {
+                            socket.MarkClosing();
+                        }
+                        else
                         {
                             socket.AddedApps = socket.AddedApps.Where(a => !ReferenceEquals(a, app)).ToList();
                             await SendGrantsAsync(socket, AppGrants.RemovedFor(appId));
@@ -550,7 +571,7 @@ namespace Odin.Services.AppNotifications.WebSocket
         {
             try
             {
-                await SendGrantsAsync(socket, AppGrants.RemovedFor(appId), waitForSend: true);
+                await SendGrantsAsync(socket, AppGrants.RemovedFor(appId), closingMessage: true);
                 await _deviceSocketCollection.RemoveSocket(socket.Key, WebSocketCloseStatus.PolicyViolation, "the app is no longer authorized");
             }
             catch (Exception e)
@@ -559,9 +580,9 @@ namespace Odin.Services.AppNotifications.WebSocket
             }
         }
 
-        private Task SendGrantsAsync(DeviceSocket socket, AppGrants grants, bool waitForSend = false) =>
+        private Task SendGrantsAsync(DeviceSocket socket, AppGrants grants, bool closingMessage = false) =>
             SendMessageAsync(socket, grants.ToNotificationJson(), encrypt: true, appIds: socket.NamesApps ? [grants.AppId] : null,
-                waitForSend: waitForSend);
+                closingMessage: closingMessage);
 
         /// <summary>The app's context from <paramref name="token"/> and the stored grants, as the socket resolved it; null when refused</summary>
         private static async Task<IOdinContext?> RebuildAsync(ClientAuthenticationToken token, IOdinContext socketsContext,
@@ -572,7 +593,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                 return await AppSocketContext.RebuildAsync(registrations, token, socketsContext, socketsContext.AuthContext,
                     socketsContext.ApiVersion);
             }
-            catch (OdinSecurityException)
+            catch (Exception e) when (e is OdinSecurityException or OdinClientException)
             {
                 return null;
             }
@@ -615,6 +636,11 @@ namespace Odin.Services.AppNotifications.WebSocket
         {
             foreach (var socket in _deviceSocketCollection.GetAll().Values)
             {
+                if (socket.Closing)
+                {
+                    continue;
+                }
+
                 if (socket.DeviceOdinContext is { } own && PeerInboxDriveQueue.IsAuthorizedToDrain(driveId, own))
                 {
                     return own;
@@ -695,11 +721,13 @@ namespace Odin.Services.AppNotifications.WebSocket
             bool encrypt,
             CancellationToken cancellationToken = default,
             IReadOnlyList<Guid>? appIds = null,
-            bool waitForSend = false)
+            bool closingMessage = false)
         {
             var socket = deviceSocket.Socket;
 
-            if (socket is not { State: WebSocketState.Open } || cancellationToken.IsCancellationRequested)
+            // A closing socket gets only the message that tells it why, waited for, as the close follows it
+            if (socket is not { State: WebSocketState.Open } || cancellationToken.IsCancellationRequested ||
+                deviceSocket.Closing != closingMessage)
             {
                 return;
             }
@@ -734,7 +762,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                 };
 
                 var json = OdinSystemSerializer.Serialize(payload);
-                if (waitForSend)
+                if (closingMessage)
                 {
                     await deviceSocket.SendMessageAsync(json, cancellationToken);
                 }

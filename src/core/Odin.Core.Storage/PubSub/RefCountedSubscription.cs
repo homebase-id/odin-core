@@ -22,19 +22,21 @@ public sealed class RefCountedSubscription(
 
     //
 
-    public async Task SubscribeAsync(CancellationToken cancellationToken = default)
+    /// <returns>Whether this subscribed to the channel: the first subscriber, before which nothing on it was heard</returns>
+    public async Task<bool> SubscribeAsync(CancellationToken cancellationToken = default)
     {
         using (await _mutex.LockAsync(cancellationToken))
         {
             if (++_subscriptionCount > 1)
             {
                 // Already subscribed
-                return;
+                return false;
             }
 
             _subscription = await pubSub.SubscribeAsync(
                 channel,
                 async envelope => await handler(envelope));
+            return true;
         }
     }
 

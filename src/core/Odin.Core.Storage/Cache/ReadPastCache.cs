@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -29,11 +30,28 @@ public static class ReadPastCache
         return new Scope();
     }
 
-    /// <summary><paramref name="read"/>'s result, read once in the begun scope under <paramref name="key"/>; read each time outside one</summary>
-    public static Task<T> OnceAsync<T>(string key, Func<Task<T>> read) =>
-        Current.Value is { } reads
-            ? (Task<T>)reads.Results.GetOrAdd(key, _ => new Lazy<Task>(() => read())).Value
-            : read();
+    /// <summary>
+    /// <paramref name="read"/>'s result, read once in the begun scope under <paramref name="key"/>; read each time outside
+    /// one.  A read that fails isn't kept: the next caller reads again.
+    /// </summary>
+    public static async Task<T> OnceAsync<T>(string key, Func<Task<T>> read)
+    {
+        if (Current.Value is not { } reads)
+        {
+            return await read();
+        }
+
+        var once = reads.Results.GetOrAdd(key, _ => new Lazy<Task>(() => read()));
+        try
+        {
+            return await (Task<T>)once.Value;
+        }
+        catch
+        {
+            reads.Results.TryRemove(new KeyValuePair<string, Lazy<Task>>(key, once));
+            throw;
+        }
+    }
 
     private sealed class Reads
     {

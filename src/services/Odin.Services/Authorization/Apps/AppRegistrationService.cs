@@ -13,7 +13,6 @@ using Odin.Core.Serialization;
 using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Core.Storage.Database.Identity.Table;
-using Odin.Core.Storage.Factory;
 using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
@@ -1115,7 +1114,7 @@ namespace Odin.Services.Authorization.Apps
 
             // The sockets carrying the app read its grants again, only once they are committed
             await scopedConnectionFactory.AfterCommitAsync(() =>
-                mediator.Publish(new AppGrantsMayHaveChangedNotification { AppId = appId }));
+                mediator.Publish(new AppGrantsMayHaveChangedNotification { AppId = appId }), logFailure: true);
         }
 
         /// <summary>

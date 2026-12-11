@@ -14,11 +14,10 @@ using Odin.Core.Serialization;
 using Odin.Core.Storage.Cache;
 using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Core.Storage.Database.Identity.Table;
-using Odin.Core.Storage.Factory;
-using Odin.Services.Authorization.Apps;
 using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
+using Odin.Services.Authorization.Apps;
 using Odin.Services.Base;
 using Odin.Services.Mediator;
 using Odin.Services.Security.ZeroKnowledge;
@@ -80,10 +79,14 @@ public class DriveManager : IDriveManager
     // publish mid-transaction, those caches can be rebuilt against an uncommitted
     // snapshot that doesn't yet contain the new drive, then stay stale until TTL.
     // Defer until commit so observers only see committed state.
-    private Task PublishDriveDefinitionAddedAsync(DriveDefinitionAddedNotification notification) => PublishAfterCommitAsync(notification);
-
-    private Task PublishAfterCommitAsync(INotification notification) =>
+    private Task PublishDriveDefinitionAddedAsync(DriveDefinitionAddedNotification notification) =>
         _scopedConnectionFactory.AfterCommitAsync(() => _mediator.Publish(notification));
+
+    // The drive is stored: a failure to tell the sockets is logged, not thrown at the caller
+    private Task PublishAppGrantsMayHaveChangedAsync(Guid? appId, IOdinContext odinContext) =>
+        _scopedConnectionFactory.AfterCommitAsync(
+            () => _mediator.Publish(new AppGrantsMayHaveChangedNotification { AppId = appId, OdinContext = odinContext }),
+            logFailure: true);
 
     public async Task<StorageDrive> CreateDriveAsync(CreateDriveRequest request, IOdinContext odinContext)
     {
@@ -412,7 +415,7 @@ public class DriveManager : IDriveManager
     /// own notification, which can't say what changed, re-checks only its owning app
     /// </summary>
     private Task EveryAppsGrantsMayHaveChangedAsync(IOdinContext odinContext) =>
-        PublishAfterCommitAsync(new AppGrantsMayHaveChangedNotification { OdinContext = odinContext });
+        PublishAppGrantsMayHaveChangedAsync(null, odinContext);
 
     public async Task SetDriveAllowCdnAsync(Guid driveId, bool allowCdn, IOdinContext odinContext)
     {
@@ -963,7 +966,7 @@ public class DriveManager : IDriveManager
         // The drive's notification names only its new app
         if (!OwnerConsoleApp.IsOwnerConsole(previousAppId))
         {
-            await PublishAfterCommitAsync(new AppGrantsMayHaveChangedNotification { AppId = previousAppId, OdinContext = odinContext });
+            await PublishAppGrantsMayHaveChangedAsync(previousAppId, odinContext);
         }
     }
 

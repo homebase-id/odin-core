@@ -150,6 +150,12 @@ namespace Odin.Services.AppNotifications.WebSocket
 
                 ms.Seek(0, SeekOrigin.Begin);
 
+                // Its app is no longer authorized and the socket is being closed (AppNotificationDispatcher): nothing more runs
+                if (deviceSocket.Closing)
+                {
+                    continue;
+                }
+
                 if (receiveResult.MessageType == WebSocketMessageType.Text) //must be JSON
                 {
                     var completeMessage = ms.ToArray();
@@ -277,28 +283,27 @@ namespace Odin.Services.AppNotifications.WebSocket
         {
             await Handle((IClientNotification)notification, cancellationToken);
 
-            switch (notification.Change)
+            // After the commit the caller published from: a failure here is logged, not thrown back at it
+            try
             {
-                case CircleDefinitionChangeType.Deleted:
-                    await _dispatcher.PublishAppGrantsMayHaveChangedAsync(null);
-                    break;
-                case CircleDefinitionChangeType.Created or CircleDefinitionChangeType.Updated:
-                    // After the commit the caller published from: a failure here is logged, not thrown back at it
-                    try
-                    {
+                switch (notification.Change)
+                {
+                    case CircleDefinitionChangeType.Deleted:
+                        await _dispatcher.PublishAppGrantsMayHaveChangedAsync(null);
+                        break;
+                    case CircleDefinitionChangeType.Created or CircleDefinitionChangeType.Updated:
                         if ((await _circleDefinitionService.GetCircleAsync(notification.CircleId))?.AppId is { } owner &&
                             !OwnerConsoleApp.IsOwnerConsole(owner))
                         {
                             await _dispatcher.PublishAppGrantsMayHaveChangedAsync(owner);
                         }
-                    }
-                    catch (Exception e)
-                    {
-                        _logger.LogWarning(e, "Circle {circleId}'s owning app could not be told its grants may have changed: {error}",
-                            notification.CircleId, e.Message);
-                    }
 
-                    break;
+                        break;
+                }
+            }
+            catch (Exception e)
+            {
+                _logger.LogWarning(e, "Apps could not be told circle {circleId} changed: {error}", notification.CircleId, e.Message);
             }
         }
 

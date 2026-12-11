@@ -472,19 +472,21 @@ The full description, today's and Private Share's, is [file-access.md](file-acce
   - When an app's grants may have changed, each node reads again the grants of the apps on its sockets, each socket's
     from its own token (which checks it) and the stored grants, read past this node's caches (`ReadPastCache`), which
     may not have dropped the old ones yet (`AppNotificationDispatcher`); changes heard while a sweep runs are gathered
-    into the next. The handshake and `AddAppTokens` take an app's context from the cache unless a change was heard
-    within the last minute (`CacheInvalidationWindow`, longer than a cache invalidation takes to arrive), else build it
-    the same way, and follow again a change heard while they did. Which apps: the app whose registration changed
-    (permissions or drive grants, authorized circles, revoke and allow, zero-knowledge keys, uninstall); every app for a
-    new drive, a drive's anonymous reads changed, a drive anyone reads archived or unarchived, a drive turned zero
-    knowledge, or a deleted circle; otherwise the drive's or circle's owning app, and the one it was moved from (none
-    for the owner's). A circle's grants and state are in no app's grants. An app whose grants differ from those the
-    client was last given gets a context of now, keeps only the drives it may still read, and the client gets
-    `AppGrantsChanged` (7002) with them in full, naming the app as a drive event does. Its commands and events follow
-    the new grants, the opening app's too. When its grants can't be read, a handshake goes on without them.
-  - An app whose token no longer resolves when they are read again (the app revoked or uninstalled; a revoked client
-    is noticed only at its app's next such change) is taken off: `AppGrantsChanged` with `removed: true`, no `grantsVersion`
-    and empty grants. For the opening app the socket is then closed (`PolicyViolation`).
+    into the next. The handshake and `AddAppTokens` take an app's context from the cache unless a change was heard, or
+    the node began listening for them, within the last minute (`CacheInvalidationWindow`, longer than a cache
+    invalidation takes to arrive), else build it the same way, and follow again a change heard while they did. Which
+    apps: the app whose registration changed (permissions or drive grants, authorized circles, revoke and allow,
+    zero-knowledge keys, uninstall); every app for a new drive, a drive's anonymous reads changed, a drive anyone reads
+    archived or unarchived, a drive turned zero knowledge, or a deleted circle; otherwise the drive's or circle's owning
+    app, and the one it was moved from (none for the owner's). A circle's grants and state are in no app's grants. An
+    app whose grants differ from those the client was last given gets a context of now, keeps only the drives it may
+    still read, and the client gets `AppGrantsChanged` (7002) with them in full, naming the app as a drive event does.
+    Its commands and events follow the new grants, the opening app's too. When its grants can't be read, a handshake
+    goes on without them.
+  - An app whose token no longer resolves when they are read again (the app revoked or uninstalled; a revoked client is
+    noticed only at its app's next such change) is taken off: `AppGrantsChanged` with `removed: true`, no
+    `grantsVersion` and empty grants. For the opening app nothing more is routed to or run on the socket, which is then
+    closed (`PolicyViolation`).
   - A V1 socket's opening app has no token kept, so it gets its grants in the handshake but not their changes.
 
 ## 7. The file (HomebaseFile)
