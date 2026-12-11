@@ -749,10 +749,16 @@ fix the update answered 200 and the header it wrote named the second payload's r
 server also logged "File metadata ... missing these payloads"). After the fix it passes, and so does the
 whole V2 project locally (2,494 passed, 60 skipped; run before the read-side change below).
 
-*Fixed:* `UpdateBatchAsync` reads the header again past the cache when the cached read is not at the
-caller's tag, and refuses with 4160 (`VersionTagMismatch`) if it is still not. A write behind the file's
-current version gets the 4160 it got before, only now before any payload is copied. A write at the current
-version is now built on that version.
+*Fixed:* every write that rebuilds the header it read now reads it through one helper,
+`ReadHeaderAtVersionAsync`. The writers are update-batch, the metadata-only and full overwrites, payload
+delete, payload upload, the versioned hard delete and the batch writes. The helper reads the header again
+past the cache when the cached read is not at the caller's tag, and refuses with 4160 (`VersionTagMismatch`)
+if it is still not. A write behind the file's current version gets the 4160 it got before, now before
+anything is copied or deleted. A write at the current version is built on that version, where before it
+was built on the stale header (overwrites, update-batch) or refused with a false 4160 (payload delete,
+payload upload, hard delete, batch writes). `StaleHeaderWriteTests` covers the update-batch, both
+overwrites and the payload delete. Before the fix, the metadata overwrite named the deleted payload, and
+the full overwrite deleted it a second time and orphaned the current one.
 
 *The read side, fixed too:* a stale cached header (#2093, #2241) also explains the 410 itself. Both the
 reader's header and the second look in `AssertPayloadVersionHasNotMovedAsync` came from the cache, so a stale
