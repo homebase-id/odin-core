@@ -555,8 +555,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                 await payloadMoveArrivals.AssertNotStillArrivingAsync();
             }
 
-            await AssertPayloadVersionHasNotMovedAsync(file, payloadKey, resolvedUid, odinContext, inner, currentInHand,
-                storedHeaderDecides: isMissing);
+            await AssertPayloadVersionHasNotMovedAsync(file, payloadKey, resolvedUid, odinContext, inner, currentInHand);
 
             if (isMissing)
             {
@@ -582,17 +581,13 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// missing, the payload really is gone, and <see cref="ExplainMissingPayloadAsync"/> says so.
         /// </para>
         /// </remarks>
-        /// <param name="storedHeaderDecides">For a missing file: a cached header that still names it is read again past
-        /// the cache, as only the stored header can say it is gone; a stale cached one (#2093) would answer 410 for a
-        /// version that was replaced</param>
         private async Task AssertPayloadVersionHasNotMovedAsync(
             InternalDriveFileId file,
             string payloadKey,
             UnixTimeUtcUnique resolvedUid,
             IOdinContext odinContext,
             Exception inner,
-            PayloadDescriptor currentInHand = null,
-            bool storedHeaderDecides = false)
+            PayloadDescriptor currentInHand = null)
         {
             // Storage paths are (fileId, key, uid), so "shares storage with" and "is the same version"
             // are one question, and PayloadDescriptor already answers it -- including the case-insensitive
@@ -603,13 +598,18 @@ namespace Odin.Services.Drives.FileSystem.Base
             // still names the missing one is a fresh read needed, to see a replacement that landed since.
             if (currentInHand == null || currentInHand.SharesStorageWith(resolved))
             {
-                async Task<bool> StillNamedAsync(bool pastTheCache) =>
-                    (await ReadHeaderAsync(() => GetServerFileHeader(file, odinContext), pastTheCache))
-                    ?.FileMetadata.GetPayloadDescriptor(payloadKey)?.SharesStorageWith(resolved) == true;
-
-                if (await StillNamedAsync(pastTheCache: false) && (!storedHeaderDecides || await StillNamedAsync(pastTheCache: true)))
+                // Only the stored header can say a missing file is gone: a cached one may be stale (#2093)
+                var isMissing = inner is OdinFileHeaderHasCorruptPayloadException;
+                var refreshed = await ReadHeaderAsync(() => GetServerFileHeader(file, odinContext), pastTheCache: isMissing);
+                if (refreshed?.FileMetadata.GetPayloadDescriptor(payloadKey)?.SharesStorageWith(resolved) == true)
                 {
                     return;
+                }
+
+                if (isMissing)
+                {
+                    // The cached header named a version the stored one doesn't: drop it, so later reads don't serve it too
+                    await longTermStorageManager.ForgetCachedHeadersAsync(file.DriveId);
                 }
             }
 
@@ -673,6 +673,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             await AssertDriveIsNotArchived(file.DriveId, odinContext);
             //Note: calling to get the file header, so we can ensure the caller can read this file
             var header = await this.GetServerFileHeader(file, odinContext);
+            // A key the file doesn't list is nothing to delete, at any version
             if (header.FileMetadata.Payloads?.Any(p => p.KeyEquals(key)) != true)
             {
                 return Guid.Empty;
@@ -2158,10 +2159,8 @@ namespace Odin.Services.Drives.FileSystem.Base
         private const int RacingWriteAttempts = 10;
 
         /// <summary>
-        /// The header a write rebuilds, at <paramref name="expectedVersionTag"/>, the tag its write is conditional on: built
-        /// on another version, the header written would undo the changes since, or name payloads deleted since.  A read at
-        /// another tag is read again past the cache, which may lag the caller (#2093); <paramref name="assertFirst"/> runs
-        /// on the header read before the tag is checked, for the answers that come before 4160 (no tag, no check).
+        /// The header a write rebuilds, at the tag the write is conditional on (none, no check): a read at another is read
+        /// again past the cache, which may lag (#2093), and then refused with 4160.  <paramref name="assertFirst"/> runs before.
         /// </summary>
         private async Task<ServerFileHeader> ReadHeaderAtVersionAsync(Func<Task<ServerFileHeader>> read, Guid? expectedVersionTag,
             Action<ServerFileHeader> assertFirst = null)

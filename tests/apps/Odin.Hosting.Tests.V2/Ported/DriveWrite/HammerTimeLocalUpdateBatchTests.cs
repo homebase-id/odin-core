@@ -203,10 +203,9 @@ public class HammerTimeLocalUpdateBatchTests : V2Fixture
             return served;
         }
 
-        // What was read and written, so a failure says which version it was (a header naming a payload whose file is gone
-        // is a 410; see docs/flakytests.md)
+        // So a failure names the version it read
         var round = $"this round wrote version {served.NewVersionTag}; the header read was version " +
-                    $"{header.FileMetadata.VersionTag} with payload uid {header.FileMetadata.Payloads.FirstOrDefault(pd => pd.Key == payload.Key)?.Uid.uniqueTime}";
+                    $"{header.FileMetadata.VersionTag} with payload uid {header.FileMetadata.GetPayloadDescriptor(payload.Key)?.Uid}";
 
         Assert.That(getPayloadToAddResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK),
             $"payload read: {round}; {getPayloadToAddResponse.Error?.Content}");

@@ -25,13 +25,13 @@ using Refit;
 namespace Odin.Hosting.Tests.V2.DriveWrite;
 
 /// <summary>
-/// A write that rebuilds a file's header from the one it read must not save it over a later version: the write is
-/// conditional only on the caller's version tag, so a header read stale (a lost cache invalidation, #2093) would pass that
-/// check and undo whatever changed since.  The server is made to read a stale header (<see cref="V2Fixture.ServeStaleHeaderRowAsync"/>).
+/// A write that rebuilds a file's header builds on the version the caller names, though the server's cached header is stale
+/// (<see cref="V2Fixture.ServeStaleHeaderRowAsync"/>); a caller behind that version is refused.
 /// </summary>
 [TestFixture]
 public class StaleHeaderWriteTests : V2Fixture
 {
+    /// <summary>A payload delete over a stale cached header deletes from the current header; a caller behind gets 4160.</summary>
     [Test]
     public async Task DeletingAPayloadOverAStaleHeaderReadsTheCurrentOneAndKeepsTheEditSinceIt()
     {
@@ -41,33 +41,24 @@ public class StaleHeaderWriteTests : V2Fixture
 
         List<TestPayloadDefinition> payloads =
             [SamplePayloadDefinitions.GetPayloadDefinition1(), SamplePayloadDefinitions.GetPayloadDefinition2()];
-        var metadata = new UploadFileMetadata
-        {
-            IsEncrypted = false,
-            AppData = new UploadAppFileMetaData { Content = "before the edit", FileType = 101 },
-            AccessControlList = AccessControlList.OwnerOnly
-        };
-        var upload = await owner.V1.Drive.UploadNewFile(drive, metadata,
+        var upload = await owner.V1.Drive.UploadNewFile(drive, OwnerOnlyMetadata("before the edit"),
             new UploadManifest { PayloadDescriptors = payloads.ToPayloadDescriptorList().ToList() }, payloads);
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
         var file = upload.Content!.File;
         var beforeTheEdit = await HeaderRowAsync(owner, drive.Alias, file.FileId);
 
         // An edit since: the content changes, the payloads stay
-        metadata.AppData.Content = "the edit";
-        var edit = await owner.V1.Drive.UpdateExistingMetadata(file, upload.Content.NewVersionTag, metadata);
+        var edit = await owner.V1.Drive.UpdateExistingMetadata(file, upload.Content.NewVersionTag, OwnerOnlyMetadata("the edit"));
         Assert.That(edit.StatusCode, Is.EqualTo(HttpStatusCode.OK), edit.Error?.Content);
         var deletedPath = await StoredPayloadPathAsync(owner, drive, file.FileId, payloads[1].Key);
 
         // A caller really behind the edit is refused, though the stale header the server reads is at its tag
-        await ForgetCachedHeaderRowsAsync(owner);
         await ServeStaleHeaderRowAsync(owner, beforeTheEdit);
         var behind = await owner.V1.Drive.DeletePayload(file, upload.Content.NewVersionTag, payloads[1].Key);
         Assert.That((behind.StatusCode, TestUtils.ParseProblemDetails(behind.Error!)),
             Is.EqualTo((HttpStatusCode.BadRequest, OdinClientErrorCode.VersionTagMismatch)), $"a caller behind: {behind.Error?.Content}");
 
         // A caller at the current version deletes, built on the header as it is now
-        await ForgetCachedHeaderRowsAsync(owner);
         await ServeStaleHeaderRowAsync(owner, beforeTheEdit);
         var delete = await owner.V1.Drive.DeletePayload(file, edit.Content!.NewVersionTag, payloads[1].Key);
         Assert.That(delete.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"a caller at the current version: {delete.Error?.Content}");
@@ -79,10 +70,7 @@ public class StaleHeaderWriteTests : V2Fixture
         Assert.That(File.Exists(deletedPath), Is.False, $"the deleted payload's file is gone: {deletedPath}");
     }
 
-    /// <summary>
-    /// A metadata-only overwrite keeps the payloads of the header it read: over a stale one it named a payload replaced and
-    /// deleted since.
-    /// </summary>
+    /// <summary>A metadata-only overwrite over a stale cached header keeps the current header's payloads.</summary>
     [Test]
     public async Task OverwritingMetadataOverAStaleHeaderKeepsThePayloadReplacedSince()
     {
@@ -93,7 +81,6 @@ public class StaleHeaderWriteTests : V2Fixture
         var replacedTag = replaced.Content!.NewVersionTag;
         var currentPath = await StoredPayloadPathAsync(owner, drive, file.FileId, payload.Key);
 
-        await ForgetCachedHeaderRowsAsync(owner);
         await ServeStaleHeaderRowAsync(owner, beforeTheReplace);
         var overwrite = await owner.V1.Drive.UpdateExistingMetadata(file, replacedTag, OwnerOnlyMetadata("overwritten"));
         Assert.That(overwrite.StatusCode, Is.EqualTo(HttpStatusCode.OK), overwrite.Error?.Content);
@@ -107,10 +94,7 @@ public class StaleHeaderWriteTests : V2Fixture
             "the payload reads back");
     }
 
-    /// <summary>
-    /// A full overwrite deletes the payloads of the header it read: over a stale one it deleted a payload already gone,
-    /// and orphaned the current one.
-    /// </summary>
+    /// <summary>A full overwrite over a stale cached header deletes the current header's payloads.</summary>
     [Test]
     public async Task OverwritingAFileOverAStaleHeaderDeletesTheCurrentPayloads()
     {
@@ -120,7 +104,6 @@ public class StaleHeaderWriteTests : V2Fixture
         var (file, beforeTheReplace, payload, replaced) = await UploadAndReplaceThePayloadAsync(owner, drive);
         var currentPath = await StoredPayloadPathAsync(owner, drive, file.FileId, payload.Key);
 
-        await ForgetCachedHeaderRowsAsync(owner);
         await ServeStaleHeaderRowAsync(owner, beforeTheReplace);
         var overwriting = SamplePayloadDefinitions.GetPayloadDefinition2();
         var overwrite = await owner.V1.Drive.UploadNewFile(drive, OwnerOnlyMetadata("overwritten", replaced.Content!.NewVersionTag),
@@ -135,10 +118,7 @@ public class StaleHeaderWriteTests : V2Fixture
         Assert.That(File.Exists(currentPath), Is.False, $"the payload the overwrite replaced is deleted: {currentPath}");
     }
 
-    /// <summary>
-    /// A file whose one payload was replaced: the file, its header row before the replace, the payload as replaced, and
-    /// the replace's response
-    /// </summary>
+    /// <summary>A file whose one payload was replaced, its header row before the replace, the payload and the replace's response</summary>
     private async Task<(ExternalFileIdentifier file, DriveMainIndexRecord beforeTheReplace, TestPayloadDefinition payload,
         ApiResponse<UploadPayloadResult> replaced)> UploadAndReplaceThePayloadAsync(OwnerSession owner, TargetDrive drive)
     {
@@ -166,13 +146,7 @@ public class StaleHeaderWriteTests : V2Fixture
         AccessControlList = AccessControlList.OwnerOnly
     };
 
-    /// <summary>
-    /// An update-batch builds the header it writes, and the payloads it deletes, from the header it read.  Read stale, it
-    /// used to pass the write's check on the caller's (current) tag: the header written named the payload the edit since
-    /// had replaced and deleted, and the edit's payload was orphaned.  When the stale header's own payload had been
-    /// replaced too, it was deleted a second time ("source payload does not exist", HammerTimeLocalUpdateBatchTests in
-    /// docs/flakytests.md).  A cached read behind the caller's tag is now read again past the cache.
-    /// </summary>
+    /// <summary>An update-batch over a stale cached header builds on the current header, keeping the edit made since.</summary>
     [Test]
     public async Task AnUpdateBatchOverAStaleHeaderBuildsOnTheCurrentOneAndKeepsTheEditSinceIt()
     {
@@ -182,13 +156,7 @@ public class StaleHeaderWriteTests : V2Fixture
 
         var first = SamplePayloadDefinitions.GetPayloadDefinition1();
         var second = SamplePayloadDefinitions.GetPayloadDefinition2();
-        var metadata = new UploadFileMetadata
-        {
-            IsEncrypted = false,
-            AppData = new UploadAppFileMetaData { Content = "before the edit", FileType = 101 },
-            AccessControlList = AccessControlList.OwnerOnly
-        };
-        var upload = await owner.Drives.Writer.CreateNewUnencryptedFile(drive.Alias, metadata,
+        var upload = await owner.Drives.Writer.CreateNewUnencryptedFile(drive.Alias, OwnerOnlyMetadata("before the edit"),
             new UploadManifest { PayloadDescriptors = [first.ToPayloadDescriptor(), second.ToPayloadDescriptor()] }, [first, second]);
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
         var fileId = upload.Content!.FileId;
@@ -200,9 +168,7 @@ public class StaleHeaderWriteTests : V2Fixture
         Assert.That(edit.StatusCode, Is.EqualTo(HttpStatusCode.OK), edit.Error?.Content);
         var editedSecondPath = await StoredPayloadPathAsync(owner, drive, fileId, second.Key);
 
-        // The caller knows the current version; the server reads the header as it was before the edit (the read of the
-        // path above cached the current one)
-        await ForgetCachedHeaderRowsAsync(owner);
+        // The caller knows the current version; the server reads the header as it was before the edit
         await ServeStaleHeaderRowAsync(owner, beforeTheEdit);
         var replacedFirstPath = await StoredPayloadPathAsync(owner, drive, fileId, first.Key);
         first.Content = "the stale round's first payload".ToUtf8ByteArray();
@@ -231,13 +197,6 @@ public class StaleHeaderWriteTests : V2Fixture
     private static Task<ApiResponse<UpdateFileResult>> UpdatePayloadAsync(OwnerSession owner, TargetDrive drive, Guid fileId,
         Guid versionTag, TestPayloadDefinition payload)
     {
-        var metadata = new UploadFileMetadata
-        {
-            IsEncrypted = false,
-            VersionTag = versionTag,
-            AppData = new UploadAppFileMetaData { Content = "after the edit", FileType = 101 },
-            AccessControlList = AccessControlList.OwnerOnly
-        };
         return owner.Drives.Writer.UpdateFileByFileId(drive.Alias, fileId, new FileUpdateInstructionSetV2
         {
             Locale = UpdateLocale.Local,
@@ -246,6 +205,6 @@ public class StaleHeaderWriteTests : V2Fixture
             {
                 PayloadDescriptors = [payload.ToPayloadDescriptor(PayloadUpdateOperationType.AppendOrOverwrite)]
             }
-        }, metadata, [payload]);
+        }, OwnerOnlyMetadata("after the edit", versionTag), [payload]);
     }
 }

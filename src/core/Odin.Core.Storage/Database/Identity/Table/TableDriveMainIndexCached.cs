@@ -81,7 +81,8 @@ public class TableDriveMainIndexCached : AbstractTableCaching
 
     //
 
-    private Task InvalidateDriveAsync(Guid driveId)
+    /// <summary>Drops the drive's cached rows</summary>
+    public Task InvalidateDriveAsync(Guid driveId)
     {
         return _cacheKeys.InvalidateDriveAsync(driveId);
     }

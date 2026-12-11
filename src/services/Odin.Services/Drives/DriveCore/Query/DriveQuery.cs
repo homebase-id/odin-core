@@ -234,6 +234,9 @@ public class DriveQuery(
         return size;
     }
 
+    /// <summary>Drops the drive's cached headers</summary>
+    public Task ForgetCachedHeadersAsync(Guid driveId) => tblDriveMainIndex.InvalidateDriveAsync(driveId);
+
     public async Task SaveFileHeaderAsync(StorageDrive drive, ServerFileHeader header, Guid? useThisVersionTag, bool newFile)
     {
         if (!drive.IsSelectiveShare || header.ServerMetadata.FileSystemType != FileSystemType.Standard)

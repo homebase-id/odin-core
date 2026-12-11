@@ -87,10 +87,8 @@ public class PayloadVersionGoneTests : V2Fixture
     }
 
     /// <summary>
-    /// The read's header and its second look both came from a stale cache entry (#2093) naming a version that has been
-    /// replaced and deleted, while the stored header has moved on: that is a replaced version (404), not a payload lost
-    /// for good (410).  Only the stored header can say a payload is gone, so the second look reads past the cache.  The
-    /// 410 that HammerTimeLocalUpdateBatchTests got on 2026-12-11 (docs/flakytests.md).
+    /// A stale cached header naming a replaced, deleted payload answers 404 (replaced), not 410 (gone), for the payload
+    /// and its thumbnail, as the stored header has moved on; the stale entry is dropped, so the next read gets the current one.
     /// </summary>
     [Test]
     public async Task AStaleCachedHeaderNamingAReplacedPayloadAnswersReplacedNotGone()
@@ -113,10 +111,6 @@ public class PayloadVersionGoneTests : V2Fixture
         Assert.That(reupload.StatusCode, Is.EqualTo(HttpStatusCode.OK), reupload.Error?.Content);
         Assert.That(File.Exists(replacedPath), Is.False, $"precondition: the replaced payload is deleted: {replacedPath}");
 
-        // The server reads the header as it was before the replace
-        await ForgetCachedHeaderRowsAsync(owner);
-        await ServeStaleHeaderRowAsync(owner, beforeTheReplace);
-
         var thumbnail = payload.Thumbnails.First();
         var reads = new (string what, Func<Task<IApiResponse>> read)[]
         {
@@ -126,20 +120,18 @@ public class PayloadVersionGoneTests : V2Fixture
             ("V2 thumbnail", async () => await owner.Drives.Reader.GetThumbnailAsync(targetDrive.Alias, file.FileId, payload.Key,
                 thumbnail.PixelWidth, thumbnail.PixelHeight)),
         };
-        var answered = new List<string>();
+        var answered = new List<(string what, HttpStatusCode stale, HttpStatusCode next, string content)>();
         foreach (var (what, read) in reads)
         {
-            var response = await read();
-            answered.Add($"{what}: {response.StatusCode}");
-            TestContext.Out.WriteLine($"{what} through the stale header: {response.StatusCode} {response.Error?.Content}");
+            // The server reads the header as it was before the replace
+            await ServeStaleHeaderRowAsync(owner, beforeTheReplace);
+            var stale = await read();
+            var next = await read();
+            answered.Add((what, stale.StatusCode, next.StatusCode, stale.Error?.Content ?? next.Error?.Content ?? ""));
         }
 
-        Assert.That(string.Join("; ", answered), Is.EqualTo(string.Join("; ", reads.Select(r => $"{r.what}: {HttpStatusCode.NotFound}"))),
-            "each read through the stale header answers that its version was replaced");
-
-        // Once the stale entry is gone the current version reads, so the 404 sent the caller to the right place
-        await ForgetCachedHeaderRowsAsync(owner);
-        var current = await owner.V1.Drive.GetPayload(file, payload.Key);
-        Assert.That(current.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"the current version: {current.Error?.Content}");
+        Assert.That(answered.Select(a => (a.stale, a.next)), Is.All.EqualTo((HttpStatusCode.NotFound, HttpStatusCode.OK)),
+            "through the stale header, then the read after it: " +
+            string.Join("; ", answered.Select(a => $"{a.what}: {a.stale}, then {a.next} {a.content}")));
     }
 }

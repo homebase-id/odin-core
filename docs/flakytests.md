@@ -763,20 +763,20 @@ the full overwrite deleted it a second time and orphaned the current one.
 *The read side, fixed too:* a stale cached header (#2093, #2241) also explains the 410 itself. Both the
 reader's header and the second look in `AssertPayloadVersionHasNotMovedAsync` came from the cache, so a stale
 entry naming a replaced, deleted payload was answered 410 ("gone for good"). The stored header had moved on,
-so the right answer was the 404 for a replaced version. When the file is missing and the cached header still
-names it, the second look now reads the stored header past the cache. A 410 is answered only if the stored
-header still names the payload too. Payload and thumbnail reads share that path. Nothing else on the read
-paths changes. *Verified by running:*
+so the right answer was the 404 for a replaced version. When the file is missing, the second look now reads
+the stored header past the cache. A 410 is answered only if the stored header still names the payload. If
+it doesn't, the drive's cached headers are dropped, so the next read gets the current header. Payload and
+thumbnail reads share that path. Nothing else on the read paths changes. *Verified by running:*
 `PayloadVersionGoneTests.AStaleCachedHeaderNamingAReplacedPayloadAnswersReplacedNotGone` serves a stale cached
 header after a replace. Before the fix, the V1 and V2 payload and thumbnail GETs all answered 410. After it,
-they answer 404, and the current version reads once the stale entry is gone.
+they answer 404, and the read after each one gets the current version.
 
 *Not reproduced, and still not established:* where the stale cache entry comes from (#2093, #2241). 13,200
 rounds locally (11 runs at 600 iterations x 2 threads, with temporary logging of every successful
 update-batch built on a header behind the caller's tag, and in 5 of the runs of every cached read that lagged
 the caller's tag while the database did not) saw neither. The V2 host is SQLite with an in-memory cache only
 (`OdinHost`, no Redis), as in CI. With both halves fixed, a stale entry can no longer be written into the
-file or answered as a 410. While it lasts, a reader through it gets 404s, which the test accepts. The test's
+file or answered as a 410. The first reader through it gets a 404, which the test accepts, and drops it. The test's
 payload and thumbnail asserts now print the version they read and its payload uid.
 
 ## `Odin.Hosting.Tests.V2.Ported.Connections` — the introduction family

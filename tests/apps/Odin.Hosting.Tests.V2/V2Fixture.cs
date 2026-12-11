@@ -432,7 +432,8 @@ public abstract class V2Fixture
     /// <summary>
     /// Makes <paramref name="owner"/>'s server read a file's header as <paramref name="staleRow"/>, an earlier row of it,
     /// until <see cref="ForgetCachedHeaderRowsAsync"/> or the file's next write: the stale cache entry a lost invalidation
-    /// leaves (#2093), for a test of a write that must not build on one.  Call it after the write that made the row stale.
+    /// leaves (#2093), for a test of a write that must not build on one.  Call it after the write that made the row stale;
+    /// it forgets the rows already cached first, as a cached entry would be kept over the stale one.
     /// </summary>
     /// <remarks>
     /// Fills the entry the server's own read fills (<see cref="TableDriveMainIndexCached"/>: the table's prefix, the
@@ -441,6 +442,7 @@ public abstract class V2Fixture
     /// </remarks>
     protected async Task ServeStaleHeaderRowAsync(OwnerSession owner, DriveMainIndexRecord staleRow)
     {
+        await ForgetCachedHeaderRowsAsync(owner);
         await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
         var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
         await cache.GetOrSetAsync($"{staleRow.driveId}:file:{staleRow.fileId}",
