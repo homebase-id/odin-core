@@ -188,7 +188,7 @@ public interface IZeroKnowledgeOwnerClient
     Task<ApiResponse<HttpContent>> SaveAppKeys([Body] ZkAppKeysRequest request);
 
     [Get(OwnerApiPathConstants.SecurityV1 + "/zk/drives/{driveId}/key-for-conversion")]
-    Task<ApiResponse<ZkDriveKeyResponse>> GetDriveKeyForConversion(Guid driveId);
+    Task<ApiResponse<ZkDriveKeyResponse>> GetDriveKeyForConversion(Guid driveId, [Query] Guid? ticket = null);
 
     [Post(OwnerApiPathConstants.SecurityV1 + "/zk/convert-drive")]
     Task<ApiResponse<HttpContent>> ConvertDrive([Body] ZkConvertDriveKeepingKeyRequest request);

@@ -17,6 +17,7 @@ using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Apps;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.UnifiedV2;
+using Odin.Hosting.UnifiedV2.Drive;
 using Odin.Services.Apps;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Authorization.Apps;
@@ -41,6 +42,9 @@ public interface IRefitAppDriveManagement
 
     [Post(Root + "/create")]
     Task<ApiResponse<ClientDriveData>> CreateDrive([Body] CreateDriveRequest request);
+
+    [Post(Root + "/conversion-request")]
+    Task<ApiResponse<DriveConversionRequestResponse>> RequestConversion([Body] DriveConversionRequest request);
 
     [Post(Root + "/update-metadata")]
     Task<ApiResponse<HttpContent>> UpdateMetadata([Body] UpdateDriveDefinitionRequest request);
@@ -347,11 +351,12 @@ public class AppCreatedDriveTests : V2Fixture
     }
 
     /// <summary>
-    /// An app's own drive converts at its request, and the server keeps no copy of its key: not the master-key copy, and
-    /// not the one locked with the app's key store key that the drive was created with (#2248).
+    /// An app's own drive converts when the app asks with its own token (a ticket), and the server keeps no copy of its
+    /// key: not the master-key copy, and not the one locked with the app's key store key that the drive was created with
+    /// (#2248).
     /// </summary>
     [Test]
-    public async Task AnAppCreatedDriveConvertsAndTheServerKeepsNoCopyOfItsKey()
+    public async Task AnAppCreatedDriveConvertsAtItsAppsRequestAndTheServerKeepsNoCopyOfItsKey()
     {
         var (owner, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         var app = await BareAppAsync(owner);
@@ -362,12 +367,60 @@ public class AppCreatedDriveTests : V2Fixture
         Assert.That((await DriveRowAsync(owner, drive)).MasterKeyEncryptedStorageKeyJson, Is.Not.Null,
             "the owner's session made the master-key copy, which the conversion needs");
 
-        await ZeroKnowledge.ZkAppSteps.ConvertDriveAsync(owner, zkMasterKey, drive.Alias.Value, DriveSharingModel.SelectiveShare);
+        var ticket = await TicketAsync(app, drive, DriveSharingModel.SelectiveShare);
+        await ZeroKnowledge.ZkAppSteps.ConvertDriveAsync(owner, zkMasterKey, drive.Alias.Value, DriveSharingModel.SelectiveShare,
+            ticket);
 
         await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
         var converted = (await scope.Resolve<IDriveManager>().GetDriveAsync(drive.Alias))!;
         Assert.That((converted.IsZeroKnowledge, converted.MasterKeyEncryptedStorageKey, converted.AppKeyEncryptedStorageKey),
             Is.EqualTo((true, (object?)null, (object?)null)), "a converted drive the server could still open");
+    }
+
+    /// <summary>
+    /// Only the drive's own app gets a ticket; the owner's browser converts an app's drive only with one, for that drive
+    /// and model, and the ticket is used up.
+    /// </summary>
+    [Test]
+    public async Task AnAppAsksToConvertOnlyItsOwnDriveAndTheTicketHoldsForThatDriveAndModelOnly()
+    {
+        var (owner, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var app = await BareAppAsync(owner);
+        var other = await BareAppAsync(owner);
+        var drive = TargetDrive.NewTargetDrive();
+        var othersDrive = TargetDrive.NewTargetDrive();
+        await app.RefitFor<IRefitAppDriveManagement>().CreateDrive(Request(drive, TestSlug.New()));
+        await other.RefitFor<IRefitAppDriveManagement>().CreateDrive(Request(othersDrive, TestSlug.New()));
+        await owner.Admin.GetDrive(drive); // the owner's session makes the master-key copies
+        var client = ZeroKnowledge.ZkOwnerSteps.Client(owner);
+
+        var refused = await app.RefitFor<IRefitAppDriveManagement>().RequestConversion(
+            new DriveConversionRequest { DriveId = othersDrive.Alias.Value, SharingModel = DriveSharingModel.Private });
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "another app's drive");
+
+        var withoutTicket = await client.GetDriveKeyForConversion(drive.Alias.Value);
+        Assert.That(withoutTicket.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "an app's drive without its app's ticket");
+
+        var ticket = await TicketAsync(app, drive, DriveSharingModel.Private);
+        var forAnother = await client.GetDriveKeyForConversion(othersDrive.Alias.Value, ticket);
+        Assert.That(forAnother.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the ticket names another drive");
+
+        var (asSelectiveShare, _) = await ZeroKnowledge.ZkAppSteps.MakeConversionAsync(owner, zkMasterKey,
+            driveId: drive.Alias.Value, sharingModel: DriveSharingModel.SelectiveShare, ticket: ticket);
+        Assert.That((await client.ConvertDrive(asSelectiveShare)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest),
+            "the ticket asks for Private");
+
+        await ZeroKnowledge.ZkAppSteps.ConvertDriveAsync(owner, zkMasterKey, drive.Alias.Value, DriveSharingModel.Private, ticket);
+        Assert.That((await client.GetDriveKeyForConversion(drive.Alias.Value, ticket)).StatusCode,
+            Is.EqualTo(HttpStatusCode.BadRequest), "converted, and the ticket used");
+    }
+
+    private static async Task<Guid> TicketAsync(AppSession app, TargetDrive drive, DriveSharingModel model)
+    {
+        var response = await app.RefitFor<IRefitAppDriveManagement>().RequestConversion(
+            new DriveConversionRequest { DriveId = drive.Alias.Value, SharingModel = model });
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
+        return response.Content!.Ticket;
     }
 
     private static async Task<AppSession> BareAppAsync(OwnerSession owner) =>

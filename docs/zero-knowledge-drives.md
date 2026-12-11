@@ -440,10 +440,13 @@ A drive made before sharing models existed is Server Share. A new
 drive takes the model its app asks for, Server Share when it asks nothing (`CreateDriveRequest.SharingModel`)
 **(V)**. An existing drive becomes zero knowledge only when the browser converts it, so the label never claims
 zero knowledge the drive doesn't have, and `DriveManager` refuses to save a zero-knowledge drive that still has a
-master-key copy **(V)**. An app may convert any drive but a system drive (`ZkDriveConversionService`) **(V, tested)**:
-the built-in drives the server makes at setup and uses with its own key (the feed, contacts, chat, home, profile, the
-outgoing sends) stay Server Share, as the table below says. The built-in drives defined zero knowledge (Vault, Email,
-Filesync, Photos, Location) convert, as an older identity's catch up. Refused too: a drive already zero knowledge, one
+master-key copy **(V)**. An app converts only a drive it owns, never a system drive (`ZkDriveConversionService`)
+**(V, tested)**: it asks with its own token (`app-drive-management/conversion-request`) and gets a ticket, a random id
+the server keeps for 10 minutes naming the drive, the model and the app; the link that sends the owner to confirm
+carries it, and the owner's browser converts with it, once. The built-in drives the server makes at setup and uses with
+its own key (the feed, contacts, chat, home, profile, the outgoing sends) stay Server Share, as the table below says.
+Without a ticket, only the built-in drives defined zero knowledge (Vault, Email, Filesync, Photos, Location) convert, as
+an older identity's catch up, until their apps ask with one. Refused too: a drive already zero knowledge, one
 whose owner's key copy isn't made yet, and a community channel. The conversion drops every copy the server could open,
 the app's copy of a drive an app created included **(V, tested)**. The Shard Recovery drive converts by its own path,
 with new keys (`ZeroKnowledgeKeyService.ConvertShardRecoveryDriveAsync`) **(V)**: the owner's browser does it at login

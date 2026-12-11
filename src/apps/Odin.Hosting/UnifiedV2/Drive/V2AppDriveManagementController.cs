@@ -8,6 +8,7 @@ using Odin.Hosting.UnifiedV2.Authentication.Policy;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
+using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.Util;
 using Swashbuckle.AspNetCore.Annotations;
 
@@ -31,8 +32,27 @@ namespace Odin.Hosting.UnifiedV2.Drive;
 public class V2AppDriveManagementController(
     AppDriveService appDriveService,
     DriveManager driveManager,
-    DriveDeletionService driveDeletionService) : OdinControllerBase
+    DriveDeletionService driveDeletionService,
+    ZkDriveConversionService driveConversionService) : OdinControllerBase
 {
+    /// <summary>
+    /// The calling app asks for a drive it owns to become zero knowledge: a ticket, valid for
+    /// <see cref="ZkDriveConversionService.TicketLifetime"/>, which the app puts on the link that sends the owner to confirm
+    /// (`/owner/login?redeal=drive-private&amp;drive=..&amp;model=..&amp;ticket=..`).  Refused for another app's drive and a
+    /// system drive.
+    /// </summary>
+    [HttpPost("conversion-request")]
+    [SwaggerOperation(Tags = [SwaggerInfo.NewStuff])]
+    public async Task<DriveConversionRequestResponse> RequestConversion([FromBody] DriveConversionRequest request)
+    {
+        OdinValidationUtils.AssertNotNull(request, nameof(request));
+        var ticket = await driveConversionService.RequestConversionAsync(request.DriveId, request.SharingModel, WebOdinContext);
+        return new DriveConversionRequestResponse
+        {
+            Ticket = ticket, ExpiresInSeconds = (int)ZkDriveConversionService.TicketLifetime.TotalSeconds
+        };
+    }
+
     /// <summary>
     /// Creates a drive owned by the calling app, granted to it with every permission.  The drive slug is unique within
     /// the app.  A zero-knowledge sharing model is refused.
@@ -126,4 +146,17 @@ public class V2AppDriveManagementController(
         OdinValidationUtils.AssertIsValidTargetDriveValue(targetDrive);
         return targetDrive.Alias;
     }
+}
+
+/// <summary>A drive the calling app owns, by its alias, and the zero-knowledge model it asks for.</summary>
+public class DriveConversionRequest
+{
+    public Guid DriveId { get; set; }
+    public DriveSharingModel SharingModel { get; set; }
+}
+
+public class DriveConversionRequestResponse
+{
+    public Guid Ticket { get; set; }
+    public int ExpiresInSeconds { get; set; }
 }

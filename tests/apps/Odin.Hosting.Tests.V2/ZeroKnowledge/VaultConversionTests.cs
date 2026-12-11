@@ -280,22 +280,21 @@ public class VaultConversionTests : V2Fixture
     }
 
     /// <summary>
-    /// An app may change any drive but a system drive: one the owner made converts; a system drive, and one already zero
-    /// knowledge, are refused.
+    /// Without its own app's ticket a drive doesn't convert, here one the owner made; a system drive never does, a community
+    /// channel neither, and one already zero knowledge is refused.  (An app's own drive converts with its ticket:
+    /// AppCreatedDriveTests.)
     /// </summary>
     [Test]
-    public async Task AnyDriveConvertsOnRequestAndAConvertedOneDoesNotConvertAgain()
+    public async Task OnlyAsAskedForAndNeverASystemDriveAndAConvertedOneDoesNotConvertAgain()
     {
         var (frodo, zkMasterKey) = await OwnerWithZeroKnowledgeKeysAsync();
         var client = ZkOwnerSteps.Client(frodo);
 
         var ownersDrive = TargetDrive.NewTargetDrive();
         await frodo.Admin.CreateDrive(ownersDrive, "a drive of the owner's", allowAnonymousReads: false);
-        var converted = await ConvertDriveAsync(frodo, zkMasterKey, ownersDrive.Alias.Value, DriveSharingModel.SelectiveShare);
-        var after = await frodo.Admin.GetDrive(ownersDrive);
-        Assert.That(after.SharingModel, Is.EqualTo(DriveSharingModel.SelectiveShare));
-        Assert.That(ZkBrowser.Open(after.ZkMasterKeyEncryptedStorageKey!, zkMasterKey), Is.EqualTo(converted.DriveKey),
-            "its key is now locked with the zero-knowledge master key");
+        var unasked = await client.GetDriveKeyForConversion(ownersDrive.Alias.Value);
+        Assert.That(unasked.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "no app asked for it");
+        Assert.That(unasked.Error!.Content, Does.Contain(nameof(OdinClientErrorCode.DriveCannotBeConverted)).IgnoreCase);
 
         // System drives don't: the server uses them with its own key (the feed, to send connection requests), and Shard
         // Recovery converts by its own path at login
