@@ -14,6 +14,7 @@ using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Services.AppNotifications.WebSocket;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Base;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Connections;
@@ -25,8 +26,8 @@ namespace Odin.Services.Security.ZeroKnowledge;
 /// <summary>
 /// Converts a drive to zero knowledge while it keeps its key (docs/zero-knowledge-drive-api-plan.md, step 3): the owner's
 /// browser re-locks the drive key with the zero-knowledge master key, and the server drops every copy it could open.
-/// No file is re-encrypted.  Any drive the owner's browser asks for, at an app's request: the request wins, as for a new
-/// drive's model.  Not the Shard Recovery drive, which converts by its own path at login.
+/// No file is re-encrypted.  Any drive the owner's browser asks for, at an app's request: an app may change any drive
+/// but a system drive (<see cref="GetConvertibleDriveAsync"/>).
 /// </summary>
 /// <remarks>
 /// The trade, accepted: the server opened the key every time it served the drive before, so a key leaked then still
@@ -189,8 +190,11 @@ public class ZkDriveConversionService(
     }
 
     /// <summary>
-    /// A drive that exists and is not yet zero knowledge.  Not the Shard Recovery drive: it converts by its own path, at the
-    /// owner's login, with new keys (ZeroKnowledgeKeyService.ConvertShardRecoveryDriveAsync).
+    /// A drive that exists, is not yet zero knowledge, and may become so.  Not a system drive: one the server makes at setup
+    /// and uses with its own key (the feed, contacts, chat, home, profile, the outgoing sends, Shard Recovery, which
+    /// converts by its own path at login).  The built-in drives defined zero knowledge (Vault, Email, Filesync, Photos,
+    /// Location) convert, as an older identity's catch up.  Nor a drive whose master-key copy isn't made yet, nor a
+    /// community channel, whose posts the server re-locks.
     /// </summary>
     private async Task<StorageDrive> GetConvertibleDriveAsync(Guid driveId)
     {
@@ -201,9 +205,21 @@ public class ZkDriveConversionService(
             throw new OdinClientException($"Drive {driveId} is already zero knowledge", OdinClientErrorCode.DriveCannotBeConverted);
         }
 
-        if (drive.ShardsStaySealed)
+        if (PlatformApps.DrivesMadeAtSetup.Any(d => d.TargetDrive == drive.TargetDriveInfo))
         {
-            throw new OdinClientException("The Shard Recovery drive converts at login, by its own path",
+            throw new OdinClientException($"Drive {driveId} is a system drive, which the server uses with its own key",
+                OdinClientErrorCode.DriveCannotBeConverted);
+        }
+
+        if (drive.AwaitsOwnerKeyCopy)
+        {
+            throw new OdinClientException($"Drive {driveId} has no owner's copy of its key yet: it converts once the owner is next present",
+                OdinClientErrorCode.DriveCannotBeConverted);
+        }
+
+        if (BuiltInDriveAttributes.IsCollaborativeChannelIn(drive.Attributes))
+        {
+            throw new OdinClientException($"Drive {driveId} is a community channel, whose posts the server re-locks",
                 OdinClientErrorCode.DriveCannotBeConverted);
         }
 

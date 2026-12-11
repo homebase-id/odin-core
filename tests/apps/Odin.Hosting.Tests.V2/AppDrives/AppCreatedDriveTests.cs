@@ -346,6 +346,28 @@ public class AppCreatedDriveTests : V2Fixture
         Assert.That((await owner.Admin.GetDrive(ownDrive)).AppId, Is.EqualTo(app.AppId));
     }
 
+    /// <summary>
+    /// An app's own drive converts at its request, and the server keeps no copy of its key: not the master-key copy, and
+    /// not the one locked with the app's key store key that the drive was created with (#2248).
+    /// </summary>
+    [Test]
+    public async Task AnAppCreatedDriveConvertsAndTheServerKeepsNoCopyOfItsKey()
+    {
+        var (owner, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var app = await BareAppAsync(owner);
+        var drive = TargetDrive.NewTargetDrive();
+        Assert.That((await app.RefitFor<IRefitAppDriveManagement>().CreateDrive(Request(drive, TestSlug.New()))).StatusCode,
+            Is.EqualTo(HttpStatusCode.OK));
+        Assert.That((await owner.Admin.GetDrive(drive)).AppId, Is.EqualTo(app.AppId), "the owner's session made its copy");
+
+        await ZeroKnowledge.ZkAppSteps.ConvertDriveAsync(owner, zkMasterKey, drive.Alias.Value, DriveSharingModel.SelectiveShare);
+
+        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
+        var converted = (await scope.Resolve<IDriveManager>().GetDriveAsync(drive.Alias))!;
+        Assert.That((converted.IsZeroKnowledge, converted.MasterKeyEncryptedStorageKey, converted.AppKeyEncryptedStorageKey),
+            Is.EqualTo((true, (object?)null, (object?)null)), "a converted drive the server could still open");
+    }
+
     private static async Task<AppSession> BareAppAsync(OwnerSession owner) =>
         await AppSession.SetupAsync(owner, new PermissionSetGrantRequest { Drives = [], PermissionSet = new PermissionSet() });
 

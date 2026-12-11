@@ -694,6 +694,8 @@ public class DriveManager : IDriveManager
         var (anonymous, cdn, subscriptions) = (storageDrive.AllowAnonymousReads, storageDrive.AllowCdn, storageDrive.AllowSubscriptions);
         var settingsTurnedOff = DriveSettings.FitForConversion(storageDrive, sharingModel);
         storageDrive.MasterKeyEncryptedStorageKey = null;
+        // And the copy locked with the creating app's key store key (#2248), which the server could open as well
+        storageDrive.AppKeyEncryptedStorageKey = null;
         storageDrive.SharingModel = sharingModel; // how an existing drive becomes zero knowledge (a new one is created as one)
         storageDrive.ZkMasterKeyEncryptedStorageKey = zkMasterKeyEncryptedStorageKey;
         if (newEncryptedId is var (iv, value))
@@ -1121,6 +1123,11 @@ public class DriveManager : IDriveManager
         if (sharingModel.IsZeroKnowledgeDrive() && !hasZkCopy)
         {
             throw new OdinSystemException($"Drive {driveId} is {sharingModel} but has no copy of its key");
+        }
+
+        if (sharingModel.IsZeroKnowledgeDrive() && hasAppKeyCopy)
+        {
+            throw new OdinSystemException($"Drive {driveId} is {sharingModel} but the server holds an app's copy of its key");
         }
 
         // The model is what says a drive is zero knowledge, so its copies follow: a zero-knowledge drive whose key the
