@@ -22,7 +22,8 @@ public enum SocketCommandType
 
     /// <summary>
     /// Adds other apps to an app socket, each by its token, so one socket serves all of a device's apps
-    /// (<see cref="AddAppTokensRequest"/>); answered with <see cref="AppTokensAddedResponse"/>
+    /// (<see cref="AddAppTokensRequest"/>); answered with <see cref="AppTokensAddedResponse"/>.  An added app's events may
+    /// arrive just before that answer: it is on the socket from the moment it is added.
     /// </summary>
     AddAppTokens = 555,
     Ping = 999,

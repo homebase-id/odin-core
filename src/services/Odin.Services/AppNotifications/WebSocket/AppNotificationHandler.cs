@@ -531,7 +531,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                         odinContext.AuthContext, odinContext.ApiVersion);
                 }
             }
-            catch (OdinSecurityException e)
+            catch (Exception e) when (e is OdinSecurityException or OdinClientException)
             {
                 _logger.LogDebug("AddAppTokens: an app token was refused: {error}", e.Message);
             }
@@ -562,7 +562,7 @@ namespace Odin.Services.AppNotifications.WebSocket
             {
                 drives = EstablishConnectionOptions.ReadableDrives(options.Drives, context.PermissionsContext);
             }
-            catch (OdinSecurityException e)
+            catch (Exception e) when (e is OdinSecurityException or OdinClientException)
             {
                 return (null, new AddedAppResult(appId, e.Message));
             }

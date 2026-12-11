@@ -59,11 +59,16 @@ public class EstablishConnectionOptions
     }
 
     /// <summary>The drives' ids, each of which <paramref name="permissions"/> must be able to read (OdinSecurityException otherwise)</summary>
-    internal static List<Guid> ReadableDrives(IEnumerable<TargetDrive>? drives, PermissionContext permissions)
+    internal static List<Guid> ReadableDrives(IEnumerable<TargetDrive?>? drives, PermissionContext permissions)
     {
         var ids = new List<Guid>();
         foreach (var td in drives ?? [])
         {
+            if (td == null)
+            {
+                throw new OdinClientException("A drive is missing", OdinClientErrorCode.InvalidQuery);
+            }
+
             permissions.AssertCanReadDrive(td.Alias);
             ids.Add(td.Alias);
         }
@@ -79,8 +84,13 @@ public class EstablishConnectionOptions
         ParseCommandData<EstablishConnectionOptions>(data, "Invalid connection options");
 
     /// <summary>A command's data; malformed JSON is the client's error (InvalidQuery), named <paramref name="what"/></summary>
-    internal static T ParseCommandData<T>(string data, string what) where T : new()
+    internal static T ParseCommandData<T>(string? data, string what) where T : new()
     {
+        if (data == null)
+        {
+            throw new OdinClientException($"{what}: no data", OdinClientErrorCode.InvalidQuery);
+        }
+
         try
         {
             return OdinSystemSerializer.Deserialize<T>(data) ?? new T();
@@ -140,11 +150,12 @@ public class DeviceSocket
     /// </summary>
     public IReadOnlyList<SocketApp> AddedApps
     {
-        get => _addedApps;
+        get => Volatile.Read(ref _addedApps);
         set
         {
-            _addedApps = value;
+            // Naming first: a dispatcher that sees an added app on the socket must see it names apps
             NamesApps |= value.Count > 0;
+            Volatile.Write(ref _addedApps, value);
         }
     }
 

@@ -89,6 +89,7 @@ public class SharedAppSocketTests : V2Fixture
         var notOnOther = await NewAppAsync(owner, (drive, DrivePermission.Read));
         var wrongProof = await NewAppAsync(owner, (drive, DrivePermission.Read));
         var noProof = await NewAppAsync(owner, (drive, DrivePermission.Read));
+        var missingDrive = await NewAppAsync(owner, (drive, DrivePermission.Read));
 
         await using var socket = await AppSocket.OpenAsync(this, first, [drive]);
         var withoutProof = socket.Entry(noProof, [drive]);
@@ -100,12 +101,14 @@ public class SharedAppSocketTests : V2Fixture
             // The token alone adds no app: its proof is of another secret, or missing
             socket.Entry(wrongProof, [drive], proofSecret: first.SharedSecret),
             withoutProof,
+            socket.Entry(missingDrive, [null!]),
             socket.Entry(second, [drive]));
 
         Assert.That(added.Select(r => (r.AppId, r.Error != null)), Is.EqualTo(new (Guid?, bool)[]
         {
             // Without the proof, the answer says nothing of the token's app
-            (null, true), (notOnOther.AppId, true), (first.AppId, true), (null, true), (null, true), (second.AppId, false)
+            (null, true), (notOnOther.AppId, true), (first.AppId, true), (null, true), (null, true), (missingDrive.AppId, true),
+            (second.AppId, false)
         }), string.Join("; ", added));
 
         var uploaded = await AppFileUploads.UploadEncryptedAsync(owner, drive, SampleMetadataData.Create(fileType: 104));

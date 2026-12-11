@@ -291,7 +291,10 @@ public sealed class DriveEventMessage(
         var appIds = new List<Guid>();
         // An app holding the drive's key first: the message is built with the most it opens (a deposit on a Server Share
         // drive is opened only for a holder of the key), never with less than any app named gets on its own
-        foreach (var app in apps.OrderByDescending(a => drive != null && a.Context?.PermissionsContext?.HoldsDriveStorageKey(drive.Id) == true))
+        IEnumerable<SocketApp> ordered = apps.Count < 2
+            ? apps
+            : apps.OrderByDescending(a => drive != null && a.Context?.PermissionsContext?.HoldsDriveStorageKey(drive.Id) == true);
+        foreach (var app in ordered)
         {
             if (app.AppId is not { } appId)
             {
