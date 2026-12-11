@@ -8,6 +8,7 @@ using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Core.Serialization;
 using Odin.Core.Storage;
+using Odin.Core.Storage.Cache;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Time;
 using Odin.Services.Authorization.Acl;
@@ -237,7 +238,12 @@ public class DriveQuery(
     /// <summary>The stored header of <paramref name="fileId"/> when it is of <paramref name="fileSystemType"/>, read past the cache without a transaction</summary>
     public async Task<ServerFileHeader> GetStoredFileHeaderAsync(Guid driveId, Guid fileId, FileSystemType fileSystemType)
     {
-        var record = await tblDriveMainIndex.GetUncachedAsync(driveId, fileId);
+        DriveMainIndexRecord record;
+        using (ReadPastCache.Begin())
+        {
+            record = await tblDriveMainIndex.GetAsync(driveId, fileId);
+        }
+
         return record?.fileSystemType == (int)fileSystemType ? ServerFileHeader.FromDriveMainIndexRecord(record) : null;
     }
 
