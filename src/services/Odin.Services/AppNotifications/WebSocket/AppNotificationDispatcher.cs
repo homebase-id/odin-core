@@ -420,7 +420,19 @@ namespace Odin.Services.AppNotifications.WebSocket
                 _following = true;
             }
 
-            _ = Task.Run(FollowGatheredAppGrantsAsync);
+            StartDetached(FollowGatheredAppGrantsAsync);
+        }
+
+        /// <summary>
+        /// Starts <paramref name="work"/> on its own, without the caller's execution context: a sweep's
+        /// <see cref="ReadPastCache"/> scope, and the reads it made once, stay with the sweep
+        /// </summary>
+        private static void StartDetached(Func<Task> work)
+        {
+            using (ExecutionContext.SuppressFlow())
+            {
+                _ = Task.Run(work);
+            }
         }
 
         // The window opens for the app the change is for, or for every app; the stamp moves for any
@@ -450,11 +462,15 @@ namespace Odin.Services.AppNotifications.WebSocket
             {
                 _followRetries.TryRemove(key, out _);
                 _logger.LogWarning("Gave up following app {appId}'s grants after {tries} tries", appId?.ToString() ?? "(every app)",
-                    MaxFollowRetries);
+                    tries);
                 return;
             }
 
-            _ = Task.Delay(FollowRetryDelay).ContinueWith(_ => FollowAppGrants(appId), TaskScheduler.Default);
+            StartDetached(async () =>
+            {
+                await Task.Delay(FollowRetryDelay);
+                FollowAppGrants(appId);
+            });
         }
 
         private async Task FollowGatheredAppGrantsAsync()
@@ -494,19 +510,31 @@ namespace Odin.Services.AppNotifications.WebSocket
                         .Select(app => (Socket: socket, AppId: app.AppId!.Value)))
                     .ToList();
 
+                handling = entries.Select(entry => entry.AppId).ToHashSet();
+
+                // An app no socket here carries any more has nothing left to try again
+                foreach (var appId in (appIds ?? (IEnumerable<Guid>)_followRetries.Keys).Where(id => id != EveryApp && !handling.Contains(id)).ToList())
+                {
+                    _followRetries.TryRemove(appId, out _);
+                }
+
                 if (entries.Count == 0)
                 {
+                    if (appIds == null)
+                    {
+                        _followRetries.TryRemove(EveryApp, out _);
+                    }
+
                     return;
                 }
 
-                handling = entries.Select(entry => entry.AppId).ToHashSet();
                 await using var scope = _tenantRootScope.BeginLifetimeScope();
                 if (scope == null)
                 {
                     return;
                 }
 
-                // This node's caches may not have dropped what the change replaced yet
+                // This node's caches may not have dropped what the change replaced yet; a fresh scope, so each sweep reads
                 using var pastCache = ReadPastCache.Begin();
                 var registrations = scope.Resolve<IAppRegistrationService>();
                 var driveManager = scope.Resolve<IDriveManager>();
@@ -637,7 +665,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                 if (closeSocket)
                 {
                     // Detached: the runner follows the other sockets rather than wait on this client
-                    _ = Task.Run(() => TellAndCloseAsync(socket, appId));
+                    StartDetached(() => TellAndCloseAsync(socket, appId));
                 }
 
                 return;

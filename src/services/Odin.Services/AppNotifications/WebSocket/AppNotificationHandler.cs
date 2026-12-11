@@ -264,17 +264,23 @@ namespace Odin.Services.AppNotifications.WebSocket
 
         // A new drive may be in every app's grants; any other change is its owner's, but for its anonymous reads and zero
         // knowledge, which DriveManager announces for every app where they change
-        public Task Handle(DriveDefinitionAddedNotification notification, CancellationToken cancellationToken = default)
+        public async Task Handle(DriveDefinitionAddedNotification notification, CancellationToken cancellationToken = default)
         {
             var drive = notification.Drive;
-            if (notification.IsNewDrive)
+            if (!notification.IsNewDrive && OwnerConsoleApp.IsOwnerConsole(drive.AppId))
             {
-                return _dispatcher.PublishAppGrantsMayHaveChangedAsync(null);
+                return;
             }
 
-            return OwnerConsoleApp.IsOwnerConsole(drive.AppId)
-                ? Task.CompletedTask
-                : _dispatcher.PublishAppGrantsMayHaveChangedAsync(drive.AppId);
+            // The drive is stored: a failure here is logged, not thrown back at the write
+            try
+            {
+                await _dispatcher.PublishAppGrantsMayHaveChangedAsync(notification.IsNewDrive ? null : drive.AppId);
+            }
+            catch (Exception e)
+            {
+                _logger.LogWarning(e, "Apps could not be told drive {driveId} changed: {error}", drive.Id, e.Message);
+            }
         }
 
         // An app's grants list the circles it owns, never what a circle grants: a change is its owner's, its state (enabled)

@@ -11,7 +11,9 @@ namespace Odin.Core.Storage.Cache;
 /// <summary>
 /// While begun, the cached tables' reads in this flow go to the database: for what must see a change another node made
 /// before this node's caches have dropped their copies of it.  Writes and their removes are as ever.  A read a caller
-/// makes through <see cref="OnceAsync{T}"/> is made once a scope, the outermost begun, however often it is asked for.
+/// makes through <see cref="OnceAsync{T}"/> is made once a scope, however often it is asked for.  Each scope begun is a
+/// fresh one, reading again what one around it read; the outer is back when it ends.  A task started in a scope shares it
+/// unless started without the execution context (<see cref="System.Threading.ExecutionContext.SuppressFlow"/>).
 /// </summary>
 public static class ReadPastCache
 {
@@ -21,13 +23,9 @@ public static class ReadPastCache
 
     public static IDisposable Begin()
     {
-        if (Current.Value != null)
-        {
-            return NoScope.Instance;
-        }
-
+        var outer = Current.Value;
         Current.Value = new Reads();
-        return new Scope();
+        return new Scope(outer);
     }
 
     /// <summary>
@@ -58,17 +56,8 @@ public static class ReadPastCache
         public ConcurrentDictionary<string, Lazy<Task>> Results { get; } = new();
     }
 
-    private sealed class Scope : IDisposable
+    private sealed class Scope(Reads? outer) : IDisposable
     {
-        public void Dispose() => Current.Value = null;
-    }
-
-    private sealed class NoScope : IDisposable
-    {
-        public static readonly NoScope Instance = new();
-
-        public void Dispose()
-        {
-        }
+        public void Dispose() => Current.Value = outer;
     }
 }

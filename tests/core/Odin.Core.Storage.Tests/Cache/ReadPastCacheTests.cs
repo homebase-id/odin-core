@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Core.Storage.Cache;
@@ -28,5 +29,35 @@ public class ReadPastCacheTests
 
         var outside = await ReadPastCache.OnceAsync("key", () => Task.FromResult(++reads));
         Assert.That((outside, reads, ReadPastCache.IsActive), Is.EqualTo((3, 3, false)), "outside a scope each read is made");
+    }
+
+    [Test]
+    public async Task AScopeBegunInsideOne_AndATaskStartedWithoutTheFlow_DontSeeItsReads()
+    {
+        using (ReadPastCache.Begin())
+        {
+            var outer = await ReadPastCache.OnceAsync("key", () => Task.FromResult("outer"));
+
+            string inner;
+            using (ReadPastCache.Begin())
+            {
+                inner = await ReadPastCache.OnceAsync("key", () => Task.FromResult("inner"));
+            }
+
+            var outerAgain = await ReadPastCache.OnceAsync("key", () => Task.FromResult("read again"));
+
+            Task<(bool Active, string Read)> detached;
+            using (ExecutionContext.SuppressFlow())
+            {
+                detached = Task.Run(async () =>
+                    (ReadPastCache.IsActive, await ReadPastCache.OnceAsync("key", () => Task.FromResult("detached"))));
+            }
+
+            var shared = await Task.Run(() => ReadPastCache.OnceAsync("key", () => Task.FromResult("shared read again")));
+
+            Assert.That((outer, inner, outerAgain, await detached, shared),
+                Is.EqualTo(("outer", "inner", "outer", (false, "detached"), "outer")),
+                "a scope inside reads afresh and leaves the outer's reads; a task without the flow has no scope; one with it shares it");
+        }
     }
 }
