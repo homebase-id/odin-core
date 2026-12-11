@@ -50,11 +50,14 @@ public static class LocationApp
         AppId, "Location", (OdinSlug)"location",
         Drives:
         [
+            // SelectiveShare, so its files can be shared with the Emergency circle: the owner's browser makes it with its
+            // keys at a password login (PlatformApps.BrowserMadeDrives), never the server; an older identity's Server
+            // Share drive is converted by the owner's browser, at its app's request (ZkDriveConversionService.ConvertibleDrives)
             new CreateDriveRequest
             {
                 Name = "Location Drive", TargetDrive = LocationDrive, Metadata = "",
                 AppId = AppId, DriveSlug = (OdinSlug)"location", DriveTypeSlug = (OdinSlug)"location",
-                AllowAnonymousReads = false, OwnerOnly = false,
+                AllowAnonymousReads = false, OwnerOnly = false, SharingModel = DriveSharingModel.SelectiveShare,
                 Attributes = new Dictionary<string, string>
                     { { TemporalRead.MaxAgeAttributeKey, EmergencyReadWindowSeconds.ToString() } }
             }

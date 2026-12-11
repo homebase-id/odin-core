@@ -246,10 +246,11 @@ public class VersionUpgradeService(
             // idempotent and version-independent, so a single up-front pass lets the version ladder assume
             // the invariant — migrations that grant a (possibly newly-introduced) system drive no longer
             // each need to create it first. New drives are added by appending to EnsureSystemDrivesExist.
-            // Except the browser-made ones (PlatformApps.BrowserMadeDrives: Vault, Email, Filesync, Photos), which the server can't create
+            // Except the browser-made ones (PlatformApps.BrowserMadeDrives), which the server can't create
             // and the owner's browser does at a password login: a migration must not assume those exist.
             // Nor the drives of an app the owner uninstalled (#2138, UninstalledApps), which the pre-pass skips:
-            // a step that touches an optional app's drive, circle or grants skips it when the owner removed that app.
+            // a step that touches an app's drive, circle or grants skips the apps without their drives
+            // (Provisioner.AppsWithoutTheirDrivesAsync), both kinds.
             if (cancellationToken.IsCancellationRequested)
             {
                 return;

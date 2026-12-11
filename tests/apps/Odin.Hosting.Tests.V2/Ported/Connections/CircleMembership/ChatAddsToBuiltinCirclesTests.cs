@@ -10,6 +10,7 @@ using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Apps;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Peer;
+using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
@@ -46,14 +47,28 @@ public class ChatAddsToBuiltinCirclesTests : V2Fixture
         Assert.That(chat!.Grant.PermissionSet.Keys, Does.Contain(PermissionKeys.ManageCircleMembership));
     }
 
-    [TestCase("Friends", TestName = "ChatAddsAReviewedContact_ToFriends")]
-    [TestCase("Emergency Location Access", TestName = "ChatAddsAReviewedContact_ToEmergencyLocationAccess")]
-    public async Task ChatAddsAReviewedContact(string circleName)
+    [TestCase("Friends", false, TestName = "ChatAddsAReviewedContact_ToFriends")]
+    [TestCase("Emergency Location Access", false, TestName = "ChatAddsAReviewedContact_ToEmergencyLocationAccess")]
+    [TestCase("Emergency Location Access", true, TestName = "ChatAddsAReviewedContact_ToEmergencyLocationAccess_OnAnOlderIdentity")]
+    public async Task ChatAddsAReviewedContact(string circleName, bool olderIdentity)
     {
         var circle = PlatformApps.AllCircles.Single(c => c.Name == circleName);
         Assert.That(circle.AppId, Is.Not.EqualTo(ChatApp.AppId), "precondition: Chat must not own the circle");
 
-        var frodo = await LoginAsOwner(Identities.Frodo);
+        // A new identity: the owner's first password login, where the browser makes the built-in private drives,
+        // Location's among them, and Emergency Location Access comes with it.  An older one: its Server Share drive
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        if (olderIdentity)
+        {
+            // With Chat's grant on it, which an older identity has had since v9
+            await GiveTheDrivesAnOlderIdentityHasAsync(frodo, LocationApp.AppId);
+            var (scope, odinContext) = await MigrationContextAsync(frodo);
+            await scope.Resolve<Provisioner>().RestoreDeclaredGrantsAsync(ChatApp.AppId, [LocationApp.LocationDrive], odinContext);
+        }
+        else
+        {
+            await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+        }
         var sam = await LoginAsOwner(Identities.Sam);
         await PeerFlow.ConnectAsync(frodo, sam);
         var review = await new V2ConnectionNetworkClient(frodo.Identity, frodo.Factory).MarkReviewedAsync(sam.Identity);

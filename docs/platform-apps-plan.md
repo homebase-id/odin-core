@@ -52,8 +52,8 @@ Odin.Services/Apps/Platform/
 │  ├─ System.cs              └─ drives: TransientTemp
 │  ├─ Chat.cs                ├─ drives: Chat, Sticker, Lists
 │  │                         ├─ circles: Chat
-│  │                         └─ grants: Feed, Public Posts, Contacts, Profile, Moments, Location, WebDrop,
-│  │                                    Vault, Email, Filesync, Photos (each once its browser makes it)
+│  │                         └─ grants: Feed, Public Posts, Contacts, Profile, Moments, WebDrop, Vault,
+│  │                                    Email, Filesync, Photos, Location (each once its browser makes it)
 │  ├─ Contacts.cs            ├─ drives: Contacts, Profile
 │  │                         └─ circles: Friends
 │  ├─ Feed.cs                ├─ drives: Feed, PublicPosts

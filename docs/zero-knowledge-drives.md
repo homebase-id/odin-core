@@ -408,8 +408,8 @@ Both can make the server open files for the reader.
     back, and the owner is told. A circle or drive the identity already had keeps what it was made with: the circle
     `Read`, the drive no attribute (the default, also 7 days). The Location app, on its own token, sets its circle's grant
     when it converts the drive, before it shares any file with the circle (**to build**, chat-kmp); it may, since `Read`
-    on its own drive includes the time-boxed read **(V, tested)**. The drive converts to Private Share from its app (`ConvertibleDrives`)
-    **(V, tested)**, and the app shares the location files with the circle (**to build**, chat-kmp).
+    on its own drive includes the time-boxed read **(V, tested)**. A new identity's drive is created Private Share, by the owner's browser
+    (`LocationApp`) **(V, tested)**; an older identity's is converted to it by the owner's browser, at its app's request (`ConvertibleDrives`) **(V, tested)**, and the app shares the location files with the circle (**to build**, chat-kmp).
 
 ## Schema additions
 
@@ -452,7 +452,7 @@ browser does at login **(I: client behaviour not read)**.
   | Shard Recovery | Private, converted by the owner's browser (at login, **I**) | Friends deposit shards |
   | Chat | Server Share; Private **(to build)** | Owner reads; others only deposit |
   | Contacts, Feed, Wallet, Mail | Server Share; whether they become Private is **Not decided** | Contacts, Feed and Wallet are `OwnerOnly` **(V)** |
-  | Location | Server Share; converts to Private Share from its app **(V)**; created Private Share on a new identity once its app writes to one (**to build**) | Shared with the Emergency Location Access circle, read through the time-boxed read (see [Anonymous and temporal reads](#anonymous-and-temporal-reads)) |
+  | Location | Private Share: created so on a new identity **(V, tested)**; an older one's is converted by the owner's browser, at its app's request **(V, tested)** | Shared with the Emergency Location Access circle, read through the time-boxed read (see [Anonymous and temporal reads](#anonymous-and-temporal-reads)) |
   | Sticker, Moments | Server Share; Private Share is **Not decided** ([selective-share-plan.md](selective-share-plan.md)) | Private, with chosen shares |
   | Lists | Server Share **(V)** | marked as a community channel **(V)**, which a zero-knowledge drive can't be |
   | Homepage Config, Profile, WebDrop, Public Posts | Server Share **(V)** | public (`AllowAnonymousReads`) **(V)**, which a zero-knowledge drive can't be |
