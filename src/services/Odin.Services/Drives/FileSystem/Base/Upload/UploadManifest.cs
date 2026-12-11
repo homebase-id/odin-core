@@ -35,6 +35,7 @@ public class UploadManifest
             foreach (var pd in this.PayloadDescriptors)
             {
                 TenantPathManager.AssertValidPayloadKey(pd.PayloadKey);
+                pd.CopyFrom?.AssertIsValid();
 
                 var anyMissingThumbnailKey = pd.Thumbnails?.Any(thumb => string.IsNullOrEmpty(thumb.ThumbnailKey?.Trim())) ?? false;
                 if (anyMissingThumbnailKey)
@@ -55,6 +56,21 @@ public class UploadManifest
                                                   $"the WidthXHeight must be unique.", OdinClientErrorCode.InvalidPayload);
                 }
             }
+        }
+    }
+
+    public bool CopiesPayloads() => PayloadDescriptors?.Any(pd => pd.CopyFrom != null) ?? false;
+
+    /// <summary>
+    /// For the writes that don't copy payloads: refused, where <see cref="UploadManifestPayloadDescriptor.CopyFrom"/> would
+    /// otherwise be ignored and the file left without the payload.
+    /// </summary>
+    public void AssertCopiesNoPayloads()
+    {
+        if (CopiesPayloads())
+        {
+            throw new OdinClientException("Only a new standard file's payloads can be copied from another file",
+                OdinClientErrorCode.InvalidUpload);
         }
     }
 
@@ -105,6 +121,14 @@ public class UploadManifestPayloadDescriptor
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PayloadHash Hash { get; set; }
+
+    /// <summary>
+    /// Copies the payload and its thumbnails from another of the owner's files, so neither is in the upload. The IV, the
+    /// hash and the thumbnails are the source's, whatever this descriptor says; the content type, the descriptor content
+    /// and the preview thumbnail are too when this descriptor has none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PayloadCopySource CopyFrom { get; set; }
 
     public void AssertIsValid(bool encrypted)
     {

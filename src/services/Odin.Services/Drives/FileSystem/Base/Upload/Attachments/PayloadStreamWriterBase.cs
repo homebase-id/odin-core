@@ -49,6 +49,7 @@ public abstract class PayloadStreamWriterBase : IUploadPartWriter
     {
         OdinValidationUtils.AssertNotNull(instructionSet, nameof(instructionSet));
         instructionSet?.AssertIsValid();
+        instructionSet?.Manifest?.AssertCopiesNoPayloads();
 
         InternalDriveFileId file = MapToInternalFile(instructionSet!.TargetFile, odinContext);
 

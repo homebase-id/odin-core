@@ -516,6 +516,27 @@ namespace Odin.Services.Drives.DriveCore.Storage
             }
         }
 
+        /// <summary>
+        /// Copies a stored payload and its thumbnails to another file, on any drive: a local file copy on disk, a
+        /// server-side copy on S3. <paramref name="descriptor"/> is the new file's, whose thumbnails are the source's.
+        /// </summary>
+        public async Task CopyPayloadWithinLongTermAsync(PayloadToCopy source, InternalDriveFileId target, PayloadDescriptor descriptor)
+        {
+            var from = source.File;
+            await longTermPayloadStore.CopyFromAsync(longTermPayloadStore,
+                _tenantPathManager.GetPayloadDirectoryAndFileName(from.DriveId, from.FileId, source.PayloadKey, source.Uid),
+                _tenantPathManager.GetPayloadDirectoryAndFileName(target.DriveId, target.FileId, descriptor.Key, descriptor.Uid));
+
+            foreach (var thumb in descriptor.Thumbnails ?? [])
+            {
+                await longTermPayloadStore.CopyFromAsync(longTermPayloadStore,
+                    _tenantPathManager.GetThumbnailDirectoryAndFileName(from.DriveId, from.FileId, source.PayloadKey, source.Uid,
+                        thumb.PixelWidth, thumb.PixelHeight),
+                    _tenantPathManager.GetThumbnailDirectoryAndFileName(target.DriveId, target.FileId, descriptor.Key, descriptor.Uid,
+                        thumb.PixelWidth, thumb.PixelHeight));
+            }
+        }
+
         private async Task MoveOneWithinLongTermAsync(string sourcePath, string destPath)
         {
             // CopyFromAsync(source: longTermPayloadStore) is a same-store copy (disk File.Copy or S3 server-side

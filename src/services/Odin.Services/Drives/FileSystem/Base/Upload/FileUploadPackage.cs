@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Odin.Core.Time;
@@ -33,6 +34,11 @@ namespace Odin.Services.Drives.FileSystem.Base.Upload
         /// List of payloads uploaded
         /// </summary>
         public List<PackagePayloadDescriptor> Payloads { get; }
+
+        /// <summary>
+        /// Those of <see cref="Payloads"/> copied from another file rather than uploaded, by payload key
+        /// </summary>
+        public Dictionary<string, PayloadToCopy> PayloadsToCopy { get; } = new(StringComparer.InvariantCultureIgnoreCase);
 
         /// <summary>
         /// A list of thumbnails sent in the stream.

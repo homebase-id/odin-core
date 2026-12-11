@@ -9,6 +9,7 @@ using NUnit.Framework;
 using Odin.Core.Serialization;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.V2.Api;
+using Odin.Hosting.Tests.V2.DriveWrite;
 using Odin.Hosting.Tests.V2.Hosting;
 using Odin.Services.Admin.Tenants;
 using Odin.Services.Drives;
@@ -93,6 +94,19 @@ public class S3PayloadStorageTests : V2Fixture
         var tenant = OdinSystemSerializer.Deserialize<TenantModel>(await response.Content.ReadAsStringAsync())!;
 
         Assert.That(tenant.PayloadPath, Is.EqualTo(Path.Combine(_s3!.GetConnectionString(), BucketName, tenant.Id)));
+    }
+
+    [Test]
+    public async Task APayloadIsCopiedToANewFileOnS3()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var source = await CopyPayloadsOnUploadTests.UploadSource(frodo, await CopyPayloadsOnUploadTests.CreateDrive(frodo));
+        var target = await CopyPayloadsOnUploadTests.CreateDrive(frodo);
+
+        var copy = await CopyPayloadsOnUploadTests.Copy(frodo, target, source);
+
+        Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.OK), copy.Error?.Content);
+        await CopyPayloadsOnUploadTests.AssertIsCopy(frodo, target, copy.Content!.FileId, source);
     }
 }
 #endif

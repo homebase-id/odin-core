@@ -86,7 +86,7 @@ public class StandardFileStreamWriter : FileSystemStreamWriterBase
             ? _shares.UploadSharesWriter(package.InternalFile, shares)
             : null;
         await FileSystem.Storage.CommitNewFile(package.InternalFile, keyHeader, metadata, serverMetadata, false,
-            odinContext, sourceArea: StagingArea.Upload, markComplete: writeShares);
+            odinContext, sourceArea: StagingArea.Upload, markComplete: writeShares, payloadsToCopy: package.PayloadsToCopy);
     }
 
     protected override async Task ProcessExistingFileUpload(FileUploadPackage package, KeyHeader keyHeader, FileMetadata metadata,
