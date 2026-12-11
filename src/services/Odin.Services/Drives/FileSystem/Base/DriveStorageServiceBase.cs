@@ -598,9 +598,12 @@ namespace Odin.Services.Drives.FileSystem.Base
             // still names the missing one is a fresh read needed, to see a replacement that landed since.
             if (currentInHand == null || currentInHand.SharesStorageWith(resolved))
             {
-                // Only the stored header can say a missing file is gone: a cached one may be stale (#2093)
+                // Only the stored header can say a missing file is gone: a cached one may be stale (#2093).  Read without a
+                // transaction, which would take the writer lock on a read
                 var isMissing = inner is OdinFileHeaderHasCorruptPayloadException;
-                var refreshed = await ReadHeaderAsync(() => GetServerFileHeader(file, odinContext), pastTheCache: isMissing);
+                var refreshed = isMissing
+                    ? await longTermStorageManager.GetStoredFileHeaderAsync(file.DriveId, file.FileId, GetFileSystemType())
+                    : await GetServerFileHeader(file, odinContext);
                 if (refreshed?.FileMetadata.GetPayloadDescriptor(payloadKey)?.SharesStorageWith(resolved) == true)
                 {
                     return;
@@ -609,7 +612,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                 if (isMissing)
                 {
                     // The cached header named a version the stored one doesn't: drop it, so later reads don't serve it too
-                    await longTermStorageManager.ForgetCachedHeadersAsync(file.DriveId);
+                    await longTermStorageManager.ForgetCachedHeaderAsync(file.DriveId, file.FileId, refreshed);
                 }
             }
 
@@ -671,16 +674,9 @@ namespace Odin.Services.Drives.FileSystem.Base
         public async Task<Guid> DeletePayload(InternalDriveFileId file, string key, Guid targetVersionTag, IOdinContext odinContext)
         {
             await AssertDriveIsNotArchived(file.DriveId, odinContext);
-            //Note: calling to get the file header, so we can ensure the caller can read this file
-            var header = await this.GetServerFileHeader(file, odinContext);
-            // A key the file doesn't list is nothing to delete, at any version
-            if (header.FileMetadata.Payloads?.Any(p => p.KeyEquals(key)) != true)
-            {
-                return Guid.Empty;
-            }
-
-            // The header written back is this one less the payload
-            header = await ReadHeaderAtVersionAsync(() => GetServerFileHeader(file, odinContext), targetVersionTag);
+            // The header written back is this one less the payload; the read also ensures the caller can read the file
+            var header = await ReadHeaderAtVersionAsync(() => GetServerFileHeader(file, odinContext), targetVersionTag,
+                read => _ = read ?? throw new OdinClientException($"No such file {file.FileId}", OdinClientErrorCode.FileNotFound));
             var descriptorIndex = header.FileMetadata.Payloads?.FindIndex(p => p.KeyEquals(key)) ?? -1;
             if (descriptorIndex == -1)
             {
@@ -2166,7 +2162,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             Action<ServerFileHeader> assertFirst = null)
         {
             var header = await read();
-            if (header != null && expectedVersionTag.HasValue && header.FileMetadata.VersionTag != expectedVersionTag)
+            if (expectedVersionTag.HasValue && header?.FileMetadata.VersionTag != expectedVersionTag)
             {
                 header = await ReadHeaderAsync(read, pastTheCache: true);
             }

@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using Autofac;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -8,6 +9,7 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Exceptions;
+using Odin.Core.Storage;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
@@ -68,6 +70,65 @@ public class StaleHeaderWriteTests : V2Fixture
         Assert.That((header.FileMetadata.AppData.Content, string.Join(",", header.FileMetadata.Payloads.Select(p => p.Key))),
             Is.EqualTo(("the edit", payloads[0].Key)), "the edit stands, less the deleted payload");
         Assert.That(File.Exists(deletedPath), Is.False, $"the deleted payload's file is gone: {deletedPath}");
+    }
+
+    /// <summary>A payload delete over a stale cached header from before the payload was added deletes it.</summary>
+    [Test]
+    public async Task DeletingAPayloadAddedSinceTheStaleHeaderDeletesIt()
+    {
+        var owner = await LoginAsOwner();
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "stale header added payload", allowAnonymousReads: false);
+
+        var kept = SamplePayloadDefinitions.GetPayloadDefinition1();
+        var added = SamplePayloadDefinitions.GetPayloadDefinition2();
+        var upload = await owner.V1.Drive.UploadNewFile(drive, OwnerOnlyMetadata("one payload"),
+            new UploadManifest { PayloadDescriptors = [kept.ToPayloadDescriptor()] }, [kept]);
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        var file = upload.Content!.File;
+        var beforeTheAdd = await HeaderRowAsync(owner, drive.Alias, file.FileId);
+
+        var add = await owner.V1.Drive.UploadPayloads(file, upload.Content.NewVersionTag,
+            new UploadManifest { PayloadDescriptors = [added.ToPayloadDescriptor()] }, [added]);
+        Assert.That(add.StatusCode, Is.EqualTo(HttpStatusCode.OK), add.Error?.Content);
+        var addedPath = await StoredPayloadPathAsync(owner, drive, file.FileId, added.Key);
+
+        await ServeStaleHeaderRowAsync(owner, beforeTheAdd);
+        var delete = await owner.V1.Drive.DeletePayload(file, add.Content!.NewVersionTag, added.Key);
+        Assert.That(delete.StatusCode, Is.EqualTo(HttpStatusCode.OK), delete.Error?.Content);
+
+        await ForgetCachedHeaderRowsAsync(owner);
+        var header = (await owner.V1.Drive.GetFileHeader(file)).Content!;
+        Assert.That(string.Join(",", header.FileMetadata.Payloads.Select(p => p.Key)), Is.EqualTo(kept.Key),
+            "the added payload is no longer listed");
+        Assert.That(File.Exists(addedPath), Is.False, $"the added payload's file is deleted: {addedPath}");
+    }
+
+    /// <summary>
+    /// A write over a cached "no such file" for a file that exists builds on the stored header.  Asked of the service: the
+    /// routes resolve the file system through the same cached read first.
+    /// </summary>
+    [Test]
+    public async Task AWriteOverACachedMissingFileReadsTheStoredOne()
+    {
+        var owner = await LoginAsOwner();
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "stale header cached missing", allowAnonymousReads: false);
+
+        var upload = await owner.V1.Drive.UploadNewMetadata(drive, OwnerOnlyMetadata("before"));
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        var file = upload.Content!.File;
+
+        await ServeStaleHeaderRowAsync(owner, drive.Alias, file.FileId, staleRow: null);
+        var (scope, context) = await MigrationContextAsync(owner);
+        await using var requestScope = scope.BeginLifetimeScope();
+        var fs = requestScope.Resolve<FileSystemResolver>().ResolveFileSystem(FileSystemType.Standard);
+        Assert.That(async () => await fs.Storage.UpdateArchivalStatus(new InternalDriveFileId(drive.Alias, file.FileId),
+            upload.Content.NewVersionTag, archivalStatus: 1, context), Throws.Nothing, "a write at the file's version tag");
+
+        await ForgetCachedHeaderRowsAsync(owner);
+        var header = (await owner.V1.Drive.GetFileHeader(file)).Content!;
+        Assert.That(header.FileMetadata.AppData.ArchivalStatus, Is.EqualTo(1), "the write stands");
     }
 
     /// <summary>A metadata-only overwrite over a stale cached header keeps the current header's payloads.</summary>

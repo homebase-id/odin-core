@@ -764,8 +764,8 @@ the full overwrite deleted it a second time and orphaned the current one.
 reader's header and the second look in `AssertPayloadVersionHasNotMovedAsync` came from the cache, so a stale
 entry naming a replaced, deleted payload was answered 410 ("gone for good"). The stored header had moved on,
 so the right answer was the 404 for a replaced version. When the file is missing, the second look now reads
-the stored header past the cache. A 410 is answered only if the stored header still names the payload. If
-it doesn't, the drive's cached headers are dropped, so the next read gets the current header. Payload and
+the stored header past the cache, without a transaction. A 410 is answered only if the stored header still names the payload. If
+it doesn't, the file's cached rows are dropped, so the next read gets the current header. Payload and
 thumbnail reads share that path. Nothing else on the read paths changes. *Verified by running:*
 `PayloadVersionGoneTests.AStaleCachedHeaderNamingAReplacedPayloadAnswersReplacedNotGone` serves a stale cached
 header after a replace. Before the fix, the V1 and V2 payload and thumbnail GETs all answered 410. After it,

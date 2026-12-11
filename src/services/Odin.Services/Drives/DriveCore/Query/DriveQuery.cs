@@ -234,8 +234,16 @@ public class DriveQuery(
         return size;
     }
 
-    /// <summary>Drops the drive's cached headers</summary>
-    public Task ForgetCachedHeadersAsync(Guid driveId) => tblDriveMainIndex.InvalidateDriveAsync(driveId);
+    /// <summary>The stored header of <paramref name="fileId"/> when it is of <paramref name="fileSystemType"/>, read past the cache without a transaction</summary>
+    public async Task<ServerFileHeader> GetStoredFileHeaderAsync(Guid driveId, Guid fileId, FileSystemType fileSystemType)
+    {
+        var record = await tblDriveMainIndex.GetUncachedAsync(driveId, fileId);
+        return record?.fileSystemType == (int)fileSystemType ? ServerFileHeader.FromDriveMainIndexRecord(record) : null;
+    }
+
+    /// <summary>Drops a file's cached rows, by its file id and by the unique id and global transit id of <paramref name="stored"/></summary>
+    public Task ForgetCachedHeaderAsync(Guid driveId, Guid fileId, ServerFileHeader stored) =>
+        tblDriveMainIndex.InvalidateFileAsync(driveId, fileId, stored?.FileMetadata.AppData?.UniqueId, stored?.FileMetadata.GlobalTransitId);
 
     public async Task SaveFileHeaderAsync(StorageDrive drive, ServerFileHeader header, Guid? useThisVersionTag, bool newFile)
     {
