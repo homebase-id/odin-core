@@ -41,6 +41,14 @@ namespace Odin.Services.Drives.DriveCore.Storage
             return SequentialGuid.CreateGuid();
         }
 
+        /// <inheritdoc cref="DriveQuery.GetStoredFileHeaderAsync"/>
+        public Task<ServerFileHeader> GetStoredFileHeaderAsync(Guid driveId, Guid fileId, FileSystemType fileSystemType) =>
+            driveQuery.GetStoredFileHeaderAsync(driveId, fileId, fileSystemType);
+
+        /// <summary>Drops a file's cached rows, for a read that found the cached one stale (<see cref="DriveQuery.ForgetCachedHeaderAsync"/>)</summary>
+        public Task ForgetCachedHeaderAsync(Guid driveId, Guid fileId, ServerFileHeader stored) =>
+            driveQuery.ForgetCachedHeaderAsync(driveId, fileId, stored);
+
         /// <summary>
         /// Writes a file header to the database: a new file's (<paramref name="newFile"/>), or a change of a stored one,
         /// written only over the row as read
