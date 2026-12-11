@@ -75,6 +75,8 @@ public class LocationEmergencyAccessTests : V2Fixture
     {
         var frodo = await FrodoAsAnOlderIdentityAsync();
         var sam = await WithSamInHisEmergencyCircleAsync(frodo);
+        // Sam's Location drive and app, whose drive key Frodo's app fetches: as an older identity has them
+        await GiveTheDrivesAnOlderIdentityHasAsync(sam, LocationApp.AppId);
 
         // A location file a connection may read (the app's own files are the owner's alone until they are shared)
         var metadata = SampleMetadataData.Create(fileType: 5610, acl: AccessControlList.Connected, allowDistribution: false);
@@ -233,6 +235,29 @@ public class LocationEmergencyAccessTests : V2Fixture
         Assert.That(icr!.PeerKeyStore.CircleGrants.ContainsKey(new GuidId(EmergencyCircleId)) ||
                     icr.PeerKeyStore.DepositedGrants.Any(d => d.CircleId == new GuidId(EmergencyCircleId)), Is.True,
             "Sam is in the circle, as a grant or a deposit awaiting the owner");
+    }
+
+    [Test]
+    public async Task TheLocationAppReachesItsEmergencyContactsOnItsOwnToken()
+    {
+        var frodo = await FrodoAsAnOlderIdentityAsync();
+        var sam = await WithSamInHisEmergencyCircleAsync(frodo);
+        // Sam's Location drive and app, whose drive key Frodo's app fetches: as an older identity has them
+        await GiveTheDrivesAnOlderIdentityHasAsync(sam, LocationApp.AppId);
+
+        // Frodo's Location app seals the circle key to Sam's Location drive: it fetches that drive's public key
+        var location = await AppSession.ForRegisteredAppAsync(frodo, LocationApp.AppId);
+        var key = await location.RefitFor<IPeerAppDriveHttpClientApiV2>().GetDriveWriteOnlyPublicKey(sam.Identity.DomainName,
+            LocationApp.Definition.AppSlug.ToString(), PlatformApps.DriveDefinition(LocationApp.LocationDrive).DriveSlug.ToString());
+        Assert.That(key.StatusCode, Is.EqualTo(HttpStatusCode.OK), key.Error?.Content);
+        Assert.That(key.Content!.PublicKeyJwk, Is.EqualTo((await sam.Admin.GetDrive(LocationApp.LocationDrive)).WriteOnlyPublicKeyJwk),
+            "Sam's Location drive's key");
+
+        // Sam's Location app reads Frodo's through the time-boxed read
+        var samsLocation = await AppSession.ForRegisteredAppAsync(sam, LocationApp.AppId);
+        var verify = await samsLocation.Drives.Peer.VerifyTemporalAccessAsync(frodo.Identity, LocationDriveId);
+        Assert.That(verify.StatusCode, Is.EqualTo(HttpStatusCode.OK), verify.Error?.Content);
+        Assert.That(verify.Content!.HasAccess, Is.True);
     }
 
     private static DriveGrantRequest ReadOnLocation(DrivePermission permission) => new()
