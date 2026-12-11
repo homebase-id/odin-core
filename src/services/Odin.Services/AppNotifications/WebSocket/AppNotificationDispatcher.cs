@@ -15,12 +15,15 @@ using Odin.Core.Storage;
 using Odin.Core.Storage.PubSub;
 using Odin.Services.AppNotifications.ClientNotifications;
 using Odin.Services.Authorization.Acl;
+using Odin.Services.Authorization.Apps;
+using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base;
 using Odin.Services.Drives.Management;
 using Odin.Services.Mediator;
+using Odin.Services.Membership.Circles;
 using Odin.Services.Peer;
 using Odin.Services.Peer.Incoming.Drive.Transfer;
 using Odin.Services.Tenant.Container;
@@ -106,6 +109,9 @@ namespace Odin.Services.AppNotifications.WebSocket
                     return;
                 case DriveKeysChangedMessage changed:
                     await CloseSocketsGrantedDriveAsync(changed.DriveId);
+                    return;
+                case AppGrantsMayHaveChangedMessage changed:
+                    await FollowAppGrantsAsync(changed.AppId);
                     return;
                 case null:
                     _logger.LogError("Received null message");
@@ -319,6 +325,150 @@ namespace Odin.Services.AppNotifications.WebSocket
         }
 
         //
+        // An app's grants may have changed
+        //
+
+        // Src: AppGrantsChangeHandler
+        // Dst: PubSub queue, so every node follows the change on its own sockets
+        public async Task PublishAppGrantsMayHaveChangedAsync(Guid? appId)
+        {
+            await _pubSub.PublishAsync(NotificationChannel, JsonEnvelope.Create(new AppGrantsMayHaveChangedMessage { AppId = appId }));
+        }
+
+        // Src: PubSub queue
+        // Dst: WebSocket
+        private async Task FollowAppGrantsAsync(Guid? appId)
+        {
+            var sockets = _deviceSocketCollection.GetAll().Values
+                .Where(ds => ds.AppId != null && (appId == null || ds.Carries(appId.Value)))
+                .ToList();
+
+            if (sockets.Count == 0)
+            {
+                return;
+            }
+
+            await using var scope = _tenantRootScope.BeginLifetimeScope();
+            if (scope == null)
+            {
+                return;
+            }
+
+            var registrations = scope.Resolve<IAppRegistrationService>();
+            var driveManager = scope.Resolve<IDriveManager>();
+            var circleDefinitionService = scope.Resolve<CircleDefinitionService>();
+            foreach (var socket in sockets)
+            {
+                try
+                {
+                    await FollowAppGrantsAsync(socket, appId, registrations, driveManager, circleDefinitionService);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    // Left as it is: the next change, or the client reconnecting, reads the grants again
+                    _logger.LogWarning(e, "WebSocket {key}: could not follow a change of app grants: {error}", socket.Key, e.Message);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Reads again the grants of the apps on <paramref name="socket"/> (<paramref name="appId"/>'s, or all), each from its
+        /// token past the cache.  An app whose grants differ from those the client was last given gets the new context, keeps
+        /// only the drives it may still read, and is told (<see cref="ClientNotificationType.AppGrantsChanged"/>); one that no
+        /// longer resolves is taken off, and the socket of the app it opened with is closed after telling it.
+        /// </summary>
+        private async Task FollowAppGrantsAsync(DeviceSocket socket, Guid? appId, IAppRegistrationService registrations,
+            IDriveManager driveManager, CircleDefinitionService circleDefinitionService)
+        {
+            using (await socket.AppsLock.LockAsync())
+            {
+                // Before its handshake the socket has no grants to follow; the handshake reads them
+                if (socket.DeviceOdinContext is not { PermissionsContext.SharedSecretKey: { } sharedSecret } socketsContext ||
+                    socket.GrantsVersion == null)
+                {
+                    return;
+                }
+
+                var told = new List<(Guid AppId, AppGrants Grants)>();
+                if (socket.AppId is { } ownAppId && (appId == null || appId == ownAppId) && socket.AppToken is { } ownToken)
+                {
+                    var context = await ResolveAgainAsync(ownToken, socketsContext, registrations);
+                    if (context == null)
+                    {
+                        await SendMessageAsync(socket, AppGrants.RemovedFor(ownAppId).ToNotificationJson(), encrypt: true,
+                            appIds: socket.NamesApps ? [ownAppId] : null, waitForSend: true);
+                        await _deviceSocketCollection.RemoveSocket(socket.Key, WebSocketCloseStatus.PolicyViolation,
+                            "the app is no longer authorized");
+                        return;
+                    }
+
+                    var grants = await AppGrants.OfAsync(ownAppId, context, driveManager, circleDefinitionService);
+                    if (grants.GrantsVersion != socket.GrantsVersion)
+                    {
+                        socket.DeviceOdinContext = context;
+                        socket.Drives = StillReadable(socket.Drives, context);
+                        socket.GrantsVersion = grants.GrantsVersion;
+                        told.Add((ownAppId, grants));
+                    }
+                }
+
+                var apps = new List<SocketApp>();
+                foreach (var app in socket.AddedApps)
+                {
+                    if (app.AppId is not { } addedAppId || (appId != null && appId != addedAppId) || app.Token == null)
+                    {
+                        apps.Add(app);
+                        continue;
+                    }
+
+                    var context = await ResolveAgainAsync(app.Token, socketsContext, registrations);
+                    if (context == null)
+                    {
+                        told.Add((addedAppId, AppGrants.RemovedFor(addedAppId)));
+                        continue;
+                    }
+
+                    var grants = await AppGrants.OfAsync(addedAppId, context, driveManager, circleDefinitionService);
+                    if (grants.GrantsVersion == app.GrantsVersion)
+                    {
+                        apps.Add(app);
+                        continue;
+                    }
+
+                    context.PermissionsContext.SetSharedSecretKey(sharedSecret.Clone());
+                    apps.Add(app with { Context = context, Drives = StillReadable(app.Drives, context), GrantsVersion = grants.GrantsVersion });
+                    told.Add((addedAppId, grants));
+                }
+
+                // Replaced before the client is told, so what follows the message follows the new grants
+                socket.AddedApps = apps;
+
+                foreach (var (toldAppId, grants) in told)
+                {
+                    await SendMessageAsync(socket, grants.ToNotificationJson(), encrypt: true, appIds: socket.NamesApps ? [toldAppId] : null);
+                }
+            }
+        }
+
+        /// <summary>The app's context from <paramref name="token"/> now, as the socket resolved it; null when it is refused</summary>
+        private static async Task<IOdinContext?> ResolveAgainAsync(ClientAuthenticationToken token, IOdinContext socketsContext,
+            IAppRegistrationService registrations)
+        {
+            try
+            {
+                return await AppSocketContext.ResolveAsync(registrations, token, socketsContext, socketsContext.AuthContext,
+                    socketsContext.ApiVersion, fresh: true);
+            }
+            catch (OdinSecurityException)
+            {
+                return null;
+            }
+        }
+
+        private static List<Guid> StillReadable(IEnumerable<Guid> drives, IOdinContext context) =>
+            drives.Where(driveId => context.PermissionsContext.HasDrivePermission(driveId, DrivePermission.Read)).ToList();
+
+        //
 
         private async Task TryDrainInboxForDriveAsync(Guid driveId)
         {
@@ -431,7 +581,8 @@ namespace Odin.Services.AppNotifications.WebSocket
             string message,
             bool encrypt,
             CancellationToken cancellationToken = default,
-            IReadOnlyList<Guid>? appIds = null)
+            IReadOnlyList<Guid>? appIds = null,
+            bool waitForSend = false)
         {
             var socket = deviceSocket.Socket;
 
@@ -470,7 +621,14 @@ namespace Odin.Services.AppNotifications.WebSocket
                 };
 
                 var json = OdinSystemSerializer.Serialize(payload);
-                await deviceSocket.FireAndForgetAsync(json, _logger, cancellationToken);
+                if (waitForSend)
+                {
+                    await deviceSocket.SendMessageAsync(json, cancellationToken);
+                }
+                else
+                {
+                    await deviceSocket.FireAndForgetAsync(json, _logger, cancellationToken);
+                }
             }
             catch (OperationCanceledException)
             {
@@ -528,6 +686,11 @@ namespace Odin.Services.AppNotifications.WebSocket
         private class DriveKeysChangedMessage
         {
             public required Guid DriveId { get; init; }
+        }
+
+        private class AppGrantsMayHaveChangedMessage
+        {
+            public Guid? AppId { get; init; }
         }
     }
 }

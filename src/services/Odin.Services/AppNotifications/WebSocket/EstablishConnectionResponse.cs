@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using Odin.Core.Identity;
 using Odin.Services.AppNotifications.ClientNotifications;
 
@@ -23,6 +24,13 @@ public class EstablishConnectionResponse : IClientNotification
     /// apps; one that doesn't know it answers an unknown command with an error.  Only on an app's socket.
     /// </summary>
     public bool AddsAppTokens { get; init; }
+
+    /// <summary>
+    /// The grants of the app the socket opened with, left out as <see cref="AppGrants.AnswerTo"/> says when the client
+    /// sent their version (<see cref="EstablishConnectionOptions.KnownGrantsVersion"/>).  Only on an app's socket.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AppGrants Grants { get; init; }
 
     public string GetClientData()
     {

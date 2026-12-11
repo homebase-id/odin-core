@@ -19,8 +19,10 @@ using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
 using Odin.Services.Configuration;
 using Odin.Services.Drives;
+using Odin.Services.Drives.Management;
 using Odin.Services.LiveRelay;
 using Odin.Services.Mediator;
+using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Peer;
 using Odin.Services.Peer.Incoming.Drive.Transfer;
@@ -50,6 +52,8 @@ namespace Odin.Services.AppNotifications.WebSocket
         private readonly CircleNetworkService _circleNetworkService;
         private readonly OdinConfiguration _configuration;
         private readonly IAppRegistrationService _appRegistrationService;
+        private readonly IDriveManager _driveManager;
+        private readonly CircleDefinitionService _circleDefinitionService;
 
         public AppNotificationHandler(
             ILogger<AppNotificationHandler> logger,
@@ -58,7 +62,9 @@ namespace Odin.Services.AppNotifications.WebSocket
             LiveRelayRetainedStore liveRelayRetainedStore,
             CircleNetworkService circleNetworkService,
             OdinConfiguration configuration,
-            IAppRegistrationService appRegistrationService)
+            IAppRegistrationService appRegistrationService,
+            IDriveManager driveManager,
+            CircleDefinitionService circleDefinitionService)
         {
             _logger = logger;
             _dispatcher = dispatcher;
@@ -67,17 +73,21 @@ namespace Odin.Services.AppNotifications.WebSocket
             _circleNetworkService = circleNetworkService;
             _configuration = configuration;
             _appRegistrationService = appRegistrationService;
+            _driveManager = driveManager;
+            _circleDefinitionService = circleDefinitionService;
         }
 
         //
 
         /// <summary>
-        /// Awaits the configuration when establishing a new web socket connection
+        /// Awaits the configuration when establishing a new web socket connection.  On an app's socket, the app's token
+        /// lets the socket follow a change of its grants (<see cref="DeviceSocket.AppToken"/>).
         /// </summary>
         public async Task EstablishConnection(
             System.Net.WebSockets.WebSocket webSocket,
             IOdinContext odinContext,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            ClientAuthenticationToken? appToken = null)
         {
             var webSocketKey = Guid.NewGuid();
             try
@@ -86,6 +96,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                 {
                     Key = webSocketKey,
                     Socket = webSocket,
+                    AppToken = appToken
                 };
                 _dispatcher.AddSocket(deviceSocket);
 
@@ -261,46 +272,11 @@ namespace Odin.Services.AppNotifications.WebSocket
             switch (command.Command)
             {
                 case SocketCommandType.EstablishConnectionRequest:
-                    try
+                    // Held until the answer is sent, so a change of the app's grants is followed from the ones it gives
+                    using (await deviceSocket.AppsLock.LockAsync(cancellationToken))
                     {
-                        var options = EstablishConnectionOptions.Parse(command.Data);
-
-                        // The context before ApplyTo sets the drives: from then on events reach the socket, and the
-                        // dispatcher closes a subscribed socket that has no context as stale
-                        deviceSocket.DeviceOdinContext = odinContext.Clone();
-                        // Capture the app this socket is authenticated as, so app-scoped
-                        // notifications (e.g. live relay) are delivered only to its sockets.
-                        deviceSocket.AppId = odinContext.Caller.OdinClientContext?.AppId?.Value;
-                        options.ApplyTo(deviceSocket, odinContext.PermissionsContext,
-                            odinContext.Caller.OdinClientContext?.AccessRegistrationId?.Value);
+                        await HandshakeAsync(deviceSocket, command, odinContext, cancellationToken);
                     }
-                    catch (OdinSecurityException e)
-                    {
-                        var json = ClientNotificationJson.Of(ClientNotificationType.AuthenticationError, e.Message);
-                        await SendMessageAsync(
-                            deviceSocket,
-                            json,
-                            encrypt: false,
-                            cancellationToken);
-
-                        throw new CloseWebSocketException();
-                    }
-                    catch (OdinClientException e)
-                    {
-                        await SendErrorMessageAsync(deviceSocket, $"[Command:{command.Command}] {e.Message}", cancellationToken);
-                        throw new CloseWebSocketException();
-                    }
-
-                    var response = new EstablishConnectionResponse
-                    {
-                        StunUrls = _configuration.Stun.ClientUrls(odinContext.Tenant.DomainName),
-                        AddsAppTokens = deviceSocket.AppId != null
-                    };
-                    await SendMessageAsync(
-                        deviceSocket,
-                        OdinSystemSerializer.Serialize(response),
-                        encrypt: true,
-                        cancellationToken);
 
                     // Hydrate the freshly-connected socket with the last live-relay data point from
                     // every sender for this app, so a (re)connecting/foregrounding client immediately
@@ -375,6 +351,63 @@ namespace Odin.Services.AppNotifications.WebSocket
             }
         }
 
+        private async Task HandshakeAsync(DeviceSocket deviceSocket, SocketCommand command, IOdinContext odinContext,
+            CancellationToken cancellationToken)
+        {
+            AppGrants? grants = null;
+            try
+            {
+                var options = EstablishConnectionOptions.Parse(command.Data);
+
+                // The context before ApplyTo sets the drives: from then on events reach the socket, and the
+                // dispatcher closes a subscribed socket that has no context as stale
+                deviceSocket.DeviceOdinContext = odinContext.Clone();
+                // Capture the app this socket is authenticated as, so app-scoped
+                // notifications (e.g. live relay) are delivered only to its sockets.
+                deviceSocket.AppId = odinContext.Caller.OdinClientContext?.AppId?.Value;
+                options.ApplyTo(deviceSocket, odinContext.PermissionsContext,
+                    odinContext.Caller.OdinClientContext?.AccessRegistrationId?.Value);
+
+                if (deviceSocket.AppId is { } appId)
+                {
+                    var read = await ReadGrantsAsync(appId, deviceSocket.DeviceOdinContext);
+                    deviceSocket.GrantsVersion = read.GrantsVersion;
+                    grants = read.AnswerTo(options.KnownGrantsVersion);
+                }
+            }
+            catch (OdinSecurityException e)
+            {
+                var json = ClientNotificationJson.Of(ClientNotificationType.AuthenticationError, e.Message);
+                await SendMessageAsync(
+                    deviceSocket,
+                    json,
+                    encrypt: false,
+                    cancellationToken);
+
+                throw new CloseWebSocketException();
+            }
+            catch (OdinClientException e)
+            {
+                await SendErrorMessageAsync(deviceSocket, $"[Command:{command.Command}] {e.Message}", cancellationToken);
+                throw new CloseWebSocketException();
+            }
+
+            var response = new EstablishConnectionResponse
+            {
+                StunUrls = _configuration.Stun.ClientUrls(odinContext.Tenant.DomainName),
+                AddsAppTokens = deviceSocket.AppId != null,
+                Grants = grants
+            };
+            await SendMessageAsync(
+                deviceSocket,
+                OdinSystemSerializer.Serialize(response),
+                encrypt: true,
+                cancellationToken);
+        }
+
+        private Task<AppGrants> ReadGrantsAsync(Guid appId, IOdinContext appContext) =>
+            AppGrants.OfAsync(appId, appContext, _driveManager, _circleDefinitionService);
+
         //
 
         /// <summary>
@@ -434,11 +467,28 @@ namespace Odin.Services.AppNotifications.WebSocket
         private async Task AddAppTokensAsync(DeviceSocket deviceSocket, IOdinContext odinContext, string data,
             CancellationToken cancellationToken)
         {
+            List<Guid> added;
+            // Held until the answer is sent, so a change of an added app's grants is followed from the ones it gives
+            using (await deviceSocket.AppsLock.LockAsync(cancellationToken))
+            {
+                added = await AddAppTokensHeldAsync(deviceSocket, odinContext, data, cancellationToken);
+            }
+
+            foreach (var appId in added)
+            {
+                await FlushRetainedLiveRelayAsync(deviceSocket, appId, cancellationToken);
+            }
+        }
+
+        /// <summary><see cref="AddAppTokensAsync"/> with the socket's apps held; the apps it added</summary>
+        private async Task<List<Guid>> AddAppTokensHeldAsync(DeviceSocket deviceSocket, IOdinContext odinContext, string data,
+            CancellationToken cancellationToken)
+        {
             if (deviceSocket.AppId == null || deviceSocket.DeviceOdinContext?.PermissionsContext?.SharedSecretKey is not { } sharedSecret)
             {
                 await SendErrorMessageAsync(deviceSocket,
                     $"[Command:{SocketCommandType.AddAppTokens}] only an app's socket adds apps, after its handshake", cancellationToken);
-                return;
+                return [];
             }
 
             AddAppTokensRequest request;
@@ -449,7 +499,7 @@ namespace Odin.Services.AppNotifications.WebSocket
             catch (OdinClientException e)
             {
                 await SendErrorMessageAsync(deviceSocket, $"[Command:{SocketCommandType.AddAppTokens}] {e.Message}", cancellationToken);
-                return;
+                return [];
             }
 
             // No more tokens in one command than a socket adds apps: the bound is per command, not per socket
@@ -457,7 +507,7 @@ namespace Odin.Services.AppNotifications.WebSocket
             {
                 await SendErrorMessageAsync(deviceSocket,
                     $"[Command:{SocketCommandType.AddAppTokens}] at most {DeviceSocket.MaxApps - 1} apps", cancellationToken);
-                return;
+                return [];
             }
 
             var apps = deviceSocket.AddedApps.ToList();
@@ -509,9 +559,10 @@ namespace Odin.Services.AppNotifications.WebSocket
                 }
                 else
                 {
-                    apps = [.. others, app];
+                    var grants = await ReadGrantsAsync(appId, app.Context!);
+                    apps = [.. others, app with { GrantsVersion = grants.GrantsVersion }];
                     added.Add(appId);
-                    results.Add(new AddedAppResult(appId, null));
+                    results.Add(new AddedAppResult(appId, null, grants.AnswerTo(options?.KnownGrantsVersion)));
                 }
             }
 
@@ -519,11 +570,7 @@ namespace Odin.Services.AppNotifications.WebSocket
 
             var response = new AppTokensAddedResponse { Apps = results };
             await SendMessageAsync(deviceSocket, OdinSystemSerializer.Serialize(response), encrypt: true, cancellationToken);
-
-            foreach (var appId in added)
-            {
-                await FlushRetainedLiveRelayAsync(deviceSocket, appId, cancellationToken);
-            }
+            return added;
         }
 
         /// <summary>
@@ -535,10 +582,12 @@ namespace Odin.Services.AppNotifications.WebSocket
             IOdinContext odinContext, SensitiveByteArray sharedSecret)
         {
             IOdinContext? context = null;
+            ClientAuthenticationToken? token = null;
             try
             {
-                if (ClientAuthenticationToken.TryParse(options?.Token ?? "", out var token))
+                if (ClientAuthenticationToken.TryParse(options?.Token ?? "", out var parsed))
                 {
+                    token = parsed;
                     context = await AppSocketContext.ResolveAsync(_appRegistrationService, token, odinContext,
                         odinContext.AuthContext, odinContext.ApiVersion);
                 }
@@ -586,7 +635,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                 return (null, new AddedAppResult(appId, "excludeOwnWrites is not available for this app"));
             }
 
-            return (new SocketApp(appId, context, drives, options.ExcludeOwnWrites ? ownTokenId : null), null);
+            return (new SocketApp(appId, context, drives, options.ExcludeOwnWrites ? ownTokenId : null, token), null);
         }
 
         private const string CouldNotCheck = "the token could not be checked now; try again";

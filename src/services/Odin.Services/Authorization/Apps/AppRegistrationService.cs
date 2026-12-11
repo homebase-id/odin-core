@@ -24,6 +24,7 @@ using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Mediator;
 using Odin.Services.AppNotifications.ClientNotifications;
+using Odin.Services.AppNotifications.WebSocket;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Util;
@@ -186,7 +187,7 @@ namespace Odin.Services.Authorization.Apps
 
             await SaveAsync(appReg);
 
-            await ResetAppPermissionContextCacheAsync();
+            await ResetAppPermissionContextCacheAsync(request.AppId);
         }
 
         public async Task UpdateAuthorizedCirclesAsync(UpdateAuthorizedCirclesRequest request, IOdinContext odinContext)
@@ -229,7 +230,7 @@ namespace Odin.Services.Authorization.Apps
                 tx.Commit();
             }
 
-            await ResetAppPermissionContextCacheAsync();
+            await ResetAppPermissionContextCacheAsync(request.AppId);
         }
 
         /// <summary>
@@ -323,7 +324,8 @@ namespace Odin.Services.Authorization.Apps
             return record == null ? null : FromRecord(record).Redacted();
         }
 
-        public async Task<IOdinContext?> GetAppPermissionContextAsync(ClientAuthenticationToken token, IOdinContext odinContext)
+        public async Task<IOdinContext?> GetAppPermissionContextAsync(ClientAuthenticationToken token, IOdinContext odinContext,
+            bool fresh = false)
         {
             async Task<IOdinContext?> Creator()
             {
@@ -381,8 +383,7 @@ namespace Odin.Services.Authorization.Apps
                 return dotYouContext;
             }
 
-            var result = await cache.GetOrAddContextAsync(token, Creator);
-            return result;
+            return fresh ? await Creator() : await cache.GetOrAddContextAsync(token, Creator);
         }
 
         /// <summary>The device and the app a token is for; both null when the token isn't valid.</summary>
@@ -514,7 +515,7 @@ namespace Odin.Services.Authorization.Apps
 
             ApplyZkAppKeys(appReg, request);
             await SaveAsync(appReg);
-            await ResetAppPermissionContextCacheAsync();
+            await ResetAppPermissionContextCacheAsync(request.AppId);
         }
 
         /// <summary>
@@ -673,7 +674,7 @@ namespace Odin.Services.Authorization.Apps
 
             await SaveAsync(appReg);
 
-            await ResetAppPermissionContextCacheAsync();
+            await ResetAppPermissionContextCacheAsync(appId);
         }
 
         public async Task RemoveAppRevocationAsync(GuidId appId, IOdinContext odinContext)
@@ -691,7 +692,7 @@ namespace Odin.Services.Authorization.Apps
 
             await SaveAsync(appReg);
 
-            await ResetAppPermissionContextCacheAsync();
+            await ResetAppPermissionContextCacheAsync(appId);
         }
 
         public async Task<GuidId?> GetCallingAppIdAsync(IOdinContext odinContext)
@@ -811,7 +812,7 @@ namespace Odin.Services.Authorization.Apps
             }
 
             await db.AppRegistrations.DeleteAsync(appId);
-            await ResetAppPermissionContextCacheAsync();
+            await ResetAppPermissionContextCacheAsync(appId);
         }
 
         public Task RemoveCirclesFromAllAppsAsync(IReadOnlyCollection<Guid> circleIds, IOdinContext odinContext)
@@ -1104,15 +1105,24 @@ namespace Odin.Services.Authorization.Apps
             return appReg;
         }
 
-        private async Task ResetAppPermissionContextCacheAsync()
+        /// <param name="appId">The app whose grants changed; null for any number of apps</param>
+        private async Task ResetAppPermissionContextCacheAsync(Guid? appId = null)
         {
             await cache.ResetAsync();
+
+            // The sockets carrying the app read its grants again, only once they are committed
+            var changed = () => mediator.Publish(new AppGrantsMayHaveChangedNotification { AppId = appId });
 
             // In a transaction (a reinstall restoring Chat's grants, a browser-made drive's app): a context rebuilt
             // before the commit would be cached with the old grants, so again once it's committed
             if (scopedConnectionFactory.HasTransaction)
             {
                 scopedConnectionFactory.AddPostCommitAction(cache.ResetAsync);
+                scopedConnectionFactory.AddPostCommitAction(changed);
+            }
+            else
+            {
+                await changed();
             }
         }
 

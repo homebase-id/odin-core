@@ -14,9 +14,10 @@ public static class AppSocketContext
     /// <summary>
     /// The context of <paramref name="token"/>, an app's (OdinSecurityException for any other kind, or a refused one),
     /// with <paramref name="authContext"/> and <paramref name="apiVersion"/> set on it; null when none resolves.
+    /// <paramref name="fresh"/>: from the stored grants, past the cache (<see cref="IAppRegistrationService.GetAppPermissionContextAsync"/>).
     /// </summary>
     public static async Task<IOdinContext?> ResolveAsync(IAppRegistrationService appRegistrationService,
-        ClientAuthenticationToken token, IOdinContext odinContext, string? authContext, int apiVersion)
+        ClientAuthenticationToken token, IOdinContext odinContext, string? authContext, int apiVersion, bool fresh = false)
     {
         if (token.ClientTokenType != ClientTokenType.App)
         {
@@ -28,7 +29,7 @@ public static class AppSocketContext
         // subsequent upgrade for the same token then throws OdinSecurityException("Cannot reset auth context") -> 401
         // until the cache entry expires. That is the intermittent reconnect-401 flap. Clone first so the per-connection
         // auth context never touches the cached entry.
-        var resolved = (await appRegistrationService.GetAppPermissionContextAsync(token, odinContext))?.Clone();
+        var resolved = (await appRegistrationService.GetAppPermissionContextAsync(token, odinContext, fresh))?.Clone();
         if (authContext != null)
         {
             resolved?.SetAuthContext(authContext);

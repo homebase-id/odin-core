@@ -205,6 +205,12 @@ public static class TenantServices
             .AsSelf()
             .InstancePerLifetimeScope();
 
+        cb.RegisterType<AppGrantsChangeHandler>()
+            .As<INotificationHandler<AppGrantsMayHaveChangedNotification>>()
+            .As<INotificationHandler<DriveDefinitionAddedNotification>>()
+            .As<INotificationHandler<CircleDefinitionChangedNotification>>()
+            .InstancePerLifetimeScope();
+
         cb.RegisterType<PeerAppNotificationHandler>()
             // .As<INotificationHandler<FileAddedNotification>>()
             .As<INotificationHandler<DriveFileAddedNotification>>()

@@ -460,6 +460,26 @@ The full description, today's and Private Share's, is [file-access.md](file-acce
     An added app's failing command is answered with an error naming it; the socket's own app's hangs up, as before.
     The socket's own inbox processing, when an item arrives, runs as any app on any socket that may: on a socket of
     several apps, the drive's own app among them.
+- An app's socket tells the client each app's grants (`AppGrants`: `appId`, `grantsVersion`, `permissionContext` as
+  `/auth/context` gives it, `ownedDrives`, `ownedCircles`), so it needn't ask `/auth/context` per app **(V; tested: the
+  handshake's and each added app's, a known version, a change of an added app's and of the opener's drive grants and
+  the events that follow it, a drive made the app's, an added app and the opener revoked)**:
+  - The handshake answer carries the opening app's (`EstablishConnectionResponse.grants`), and each added app's result its
+    own (`AddedAppResult.grants`). The owner console's socket carries none.
+  - `grantsVersion` is a hash of the rest, computed when answering and stored nowhere. A client that sends it back
+    (`knownGrantsVersion`, in the handshake's options or an `AddedAppOptions`) gets only `appId` and `grantsVersion` while
+    it is the same.
+  - When an app's grants change (its registration's permissions or drive grants, its authorized circles, revoke and
+    allow, its zero-knowledge keys, uninstall, any drive or circle definition change), each node reads again the
+    grants of the apps on its sockets, from their tokens past the context cache (`AppNotificationDispatcher`,
+    `AppGrantsChangeHandler`). An app whose grants differ from those the client was last given gets a context of now,
+    keeps only the drives it may still read, and the client gets `AppGrantsChanged` (7002) with them in full, naming the
+    app as a drive event does. Its commands and events follow the new grants; the opening app's commands keep the
+    handshake's context.
+  - An app whose token no longer resolves when they are read again (the app revoked or uninstalled; a revoked client
+    is noticed only at the next such change) is taken off: `AppGrantsChanged` with `removed: true`, no `grantsVersion`
+    and empty grants. For the opening app the socket is then closed (`PolicyViolation`).
+  - A V1 socket's opening app has no token kept, so it gets its grants in the handshake but not their changes.
 
 ## 7. The file (HomebaseFile)
 

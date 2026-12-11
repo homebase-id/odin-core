@@ -10,6 +10,7 @@ using Nito.AsyncEx;
 using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Core.Serialization;
+using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 
@@ -35,6 +36,12 @@ public class EstablishConnectionOptions
     /// Sockets sharing one token (e.g. two tabs of an app) also miss each other's writes.
     /// </summary>
     public bool ExcludeOwnWrites { get; set; }
+
+    /// <summary>
+    /// On an app's socket, the <see cref="AppGrants.GrantsVersion"/> the client holds for the app it opens with, so its
+    /// grants are left out of the answer while they are unchanged
+    /// </summary>
+    public string? KnownGrantsVersion { get; set; }
 
     /// <summary>
     /// What both socket handshakes take from these options: the drives, each of which the caller must be able to read
@@ -124,6 +131,21 @@ public class DeviceSocket
     public List<Guid> Drives { get; set; } = [];
 
     /// <summary>
+    /// The token the socket's own app opened it with, which its context is resolved from again when its grants change;
+    /// null on any other socket, or one whose route doesn't give it (V1's)
+    /// </summary>
+    public ClientAuthenticationToken? AppToken { get; init; }
+
+    /// <summary>The version of the socket's own app's grants the client was last given; null before its handshake</summary>
+    public string? GrantsVersion { get; set; }
+
+    /// <summary>
+    /// Held while the apps on the socket, their contexts or their grants are read and replaced: adding apps, and following
+    /// a change of their grants
+    /// </summary>
+    public AsyncLock AppsLock { get; } = new();
+
+    /// <summary>
     /// True once the socket's handshake gave it a context with a shared secret, which encrypted messages need
     /// </summary>
     public bool HasSharedSecret => DeviceOdinContext?.PermissionsContext?.SharedSecretKey != null;
@@ -173,7 +195,7 @@ public class DeviceSocket
     /// the paths every event takes ask <see cref="Hears"/> and <see cref="Carries"/> instead.
     /// </summary>
     public IEnumerable<SocketApp> Apps =>
-        [new SocketApp(AppId, DeviceOdinContext, Drives, ExcludedWriterTokenId), .. AddedApps];
+        [new SocketApp(AppId, DeviceOdinContext, Drives, ExcludedWriterTokenId, AppToken, GrantsVersion), .. AddedApps];
 
     /// <summary>
     /// The apps on this socket that get <paramref name="driveId"/>'s events: subscribed to it, less the one whose own
