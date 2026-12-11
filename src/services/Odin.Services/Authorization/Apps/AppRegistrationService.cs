@@ -24,7 +24,6 @@ using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Mediator;
 using Odin.Services.AppNotifications.ClientNotifications;
-using Odin.Services.AppNotifications.WebSocket;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Util;
@@ -187,7 +186,7 @@ namespace Odin.Services.Authorization.Apps
 
             await SaveAsync(appReg);
 
-            await ResetAppPermissionContextCacheAsync(request.AppId);
+            await AppGrantsChangedAsync(request.AppId);
         }
 
         public async Task UpdateAuthorizedCirclesAsync(UpdateAuthorizedCirclesRequest request, IOdinContext odinContext)
@@ -230,7 +229,7 @@ namespace Odin.Services.Authorization.Apps
                 tx.Commit();
             }
 
-            await ResetAppPermissionContextCacheAsync(request.AppId);
+            await AppGrantsChangedAsync(request.AppId);
         }
 
         /// <summary>
@@ -324,66 +323,62 @@ namespace Odin.Services.Authorization.Apps
             return record == null ? null : FromRecord(record).Redacted();
         }
 
-        public async Task<IOdinContext?> GetAppPermissionContextAsync(ClientAuthenticationToken token, IOdinContext odinContext,
-            bool fresh = false)
+        public Task<IOdinContext?> GetAppPermissionContextAsync(ClientAuthenticationToken token, IOdinContext odinContext) =>
+            cache.GetOrAddContextAsync(token, () => BuildAppPermissionContextAsync(token, odinContext));
+
+        public async Task<IOdinContext?> BuildAppPermissionContextAsync(ClientAuthenticationToken token, IOdinContext odinContext)
         {
-            async Task<IOdinContext?> Creator()
+            var (appClient, appReg) = await ValidateClientAuthTokenAsync(token);
+
+            if (null == appClient || null == appReg)
             {
-                var (appClient, appReg) = await ValidateClientAuthTokenAsync(token);
-
-                if (null == appClient || null == appReg)
-                {
-                    throw new OdinSecurityException("Invalid token");
-                }
-
-                var accessReg = appClient.ServerHalfOfClientKey;
-
-                if (!string.IsNullOrEmpty(appReg.CorsHostName))
-                {
-                    //just in case something changed in the db record
-                    AppUtil.AssertValidCorsHeader(appReg.CorsHostName);
-                }
-
-                var grantDictionary = new Dictionary<Guid, KeyStore>
-                {
-                    { ByteArrayUtil.ReduceSHA256Hash("app_exchange_grant"), appReg.AppKeyStore }
-                };
-
-                //Note: isOwner = true because we passed ValidateClientAuthToken for an ap token above 
-                var permissionContext = await exchangeGrantService.CreatePermissionContext(
-                    token,
-                    grantDictionary,
-                    accessReg,
-                    odinContext,
-                    includeAnonymousDrives: true);
-
-                var (zkDriveKeys, zkDriveIds) = await GetZkDrivesAsync(appReg);
-                var dotYouContext = new OdinContext()
-                {
-                    Tenant = tenantContext.HostOdinId,
-                    Caller = new CallerContext(
-                        odinId: tenantContext.HostOdinId,
-                        masterKey: null,
-                        securityLevel: SecurityGroupType.Owner,
-                        odinClientContext: new OdinClientContext()
-                        {
-                            ClientIdOrDomain = appReg.Name,
-                            CorsHostName = appReg.CorsHostName,
-                            AccessRegistrationId = accessReg.Id,
-                            AppId = appReg.AppId,
-                            DevicePushNotificationKey = null,
-                            ZkDriveKeys = zkDriveKeys,
-                            ZkDriveIds = zkDriveIds,
-                            HoldsZkAppKey = appClient.HoldsZkAppKeyOf(appReg)
-                        })
-                };
-
-
-                dotYouContext.SetPermissionContext(permissionContext);
-                return dotYouContext;
+                throw new OdinSecurityException("Invalid token");
             }
 
-            return fresh ? await Creator() : await cache.GetOrAddContextAsync(token, Creator);
+            var accessReg = appClient.ServerHalfOfClientKey;
+
+            if (!string.IsNullOrEmpty(appReg.CorsHostName))
+            {
+                //just in case something changed in the db record
+                AppUtil.AssertValidCorsHeader(appReg.CorsHostName);
+            }
+
+            var grantDictionary = new Dictionary<Guid, KeyStore>
+            {
+                { ByteArrayUtil.ReduceSHA256Hash("app_exchange_grant"), appReg.AppKeyStore }
+            };
+
+            //Note: isOwner = true because we passed ValidateClientAuthToken for an ap token above 
+            var permissionContext = await exchangeGrantService.CreatePermissionContext(
+                token,
+                grantDictionary,
+                accessReg,
+                odinContext,
+                includeAnonymousDrives: true);
+
+            var (zkDriveKeys, zkDriveIds) = await GetZkDrivesAsync(appReg);
+            var dotYouContext = new OdinContext()
+            {
+                Tenant = tenantContext.HostOdinId,
+                Caller = new CallerContext(
+                    odinId: tenantContext.HostOdinId,
+                    masterKey: null,
+                    securityLevel: SecurityGroupType.Owner,
+                    odinClientContext: new OdinClientContext()
+                    {
+                        ClientIdOrDomain = appReg.Name,
+                        CorsHostName = appReg.CorsHostName,
+                        AccessRegistrationId = accessReg.Id,
+                        AppId = appReg.AppId,
+                        DevicePushNotificationKey = null,
+                        ZkDriveKeys = zkDriveKeys,
+                        ZkDriveIds = zkDriveIds,
+                        HoldsZkAppKey = appClient.HoldsZkAppKeyOf(appReg)
+                    })
+            };
+
+            dotYouContext.SetPermissionContext(permissionContext);
+            return dotYouContext;
         }
 
         /// <summary>The device and the app a token is for; both null when the token isn't valid.</summary>
@@ -515,7 +510,7 @@ namespace Odin.Services.Authorization.Apps
 
             ApplyZkAppKeys(appReg, request);
             await SaveAsync(appReg);
-            await ResetAppPermissionContextCacheAsync(request.AppId);
+            await AppGrantsChangedAsync(request.AppId);
         }
 
         /// <summary>
@@ -566,7 +561,7 @@ namespace Odin.Services.Authorization.Apps
                     OdinClientErrorCode.ZkDriveNotGrantedToApp);
             }
 
-            await ResetAppPermissionContextCacheAsync();
+            await AppGrantsChangedAsync();
         }
 
         /// <summary>
@@ -674,7 +669,7 @@ namespace Odin.Services.Authorization.Apps
 
             await SaveAsync(appReg);
 
-            await ResetAppPermissionContextCacheAsync(appId);
+            await AppGrantsChangedAsync(appId);
         }
 
         public async Task RemoveAppRevocationAsync(GuidId appId, IOdinContext odinContext)
@@ -692,7 +687,7 @@ namespace Odin.Services.Authorization.Apps
 
             await SaveAsync(appReg);
 
-            await ResetAppPermissionContextCacheAsync(appId);
+            await AppGrantsChangedAsync(appId);
         }
 
         public async Task<GuidId?> GetCallingAppIdAsync(IOdinContext odinContext)
@@ -812,7 +807,7 @@ namespace Odin.Services.Authorization.Apps
             }
 
             await db.AppRegistrations.DeleteAsync(appId);
-            await ResetAppPermissionContextCacheAsync(appId);
+            await AppGrantsChangedAsync(appId);
         }
 
         public Task RemoveCirclesFromAllAppsAsync(IReadOnlyCollection<Guid> circleIds, IOdinContext odinContext)
@@ -854,7 +849,7 @@ namespace Odin.Services.Authorization.Apps
                 }
             }
 
-            await ResetAppPermissionContextCacheAsync();
+            await AppGrantsChangedAsync();
         }
 
         public async Task<List<RedactedAppRegistration>> GetRegisteredAppsAsync(IOdinContext odinContext)
@@ -1105,8 +1100,8 @@ namespace Odin.Services.Authorization.Apps
             return appReg;
         }
 
-        /// <param name="appId">The app whose grants changed; null for any number of apps</param>
-        private async Task ResetAppPermissionContextCacheAsync(Guid? appId = null)
+        /// <summary>Drops the cached app contexts and tells the sockets carrying <paramref name="appId"/> (null: any app)</summary>
+        private async Task AppGrantsChangedAsync(Guid? appId = null)
         {
             await cache.ResetAsync();
 

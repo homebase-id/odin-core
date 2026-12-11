@@ -37,9 +37,13 @@ namespace Odin.Services.Authorization.Apps
         /// </summary>
         Task<GuidId?> GetCallingAppIdAsync(IOdinContext odinContext);
 
-        /// <param name="fresh">Built from the stored grants now, not taken from the cache: what another node may not have
-        /// dropped yet when it hears the grants changed</param>
-        Task<IOdinContext?> GetAppPermissionContextAsync(ClientAuthenticationToken token, IOdinContext odinContext, bool fresh = false);
+        Task<IOdinContext?> GetAppPermissionContextAsync(ClientAuthenticationToken token, IOdinContext odinContext);
+
+        /// <summary>
+        /// As <see cref="GetAppPermissionContextAsync"/>, built from the stored grants rather than the cache, which another
+        /// node may not have dropped yet when it hears the grants changed
+        /// </summary>
+        Task<IOdinContext?> BuildAppPermissionContextAsync(ClientAuthenticationToken token, IOdinContext odinContext);
 
         /// <summary>
         /// Updates the permissions granted to the app

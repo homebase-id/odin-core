@@ -43,7 +43,10 @@ namespace Odin.Services.AppNotifications.WebSocket
     public class AppNotificationHandler :
         INotificationHandler<IClientNotification>,
         INotificationHandler<IDriveNotification>,
-        INotificationHandler<InboxItemReceivedNotification>
+        INotificationHandler<InboxItemReceivedNotification>,
+        INotificationHandler<CircleDefinitionChangedNotification>,
+        INotificationHandler<DriveDefinitionAddedNotification>,
+        INotificationHandler<AppGrantsMayHaveChangedNotification>
     {
         private readonly ILogger<AppNotificationHandler> _logger;
         private readonly AppNotificationDispatcher _dispatcher;
@@ -81,7 +84,7 @@ namespace Odin.Services.AppNotifications.WebSocket
 
         /// <summary>
         /// Awaits the configuration when establishing a new web socket connection.  On an app's socket, the app's token
-        /// lets the socket follow a change of its grants (<see cref="DeviceSocket.AppToken"/>).
+        /// lets the socket follow a change of its grants (<see cref="SocketApp.Token"/>).
         /// </summary>
         public async Task EstablishConnection(
             System.Net.WebSockets.WebSocket webSocket,
@@ -96,7 +99,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                 {
                     Key = webSocketKey,
                     Socket = webSocket,
-                    AppToken = appToken
+                    Opener = new SocketApp(null, null, [], null, appToken)
                 };
                 _dispatcher.AddSocket(deviceSocket);
 
@@ -241,6 +244,47 @@ namespace Odin.Services.AppNotifications.WebSocket
         }
 
         //
+        // Where an app's grants (AppGrants) may change
+        //
+
+        // Src: MediatR
+        // Dst: PubSub queue (via the per-tenant dispatcher), so every node follows the change on its sockets
+        public Task Handle(AppGrantsMayHaveChangedNotification notification, CancellationToken cancellationToken = default)
+        {
+            return _dispatcher.PublishAppGrantsMayHaveChangedAsync(notification.AppId);
+        }
+
+        // A new drive, or one anyone reads, is in every app's grants, and so is whether a drive is zero knowledge; any other
+        // change is only its owner's
+        public Task Handle(DriveDefinitionAddedNotification notification, CancellationToken cancellationToken = default)
+        {
+            var drive = notification.Drive;
+            var anyApp = notification.IsNewDrive || drive.AllowAnonymousReads || drive.IsZeroKnowledge;
+            return _dispatcher.PublishAppGrantsMayHaveChangedAsync(anyApp ? null : drive.AppId);
+        }
+
+        // An app's grants list the circles it owns, never what a circle grants: a change is its owner's, its state (enabled)
+        // is no one's, and a deleted circle's owner is gone with it
+        public async Task Handle(CircleDefinitionChangedNotification notification, CancellationToken cancellationToken = default)
+        {
+            await Handle((IClientNotification)notification, cancellationToken);
+
+            switch (notification.Change)
+            {
+                case CircleDefinitionChangeType.Deleted:
+                    await _dispatcher.PublishAppGrantsMayHaveChangedAsync(null);
+                    break;
+                case CircleDefinitionChangeType.Created or CircleDefinitionChangeType.Updated:
+                    if ((await _circleDefinitionService.GetCircleAsync(notification.CircleId))?.AppId is { } owner)
+                    {
+                        await _dispatcher.PublishAppGrantsMayHaveChangedAsync(owner);
+                    }
+
+                    break;
+            }
+        }
+
+        //
 
         /// <param name="appIds">The app a command's error is for, named to a socket that names apps</param>
         private Task SendErrorMessageAsync(DeviceSocket deviceSocket, string errorText, CancellationToken cancellationToken = default,
@@ -272,11 +316,7 @@ namespace Odin.Services.AppNotifications.WebSocket
             switch (command.Command)
             {
                 case SocketCommandType.EstablishConnectionRequest:
-                    // Held until the answer is sent, so a change of the app's grants is followed from the ones it gives
-                    using (await deviceSocket.AppsLock.LockAsync(cancellationToken))
-                    {
-                        await HandshakeAsync(deviceSocket, command, odinContext, cancellationToken);
-                    }
+                    await HandshakeAsync(deviceSocket, command, odinContext, cancellationToken);
 
                     // Hydrate the freshly-connected socket with the last live-relay data point from
                     // every sender for this app, so a (re)connecting/foregrounding client immediately
@@ -292,7 +332,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                 case SocketCommandType.ProcessTransitInstructions:
                     if (await CommandContextAsync(deviceSocket, command, odinContext, cancellationToken) is { } transitContext)
                     {
-                        await RunAsAppAsync(deviceSocket, command, transitContext, odinContext, async () =>
+                        await RunAsAppAsync(deviceSocket, command, async () =>
                         {
                             if (OdinSystemSerializer.Deserialize<ExternalFileIdentifier>(command.Data) is { } d)
                             {
@@ -305,7 +345,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                 case SocketCommandType.ProcessInbox:
                     if (await CommandContextAsync(deviceSocket, command, odinContext, cancellationToken) is { } inboxContext)
                     {
-                        await RunAsAppAsync(deviceSocket, command, inboxContext, odinContext, async () =>
+                        await RunAsAppAsync(deviceSocket, command, async () =>
                         {
                             if (OdinSystemSerializer.Deserialize<ProcessInboxRequest>(command.Data) is { } request)
                             {
@@ -325,7 +365,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                         break;
                     }
 
-                    await RunAsAppAsync(deviceSocket, command, enrollingContext, odinContext, async () =>
+                    await RunAsAppAsync(deviceSocket, command, async () =>
                     {
                         var (connections, enrollments) =
                             await _circleNetworkService.ProcessPendingEnrollmentsForAppAsync(enrollingContext);
@@ -351,28 +391,48 @@ namespace Odin.Services.AppNotifications.WebSocket
             }
         }
 
+        /// <summary>
+        /// The socket's context, its app and drives, and the answer, with the app's grants.  The grants are read before
+        /// <see cref="DeviceSocket.AppsLock"/>, which a change of grants waits on; the answer is queued under it, so a change of
+        /// these grants is sent after it.
+        /// </summary>
         private async Task HandshakeAsync(DeviceSocket deviceSocket, SocketCommand command, IOdinContext odinContext,
             CancellationToken cancellationToken)
         {
-            AppGrants? grants = null;
             try
             {
                 var options = EstablishConnectionOptions.Parse(command.Data);
 
-                // The context before ApplyTo sets the drives: from then on events reach the socket, and the
-                // dispatcher closes a subscribed socket that has no context as stale
-                deviceSocket.DeviceOdinContext = odinContext.Clone();
-                // Capture the app this socket is authenticated as, so app-scoped
-                // notifications (e.g. live relay) are delivered only to its sockets.
-                deviceSocket.AppId = odinContext.Caller.OdinClientContext?.AppId?.Value;
-                options.ApplyTo(deviceSocket, odinContext.PermissionsContext,
-                    odinContext.Caller.OdinClientContext?.AccessRegistrationId?.Value);
+                // The app this socket is authenticated as, so app-scoped notifications (e.g. live relay) reach only its sockets
+                var appId = odinContext.Caller.OdinClientContext?.AppId?.Value;
+                var grants = appId is { } id
+                    ? await AppGrants.OfAsync(id, odinContext, _driveManager, await _circleDefinitionService.GetCirclesAsync())
+                    : null;
 
-                if (deviceSocket.AppId is { } appId)
+                using (await deviceSocket.AppsLock.LockAsync(cancellationToken))
                 {
-                    var read = await ReadGrantsAsync(appId, deviceSocket.DeviceOdinContext);
-                    deviceSocket.GrantsVersion = read.GrantsVersion;
-                    grants = read.AnswerTo(options.KnownGrantsVersion);
+                    // The context before ApplyTo sets the drives: from then on events reach the socket, and the
+                    // dispatcher closes a subscribed socket that has no context as stale
+                    deviceSocket.Opener = deviceSocket.Opener with
+                    {
+                        AppId = appId,
+                        Context = odinContext.Clone(),
+                        GrantsVersion = grants?.GrantsVersion
+                    };
+                    options.ApplyTo(deviceSocket, odinContext.PermissionsContext,
+                        odinContext.Caller.OdinClientContext?.AccessRegistrationId?.Value);
+
+                    var response = new EstablishConnectionResponse
+                    {
+                        StunUrls = _configuration.Stun.ClientUrls(odinContext.Tenant.DomainName),
+                        AddsAppTokens = appId != null,
+                        Grants = grants?.AnswerTo(options.KnownGrantsVersion)
+                    };
+                    await SendMessageAsync(
+                        deviceSocket,
+                        OdinSystemSerializer.Serialize(response),
+                        encrypt: true,
+                        cancellationToken);
                 }
             }
             catch (OdinSecurityException e)
@@ -391,22 +451,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                 await SendErrorMessageAsync(deviceSocket, $"[Command:{command.Command}] {e.Message}", cancellationToken);
                 throw new CloseWebSocketException();
             }
-
-            var response = new EstablishConnectionResponse
-            {
-                StunUrls = _configuration.Stun.ClientUrls(odinContext.Tenant.DomainName),
-                AddsAppTokens = deviceSocket.AppId != null,
-                Grants = grants
-            };
-            await SendMessageAsync(
-                deviceSocket,
-                OdinSystemSerializer.Serialize(response),
-                encrypt: true,
-                cancellationToken);
         }
-
-        private Task<AppGrants> ReadGrantsAsync(Guid appId, IOdinContext appContext) =>
-            AppGrants.OfAsync(appId, appContext, _driveManager, _circleDefinitionService);
 
         //
 
@@ -417,10 +462,14 @@ namespace Odin.Services.AppNotifications.WebSocket
         private async Task<IOdinContext?> CommandContextAsync(DeviceSocket deviceSocket, SocketCommand command,
             IOdinContext odinContext, CancellationToken cancellationToken)
         {
-            if (command.AppId is not { } appId || appId == deviceSocket.AppId)
+            if (IsOpenersCommand(deviceSocket, command))
             {
-                return odinContext;
+                // One with a token follows its grants (AppNotificationDispatcher); one without (owner, V1) keeps the
+                // request's context, whose writes are its own
+                return deviceSocket.Opener is { Token: not null, Context: { } current } ? current : odinContext;
             }
+
+            var appId = command.AppId!.Value;
 
             if (deviceSocket.AppOf(appId)?.Context is { } context)
             {
@@ -433,14 +482,14 @@ namespace Odin.Services.AppNotifications.WebSocket
         }
 
         /// <summary>
-        /// Runs a command as <paramref name="context"/>.  As the socket's own app, a failure hangs up as it always has; as an
+        /// Runs a command.  As the socket's own app, a failure hangs up as it always has; as an
         /// added app, it is answered with an error and the socket goes on, so one app's failing command doesn't close the
         /// socket for every other app on it.
         /// </summary>
-        private async Task RunAsAppAsync(DeviceSocket deviceSocket, SocketCommand command, IOdinContext context,
-            IOdinContext socketsContext, Func<Task> run, CancellationToken cancellationToken)
+        private async Task RunAsAppAsync(DeviceSocket deviceSocket, SocketCommand command, Func<Task> run,
+            CancellationToken cancellationToken)
         {
-            if (ReferenceEquals(context, socketsContext))
+            if (IsOpenersCommand(deviceSocket, command))
             {
                 await run();
                 return;
@@ -458,6 +507,9 @@ namespace Odin.Services.AppNotifications.WebSocket
             }
         }
 
+        private static bool IsOpenersCommand(DeviceSocket deviceSocket, SocketCommand command) =>
+            command.AppId is not { } appId || appId == deviceSocket.AppId;
+
         /// <summary>
         /// Adds the apps <paramref name="data"/> names (<see cref="AddAppTokensRequest"/>) to an app's socket, each with its
         /// own token's permissions under the socket's shared secret, and answers with a result per app: one refused
@@ -467,28 +519,11 @@ namespace Odin.Services.AppNotifications.WebSocket
         private async Task AddAppTokensAsync(DeviceSocket deviceSocket, IOdinContext odinContext, string data,
             CancellationToken cancellationToken)
         {
-            List<Guid> added;
-            // Held until the answer is sent, so a change of an added app's grants is followed from the ones it gives
-            using (await deviceSocket.AppsLock.LockAsync(cancellationToken))
-            {
-                added = await AddAppTokensHeldAsync(deviceSocket, odinContext, data, cancellationToken);
-            }
-
-            foreach (var appId in added)
-            {
-                await FlushRetainedLiveRelayAsync(deviceSocket, appId, cancellationToken);
-            }
-        }
-
-        /// <summary><see cref="AddAppTokensAsync"/> with the socket's apps held; the apps it added</summary>
-        private async Task<List<Guid>> AddAppTokensHeldAsync(DeviceSocket deviceSocket, IOdinContext odinContext, string data,
-            CancellationToken cancellationToken)
-        {
             if (deviceSocket.AppId == null || deviceSocket.DeviceOdinContext?.PermissionsContext?.SharedSecretKey is not { } sharedSecret)
             {
                 await SendErrorMessageAsync(deviceSocket,
                     $"[Command:{SocketCommandType.AddAppTokens}] only an app's socket adds apps, after its handshake", cancellationToken);
-                return [];
+                return;
             }
 
             AddAppTokensRequest request;
@@ -499,7 +534,7 @@ namespace Odin.Services.AppNotifications.WebSocket
             catch (OdinClientException e)
             {
                 await SendErrorMessageAsync(deviceSocket, $"[Command:{SocketCommandType.AddAppTokens}] {e.Message}", cancellationToken);
-                return [];
+                return;
             }
 
             // No more tokens in one command than a socket adds apps: the bound is per command, not per socket
@@ -507,71 +542,101 @@ namespace Odin.Services.AppNotifications.WebSocket
             {
                 await SendErrorMessageAsync(deviceSocket,
                     $"[Command:{SocketCommandType.AddAppTokens}] at most {DeviceSocket.MaxApps - 1} apps", cancellationToken);
-                return [];
+                return;
             }
 
-            var apps = deviceSocket.AddedApps.ToList();
-            var results = new List<AddedAppResult>();
-            var added = new List<Guid>();
-            var named = new HashSet<Guid>(); // tokens and apps this command has answered for: one result each
+            // Resolved, with their grants, before the lock, which a change of grants waits on
+            var circles = await _circleDefinitionService.GetCirclesAsync();
+            var resolved = new List<ResolvedApp>();
+            var tokens = new HashSet<Guid>(); // tokens this command has answered for: one result each
             foreach (var options in request.Apps ?? [])
             {
                 var tokenId = ClientAuthenticationToken.TryParse(options?.Token ?? "", out var sent) ? sent.Id : (Guid?)null;
-                if (tokenId is { } once && !named.Add(once))
+                if (tokenId is { } once && !tokens.Add(once))
                 {
-                    results.Add(new AddedAppResult(null, "the token is named twice"));
+                    resolved.Add(new ResolvedApp(null, null, new AddedAppResult(null, "the token is named twice"), null, null, Answered: true));
                     continue;
                 }
 
                 var (app, refused) = await TryResolveAppAsync(options, odinContext, sharedSecret);
-                var answeredFor = app?.AppId ?? refused?.AppId;
-                if (answeredFor is { } appOnce && !named.Add(appOnce))
-                {
-                    results.Add(new AddedAppResult(appOnce, "the app is named twice"));
-                    continue;
-                }
-
-                if (app?.AppId is not { } appId)
-                {
-                    // An app asked to be replaced and refused is no longer on the socket, what it was added with no longer
-                    // holding: found by its app, or by its token when the token itself was refused.  A token that couldn't
-                    // be checked now (a server error) isn't a refusal, and leaves its app as it is.
-                    if (refused?.Error != CouldNotCheck)
-                    {
-                        apps = apps.Where(a => (refused?.AppId == null || a.AppId != refused.AppId) &&
-                                               (tokenId == null || a.Context?.Caller?.OdinClientContext?.AccessRegistrationId?.Value != tokenId))
-                            .ToList();
-                    }
-
-                    results.Add(refused!);
-                    continue;
-                }
-
-                // An app added again replaces its entry; the socket counts its own app, the others and this one
-                var others = apps.Where(a => a.AppId != appId).ToList();
-                if (appId == deviceSocket.AppId)
-                {
-                    results.Add(new AddedAppResult(appId, "the socket's own app"));
-                }
-                else if (others.Count + 2 > DeviceSocket.MaxApps)
-                {
-                    results.Add(new AddedAppResult(appId, $"a socket carries at most {DeviceSocket.MaxApps} apps"));
-                }
-                else
-                {
-                    var grants = await ReadGrantsAsync(appId, app.Context!);
-                    apps = [.. others, app with { GrantsVersion = grants.GrantsVersion }];
-                    added.Add(appId);
-                    results.Add(new AddedAppResult(appId, null, grants.AnswerTo(options?.KnownGrantsVersion)));
-                }
+                var grants = app is { AppId: { } appId, Context: { } context }
+                    ? await AppGrants.OfAsync(appId, context, _driveManager, circles)
+                    : null;
+                resolved.Add(new ResolvedApp(tokenId, app is null ? null : app with { GrantsVersion = grants?.GrantsVersion }, refused, grants,
+                    options?.KnownGrantsVersion));
             }
 
-            deviceSocket.AddedApps = apps;
+            var added = new List<Guid>();
+            // Queued under the lock, so a change of these grants is sent after the answer that gives them
+            using (await deviceSocket.AppsLock.LockAsync(cancellationToken))
+            {
+                var apps = deviceSocket.AddedApps.ToList();
+                var results = new List<AddedAppResult>();
+                var named = new HashSet<Guid>(); // apps this command has answered for: one result each
+                foreach (var (tokenId, app, refused, grants, knownGrantsVersion, answered) in resolved)
+                {
+                    if (answered)
+                    {
+                        results.Add(refused!);
+                        continue;
+                    }
 
-            var response = new AppTokensAddedResponse { Apps = results };
-            await SendMessageAsync(deviceSocket, OdinSystemSerializer.Serialize(response), encrypt: true, cancellationToken);
-            return added;
+                    var answeredFor = app?.AppId ?? refused?.AppId;
+                    if (answeredFor is { } appOnce && !named.Add(appOnce))
+                    {
+                        results.Add(new AddedAppResult(appOnce, "the app is named twice"));
+                        continue;
+                    }
+
+                    if (app?.AppId is not { } appId)
+                    {
+                        // An app asked to be replaced and refused is no longer on the socket, what it was added with no longer
+                        // holding: found by its app, or by its token when the token itself was refused.  A token that couldn't
+                        // be checked now (a server error) isn't a refusal, and leaves its app as it is.
+                        if (refused?.Error != CouldNotCheck)
+                        {
+                            apps = apps.Where(a => (refused?.AppId == null || a.AppId != refused.AppId) &&
+                                                   (tokenId == null || a.Context?.Caller?.OdinClientContext?.AccessRegistrationId?.Value != tokenId))
+                                .ToList();
+                        }
+
+                        results.Add(refused!);
+                        continue;
+                    }
+
+                    // An app added again replaces its entry; the socket counts its own app, the others and this one
+                    var others = apps.Where(a => a.AppId != appId).ToList();
+                    if (appId == deviceSocket.AppId)
+                    {
+                        results.Add(new AddedAppResult(appId, "the socket's own app"));
+                    }
+                    else if (others.Count + 2 > DeviceSocket.MaxApps)
+                    {
+                        results.Add(new AddedAppResult(appId, $"a socket carries at most {DeviceSocket.MaxApps} apps"));
+                    }
+                    else
+                    {
+                        apps = [.. others, app];
+                        added.Add(appId);
+                        results.Add(new AddedAppResult(appId, null, grants!.AnswerTo(knownGrantsVersion)));
+                    }
+                }
+
+                deviceSocket.AddedApps = apps;
+
+                var response = new AppTokensAddedResponse { Apps = results };
+                await SendMessageAsync(deviceSocket, OdinSystemSerializer.Serialize(response), encrypt: true, cancellationToken);
+            }
+
+            foreach (var appId in added)
+            {
+                await FlushRetainedLiveRelayAsync(deviceSocket, appId, cancellationToken);
+            }
         }
+
+        /// <param name="Answered">The token was named twice, <paramref name="Refused"/> its answer, and nothing resolved</param>
+        private sealed record ResolvedApp(Guid? TokenId, SocketApp? App, AddedAppResult? Refused, AppGrants? Grants,
+            string? KnownGrantsVersion, bool Answered = false);
 
         /// <summary>
         /// The app <paramref name="options"/> names, as its bearer route takes its token, with its drives (each one it may

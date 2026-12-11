@@ -469,13 +469,14 @@ The full description, today's and Private Share's, is [file-access.md](file-acce
   - `grantsVersion` is a hash of the rest, computed when answering and stored nowhere. A client that sends it back
     (`knownGrantsVersion`, in the handshake's options or an `AddedAppOptions`) gets only `appId` and `grantsVersion` while
     it is the same.
-  - When an app's grants change (its registration's permissions or drive grants, its authorized circles, revoke and
-    allow, its zero-knowledge keys, uninstall, any drive or circle definition change), each node reads again the
-    grants of the apps on its sockets, from their tokens past the context cache (`AppNotificationDispatcher`,
-    `AppGrantsChangeHandler`). An app whose grants differ from those the client was last given gets a context of now,
-    keeps only the drives it may still read, and the client gets `AppGrantsChanged` (7002) with them in full, naming the
-    app as a drive event does. Its commands and events follow the new grants; the opening app's commands keep the
-    handshake's context.
+  - When an app's grants may have changed, each node reads again the grants of the apps on its sockets, once an app,
+    from their tokens and the stored grants rather than the context cache (`AppNotificationDispatcher`). Which apps:
+    the app whose registration changed (permissions or drive grants, authorized circles, revoke and allow,
+    zero-knowledge keys, uninstall); every app for a new drive, one anyone reads (or no longer does), a zero-knowledge
+    one, or a deleted circle; otherwise the drive's or circle's owning app, and the one it was moved from. A circle's
+    grants and state are in no app's grants. An app whose grants differ from those the client was last given gets a
+    context of now, keeps only the drives it may still read, and the client gets `AppGrantsChanged` (7002) with them in
+    full, naming the app as a drive event does. Its commands and events follow the new grants, the opening app's too.
   - An app whose token no longer resolves when they are read again (the app revoked or uninstalled; a revoked client
     is noticed only at the next such change) is taken off: `AppGrantsChanged` with `removed: true`, no `grantsVersion`
     and empty grants. For the opening app the socket is then closed (`PolicyViolation`).

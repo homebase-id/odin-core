@@ -11,7 +11,6 @@ using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
-using Odin.Services.Mediator;
 using Odin.Services.Membership.Circles;
 
 namespace Odin.Services.AppNotifications.WebSocket;
@@ -27,35 +26,25 @@ public sealed class AppGrants
 {
     public Guid AppId { get; init; }
 
-    /// <summary>
-    /// A hash of <see cref="PermissionContext"/>, <see cref="OwnedDrives"/> and <see cref="OwnedCircles"/>, computed when
-    /// answering and stored nowhere; null for an app taken off the socket.  A client that sends it back as
-    /// <c>KnownGrantsVersion</c> gets the grants left out while they are the same.
-    /// </summary>
+    /// <summary>A hash of the rest, stored nowhere: a client that sends it back gets the rest left out while it is the same</summary>
     public string? GrantsVersion { get; init; }
 
-    /// <summary>Null when left out (<see cref="AnswerTo"/>)</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RedactedPermissionContext? PermissionContext { get; init; }
 
-    /// <summary>The drives the app owns; null when left out</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<TargetDrive>? OwnedDrives { get; init; }
 
-    /// <summary>The circles the app owns; null when left out</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<Guid>? OwnedCircles { get; init; }
 
-    /// <summary>
-    /// In <see cref="ClientNotificationType.AppGrantsChanged"/>: the app is no longer authorized (revoked, uninstalled, its
-    /// token revoked) and is off the socket, with no grants; the socket of the app that opened it is closed.
-    /// </summary>
+    /// <summary>The app is no longer authorized and is off the socket</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Removed { get; init; }
 
     /// <summary>These grants, or only the app and version when the client already has them (<paramref name="knownGrantsVersion"/>)</summary>
     public AppGrants AnswerTo(string? knownGrantsVersion) =>
-        knownGrantsVersion != null && knownGrantsVersion == GrantsVersion ? new AppGrants { AppId = AppId, GrantsVersion = GrantsVersion } : this;
+        knownGrantsVersion == GrantsVersion ? new AppGrants { AppId = AppId, GrantsVersion = GrantsVersion } : this;
 
     public static AppGrants RemovedFor(Guid appId) => new()
     {
@@ -70,10 +59,11 @@ public sealed class AppGrants
         ClientNotificationJson.Of(ClientNotificationType.AppGrantsChanged, OdinSystemSerializer.Serialize(this));
 
     /// <summary>
-    /// <paramref name="appContext"/>'s grants, each list in a fixed order so equal grants hash alike
+    /// <paramref name="appContext"/>'s grants, its circles found among <paramref name="circles"/>; each list in a fixed order so
+    /// equal grants hash alike
     /// </summary>
     public static async Task<AppGrants> OfAsync(Guid appId, IOdinContext appContext, IDriveManager driveManager,
-        CircleDefinitionService circleDefinitionService)
+        IEnumerable<CircleDefinition> circles)
     {
         var permissions = new RedactedPermissionContext
         {
@@ -91,17 +81,9 @@ public sealed class AppGrants
                 .ToList()
         };
 
-        var ownedDrives = (await driveManager.GetDrivesByAppIdAsync(appId, appContext))
-            .Where(d => CallingApp.Owns(d.AppId, appId))
-            .Select(d => d.TargetDriveInfo)
-            .OrderBy(d => d.Alias.Value)
-            .ToList();
-
-        var ownedCircles = (await circleDefinitionService.GetCirclesAsync())
-            .Where(c => CallingApp.Owns(c.AppId, appId))
-            .Select(c => c.Id.Value)
-            .Order()
-            .ToList();
+        var (drives, circleIds) = await CallingApp.OwnedAsync(appId, driveManager, circles, appContext);
+        var ownedDrives = drives.Select(d => d.TargetDriveInfo).OrderBy(d => d.Alias.Value).ToList();
+        var ownedCircles = circleIds.Order().ToList();
 
         var content = OdinSystemSerializer.Serialize(new { permissions, ownedDrives, ownedCircles });
         return new AppGrants
@@ -113,13 +95,4 @@ public sealed class AppGrants
             OwnedCircles = ownedCircles
         };
     }
-}
-
-/// <summary>
-/// An app's grants (<see cref="AppGrants"/>) may have changed: its registration, its drives' or circles' ownership.  Each
-/// socket carrying the app reads them again, and is told when they did change.  Null <see cref="AppId"/>: any app's.
-/// </summary>
-public class AppGrantsMayHaveChangedNotification : MediatorNotificationBase
-{
-    public Guid? AppId { get; init; }
 }

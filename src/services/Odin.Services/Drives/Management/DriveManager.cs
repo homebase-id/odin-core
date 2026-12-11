@@ -14,6 +14,7 @@ using Odin.Core.Serialization;
 using Odin.Core.Storage.Cache;
 using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Core.Storage.Database.Identity.Table;
+using Odin.Services.Authorization.Apps;
 using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
@@ -78,7 +79,9 @@ public class DriveManager : IDriveManager
     // publish mid-transaction, those caches can be rebuilt against an uncommitted
     // snapshot that doesn't yet contain the new drive, then stay stale until TTL.
     // Defer until commit so observers only see committed state.
-    private Task PublishDriveDefinitionAddedAsync(DriveDefinitionAddedNotification notification)
+    private Task PublishDriveDefinitionAddedAsync(DriveDefinitionAddedNotification notification) => PublishAfterCommitAsync(notification);
+
+    private Task PublishAfterCommitAsync(INotification notification)
     {
         if (_scopedConnectionFactory.HasTransaction)
         {
@@ -316,6 +319,12 @@ public class DriveManager : IDriveManager
             DriveSettings.AssertChangeFits(storageDrive.SharingModel, allowAnonymousReads: allowAnonymous);
             storageDrive.AllowAnonymousReads = allowAnonymous;
             await SaveDriveChangeAsync(storageDrive, odinContext);
+
+            // Every app's grants list the drives anyone may read; the drive's notification can't say it stopped being one
+            if (!allowAnonymous)
+            {
+                await PublishAfterCommitAsync(new AppGrantsMayHaveChangedNotification { OdinContext = odinContext });
+            }
         }
     }
 
@@ -940,6 +949,9 @@ public class DriveManager : IDriveManager
             Drive = storageDrive,
             OdinContext = odinContext,
         });
+
+        // The drive's notification names only its new app
+        await PublishAfterCommitAsync(new AppGrantsMayHaveChangedNotification { AppId = previousAppId, OdinContext = odinContext });
     }
 
     public async Task UpdateAttributesAsync(Guid driveId, Dictionary<string, string> attributes, IOdinContext odinContext)

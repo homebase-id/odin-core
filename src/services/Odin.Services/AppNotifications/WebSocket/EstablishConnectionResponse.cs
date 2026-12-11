@@ -25,10 +25,7 @@ public class EstablishConnectionResponse : IClientNotification
     /// </summary>
     public bool AddsAppTokens { get; init; }
 
-    /// <summary>
-    /// The grants of the app the socket opened with, left out as <see cref="AppGrants.AnswerTo"/> says when the client
-    /// sent their version (<see cref="EstablishConnectionOptions.KnownGrantsVersion"/>).  Only on an app's socket.
-    /// </summary>
+    /// <summary>Only on an app's socket</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AppGrants Grants { get; init; }
 
