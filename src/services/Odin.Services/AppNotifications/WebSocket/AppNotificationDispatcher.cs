@@ -322,11 +322,7 @@ namespace Odin.Services.AppNotifications.WebSocket
 
         private async Task TryDrainInboxForDriveAsync(Guid driveId)
         {
-            // Any app on any socket may: on a socket carrying several apps, the drive's own app among them
-            var deviceOdinContext = _deviceSocketCollection.GetAll().Values
-                .SelectMany(ds => ds.Apps)
-                .Select(app => app.Context)
-                .FirstOrDefault(ctx => ctx != null && PeerInboxDriveQueue.IsAuthorizedToDrain(driveId, ctx));
+            var deviceOdinContext = DrainingContext(driveId);
 
             if (deviceOdinContext == null)
             {
@@ -346,6 +342,31 @@ namespace Odin.Services.AppNotifications.WebSocket
                 // so a drain failure can never break the WS notification fan-out.
                 _logger.LogInformation(e, "Inbox drain on WS notify failed: {error}", e.Message);
             }
+        }
+
+        /// <summary>
+        /// The first context of any app on any socket that may process <paramref name="driveId"/>'s inbox: on a socket
+        /// carrying several apps, the drive's own app among them.  Read without building each socket's list of apps.
+        /// </summary>
+        private IOdinContext? DrainingContext(Guid driveId)
+        {
+            foreach (var socket in _deviceSocketCollection.GetAll().Values)
+            {
+                if (socket.DeviceOdinContext is { } own && PeerInboxDriveQueue.IsAuthorizedToDrain(driveId, own))
+                {
+                    return own;
+                }
+
+                foreach (var app in socket.AddedApps)
+                {
+                    if (app.Context is { } added && PeerInboxDriveQueue.IsAuthorizedToDrain(driveId, added))
+                    {
+                        return added;
+                    }
+                }
+            }
+
+            return null;
         }
 
         private async Task RunDrainAsync(Guid driveId, IOdinContext deviceOdinContext)

@@ -445,11 +445,11 @@ The full description, today's and Private Share's, is [file-access.md](file-acce
     `AddedAppOptions.SharedSecretProof`), as every request of the app's does. A refused app leaves the others and the
     socket as they are; one refused when asked again is taken off it. The owner console's socket adds none.
   - Each added app keeps its own token's permissions; only the shared secret is the socket's, for every message.
-  - A drive event goes once to the socket, naming every app on it that may read the file (`ClientNotificationPayload.AppIds`),
-    built with the permissions of the first that can open it; an app that asked not to hear its own writes isn't named
-    for them. A
-    message for one app names that app; a message for no app names none. A socket that added no app gets its messages
-    with no app named, as before.
+  - A drive event goes once to the socket, naming every app on it that would get the event on a socket of its own
+    (`ClientNotificationPayload.AppIds`), built with the first of their permissions. An app that can't open the file's
+    key misses it rather than the socket being aborted, and one that asked not to hear its own writes isn't named for
+    them. A message for one app names that app; a message for no app names none. A socket that added no app gets its
+    messages with no app named, as before. The app ids are outside the encrypted payload, under TLS alone.
   - A command naming an app (`SocketCommand.AppId`) runs as that app: processing a drive's inbox or the enrollments.
     The socket's own inbox processing, when an item arrives, runs as any app on any socket that may: on a socket of
     several apps, the drive's own app among them.

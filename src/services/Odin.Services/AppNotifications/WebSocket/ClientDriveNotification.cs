@@ -117,13 +117,10 @@ public sealed class DriveEventMessage(
     /// enumeration only a caller who may list it hears of its files: an event would hand everyone else each new file's
     /// address (a WebDrop drop's unique id) without their having been given it.
     /// </summary>
-    public Task<bool> VisibleToAsync(DeviceSocket socket, IDriveAclAuthorizationService aclService) =>
-        VisibleToAsync(socket.DeviceOdinContext, aclService);
-
-    private Task<bool> VisibleToAsync(IOdinContext? deviceOdinContext, IDriveAclAuthorizationService aclService)
+    public Task<bool> VisibleToAsync(DeviceSocket socket, IDriveAclAuthorizationService aclService)
     {
-        var (current, previous) = HeadersFor(deviceOdinContext);
-        return MayReadAsync(deviceOdinContext, previous ?? current, aclService);
+        var (current, previous) = HeadersFor(socket.DeviceOdinContext);
+        return MayReadAsync(socket.DeviceOdinContext, previous ?? current, aclService);
     }
 
     private async Task<bool> MayReadAsync(IOdinContext? deviceOdinContext, ServerFileHeader? file,
@@ -280,10 +277,11 @@ public sealed class DriveEventMessage(
     }
 
     /// <summary>
-    /// On a socket carrying several apps, the event once, for every one of <paramref name="apps"/> that gets it: the message
-    /// as the first of them gets it (<see cref="MessageForAsync"/>), as they share the socket's secret and its client
-    /// holds each of their tokens; each other one by the read rule (<see cref="VisibleToAsync"/>), all the message asks of
-    /// an app of the owner's, which no share row decides for.  Null when none of them gets it.
+    /// On a socket carrying several apps, the event once, naming every one of <paramref name="apps"/> that would get it on a
+    /// socket of its own (<see cref="MessageForAsync"/>), whatever their order: one that can't open the file's key (it
+    /// reads the drive only as anyone may, without the key) misses it rather than the socket being aborted for all of
+    /// them.  The message is the first named app's: they share the socket's secret, and its client holds each of their
+    /// tokens.  Null when none of them gets it.
     /// </summary>
     private async Task<(string Json, IReadOnlyList<Guid>? AppIds)?> MessageForAppsAsync(FileResultShape shape,
         IReadOnlyList<SocketApp> apps, IDriveAclAuthorizationService aclService)
@@ -297,26 +295,19 @@ public sealed class DriveEventMessage(
                 continue;
             }
 
-            if (json == null)
+            string? message;
+            try
             {
-                try
-                {
-                    json = await MessageForAsync(shape, app.Context, aclService);
-                }
-                catch (OdinSecurityException)
-                {
-                    // This app can't open the file's key (e.g. it reads the drive only as anyone may, without the key):
-                    // it misses the event, and the next app is asked, rather than the socket being aborted for all of them
-                    continue;
-                }
-
-                if (json != null)
-                {
-                    appIds.Add(appId);
-                }
+                message = await MessageForAsync(shape, app.Context, aclService);
             }
-            else if (await VisibleToAsync(app.Context, aclService))
+            catch (OdinSecurityException)
             {
+                continue;
+            }
+
+            if (message != null)
+            {
+                json ??= message;
                 appIds.Add(appId);
             }
         }

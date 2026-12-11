@@ -158,20 +158,22 @@ public class SharedAppSocketTests : V2Fixture
     }
 
     /// <summary>
-    /// The socket's own app reads a drive only as anyone may, without its key, and can't be given an encrypted file's key
-    /// header: the added app that holds the key gets the event, and the socket isn't aborted for both.
+    /// One app reads a drive only as anyone may, without its key, and can't be given an encrypted file's key header: the
+    /// app that holds the key gets the event, and the socket isn't aborted for both, whichever of them opened it.
     /// </summary>
-    [Test]
-    public async Task AnAppThatCantOpenAFilesKey_DoesntCostTheOthersTheEvent()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AnAppThatCantOpenAFilesKey_DoesntCostTheOthersTheEvent(bool keyHolderOpens)
     {
         var owner = await LoginAsOwner();
         var anyoneReads = TargetDrive.NewTargetDrive();
         await owner.Admin.CreateDrive(anyoneReads, "anyone reads", allowAnonymousReads: true);
-        var opener = await NewAppAsync(owner);
+        var withoutKey = await NewAppAsync(owner);
         var keyHolder = await NewAppAsync(owner, (anyoneReads, DrivePermission.Read));
+        var (opener, added) = keyHolderOpens ? (keyHolder, withoutKey) : (withoutKey, keyHolder);
 
         await using var socket = await AppSocket.OpenAsync(this, opener, [anyoneReads]);
-        await socket.AddAppsAsync(socket.Entry(keyHolder, [anyoneReads]));
+        await socket.AddAppsAsync(socket.Entry(added, [anyoneReads]));
 
         var uploaded = await AppFileUploads.UploadEncryptedAsync(owner, anyoneReads, SampleMetadataData.Create(fileType: 108));
         var frame = (await socket.FramesUntilAsync(f => f.FileId == uploaded.UploadResult.File.FileId)).Last();

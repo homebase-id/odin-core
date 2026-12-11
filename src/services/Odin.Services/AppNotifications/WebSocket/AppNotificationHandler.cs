@@ -409,7 +409,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                 return;
             }
 
-            // No more tokens than a socket adds apps, so a command can't ask for any number of token lookups
+            // No more tokens in one command than a socket adds apps: the bound is per command, not per socket
             if (request.Apps?.Count > DeviceSocket.MaxApps - 1)
             {
                 await SendErrorMessageAsync(deviceSocket,
@@ -522,7 +522,9 @@ namespace Odin.Services.AppNotifications.WebSocket
 
         /// <summary>
         /// Whether <paramref name="proof"/> is the socket's own token id encrypted with <paramref name="appsSharedSecret"/>
-        /// (<see cref="AddedAppOptions.SharedSecretProof"/>): so the client holds that secret, not the token alone.
+        /// (<see cref="AddedAppOptions.SharedSecretProof"/>): so the client holds that secret, not the token alone.  Bound to
+        /// the socket's token, not to one socket: the same proof adds the app on any socket that token opens, which only
+        /// its holder, with its own secret, can send commands on.
         /// </summary>
         private static bool ProvesSharedSecret(SharedSecretEncryptedPayload? proof, SensitiveByteArray appsSharedSecret,
             IOdinContext odinContext)
