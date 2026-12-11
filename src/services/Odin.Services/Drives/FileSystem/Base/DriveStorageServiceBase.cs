@@ -923,10 +923,16 @@ namespace Odin.Services.Drives.FileSystem.Base
                     OdinClientErrorCode.MaxContentLengthExceeded);
             }
 
-            if (!await longTermStorageManager.PayloadExistsOnDiskAsync(drive, file.FileId, descriptor))
+            var isStored = await longTermStorageManager.PayloadExistsOnDiskAsync(drive, file.FileId, descriptor);
+            foreach (var thumbnail in descriptor.Thumbnails ?? [])
+            {
+                isStored = isStored && await longTermStorageManager.ThumbnailExistsOnDiskAsync(drive, file.FileId, descriptor, thumbnail);
+            }
+
+            if (!isStored)
             {
                 await ExplainMissingPayloadAsync(file, descriptor.Key, descriptor.Uid, odinContext,
-                    new OdinFileHeaderHasCorruptPayloadException($"The payload to copy, {descriptor.Key} of {file}, is not in the store"));
+                    new OdinFileHeaderHasCorruptPayloadException($"The payload to copy, {descriptor.Key} of {file}, or a thumbnail of it, is not in the store"));
             }
 
             return new PayloadToCopy(file, descriptor, header.EncryptedKeyHeader?.Iv);

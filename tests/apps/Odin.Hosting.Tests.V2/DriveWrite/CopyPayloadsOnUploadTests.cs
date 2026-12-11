@@ -225,12 +225,13 @@ public class CopyPayloadsOnUploadTests : V2Fixture
     }
 
     [Test]
-    public async Task APayloadTheStoreLostIsGone()
+    public async Task APayloadOrThumbnailTheStoreLostIsGone([Values] bool thumbnail)
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
         var source = await UploadSource(owner, drive);
-        System.IO.File.Delete(await StoredPayloadPathAsync(owner, drive, source.FileId, source.Payload.Key));
+        var stored = await StoredObjectPathsAsync(owner, drive, source.FileId);
+        System.IO.File.Delete(thumbnail ? stored.Last() : stored.First());
 
         var copy = await Copy(owner, drive, source);
 
