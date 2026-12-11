@@ -104,9 +104,12 @@ public class V2ZeroKnowledgeController(
 
     [HttpGet("drives/{driveId:guid}/key-for-conversion")]
     [SwaggerOperation(Tags = [SwaggerInfo.OwnerSecurity])]
-    public async Task<ZkDriveKeyResponse> GetDriveKeyForConversion(Guid driveId)
+    public async Task<ZkDriveKeyResponse> GetDriveKeyForConversion(Guid driveId, [FromQuery] Guid? ticket = null)
     {
-        return new ZkDriveKeyResponse { StorageKey64 = await driveConversionService.GetDriveKeyForConversionAsync(driveId, WebOdinContext) };
+        return new ZkDriveKeyResponse
+        {
+            StorageKey64 = await driveConversionService.GetDriveKeyForConversionAsync(driveId, ticket, WebOdinContext)
+        };
     }
 
     [HttpPost("convert-drive")]

@@ -19,6 +19,8 @@ using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Drives;
+using Odin.Services.Drives.Management;
+using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Util;
 using Odin.Test.Helpers;
@@ -279,17 +281,59 @@ public class VaultConversionTests : V2Fixture
         Assert.That((await GrantOnAsync(app, Vault)).HasStorageKey, Is.True);
     }
 
+    /// <summary>
+    /// Without its own app's ticket a drive doesn't convert, here one the owner made; a system drive never does, a community
+    /// channel neither, and one already zero knowledge is refused.  (An app's own drive converts with its ticket:
+    /// AppCreatedDriveTests.)
+    /// </summary>
     [Test]
-    public async Task ADriveNotListedIsRefusedAndAConvertedOneDoesNotConvertAgain()
+    public async Task OnlyAsAskedForAndNeverASystemDriveAndAConvertedOneDoesNotConvertAgain()
     {
         var (frodo, zkMasterKey) = await OwnerWithZeroKnowledgeKeysAsync();
         var client = ZkOwnerSteps.Client(frodo);
 
-        var other = await client.GetDriveKeyForConversion(ChatApp.ChatDrive.Alias.Value);
-        Assert.That(other.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "another drive");
-        Assert.That(other.Error!.Content, Does.Contain(nameof(OdinClientErrorCode.DriveCannotBeConverted)).IgnoreCase);
+        var ownersDrive = TargetDrive.NewTargetDrive();
+        await frodo.Admin.CreateDrive(ownersDrive, "a drive of the owner's", allowAnonymousReads: false);
+        var unasked = await client.GetDriveKeyForConversion(ownersDrive.Alias.Value);
+        Assert.That(unasked.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "no app asked for it");
+        Assert.That(unasked.Error!.Content, Does.Contain(nameof(OdinClientErrorCode.DriveCannotBeConverted)).IgnoreCase);
 
-        await ConvertVaultAsync(frodo, zkMasterKey);
+        // System drives don't: the server uses them with its own key (the feed, to send connection requests), and Shard
+        // Recovery converts by its own path at login
+        // Nor a community channel, whose posts the server re-locks: refused before its key is handed out
+        var channel = TargetDrive.NewTargetDrive();
+        await frodo.Admin.CreateDrive(channel, "a community channel", allowAnonymousReads: false,
+            attributes: new() { [BuiltInDriveAttributes.IsCollaborativeChannel] = bool.TrueString });
+        foreach (var system in new[] { FeedApp.FeedDrive, RecoveryApp.ShardRecoveryDrive, SystemDriveConstants.TransientTempDrive, channel })
+        {
+            var refused = await client.GetDriveKeyForConversion(system.Alias.Value);
+            Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), system.ToString());
+            Assert.That(refused.Error!.Content, Does.Contain(nameof(OdinClientErrorCode.DriveCannotBeConverted)).IgnoreCase);
+        }
+
+        // A system drive's own app is refused a ticket for it too: the system-drive rule alone refuses this
+        var chat = await AppSession.ForRegisteredAppAsync(frodo, ChatApp.AppId);
+        var chatsOwn = await chat.RefitFor<AppDrives.IRefitAppDriveManagement>().RequestConversion(
+            new DriveConversionRequest { DriveId = ChatApp.ChatDrive.Alias.Value, SharingModel = DriveSharingModel.Private });
+        Assert.That(chatsOwn.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "Chat's own drive, a system drive");
+
+        // A built-in drive without a ticket converts only to the model its definition gives it: Filesync is Selective Share
+        var (scope, context) = await MigrationContextAsync(frodo);
+        var filesync = PlatformApps.DriveDefinition(FilesyncApp.FilesyncDrive);
+        await scope.Resolve<IDriveManager>().CreateDriveAsync(new CreateDriveRequest
+        {
+            Name = filesync.Name, TargetDrive = filesync.TargetDrive, Metadata = filesync.Metadata, AppId = filesync.AppId,
+            DriveSlug = filesync.DriveSlug, DriveTypeSlug = filesync.DriveTypeSlug
+        }, context); // Server Share, as an older identity's
+        var (filesyncAsPrivate, _) = await MakeConversionAsync(frodo, zkMasterKey, driveId: FilesyncApp.FilesyncDrive.Alias.Value,
+            sharingModel: DriveSharingModel.Private);
+        Assert.That((await client.ConvertDrive(filesyncAsPrivate)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest),
+            "Filesync as Private");
+
+        // A ticket the server doesn't hold (expired) falls back to that rule: Vault, Private by its definition, converts
+        var (vault, _) = await MakeConversionAsync(frodo, zkMasterKey, ticket: Guid.NewGuid());
+        var converted = await client.ConvertDrive(vault);
+        Assert.That(converted.StatusCode, Is.EqualTo(HttpStatusCode.OK), converted.Error?.Content);
         var again = await client.GetDriveKeyForConversion(VaultId);
         Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "Vault, a second time: the server holds no key to hand over");
         Assert.That(again.Error!.Content, Does.Contain(nameof(OdinClientErrorCode.DriveCannotBeConverted)).IgnoreCase);

@@ -409,7 +409,7 @@ Both can make the server open files for the reader.
     `Read`, the drive no attribute (the default, also 7 days). The Location app, on its own token, sets its circle's grant
     when it converts the drive, before it shares any file with the circle (**to build**, chat-kmp); it may, since `Read`
     on its own drive includes the time-boxed read **(V, tested)**. A new identity's drive is created Private Share, by the owner's browser
-    (`LocationApp`) **(V, tested)**; an older identity's is converted to it by the owner's browser, at its app's request (`ConvertibleDrives`) **(V, tested)**, and the app shares the location files with the circle (**to build**, chat-kmp).
+    (`LocationApp`) **(V, tested)**; an older identity's is converted to it by the owner's browser, at its app's request (`ZkDriveConversionService`) **(V, tested)**, and the app shares the location files with the circle (**to build**, chat-kmp).
 
 ## Schema additions
 
@@ -440,9 +440,18 @@ A drive made before sharing models existed is Server Share. A new
 drive takes the model its app asks for, Server Share when it asks nothing (`CreateDriveRequest.SharingModel`)
 **(V)**. An existing drive becomes zero knowledge only when the browser converts it, so the label never claims
 zero knowledge the drive doesn't have, and `DriveManager` refuses to save a zero-knowledge drive that still has a
-master-key copy **(V)**. Only Vault, Filesync, Email and Location convert this way (`ZkDriveConversionService.ConvertibleDrives`),
-and the Shard Recovery drive (`ZeroKnowledgeKeyService.ConvertShardRecoveryDriveAsync`) **(V)**, which the owner's
-browser does at login **(I: client behaviour not read)**.
+master-key copy **(V)**. An app converts only a drive it owns, never a system drive (`ZkDriveConversionService`)
+**(V, tested)**: it asks with its own token (`app-drive-management/conversion-request`) and gets a ticket, a random id
+the server keeps for 10 minutes naming the drive and the model; the link that sends the owner to confirm carries it,
+and the owner's browser converts with it. The conversion removes it. The built-in drives the server makes at setup and uses with
+its own key (the feed, contacts, chat, home, profile, the outgoing sends) stay Server Share, as the table below says.
+Without a ticket, or with one expired, only the built-in drives defined zero knowledge (Vault, Email, Filesync, Photos,
+Location) convert, each only to the model its definition gives it, as an older identity's catch up, until their apps
+ask with one. Refused too: a drive already zero knowledge, one
+whose owner's key copy isn't made yet, and a community channel. The conversion drops every copy the server could open,
+the app's copy of a drive an app created included **(V, tested)**. The Shard Recovery drive converts by its own path,
+with new keys (`ZeroKnowledgeKeyService.ConvertShardRecoveryDriveAsync`) **(V)**: the owner's browser does it at login
+**(I: client behaviour not read)**.
 
 - **The built-in drives** (the app files under `Apps/Platform/` **(V)**):
 
@@ -451,15 +460,15 @@ browser does at login **(I: client behaviour not read)**.
   | Vault, Email | Private: created so on a new identity; an older one's converts from its app **(V)** | Owner reads; others only deposit |
   | Shard Recovery | Private, converted by the owner's browser (at login, **I**) | Friends deposit shards |
   | Chat | Server Share; Private **(to build)** | Owner reads; others only deposit |
-  | Contacts, Feed, Wallet, Mail | Server Share; whether they become Private is **Not decided** | Contacts, Feed and Wallet are `OwnerOnly` **(V)** |
+  | Contacts, Feed, Wallet, Mail | Server Share; whether they become Private is **Not decided**. Contacts and Feed are system drives, never converted; Wallet and Mail convert only if an app that owns them asks, and no app owns Wallet today (the owner console's) **(V)** | Contacts, Feed and Wallet are `OwnerOnly` **(V)** |
   | Location | Private Share: created so on a new identity **(V, tested)**; an older one's is converted by the owner's browser, at its app's request **(V, tested)** | Shared with the Emergency Location Access circle, read through the time-boxed read (see [Anonymous and temporal reads](#anonymous-and-temporal-reads)) |
   | Sticker, Moments | Server Share; Private Share is **Not decided** ([selective-share-plan.md](selective-share-plan.md)) | Private, with chosen shares |
   | Lists | Server Share **(V)** | marked as a community channel **(V)**, which a zero-knowledge drive can't be |
   | Homepage Config, Profile, WebDrop, Public Posts | Server Share **(V)** | public (`AllowAnonymousReads`) **(V)**, which a zero-knowledge drive can't be |
-  | Community, transient temp | Server Share **(V)** | Members read everything; the transient drive stages sends |
+  | Community, transient temp | Server Share **(V)**; the transient drive is a system drive, never converted, and Community converts at an app's request **(V)** | Members read everything; the transient drive stages sends |
 
 - Filesync's drive (an app drive, not built in) is Private Share: created so at its app's request, or an older
-  one converted from its app (`FilesyncApp.FilesyncDrive` in `ConvertibleDrives`) **(V)**; that Filesync asks
+  one converted at its app's request (`ZkDriveConversionService`) **(V)**; that Filesync asks
   for Private Share is (I: filesync not read here).
 - **Every other drive, including third-party app drives:** Server Share unless its app asks for another model.
 - `DriveSharingModel.Unclassified` exists, and nothing sets it **(V)**.

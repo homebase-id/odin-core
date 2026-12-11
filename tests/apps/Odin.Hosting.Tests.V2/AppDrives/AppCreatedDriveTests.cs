@@ -9,6 +9,7 @@ using Autofac;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using Odin.Core;
+using Odin.Core.Storage.Cache;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Hosting.Controllers.ClientToken.Shared.Drive;
 using Odin.Hosting.Controllers.OwnerToken.AppManagement;
@@ -25,6 +26,7 @@ using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
+using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.JobManagement;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Outgoing.Drive;
@@ -41,6 +43,9 @@ public interface IRefitAppDriveManagement
 
     [Post(Root + "/create")]
     Task<ApiResponse<ClientDriveData>> CreateDrive([Body] CreateDriveRequest request);
+
+    [Post(Root + "/conversion-request")]
+    Task<ApiResponse<DriveConversionRequestResponse>> RequestConversion([Body] DriveConversionRequest request);
 
     [Post(Root + "/update-metadata")]
     Task<ApiResponse<HttpContent>> UpdateMetadata([Body] UpdateDriveDefinitionRequest request);
@@ -344,6 +349,95 @@ public class AppCreatedDriveTests : V2Fixture
         });
         Assert.That(move.IsSuccessStatusCode, Is.False, "an app moved its drive to another app");
         Assert.That((await owner.Admin.GetDrive(ownDrive)).AppId, Is.EqualTo(app.AppId));
+    }
+
+    /// <summary>
+    /// Only the drive's own app gets a ticket; the owner's browser converts an app's drive only with one, for that drive
+    /// and model, and the ticket is used up.  The server keeps no copy of the converted drive's key: not the master-key
+    /// copy, and not the one locked with the app's key store key that the drive was created with (#2248).
+    /// </summary>
+    [Test]
+    public async Task AnAppAsksToConvertOnlyItsOwnDriveAndTheTicketHoldsForThatDriveAndModelOnly()
+    {
+        var (owner, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var app = await BareAppAsync(owner);
+        var other = await BareAppAsync(owner);
+        var drive = TargetDrive.NewTargetDrive();
+        var othersDrive = TargetDrive.NewTargetDrive();
+        await app.RefitFor<IRefitAppDriveManagement>().CreateDrive(Request(drive, TestSlug.New()));
+        await other.RefitFor<IRefitAppDriveManagement>().CreateDrive(Request(othersDrive, TestSlug.New()));
+
+        // Just made, before any owner session: the app may ask, as the ticket's link is what brings the owner
+        var ticket = await TicketAsync(app, drive, DriveSharingModel.Private);
+        await owner.Admin.GetDrive(drive);
+        Assert.That((await DriveRowAsync(owner, drive)).MasterKeyEncryptedStorageKeyJson, Is.Not.Null,
+            "the owner's session made the master-key copy, which the conversion needs");
+        var client = ZeroKnowledge.ZkOwnerSteps.Client(owner);
+
+        var refused = await app.RefitFor<IRefitAppDriveManagement>().RequestConversion(
+            new DriveConversionRequest { DriveId = othersDrive.Alias.Value, SharingModel = DriveSharingModel.Private });
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "another app's drive");
+        var missing = await app.RefitFor<IRefitAppDriveManagement>().RequestConversion(
+            new DriveConversionRequest { DriveId = Guid.NewGuid(), SharingModel = DriveSharingModel.Private });
+        Assert.That(missing.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "a drive that doesn't exist is answered as another's");
+
+        var withoutTicket = await client.GetDriveKeyForConversion(drive.Alias.Value);
+        Assert.That(withoutTicket.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "an app's drive without its app's ticket");
+
+        var forAnother = await client.GetDriveKeyForConversion(othersDrive.Alias.Value, ticket);
+        Assert.That(forAnother.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the ticket names another drive");
+
+        // One ticket a drive: asking again replaces the first
+        var first = ticket;
+        ticket = await TicketAsync(app, drive, DriveSharingModel.Private);
+        Assert.That((await client.GetDriveKeyForConversion(drive.Alias.Value, first)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest),
+            "a newer ticket replaced it");
+
+        var (asSelectiveShare, _) = await ZeroKnowledge.ZkAppSteps.MakeConversionAsync(owner, zkMasterKey,
+            driveId: drive.Alias.Value, sharingModel: DriveSharingModel.SelectiveShare, ticket: ticket);
+        Assert.That((await client.ConvertDrive(asSelectiveShare)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest),
+            "the ticket asks for Private");
+
+        await ZeroKnowledge.ZkAppSteps.ConvertDriveAsync(owner, zkMasterKey, drive.Alias.Value, DriveSharingModel.Private, ticket);
+        Assert.That((await client.GetDriveKeyForConversion(drive.Alias.Value, ticket)).StatusCode,
+            Is.EqualTo(HttpStatusCode.BadRequest), "converted");
+        await using (var tenant = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope())
+        {
+            var kept = await tenant.Resolve<ITenantLevel2Cache<ZkDriveConversionService>>().TryGetAsync<DriveConversionTicket>(drive.Alias.Value.ToString());
+            Assert.That(kept.HasValue, Is.False, "the conversion removed its ticket");
+        }
+
+        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
+        var converted = (await scope.Resolve<IDriveManager>().GetDriveAsync(drive.Alias))!;
+        Assert.That((converted.IsZeroKnowledge, converted.MasterKeyEncryptedStorageKey, converted.AppKeyEncryptedStorageKey),
+            Is.EqualTo((true, (object?)null, (object?)null)), "a converted drive the server could still open");
+    }
+
+    /// <summary>A ticket is refused for a model the drive can't take: no owner-only drive becomes Selective Share.</summary>
+    [Test]
+    public async Task AnAppIsRefusedATicketForAModelItsDriveCantTake()
+    {
+        var owner = await LoginAsOwner();
+        var app = await BareAppAsync(owner);
+        var drive = TargetDrive.NewTargetDrive();
+        var request = Request(drive, TestSlug.New());
+        request.OwnerOnly = true;
+        Assert.That((await app.RefitFor<IRefitAppDriveManagement>().CreateDrive(request)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+
+        var refused = await app.RefitFor<IRefitAppDriveManagement>().RequestConversion(
+            new DriveConversionRequest { DriveId = drive.Alias.Value, SharingModel = DriveSharingModel.SelectiveShare });
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), refused.Error?.Content);
+        Assert.That((await app.RefitFor<IRefitAppDriveManagement>().RequestConversion(
+            new DriveConversionRequest { DriveId = drive.Alias.Value, SharingModel = DriveSharingModel.Private })).StatusCode,
+            Is.EqualTo(HttpStatusCode.OK), "Private fits an owner-only drive");
+    }
+
+    private static async Task<Guid> TicketAsync(AppSession app, TargetDrive drive, DriveSharingModel model)
+    {
+        var response = await app.RefitFor<IRefitAppDriveManagement>().RequestConversion(
+            new DriveConversionRequest { DriveId = drive.Alias.Value, SharingModel = model });
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
+        return response.Content!.Ticket;
     }
 
     private static async Task<AppSession> BareAppAsync(OwnerSession owner) =>

@@ -41,9 +41,10 @@ internal static class ZkAppSteps
         ConvertDriveAsync(owner, zkMasterKey, VaultId, DriveSharingModel.Private);
 
     public static async Task<Converted> ConvertDriveAsync(OwnerSession owner, byte[] zkMasterKey, Guid driveId,
-        DriveSharingModel sharingModel)
+        DriveSharingModel sharingModel, Guid? ticket = null)
     {
-        var (request, converted) = await MakeConversionAsync(owner, zkMasterKey, driveId: driveId, sharingModel: sharingModel);
+        var (request, converted) = await MakeConversionAsync(owner, zkMasterKey, driveId: driveId, sharingModel: sharingModel,
+            ticket: ticket);
         var response = await ZkOwnerSteps.Client(owner).ConvertDrive(request);
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
         return converted;
@@ -56,11 +57,11 @@ internal static class ZkAppSteps
     /// </summary>
     public static async Task<(ZkConvertDriveKeepingKeyRequest Request, Converted Converted)> MakeConversionAsync(OwnerSession owner,
         byte[] zkMasterKey, Func<Guid, bool>? leaveOut = null, Guid? driveId = null,
-        DriveSharingModel sharingModel = DriveSharingModel.Private)
+        DriveSharingModel sharingModel = DriveSharingModel.Private, Guid? ticket = null)
     {
         var id = driveId ?? VaultId;
         var client = ZkOwnerSteps.Client(owner);
-        var keyResponse = await client.GetDriveKeyForConversion(id);
+        var keyResponse = await client.GetDriveKeyForConversion(id, ticket);
         Assert.That(keyResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK), keyResponse.Error?.Content);
         var driveKey = keyResponse.Content!.StorageKey64.FromBase64();
 
@@ -91,7 +92,8 @@ internal static class ZkAppSteps
             ZkMasterKeyEncryptedStorageKey = ZkBrowser.Lock(driveKey, zkMasterKey),
             WriteOnlyPublicKeyJwk = writeOnly.PublicKeyJwk,
             ZkStorageKeyEncryptedWriteOnlyPrivateKey = ZkBrowser.Lock(writeOnly.PrivateKeyPkcs8, driveKey),
-            Apps = apps
+            Apps = apps,
+            Ticket = ticket
         };
 
         return (request, new Converted(driveKey, writeOnly.PrivateKeyPkcs8, appKeys));

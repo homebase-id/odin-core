@@ -9,24 +9,28 @@ using Odin.Core;
 using Odin.Core.Cryptography.Data;
 using Odin.Core.Exceptions;
 using Odin.Core.Serialization;
+using Odin.Core.Storage.Cache;
 using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Services.AppNotifications.WebSocket;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Base;
+using Odin.Services.Apps;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Membership.Connections.Requests;
 using Odin.Services.Peer.Encryption;
-using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Security.ZeroKnowledge;
 
 /// <summary>
 /// Converts a drive to zero knowledge while it keeps its key (docs/zero-knowledge-drive-api-plan.md, step 3): the owner's
 /// browser re-locks the drive key with the zero-knowledge master key, and the server drops every copy it could open.
-/// No file is re-encrypted.  Only the drives in <see cref="ConvertibleDrives"/>, for now.
+/// No file is re-encrypted.  An app changes only the drives it owns, never a system drive: it asks with its own token
+/// (<see cref="RequestConversionAsync"/>), and the owner's browser converts with the ticket it got.  Without a ticket,
+/// only the built-in drives defined zero knowledge convert, as older identities catch up (Michael: until the apps ask).
 /// </summary>
 /// <remarks>
 /// The trade, accepted: the server opened the key every time it served the drive before, so a key leaked then still
@@ -42,16 +46,50 @@ public class ZkDriveConversionService(
     TableDriveMainIndexCached driveMainIndex,
     OdinContextCache contextCache,
     AppNotificationDispatcher notificationDispatcher,
-    IdentityDatabase db)
+    IdentityDatabase db,
+    ITenantLevel2Cache<ZkDriveConversionService> tickets)
 {
+    /// <summary>How long a ticket waits for the owner's browser: the owner logs in and confirms in that time</summary>
+    public static readonly TimeSpan TicketLifetime = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// An app asks for a drive it owns to become zero knowledge: a ticket, which the
+    /// owner's browser converts the drive with once the owner confirms.  Only the drive's own app may ask
+    /// (OdinSecurityException otherwise, before anything of the drive is told), and only for a drive that may convert to
+    /// that model (<see cref="AssertConvertible"/>).  A drive the app just made, whose owner's key copy the owner's next
+    /// login makes, may ask: that login is the one the ticket sends the owner to.
+    /// </summary>
+    public async Task<Guid> RequestConversionAsync(DriveConversionRequest request, IOdinContext odinContext)
+    {
+        var appId = CallingApp.Id(odinContext, "Only an app asks to make its drive zero knowledge");
+        request.Validate();
+
+        // A missing drive is refused as another's: the answer tells an app nothing of drives it doesn't own
+        var drive = await driveManager.GetDriveAsync(request.DriveId);
+        if (drive == null || !CallingApp.Owns(drive.AppId, appId))
+        {
+            throw new OdinSecurityException($"Drive {request.DriveId} isn't the app's own");
+        }
+
+        AssertConvertible(drive);
+        DriveSettings.AssertFit(request.SharingModel, drive.OwnerOnly, false, false, false, drive.Attributes);
+
+        // One ticket a drive, the latest: asking again replaces it, so an app can't fill the cache
+        var ticket = Guid.NewGuid();
+        await tickets.SetAsync(drive.Id.ToString(),
+            new DriveConversionTicket { Ticket = ticket, SharingModel = request.SharingModel, AppId = appId }, TicketLifetime);
+        return ticket;
+    }
+
     /// <summary>
     /// The key of a drive about to be converted, for the browser to re-lock: the server's last look at it.  The owner's
     /// context holds it, opened with the master key, and the response travels under the owner's shared secret.
     /// </summary>
-    public async Task<string> GetDriveKeyForConversionAsync(Guid driveId, IOdinContext odinContext)
+    public async Task<string> GetDriveKeyForConversionAsync(Guid driveId, Guid? ticket, IOdinContext odinContext)
     {
         odinContext.Caller.AssertHasMasterKey();
         await GetConvertibleDriveAsync(driveId);
+        await AssertAskedForAsync(driveId, ticket, sharingModel: null);
 
         var key = odinContext.PermissionsContext.GetDriveStorageKey(driveId);
         return key.GetKey().ToBase64();
@@ -68,6 +106,9 @@ public class ZkDriveConversionService(
         request.Validate();
 
         var writeOnlyPublicKey = DriveWriteOnlyKey.FromPublicKeyJwk(request.WriteOnlyPublicKeyJwk);
+
+        // Before the transaction: the ticket may be read from another node's cache, which the write shouldn't wait for
+        await AssertAskedForAsync(request.DriveId, request.Ticket, request.SharingModel);
 
         int relabelled;
         StorageDrive drive;
@@ -93,6 +134,11 @@ public class ZkDriveConversionService(
             // socket's, kept from when it authenticated
             tx.AddPostCommitAction(() => contextCache.ResetAsync());
             tx.AddPostCommitAction(() => notificationDispatcher.PublishDriveKeysChangedAsync(drive.Id));
+            if (request.Ticket is { } used)
+            {
+                tx.AddPostCommitAction(() => tickets.RemoveAsync(drive.Id.ToString()).AsTask());
+            }
+
             tx.Commit();
         }
 
@@ -189,36 +235,117 @@ public class ZkDriveConversionService(
     }
 
     /// <summary>
-    /// The drives that existed before they could be made zero knowledge and are upgraded this way, for now (plan 3.7).
-    /// A new drive is made zero knowledge when it is created, never converted; an older identity's Location drive, made
-    /// Server Share, converts too.
+    /// A drive that exists, is not yet zero knowledge, and may become so.  Not a system drive: one the server makes at setup
+    /// and uses with its own key (the feed, contacts, chat, home, profile, the outgoing sends, Shard Recovery, which
+    /// converts by its own path at login).  The built-in drives defined zero knowledge (Vault, Email, Filesync, Photos,
+    /// Location) convert, as an older identity's catch up.  Nor a drive whose master-key copy isn't made yet, nor a
+    /// community channel, whose posts the server re-locks.
     /// </summary>
-    private static readonly HashSet<Guid> ConvertibleDrives =
-    [
-        VaultApp.VaultDrive.Alias.Value,
-        FilesyncApp.FilesyncDrive.Alias.Value,
-        EmailApp.EmailDrive.Alias.Value,
-        LocationApp.LocationDrive.Alias.Value
-    ];
-
-    /// <summary>A drive of <see cref="ConvertibleDrives"/>, not yet zero knowledge.</summary>
     private async Task<StorageDrive> GetConvertibleDriveAsync(Guid driveId)
     {
         var drive = (await driveManager.GetDriveAsync(driveId, failIfInvalid: true))!; // never null: it throws instead
+        AssertConvertible(drive);
+        if (drive.AwaitsOwnerKeyCopy)
+        {
+            throw new OdinClientException($"Drive {driveId} has no owner's copy of its key yet: it converts once the owner is next present",
+                OdinClientErrorCode.DriveCannotBeConverted);
+        }
+
+        return drive;
+    }
+
+    /// <summary>Whether <paramref name="drive"/> is one that may become zero knowledge, whatever its key copies.</summary>
+    private static void AssertConvertible(StorageDrive drive)
+    {
+        var driveId = drive.Id;
 
         if (drive.IsZeroKnowledge)
         {
             throw new OdinClientException($"Drive {driveId} is already zero knowledge", OdinClientErrorCode.DriveCannotBeConverted);
         }
 
-        if (!ConvertibleDrives.Contains(driveId))
+        if (PlatformApps.DrivesMadeAtSetup.Any(d => d.TargetDrive.Alias.Value == driveId))
         {
-            throw new OdinClientException($"Drive {driveId} isn't one that converts to zero knowledge",
+            throw new OdinClientException($"Drive {driveId} is a system drive, which the server uses with its own key",
                 OdinClientErrorCode.DriveCannotBeConverted);
         }
 
-        return drive;
+        if (BuiltInDriveAttributes.IsCollaborativeChannelIn(drive.Attributes))
+        {
+            throw new OdinClientException($"Drive {driveId} is a community channel, whose posts the server re-locks",
+                OdinClientErrorCode.DriveCannotBeConverted);
+        }
     }
+
+    /// <summary>
+    /// Whether <paramref name="driveId"/>'s own app asked for it (<see cref="RequestConversionAsync"/>), as the ticket says,
+    /// for <paramref name="sharingModel"/> when given.  Without a ticket, or with one expired, only a built-in drive defined
+    /// zero knowledge, and only in the model its definition gives it.
+    /// </summary>
+    private async Task AssertAskedForAsync(Guid driveId, Guid? ticket, DriveSharingModel? sharingModel)
+    {
+        if (ticket is { } id)
+        {
+            var asked = await tickets.TryGetAsync<DriveConversionTicket>(driveId.ToString());
+            if (asked.HasValue && asked.Value.Ticket == id)
+            {
+                // Still the app that asked: the owner may have given the drive to another app since
+                var drive = await driveManager.GetDriveAsync(driveId);
+                if (drive?.AppId != asked.Value.AppId ||
+                    (sharingModel != null && asked.Value.SharingModel != sharingModel))
+                {
+                    throw new OdinClientException($"Conversion ticket {id} is for another model, or another app's drive",
+                        OdinClientErrorCode.DriveCannotBeConverted);
+                }
+
+                return;
+            }
+        }
+
+        var builtIn = PlatformApps.BrowserMadeDrives.FirstOrDefault(d => d.TargetDrive.Alias.Value == driveId);
+        if (builtIn == null)
+        {
+            throw new OdinClientException(ticket == null
+                    ? $"Drive {driveId} converts only when its own app asks (a conversion ticket)"
+                    : $"Conversion ticket {ticket} expired: the app asks again",
+                OdinClientErrorCode.DriveCannotBeConverted);
+        }
+
+        if (sharingModel != null && sharingModel != builtIn.SharingModel)
+        {
+            throw new OdinClientException($"Drive {driveId} is {builtIn.SharingModel} by its definition, not {sharingModel}",
+                OdinClientErrorCode.DriveCannotBeConverted);
+        }
+    }
+}
+
+/// <summary>An app's request that its drive become zero knowledge, as <see cref="ZkDriveConversionService"/> keeps it.</summary>
+public sealed class DriveConversionTicket
+{
+    public Guid Ticket { get; init; }
+    public DriveSharingModel SharingModel { get; init; }
+    public Guid AppId { get; init; }
+}
+
+/// <summary>A drive the calling app owns, by its alias, and the zero-knowledge model it asks for.</summary>
+public class DriveConversionRequest
+{
+    public Guid DriveId { get; set; }
+    public DriveSharingModel SharingModel { get; set; }
+
+    public void Validate()
+    {
+        if (!SharingModel.IsZeroKnowledgeDrive())
+        {
+            throw new OdinClientException($"{SharingModel} isn't zero knowledge", OdinClientErrorCode.ArgumentError);
+        }
+    }
+}
+
+public class DriveConversionRequestResponse
+{
+    public Guid Ticket { get; set; }
+    public int ExpiresInSeconds { get; set; }
 }
 
 /// <summary>What the browser made to convert a drive that keeps its key (docs/zero-knowledge-drive-api-plan.md, 3.3).</summary>
@@ -240,6 +367,9 @@ public sealed class ZkConvertDriveKeepingKeyRequest
 
     /// <summary>Each app granted the drive: its copy of the drive key, and its zero-knowledge key where it had none.</summary>
     public List<ZkAppKeysRequest> Apps { get; set; } = [];
+
+    /// <summary>The ticket the drive's own app got for this conversion; none for a built-in drive defined zero knowledge.</summary>
+    public Guid? Ticket { get; set; }
 
     public void Validate()
     {
