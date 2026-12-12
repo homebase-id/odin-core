@@ -3,8 +3,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Autofac;
 using NUnit.Framework;
 using Odin.Core;
+using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Apps;
@@ -178,6 +180,32 @@ public class PeerScenarioTests : V2Fixture
     }
 
     // ---------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// An inbox row the server can't read (here, an instruction type it doesn't have, as on a bleeding-edge identity) is
+    /// deleted; processing doesn't fail, and the item behind it lands
+    /// </summary>
+    [Test]
+    public async Task AnUnreadableInboxItemIsDroppedAndTheItemBehindItLands()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        var drive = await PeerFlow.CreatePeerDriveAsync(frodo, sam, DrivePermission.Write, "unreadable-inbox-item");
+        var inbox = Host.GetTenantScope(sam.Identity.DomainName).Resolve<TableInbox>();
+        var unreadable = Guid.NewGuid();
+        await inbox.InsertAsync(new InboxRecord
+        {
+            boxId = drive.Alias,
+            fileId = unreadable,
+            priority = 1,
+            value = $$"""{"id":"{{Guid.NewGuid()}}","instructionType":"handleIntroductions"}""".ToUtf8ByteArray()
+        });
+
+        var (_, gtid) = await UploadAndDeliverAsync(frodo, sam, drive, fileType: 310);
+
+        await FindLocalByGtidAsync(sam, drive, gtid);
+        Assert.That(await inbox.GetAsync(unreadable), Is.Null, "the unreadable row is deleted");
+    }
 
     private static async Task<(Guid senderFileId, Guid gtid)> UploadAndDeliverAsync(
         OwnerSession sender, OwnerSession recipient, TargetDrive drive, int fileType)
