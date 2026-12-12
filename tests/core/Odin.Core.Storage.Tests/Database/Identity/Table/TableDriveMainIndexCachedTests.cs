@@ -145,49 +145,8 @@ public class TableDriveMainIndexCachedTests : IocTestBase
         // Insert and Get
         //
 
-        var item1 = new DriveMainIndexRecord()
-        {
-            driveId = driveId,
-            fileId = fileId,
-            uniqueId = uniqueId,
-            globalTransitId = globalTransitId,
-            fileType = 7,
-            dataType = 42,
-            archivalStatus = 0,
-            historyStatus = 1,
-            requiredSecurityGroup = 44,
-            hdrEncryptedKeyHeader = """{"guid1": "123e4567-e89b-12d3-a456-426614174000", "guid2": "987f6543-e21c-45d6-b789-123456789abc"}""",
-            hdrVersionTag = SequentialGuid.CreateGuid(),
-            hdrAppData = """{"myAppData": "123e4567-e89b-12d3-a456-426614174000"}""",
-            hdrReactionSummary = """{"reactionSummary": "123e4567-e89b-12d3-a456-426614174000"}""",
-            hdrServerData = """ {"serverData": "123e4567-e89b-12d3-a456-426614174000"}""",
-            hdrTransferHistory = """{"TransferStatus": "123e4567-e89b-12d3-a456-426614174000"}""",
-            hdrFileMetaData = """{"fileMetaData": "123e4567-e89b-12d3-a456-426614174000"}""",
-            hdrTmpDriveAlias = SequentialGuid.CreateGuid(),
-            hdrTmpDriveType = SequentialGuid.CreateGuid()
-        };
-
-        var item2 = new DriveMainIndexRecord()
-        {
-            driveId = Guid.NewGuid(),
-            fileId = Guid.NewGuid(),
-            uniqueId = Guid.NewGuid(),
-            globalTransitId = Guid.NewGuid(),
-            fileType = 7,
-            dataType = 42,
-            archivalStatus = 0,
-            historyStatus = 1,
-            requiredSecurityGroup = 44,
-            hdrEncryptedKeyHeader = """{"guid1": "123e4567-e89b-12d3-a456-426614174000", "guid2": "987f6543-e21c-45d6-b789-123456789abc"}""",
-            hdrVersionTag = SequentialGuid.CreateGuid(),
-            hdrAppData = """{"myAppData": "123e4567-e89b-12d3-a456-426614174000"}""",
-            hdrReactionSummary = """{"reactionSummary": "123e4567-e89b-12d3-a456-426614174000"}""",
-            hdrServerData = """ {"serverData": "123e4567-e89b-12d3-a456-426614174000"}""",
-            hdrTransferHistory = """{"TransferStatus": "123e4567-e89b-12d3-a456-426614174000"}""",
-            hdrFileMetaData = """{"fileMetaData": "123e4567-e89b-12d3-a456-426614174000"}""",
-            hdrTmpDriveAlias = SequentialGuid.CreateGuid(),
-            hdrTmpDriveType = SequentialGuid.CreateGuid()
-        };
+        var item1 = NewRecord(driveId, fileId) with { uniqueId = uniqueId, globalTransitId = globalTransitId };
+        var item2 = NewRecord(Guid.NewGuid(), Guid.NewGuid());
 
         await tableDriveMainIndexCached.InsertAsync(item1);
         await tableDriveMainIndexCached.InsertAsync(item2);
