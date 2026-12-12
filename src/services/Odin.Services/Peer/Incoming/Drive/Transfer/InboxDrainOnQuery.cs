@@ -30,7 +30,6 @@ public sealed class InboxDrainOnQuery(
 
     public async Task DrainIfReadyAsync(Guid driveId, IOdinContext odinContext)
     {
-        var handedOff = false;
         try
         {
             var drive = await driveManager.GetDriveAsync(driveId);
@@ -60,7 +59,6 @@ public sealed class InboxDrainOnQuery(
             // while we do our inline pass.
             if (readyCount > InlineBatchLimit)
             {
-                handedOff = true;
                 await HandToBackgroundAsync(driveId, odinContext);
             }
 
@@ -71,17 +69,15 @@ public sealed class InboxDrainOnQuery(
             logger.LogError(e, "Failed to drain the inbox of drive {driveId}. {message}", driveId, e.Message);
 
             // Whatever it didn't get to goes to the background processor, as the overflow does: nothing else would
-            // drain it before the next query or arrival.  Not thrown from: the queries calling this rely on that
-            if (!handedOff)
+            // drain it before the next query or arrival.  Again after an overflow's hand-off, which the background may
+            // already have done.  Not thrown from: the queries calling this rely on that
+            try
             {
-                try
-                {
-                    await HandToBackgroundAsync(driveId, odinContext);
-                }
-                catch (Exception handOff)
-                {
-                    logger.LogError(handOff, "Couldn't hand drive {driveId} to the background processor", driveId);
-                }
+                await HandToBackgroundAsync(driveId, odinContext);
+            }
+            catch (Exception handOff)
+            {
+                logger.LogError(handOff, "Couldn't hand drive {driveId} to the background processor", driveId);
             }
         }
     }

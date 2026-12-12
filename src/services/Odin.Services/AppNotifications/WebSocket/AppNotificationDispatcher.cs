@@ -14,7 +14,6 @@ using Odin.Core.Serialization;
 using Odin.Core.Storage;
 using Odin.Core.Storage.Cache;
 using Odin.Core.Storage.PubSub;
-using Odin.Core.Threading;
 using Odin.Services.AppNotifications.ClientNotifications;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Authorization.Apps;
@@ -58,11 +57,9 @@ namespace Odin.Services.AppNotifications.WebSocket
         private readonly SharedDeviceSocketCollection<AppNotificationHandler> _deviceSocketCollection;
         private readonly RefCountedSubscription _notificationSubscription;
 
-        // The server-side inbox drains InboxItemReceived starts take turns per drive on this node.  Each arrival waits
-        // for the drain before it, then drains itself, so it reads the inbox after its own item landed.  Waiting on the
-        // drain before it instead, as these once did, missed an item that landed after that drain's last read.  A turn
-        // that finds the inbox already drained costs a cached ready-count read.
-        private readonly KeyedAsyncLock _inboxDrainTurns = new();
+        // The server-side inbox drains InboxItemReceived starts: one pass per drive at a time on this node, and one more
+        // for the arrivals heard while it runs.
+        private readonly InboxDrainCoalescer _inboxDrains = new();
 
         /// <summary>
         /// How long after a change of grants is heard this node's caches may still hold what it replaced: other nodes'
@@ -711,22 +708,20 @@ namespace Odin.Services.AppNotifications.WebSocket
 
         private async Task TryDrainInboxForDriveAsync(Guid driveId)
         {
+            if (DrainingContext(driveId) == null)
+            {
+                return;
+            }
+
             try
             {
-                using (await _inboxDrainTurns.LockAsync(driveId.ToString()))
-                {
-                    // Looked up in its turn, not before: a socket may have closed, or lost its grant, while it waited
-                    if (DrainingContext(driveId) is { } deviceOdinContext)
-                    {
-                        await RunDrainAsync(driveId, deviceOdinContext);
-                    }
-                }
+                await _inboxDrains.DrainAsync(driveId, () => RunDrainAsync(driveId));
             }
             catch (Exception e)
             {
                 // InboxDrainOnQuery already swallows and logs internally; this is defensive
                 // so a drain failure can never break the WS notification fan-out.
-                _logger.LogInformation(e, "Inbox drain on WS notify failed: {error}", e.Message);
+                _logger.LogWarning(e, "Inbox drain on WS notify failed: {error}", e.Message);
             }
         }
 
@@ -760,8 +755,14 @@ namespace Odin.Services.AppNotifications.WebSocket
             return null;
         }
 
-        private async Task RunDrainAsync(Guid driveId, IOdinContext deviceOdinContext)
+        private async Task RunDrainAsync(Guid driveId)
         {
+            // Looked up as the pass runs: a socket may have closed, or lost its grant, since the pass was asked for
+            if (DrainingContext(driveId) is not { } deviceOdinContext)
+            {
+                return;
+            }
+
             await using var scope = _tenantRootScope.BeginLifetimeScope();
             if (scope == null)
             {

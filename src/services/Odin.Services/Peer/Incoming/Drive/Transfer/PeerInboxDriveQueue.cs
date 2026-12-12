@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Odin.Services.Authorization.Permissions;
@@ -23,11 +22,6 @@ public sealed class PeerInboxDriveQueue(ILogger<PeerInboxDriveQueue> logger)
         SingleWriter = false,
     });
 
-    // The drives with a request waiting.  One is enough: the background drains the drive whoever asked, so a drive
-    // that keeps asking (a burst past the inline limit, a drain that keeps failing) doesn't fill the channel.  Taken off
-    // when its request is, so asking while the drive is being drained queues it again.
-    private readonly ConcurrentDictionary<Guid, byte> _waiting = new();
-
     // Returns true if the request was enqueued, false if the caller is not authorized
     // to drive inbox processing on this drive. Inbox processing applies pending writes
     // (soft-delete, read-receipt, reactions) on behalf of the identity owner. Apps
@@ -47,24 +41,11 @@ public sealed class PeerInboxDriveQueue(ILogger<PeerInboxDriveQueue> logger)
             return false;
         }
 
-        if (_waiting.TryAdd(driveId, 0))
-        {
-            _channel.Writer.TryWrite(new Request(driveId, odinContext.Clone()));
-        }
-
+        _channel.Writer.TryWrite(new Request(driveId, odinContext.Clone()));
         return true;
     }
 
-    public bool TryDequeue(out Request request)
-    {
-        if (!_channel.Reader.TryRead(out request))
-        {
-            return false;
-        }
-
-        _waiting.TryRemove(request.DriveId, out _);
-        return true;
-    }
+    public bool TryDequeue(out Request request) => _channel.Reader.TryRead(out request);
 
     // Same gate that Enqueue uses. Exposed so the inline-drain helper
     // (InboxDrainOnQuery) can apply the identical check before calling
