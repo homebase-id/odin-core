@@ -2158,9 +2158,9 @@ namespace Odin.Services.Drives.FileSystem.Base
 
         /// <summary>
         /// The header a write rebuilds, at the tag the write is conditional on (none, no check): a read at another is read
-        /// again past the cache, which may lag (#2093), and then refused with 4160.  When the database has another version
-        /// than the cache had, the drive's cached entries are dropped, so later reads don't serve the stale one either.
-        /// <paramref name="assertFirst"/> runs before.
+        /// again past the cache, which may lag (#2093), and then refused with 4160.  When the two reads differ, the drive's
+        /// cached entries are dropped, so a refused write leaves no stale header for later reads; a write that goes ahead
+        /// drops them again itself.  <paramref name="assertFirst"/> runs before.
         /// </summary>
         private async Task<ServerFileHeader> ReadHeaderAtVersionAsync(Func<Task<ServerFileHeader>> read, Guid? expectedVersionTag,
             Action<ServerFileHeader> assertFirst = null)
