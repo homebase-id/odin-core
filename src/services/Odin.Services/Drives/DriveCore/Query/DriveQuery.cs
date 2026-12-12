@@ -243,10 +243,6 @@ public class DriveQuery(
         return HeaderIfOfType(record, fileSystemType);
     }
 
-    /// <summary>Drops a file's cached rows, by its file id and by the unique id and global transit id of <paramref name="stored"/></summary>
-    public Task ForgetCachedHeaderAsync(Guid driveId, Guid fileId, ServerFileHeader stored) =>
-        tblDriveMainIndex.InvalidateFileAsync(driveId, fileId, stored?.FileMetadata.AppData?.UniqueId, stored?.FileMetadata.GlobalTransitId);
-
     public async Task SaveFileHeaderAsync(StorageDrive drive, ServerFileHeader header, Guid? useThisVersionTag, bool newFile)
     {
         if (!drive.IsSelectiveShare || header.ServerMetadata.FileSystemType != FileSystemType.Standard)
@@ -602,8 +598,9 @@ public class DriveQuery(
     /// <summary>
     /// <paramref name="read"/>; with <paramref name="confirmAMiss"/>, when the cache answers "no such file", the same read
     /// past it: for a write, since a remembered miss can outlive the file's insert on a node the insert's removes haven't
-    /// reached yet (#2323).  A file found so has its cached entries dropped.  A hit costs no database read; a remembered
-    /// miss, one; a miss the cache didn't hold yet, two.
+    /// reached yet (#2323).  A file found so has its drive's cached entries dropped, which reaches the miss under whichever
+    /// id it was cached (<see cref="TableDriveMainIndexCached.InvalidateDriveAsync"/>).  A hit costs no database read; a
+    /// remembered miss, one; a miss the cache didn't hold yet, two.
     /// </summary>
     private async Task<DriveMainIndexRecord> ConfirmingAMissAsync(Guid driveId, Func<Task<DriveMainIndexRecord>> read,
         bool confirmAMiss)
@@ -622,7 +619,7 @@ public class DriveQuery(
 
         if (record != null)
         {
-            await tblDriveMainIndex.InvalidateFileAsync(driveId, record.fileId, record.uniqueId, record.globalTransitId);
+            await tblDriveMainIndex.InvalidateDriveAsync(driveId);
         }
 
         return record;

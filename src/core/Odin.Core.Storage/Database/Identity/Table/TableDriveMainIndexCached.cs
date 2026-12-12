@@ -81,26 +81,13 @@ public class TableDriveMainIndexCached : AbstractTableCaching
 
     //
 
-    private Task InvalidateDriveAsync(Guid driveId)
+    /// <summary>
+    /// Drops every cached row and answer of the drive, as each write to it does: also for a read that found a cached
+    /// row stale, since a stale row may sit under any of its keys (file id, unique id, global transit id) and in queries
+    /// </summary>
+    public Task InvalidateDriveAsync(Guid driveId)
     {
         return _cacheKeys.InvalidateDriveAsync(driveId);
-    }
-
-    /// <summary>Drops one file's cached rows: by its file id, and by the unique id and global transit id given</summary>
-    public Task InvalidateFileAsync(Guid driveId, Guid fileId, Guid? uniqueId, Guid? globalTransitId)
-    {
-        List<Func<Task>> removes = [Cache.CreateRemoveByKeyAction(GetFileIdCacheKey(driveId, fileId))];
-        if (uniqueId.HasValue)
-        {
-            removes.Add(Cache.CreateRemoveByKeyAction(GetUniqueIdCacheKey(driveId, uniqueId)));
-        }
-
-        if (globalTransitId.HasValue)
-        {
-            removes.Add(Cache.CreateRemoveByKeyAction(GetGlobalTransitIdCacheKey(driveId, globalTransitId)));
-        }
-
-        return Cache.InvalidateAsync(removes);
     }
 
     //
