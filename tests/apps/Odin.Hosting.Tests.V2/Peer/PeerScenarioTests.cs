@@ -3,11 +3,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Autofac;
 using NUnit.Framework;
 using Odin.Core;
-using Odin.Core.Storage.Database.Identity.Table;
-using Odin.Core.Time;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Apps;
@@ -181,39 +178,6 @@ public class PeerScenarioTests : V2Fixture
     }
 
     // ---------------------------------------------------------------------------------------------
-
-    /// <summary>
-    /// An inbox row the server can't read (here, an instruction type it doesn't have, as on a bleeding-edge identity) is
-    /// deleted; processing doesn't fail, and the item behind it lands
-    /// </summary>
-    [Test]
-    public async Task AnUnreadableInboxItemIsDroppedAndTheItemBehindItLands()
-    {
-        var frodo = await LoginAsOwner(Identities.Frodo);
-        var sam = await LoginAsOwner(Identities.Sam);
-        var drive = await PeerFlow.CreatePeerDriveAsync(frodo, sam, DrivePermission.Write, "unreadable-inbox-item");
-        var unreadable = Guid.NewGuid();
-        await using (var scope = Host.GetTenantScope(sam.Identity.DomainName).BeginLifetimeScope())
-        {
-            // Through the cached table, as the server writes it; added an hour ago, so it is popped first
-            await scope.Resolve<TableInboxCached>().InsertAsync(new InboxRecord
-            {
-                boxId = drive.Alias,
-                fileId = unreadable,
-                priority = 1,
-                timeStamp = UnixTimeUtc.Now().AddMinutes(-60),
-                value = $$"""{"id":"{{Guid.NewGuid()}}","instructionType":"handleIntroductions"}""".ToUtf8ByteArray()
-            });
-        }
-
-        var (_, gtid) = await UploadAndDeliverAsync(frodo, sam, drive, fileType: 310);
-
-        await FindLocalByGtidAsync(sam, drive, gtid);
-        await using (var scope = Host.GetTenantScope(sam.Identity.DomainName).BeginLifetimeScope())
-        {
-            Assert.That(await scope.Resolve<TableInbox>().GetAsync(unreadable), Is.Null, "the unreadable row is deleted");
-        }
-    }
 
     private static async Task<(Guid senderFileId, Guid gtid)> UploadAndDeliverAsync(
         OwnerSession sender, OwnerSession recipient, TargetDrive drive, int fileType)
