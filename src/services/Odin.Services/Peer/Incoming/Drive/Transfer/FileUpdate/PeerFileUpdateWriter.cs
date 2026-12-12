@@ -51,9 +51,8 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer.FileUpdate
             // A sender's update changes the file the global transit id names, found by the server, not as the sender, who may
             // only write it (docs/file-access.md, "Changing a file you sent")
             var target = instructionSet.Request.File;
-            // Confirmed where a missing file is refused, not where it is created
             var existingHeader = await fs.Query.GetServerFileHeaderByGlobalTransitIdSkippingFileAcl(target.TargetDrive.Alias,
-                target.GlobalTransitId.GetValueOrDefault(), odinContext, confirmAMiss: drive.IsSelectiveShare);
+                target.GlobalTransitId.GetValueOrDefault(), odinContext, confirmAMiss: true);
 
             // On a Private Share drive a member edits a file shared with them, or a comment on one: never a new one.  A
             // standard file keeps its ACL, which an Owner one would close to every member (docs/selective-share-pr3-plan.md,

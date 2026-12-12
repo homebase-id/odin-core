@@ -205,6 +205,32 @@ public class ServerShareDepositTests : V2Fixture
         Assert.That(deleted.Content?.FileState, Is.EqualTo(Odin.Services.Drives.DriveCore.Storage.FileState.Deleted));
     }
 
+    /// <summary>
+    /// #2323: a peer's update, found by its global transit id, lands over a cached "no such file" for that id (the update
+    /// took the file for missing and created it, which the global transit id's unique index refused, and the inbox
+    /// dropped it as a duplicate).
+    /// </summary>
+    [Test]
+    public async Task ASendersUpdateOverACachedMissOfItsGlobalTransitIdLands()
+    {
+        var (frodo, sam, drive, publicKeyJwk) = await ArrangeAsync();
+        var uniqueId = Guid.NewGuid();
+        var (fileKey, _) = await SendDepositAsync(sam, sam, frodo, publicKeyJwk, uniqueId, Content, remoteDrive: drive);
+        var read = await HeaderByUniqueIdAsync(frodo, uniqueId, drive);
+        var globalTransitId = read.FileMetadata.GlobalTransitId!.Value;
+
+        var newKey = WithNewIv(fileKey);
+        var samsSecret = sam.SharedSecret;
+        var update = await UpdatePeerCopyAsync(sam, frodo, drive, globalTransitId, uniqueId, "Sam's, updated", newKey,
+            EncryptedKeyHeader.EncryptKeyHeaderAes(newKey, newKey.Iv, ref samsSecret));
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+        await ServeCachedMissByGlobalTransitIdAsync(frodo, drive.Alias, globalTransitId);
+        await frodo.Sync.ProcessInboxAsync(drive);
+
+        await ForgetCachedHeaderRowsAsync(frodo);
+        Assert.That(ContentAsOwner(frodo, await HeaderByUniqueIdAsync(frodo, uniqueId, drive)), Is.EqualTo("Sam's, updated"));
+    }
+
     [Test]
     public async Task ASendersUnsealedChangeOfTheirDepositNoOneReadLands()
     {

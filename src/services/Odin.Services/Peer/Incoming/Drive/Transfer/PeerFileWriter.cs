@@ -269,9 +269,10 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
             // (DriveStorageServiceBase checks the author and the share)
             var drive = await driveManager.GetDriveAsync(targetDriveId);
             var stored = await fs.Query.GetServerFileHeaderByGlobalTransitIdSkippingFileAcl(targetDriveId,
-                             newMetadata.GlobalTransitId.GetValueOrDefault(), odinContext)
+                             newMetadata.GlobalTransitId.GetValueOrDefault(), odinContext, confirmAMiss: true)
                          ?? (newMetadata.AppData.UniqueId is { } uniqueId
-                             ? await fs.Query.GetServerFileHeaderByClientUniqueIdSkippingFileAcl(targetDriveId, uniqueId, odinContext)
+                             ? await fs.Query.GetServerFileHeaderByClientUniqueIdSkippingFileAcl(targetDriveId, uniqueId, odinContext,
+                                 confirmAMiss: true)
                              : null);
 
             if (stored == null)
@@ -337,7 +338,8 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                 throw new OdinClientException("Must have a global transit id to write to the feed drive.", OdinClientErrorCode.InvalidFile);
             }
 
-            var header = await fs.Query.GetFileByGlobalTransitId(file.DriveId, newMetadata.GlobalTransitId.GetValueOrDefault(), odinContext);
+            var header = await fs.Query.GetFileByGlobalTransitId(file.DriveId, newMetadata.GlobalTransitId.GetValueOrDefault(), odinContext,
+                confirmAMiss: true);
 
 
             if (header == null)

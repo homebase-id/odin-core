@@ -173,7 +173,7 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// <summary>
         /// Permissions check allows you to get the file if you only have DrivePermission.Write
         /// </summary>
-        /// <param name="confirmAMiss">For a write that refuses a missing file: <see cref="DriveQuery.GetByClientUniqueIdAsync"/></param>
+        /// <param name="confirmAMiss">For a write: <see cref="DriveQuery.GetByClientUniqueIdAsync"/></param>
         public async Task<SharedSecretEncryptedFileHeader> GetFileByClientUniqueIdForWriting(Guid driveId, Guid clientUniqueId,
             IOdinContext odinContext, bool confirmAMiss = false)
         {
@@ -188,12 +188,13 @@ namespace Odin.Services.Drives.FileSystem.Base
             return await GetFileByClientUniqueIdInternal(driveId, clientUniqueId, options, odinContext, confirmAMiss);
         }
 
+        /// <param name="confirmAMiss">For a write: <see cref="DriveQuery.GetByClientUniqueIdAsync"/></param>
         public async Task<SharedSecretEncryptedFileHeader> GetFileByClientUniqueId(Guid driveId, Guid clientUniqueId,
             ResultOptions options,
-            IOdinContext odinContext)
+            IOdinContext odinContext, bool confirmAMiss = false)
         {
             await AssertCanReadDriveAsync(driveId, odinContext);
-            return await GetFileByClientUniqueIdInternal(driveId, clientUniqueId, options, odinContext);
+            return await GetFileByClientUniqueIdInternal(driveId, clientUniqueId, options, odinContext, confirmAMiss);
         }
 
         /// <summary>
@@ -216,19 +217,20 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// content reads but wrong for an existence probe, which only needs to gate on whether
         /// the caller has any drive access at all.
         /// </remarks>
+        /// <param name="confirmAMiss">For a write: <see cref="DriveQuery.GetByClientUniqueIdAsync"/></param>
         public async Task<ServerFileHeader> GetServerFileHeaderByClientUniqueIdSkippingFileAcl(Guid driveId, Guid clientUniqueId,
-            IOdinContext odinContext)
+            IOdinContext odinContext, bool confirmAMiss = false)
         {
             await AssertCanReadOrWriteToDriveAsync(driveId, odinContext);
             await AssertDriveIsValidAndActive(driveId, odinContext);
 
-            return await _driveQuery.GetFileHeaderByClientUniqueIdAsync(driveId, clientUniqueId, GetFileSystemType());
+            return await _driveQuery.GetFileHeaderByClientUniqueIdAsync(driveId, clientUniqueId, GetFileSystemType(), confirmAMiss);
         }
 
         /// <inheritdoc cref="GetServerFileHeaderByClientUniqueIdSkippingFileAcl"/>
         /// <param name="permission">The drive permission the caller's write needs, asked instead of Read or Write: a
         /// reaction needs only <c>React</c>.</param>
-        /// <param name="confirmAMiss">For a write that refuses a missing file: <see cref="DriveQuery.GetByGlobalTransitIdAsync"/></param>
+        /// <param name="confirmAMiss">For a write: <see cref="DriveQuery.GetByGlobalTransitIdAsync"/></param>
         public async Task<ServerFileHeader> GetServerFileHeaderByGlobalTransitIdSkippingFileAcl(Guid driveId, Guid globalTransitId,
             IOdinContext odinContext, DrivePermission? permission = null, bool confirmAMiss = false)
         {
@@ -310,7 +312,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             return await _driveQuery.GetByGlobalTransitIdAsync(driveId, globalTransitId) != null;
         }
 
-        /// <param name="confirmAMiss">For a write that refuses or skips a missing file: <see cref="DriveQuery.GetByGlobalTransitIdAsync"/></param>
+        /// <param name="confirmAMiss">For a write: <see cref="DriveQuery.GetByGlobalTransitIdAsync"/></param>
         public async Task<SharedSecretEncryptedFileHeader> GetFileByGlobalTransitId(Guid driveId, Guid globalTransitId,
             IOdinContext odinContext,
             bool forceIncludeServerMetadata = false,
@@ -357,7 +359,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             return theSingleLonelyResult;
         }
 
-        /// <param name="confirmAMiss">For a write that refuses a missing file: <see cref="DriveQuery.GetByGlobalTransitIdAsync"/></param>
+        /// <param name="confirmAMiss">For a write: <see cref="DriveQuery.GetByGlobalTransitIdAsync"/></param>
         public async Task<InternalDriveFileId?> ResolveFileId(GlobalTransitIdFileIdentifier file, IOdinContext odinContext,
             bool confirmAMiss = false)
         {
