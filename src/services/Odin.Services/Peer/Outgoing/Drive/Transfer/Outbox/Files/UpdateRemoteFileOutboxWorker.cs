@@ -94,7 +94,7 @@ public class UpdateRemoteFileOutboxWorker(
 
         var instructionSet = outboxFileItem.State.DeserializeData<EncryptedRecipientFileUpdateInstructionSet>();
         var fileSystem = FileSystemResolver.ResolveFileSystem(instructionSet.FileSystemType);
-        var header = await fileSystem.Storage.GetServerFileHeader(outboxFileItem.File, odinContext);
+        var header = await fileSystem.Storage.GetServerFileHeader(outboxFileItem.File, odinContext, confirmAMiss: true);
         var versionTag = header.FileMetadata.VersionTag.GetValueOrDefault();
         var globalTransitId = header.FileMetadata.GlobalTransitId;
 

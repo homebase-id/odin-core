@@ -52,7 +52,7 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer.FileUpdate
             // only write it (docs/file-access.md, "Changing a file you sent")
             var target = instructionSet.Request.File;
             var existingHeader = await fs.Query.GetServerFileHeaderByGlobalTransitIdSkippingFileAcl(target.TargetDrive.Alias,
-                target.GlobalTransitId.GetValueOrDefault(), odinContext);
+                target.GlobalTransitId.GetValueOrDefault(), odinContext, confirmAMiss: true);
 
             // On a Private Share drive a member edits a file shared with them, or a comment on one: never a new one.  A
             // standard file keeps its ACL, which an Owner one would close to every member (docs/selective-share-pr3-plan.md,

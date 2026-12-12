@@ -240,7 +240,7 @@ public class DriveQuery(
     {
         using var pastCache = ReadPastCache.Begin();
         var record = await tblDriveMainIndex.GetAsync(driveId, fileId);
-        return record?.fileSystemType == (int)fileSystemType ? ServerFileHeader.FromDriveMainIndexRecord(record) : null;
+        return HeaderIfOfType(record, fileSystemType);
     }
 
     public async Task SaveFileHeaderAsync(StorageDrive drive, ServerFileHeader header, Guid? useThisVersionTag, bool newFile)
@@ -406,23 +406,30 @@ public class DriveQuery(
         return new UnixTimeUtc(modified);
     }
 
-    public async Task<ServerFileHeader> GetFileHeaderAsync(StorageDrive drive, Guid fileId, FileSystemType fileSystemType)
+    /// <param name="confirmAMiss">For a write: <see cref="ConfirmingAMissAsync"/></param>
+    public async Task<ServerFileHeader> GetFileHeaderAsync(StorageDrive drive, Guid fileId, FileSystemType fileSystemType,
+        bool confirmAMiss = false)
     {
-        var header = await GetFileHeaderAsync(drive, fileId);
-        return header?.ServerMetadata.FileSystemType == fileSystemType ? header : null;
+        var record = await ConfirmingAMissAsync(drive.Id, () => tblDriveMainIndex.GetAsync(drive.Id, fileId), confirmAMiss);
+        return HeaderIfOfType(record, fileSystemType);
     }
 
     /// <summary>The header of the file with <paramref name="uniqueId"/>, when it is of <paramref name="fileSystemType"/>.</summary>
-    public async Task<ServerFileHeader> GetFileHeaderByClientUniqueIdAsync(Guid driveId, Guid uniqueId, FileSystemType fileSystemType)
+    /// <param name="confirmAMiss">For a write: <see cref="ConfirmingAMissAsync"/></param>
+    public async Task<ServerFileHeader> GetFileHeaderByClientUniqueIdAsync(Guid driveId, Guid uniqueId, FileSystemType fileSystemType,
+        bool confirmAMiss = false)
     {
-        var record = await tblDriveMainIndex.GetByUniqueIdAsync(driveId, uniqueId);
-        return record?.fileSystemType == (int)fileSystemType ? ServerFileHeader.FromDriveMainIndexRecord(record) : null;
+        var record = await GetByClientUniqueIdAsync(driveId, uniqueId, confirmAMiss);
+        return HeaderIfOfType(record, fileSystemType);
     }
 
-    /// <summary>The file system <paramref name="fileId"/> is stored in, or null when there is no such file.</summary>
+    /// <summary>
+    /// The file system <paramref name="fileId"/> is stored in, or null when there is no such file; a cached miss is
+    /// confirmed (<see cref="ConfirmingAMissAsync"/>), as its callers write
+    /// </summary>
     public async Task<FileSystemType?> GetFileSystemTypeAsync(Guid driveId, Guid fileId)
     {
-        var record = await tblDriveMainIndex.GetAsync(driveId, fileId);
+        var record = await ConfirmingAMissAsync(driveId, () => tblDriveMainIndex.GetAsync(driveId, fileId), confirmAMiss: true);
         return record == null ? null : (FileSystemType)record.fileSystemType;
     }
 
@@ -577,15 +584,44 @@ public class DriveQuery(
         return await tblDriveMainIndex.GetNewestModifiedAsync(driveId, fileSystemType);
     }
 
-    public async Task<DriveMainIndexRecord> GetByGlobalTransitIdAsync(Guid driveId, Guid globalTransitId)
-    {
-        var record = await tblDriveMainIndex.GetByGlobalTransitIdAsync(driveId, globalTransitId);
-        return record;
-    }
+    private static ServerFileHeader HeaderIfOfType(DriveMainIndexRecord record, FileSystemType fileSystemType) =>
+        record?.fileSystemType == (int)fileSystemType ? ServerFileHeader.FromDriveMainIndexRecord(record) : null;
 
-    public async Task<DriveMainIndexRecord> GetByClientUniqueIdAsync(Guid driveId, Guid uniqueId)
+    /// <param name="confirmAMiss">For a write: <see cref="ConfirmingAMissAsync"/></param>
+    public Task<DriveMainIndexRecord> GetByGlobalTransitIdAsync(Guid driveId, Guid globalTransitId, bool confirmAMiss = false) =>
+        ConfirmingAMissAsync(driveId, () => tblDriveMainIndex.GetByGlobalTransitIdAsync(driveId, globalTransitId), confirmAMiss);
+
+    /// <param name="confirmAMiss">For a write: <see cref="ConfirmingAMissAsync"/></param>
+    public Task<DriveMainIndexRecord> GetByClientUniqueIdAsync(Guid driveId, Guid uniqueId, bool confirmAMiss = false) =>
+        ConfirmingAMissAsync(driveId, () => tblDriveMainIndex.GetByUniqueIdAsync(driveId, uniqueId), confirmAMiss);
+
+    /// <summary>
+    /// <paramref name="read"/>; with <paramref name="confirmAMiss"/>, when the cache answers "no such file", the same read
+    /// past it: for a write, since a remembered miss can outlive the file's insert on a node the insert's removes haven't
+    /// reached yet (#2323).  A file found so has its drive's cached entries dropped, which reaches the miss under whichever
+    /// id it was cached (<see cref="TableDriveMainIndexCached.InvalidateDriveAsync"/>).  A hit costs no database read; a
+    /// remembered miss, one; a miss the cache didn't hold yet, two.
+    /// </summary>
+    private async Task<DriveMainIndexRecord> ConfirmingAMissAsync(Guid driveId, Func<Task<DriveMainIndexRecord>> read,
+        bool confirmAMiss)
     {
-        var record = await tblDriveMainIndex.GetByUniqueIdAsync(driveId, uniqueId);
+        var record = await read();
+        // A read in a transaction or a ReadPastCache scope already went to the database
+        if (record != null || !confirmAMiss || ReadPastCache.IsActive || tblDriveMainIndex.InDatabaseTransaction)
+        {
+            return record;
+        }
+
+        using (ReadPastCache.Begin())
+        {
+            record = await read();
+        }
+
+        if (record != null)
+        {
+            await tblDriveMainIndex.InvalidateDriveAsync(driveId);
+        }
+
         return record;
     }
 

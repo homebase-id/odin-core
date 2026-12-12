@@ -32,7 +32,7 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
         public static async Task<AccessControlList> ResetAclForComment(FileSystemResolver fileSystemResolver,
             FileMetadata metadata, IOdinContext odinContext)
         {
-            var (referencedFs, fileId) = await fileSystemResolver.ResolveFileSystem(metadata.ReferencedFile, odinContext);
+            var (referencedFs, fileId) = await fileSystemResolver.ResolveFileSystem(metadata.ReferencedFile, odinContext, confirmAMiss: true);
 
             if (null == referencedFs || !fileId.HasValue)
             {
@@ -45,7 +45,7 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
             //
 
             var referencedFile = await referencedFs.Query.GetFileByGlobalTransitId(fileId.Value.DriveId,
-                metadata.ReferencedFile.GlobalTransitId, odinContext: odinContext, forceIncludeServerMetadata: true);
+                metadata.ReferencedFile.GlobalTransitId, odinContext: odinContext, forceIncludeServerMetadata: true, confirmAMiss: true);
 
             if (null == referencedFile)
             {

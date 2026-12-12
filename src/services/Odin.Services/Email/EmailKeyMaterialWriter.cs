@@ -119,7 +119,8 @@ public class EmailKeyMaterialWriter(
         }
 
         // Skipping the file's ACL: a pointer the server wrote is found whoever asks; the write still runs as the caller
-        var existing = await fileSystem.Query.GetServerFileHeaderByClientUniqueIdSkippingFileAcl(DriveId, uniqueId, odinContext);
+        var existing = await fileSystem.Query.GetServerFileHeaderByClientUniqueIdSkippingFileAcl(DriveId, uniqueId, odinContext,
+            confirmAMiss: true);
 
         var file = existing?.FileMetadata.File
                    ?? await fileSystem.Storage.CreateInternalFileId(DriveId, odinContext);

@@ -25,7 +25,7 @@ public class V2DriveGroupReactionController(GroupReactionService groupReactionSe
     [HttpPost]
     public async Task<AddReactionResult> AddReactionContent(Guid driveId, Guid fileId, [FromBody] AddReactionRequestRedux request)
     {
-        var file = await ResolveGlobalTransitId(driveId, fileId);
+        var file = await ResolveGlobalTransitId(driveId, fileId, confirmAMiss: true);
         return await groupReactionService.AddReactionAsync(file, request.Reaction, request.TransitOptions, WebOdinContext,
             this.GetHttpFileSystemResolver().GetFileSystemType());
     }
@@ -34,7 +34,7 @@ public class V2DriveGroupReactionController(GroupReactionService groupReactionSe
     [HttpDelete]
     public async Task<DeleteReactionResult> DeleteReactionContent(Guid driveId, Guid fileId, [FromBody] DeleteReactionRequestRedux request)
     {
-        var file = await ResolveGlobalTransitId(driveId, fileId);
+        var file = await ResolveGlobalTransitId(driveId, fileId, confirmAMiss: true);
         return await groupReactionService.DeleteReactionAsync(file, request.Reaction, request.TransitOptions, WebOdinContext,
             this.GetHttpFileSystemResolver().GetFileSystemType());
     }
@@ -87,18 +87,23 @@ public class V2DriveGroupReactionController(GroupReactionService groupReactionSe
         [FromBody] ToggleReactionRequest request
     )
     {
-        var file = await ResolveGlobalTransitId(driveId, fileId);
+        var file = await ResolveGlobalTransitId(driveId, fileId, confirmAMiss: true);
         var result = await groupReactionService.ToggleReaction(file, request.Reaction,
             request.TransitOptions, WebOdinContext, this.GetHttpFileSystemResolver().GetFileSystemType());
 
         return result;
     }
 
-    private async Task<FileIdentifier> ResolveGlobalTransitId(Guid driveId, Guid fileId)
+    /// <summary>
+    /// The file's global transit id; <c>confirmAMiss</c> for the writes, which refuse a missing file, not the reads, whose
+    /// callers may be guests (#2323)
+    /// </summary>
+    private async Task<FileIdentifier> ResolveGlobalTransitId(Guid driveId, Guid fileId, bool confirmAMiss = false)
     {
         var header = await this.GetHttpFileSystemResolver().ResolveFileSystem().Storage.GetServerFileHeader(
             new InternalDriveFileId(driveId, fileId),
-            WebOdinContext);
+            WebOdinContext,
+            confirmAMiss);
 
         OdinValidationUtils.AssertNotNull(header, "invalid file");
 

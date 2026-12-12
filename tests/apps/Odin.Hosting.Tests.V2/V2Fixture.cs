@@ -457,17 +457,10 @@ public abstract class V2Fixture
                 "byItsOtherIdsToo needs a row with a unique id and a global transit id");
         }
 
-        await ForgetCachedHeaderRowsAsync(owner);
-        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
-        var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
         List<string> keys = byItsOtherIdsToo
             ? [$"{driveId}:file:{fileId}", $"{driveId}:unique:{staleRow!.uniqueId}", $"{driveId}:globaltransit:{staleRow.globalTransitId}"]
             : [$"{driveId}:file:{fileId}"];
-        foreach (var key in keys)
-        {
-            await cache.GetOrSetAsync(key, _ => Task.FromResult(staleRow), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
-        }
-
+        await using var scope = await ServeCachedRowAsync(owner, driveId, keys, staleRow);
         var table = scope.Resolve<TableDriveMainIndexCached>();
         var served = await table.GetAsync(driveId, fileId);
         Assert.That(served?.hdrVersionTag, Is.EqualTo(staleRow?.hdrVersionTag),
@@ -478,6 +471,58 @@ public abstract class V2Fixture
             var byGlobalTransitId = await table.GetByGlobalTransitIdAsync(driveId, staleRow.globalTransitId!.Value);
             Assert.That((byUniqueId?.hdrVersionTag, byGlobalTransitId?.hdrVersionTag), Is.EqualTo((staleRow.hdrVersionTag, staleRow.hdrVersionTag)),
                 "precondition: the server reads the stale row by its unique id and global transit id (have the cache keys changed?)");
+        }
+    }
+
+    /// <summary>
+    /// Makes <paramref name="owner"/>'s server remember "no such file" for <paramref name="globalTransitId"/>, the miss a
+    /// lost or late remove leaves (#2323), as <see cref="ServeStaleHeaderRowAsync(OwnerSession, Guid, Guid, DriveMainIndexRecord?)"/>
+    /// does by file id; and for <paramref name="uniqueId"/> too, when given
+    /// </summary>
+    protected async Task ServeCachedMissByGlobalTransitIdAsync(OwnerSession owner, Guid driveId, Guid globalTransitId,
+        Guid? uniqueId = null)
+    {
+        List<string> keys = [$"{driveId}:globaltransit:{globalTransitId}"];
+        if (uniqueId is { } uid)
+        {
+            keys.Add($"{driveId}:unique:{uid}");
+        }
+
+        await using var scope = await ServeCachedRowAsync(owner, driveId, keys, row: null);
+        var table = scope.Resolve<TableDriveMainIndexCached>();
+        Assert.That(await table.GetByGlobalTransitIdAsync(driveId, globalTransitId), Is.Null,
+            "precondition: the server reads the miss (has the cache key changed?)");
+        if (uniqueId is { } planted)
+        {
+            Assert.That(await table.GetByUniqueIdAsync(driveId, planted), Is.Null,
+                "precondition: the server reads the unique id's miss (has the cache key changed?)");
+        }
+    }
+
+    /// <summary>
+    /// Forgets the header rows cached, then fills each of <paramref name="keys"/> of <see cref="TableDriveMainIndexCached"/>
+    /// (its prefix, the drive's tag) with <paramref name="row"/> through the cache's public get-or-set, so the server serves
+    /// it as its own.  Returns the scope, for the caller's check that it does.
+    /// </summary>
+    private async Task<ILifetimeScope> ServeCachedRowAsync(OwnerSession owner, Guid driveId, List<string> keys,
+        DriveMainIndexRecord? row)
+    {
+        await ForgetCachedHeaderRowsAsync(owner);
+        var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
+        try
+        {
+            var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
+            foreach (var key in keys)
+            {
+                await cache.GetOrSetAsync(key, _ => Task.FromResult(row), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
+            }
+
+            return scope;
+        }
+        catch
+        {
+            await scope.DisposeAsync();
+            throw;
         }
     }
 

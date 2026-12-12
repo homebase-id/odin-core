@@ -263,7 +263,7 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                     globalTransitId, driveId);
 
                 //Note: we need to check if the person deleting the comment is the original commenter or the owner
-                var header = await fileSystem.Query.GetFileByGlobalTransitId(driveId, globalTransitId, odinContext);
+                var header = await fileSystem.Query.GetFileByGlobalTransitId(driveId, globalTransitId, odinContext, confirmAMiss: true);
                 if (null == header)
                 {
                     logger.LogWarning("[DeleteFlow] AcceptDeleteLinkedFileRequest -> no file found by gtid:{gtid} on driveId:{driveId} (direct path)",
