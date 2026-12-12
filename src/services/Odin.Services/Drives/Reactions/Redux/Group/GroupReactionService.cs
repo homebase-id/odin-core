@@ -245,7 +245,7 @@ public class GroupReactionService(
         FileSystemType fileSystemType)
     {
         var fs = _fileSystemResolver.ResolveFileSystem(fileSystemType);
-        var header = await fs.Storage.GetServerFileHeader(localFile, odinContext);
+        var header = await fs.Storage.GetServerFileHeader(localFile, odinContext, confirmAMiss: true);
         if (header == null)
         {
             return;

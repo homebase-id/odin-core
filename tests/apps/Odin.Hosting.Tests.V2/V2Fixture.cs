@@ -473,9 +473,17 @@ public abstract class V2Fixture
     {
         await ForgetCachedHeaderRowsAsync(owner);
         var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
-        var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
-        await cache.GetOrSetAsync(key, _ => Task.FromResult(row), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
-        return scope;
+        try
+        {
+            var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
+            await cache.GetOrSetAsync(key, _ => Task.FromResult(row), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
+            return scope;
+        }
+        catch
+        {
+            await scope.DisposeAsync();
+            throw;
+        }
     }
 
     /// <summary>Drops every header row <paramref name="owner"/>'s server has cached, stale ones included</summary>

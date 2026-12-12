@@ -307,7 +307,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                 odinContext.Tenant, fileId, fileTransferOptions.FileSystemType, recipientList.Count);
 
             var fs = _fileSystemResolver.ResolveFileSystem(fileTransferOptions.FileSystemType);
-            var header = await fs.Storage.GetServerFileHeader(fileId, odinContext);
+            var header = await fs.Storage.GetServerFileHeader(fileId, odinContext, confirmAMiss: true);
 
             if (null == header)
             {
@@ -596,7 +596,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
             FileSystemType fileSystemType)
         {
             var fs = _fileSystemResolver.ResolveFileSystem(fileSystemType);
-            var header = await fs.Storage.GetServerFileHeader(fileId, odinContext);
+            var header = await fs.Storage.GetServerFileHeader(fileId, odinContext, confirmAMiss: true);
 
             if (header == null)
             {

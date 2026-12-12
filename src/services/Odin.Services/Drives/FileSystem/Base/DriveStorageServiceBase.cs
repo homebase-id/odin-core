@@ -1472,7 +1472,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             //
             var drive = await DriveManager.GetDriveAsync(file.DriveId);
 
-            var header = await longTermStorageManager.GetServerFileHeader(drive, file.FileId, GetFileSystemType());
+            var header = await longTermStorageManager.GetServerFileHeader(drive, file.FileId, GetFileSystemType(), confirmAMiss: true);
             AssertValidFileSystemType(header.ServerMetadata);
 
             var (updatedHistory, modifiedTime) =
@@ -1499,7 +1499,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                 // Get and validate the header
                 //
                 var drive = await DriveManager.GetDriveAsync(file.DriveId);
-                var header = await longTermStorageManager.GetServerFileHeader(drive, file.FileId, GetFileSystemType());
+                var header = await longTermStorageManager.GetServerFileHeader(drive, file.FileId, GetFileSystemType(), confirmAMiss: true);
                 AssertValidFileSystemType(header.ServerMetadata);
 
                 _logger.LogDebug(
@@ -2161,7 +2161,8 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// <summary>
         /// The header a write rebuilds, at the tag the write is conditional on (none, no check): a read at another is read
         /// again past the cache, which may lag (#2093), and then refused with 4160: none too, as a stale share or ACL row can
-        /// hide the file.  <paramref name="read"/> confirms a missing row itself (#2323), which covers a write without a tag.
+        /// hide the file.  <paramref name="read"/> confirms a missing row itself (#2323); for a write without a tag that is all,
+        /// so a stale share or ACL row still hides the file from it.
         /// <paramref name="assertFirst"/> runs before.
         /// </summary>
         private async Task<ServerFileHeader> ReadHeaderAtVersionAsync(Func<Task<ServerFileHeader>> read, Guid? expectedVersionTag,
@@ -2976,7 +2977,8 @@ namespace Odin.Services.Drives.FileSystem.Base
                     OdinClientErrorCode.ArgumentError);
             }
 
-            var header = await GetServerFileHeaderInternal(file, odinContext, confirmAMiss: true);
+            // Not confirmed (#2323): best effort, and open to anonymous callers, whose random ids a cached miss answers
+            var header = await GetServerFileHeaderInternal(file, odinContext);
             if (header == null)
             {
                 return false; // gone already, or never was - the caller cannot tell, on purpose

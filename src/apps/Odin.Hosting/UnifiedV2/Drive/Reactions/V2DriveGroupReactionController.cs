@@ -98,7 +98,8 @@ public class V2DriveGroupReactionController(GroupReactionService groupReactionSe
     {
         var header = await this.GetHttpFileSystemResolver().ResolveFileSystem().Storage.GetServerFileHeader(
             new InternalDriveFileId(driveId, fileId),
-            WebOdinContext);
+            WebOdinContext,
+            confirmAMiss: true);
 
         OdinValidationUtils.AssertNotNull(header, "invalid file");
 
