@@ -420,9 +420,9 @@ namespace Odin.Services.Drives.DriveCore.Storage
         }
 
 
-        /// <inheritdoc cref="DriveQuery.FileExistsAsync"/>
-        public Task<bool> HeaderFileExists(StorageDrive drive, Guid fileId, FileSystemType fileSystemType) =>
-            driveQuery.FileExistsAsync(drive.Id, fileId, fileSystemType);
+        /// <summary>Whether the file is stored as <paramref name="fileSystemType"/>, a miss confirmed (#2323)</summary>
+        public async Task<bool> HeaderFileExists(StorageDrive drive, Guid fileId, FileSystemType fileSystemType) =>
+            await GetServerFileHeader(drive, fileId, fileSystemType, confirmAMiss: true) != null;
 
         /// <summary>
         /// Moves the specified <param name="sourceFile"></param> to long term storage.
@@ -542,13 +542,9 @@ namespace Odin.Services.Drives.DriveCore.Storage
         }
 
         /// <param name="confirmAMiss">For a write, which refuses or skips a missing file: a cached "no such file" is read
-        /// again past the cache (<see cref="DriveQuery.GetFileHeaderConfirmingAMissAsync"/>)</param>
-        public async Task<ServerFileHeader> GetServerFileHeader(StorageDrive drive, Guid fileId, FileSystemType fileSystemType,
-            bool confirmAMiss = false)
-        {
-            return confirmAMiss
-                ? await driveQuery.GetFileHeaderConfirmingAMissAsync(drive, fileId, fileSystemType)
-                : await driveQuery.GetFileHeaderAsync(drive, fileId, fileSystemType);
-        }
+        /// again past the cache (<see cref="DriveQuery.GetFileHeaderAsync(StorageDrive, Guid, FileSystemType, bool)"/>)</param>
+        public Task<ServerFileHeader> GetServerFileHeader(StorageDrive drive, Guid fileId, FileSystemType fileSystemType,
+            bool confirmAMiss = false) =>
+            driveQuery.GetFileHeaderAsync(drive, fileId, fileSystemType, confirmAMiss);
     }
 }

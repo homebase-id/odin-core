@@ -112,19 +112,15 @@ public class StaleHeaderWriteTests : V2Fixture
     public async Task AWriteOverACachedMissingFileReadsTheStoredOne()
     {
         var owner = await LoginAsOwner();
-        var drive = TargetDrive.NewTargetDrive();
-        await owner.Admin.CreateDrive(drive, "stale header cached missing", allowAnonymousReads: false);
-
-        var upload = await owner.V1.Drive.UploadNewMetadata(drive, OwnerOnlyMetadata("before"));
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
-        var file = upload.Content!.File;
+        var (drive, upload) = await UploadAFileAsync(owner);
+        var file = upload.File;
 
         await ServeStaleHeaderRowAsync(owner, drive.Alias, file.FileId, staleRow: null);
         var (scope, context) = await MigrationContextAsync(owner);
         await using var requestScope = scope.BeginLifetimeScope();
         var fs = requestScope.Resolve<FileSystemResolver>().ResolveFileSystem(FileSystemType.Standard);
         Assert.That(async () => await fs.Storage.UpdateArchivalStatus(new InternalDriveFileId(drive.Alias, file.FileId),
-            upload.Content.NewVersionTag, archivalStatus: 1, context), Throws.Nothing, "a write at the file's version tag");
+            upload.NewVersionTag, archivalStatus: 1, context), Throws.Nothing, "a write at the file's version tag");
 
         await ForgetCachedHeaderRowsAsync(owner);
         var header = (await owner.V1.Drive.GetFileHeader(file)).Content!;
@@ -139,14 +135,11 @@ public class StaleHeaderWriteTests : V2Fixture
     public async Task WritesThroughTheRoutesOverACachedMissingFileLand()
     {
         var owner = await LoginAsOwner();
-        var drive = TargetDrive.NewTargetDrive();
-        await owner.Admin.CreateDrive(drive, "stale header cached missing", allowAnonymousReads: false);
-        var upload = await owner.V1.Drive.UploadNewMetadata(drive, OwnerOnlyMetadata("before"));
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
-        var file = upload.Content!.File;
+        var (drive, upload) = await UploadAFileAsync(owner);
+        var file = upload.File;
 
         await ServeStaleHeaderRowAsync(owner, drive.Alias, file.FileId, staleRow: null);
-        var overwrite = await owner.V1.Drive.UpdateExistingMetadata(file, upload.Content.NewVersionTag, OwnerOnlyMetadata("after"));
+        var overwrite = await owner.V1.Drive.UpdateExistingMetadata(file, upload.NewVersionTag, OwnerOnlyMetadata("after"));
         Assert.That(overwrite.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"a metadata overwrite: {overwrite.Error?.Content}");
 
         await ServeStaleHeaderRowAsync(owner, drive.Alias, file.FileId, staleRow: null);
@@ -165,11 +158,8 @@ public class StaleHeaderWriteTests : V2Fixture
     public async Task ResolvingAFileOverACachedMissFindsItAndDropsTheMiss()
     {
         var owner = await LoginAsOwner();
-        var drive = TargetDrive.NewTargetDrive();
-        await owner.Admin.CreateDrive(drive, "stale header cached missing", allowAnonymousReads: false);
-        var upload = await owner.V1.Drive.UploadNewMetadata(drive, OwnerOnlyMetadata("before"));
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
-        var file = new InternalDriveFileId(drive.Alias, upload.Content!.File.FileId);
+        var (drive, upload) = await UploadAFileAsync(owner);
+        var file = new InternalDriveFileId(drive.Alias, upload.File.FileId);
 
         await ServeStaleHeaderRowAsync(owner, drive.Alias, file.FileId, staleRow: null);
         var (scope, context) = await MigrationContextAsync(owner);
@@ -189,11 +179,8 @@ public class StaleHeaderWriteTests : V2Fixture
     public async Task LocalTagsAndASoftDeleteOverACachedMissingFileLand()
     {
         var owner = await LoginAsOwner();
-        var drive = TargetDrive.NewTargetDrive();
-        await owner.Admin.CreateDrive(drive, "stale header cached missing", allowAnonymousReads: false);
-        var upload = await owner.V1.Drive.UploadNewMetadata(drive, OwnerOnlyMetadata("before"));
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
-        var file = upload.Content!.File;
+        var (drive, upload) = await UploadAFileAsync(owner);
+        var file = upload.File;
 
         await ServeStaleHeaderRowAsync(owner, drive.Alias, file.FileId, staleRow: null);
         var tags = await owner.V1.Drive.UpdateLocalAppMetadataTags(new UpdateLocalMetadataTagsRequest
@@ -213,11 +200,8 @@ public class StaleHeaderWriteTests : V2Fixture
     public async Task AnUntaggedHardDeleteOverACachedMissingFileDeletesIt()
     {
         var owner = await LoginAsOwner();
-        var drive = TargetDrive.NewTargetDrive();
-        await owner.Admin.CreateDrive(drive, "stale header cached missing", allowAnonymousReads: false);
-        var upload = await owner.V1.Drive.UploadNewMetadata(drive, OwnerOnlyMetadata("before"));
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
-        var file = new InternalDriveFileId(drive.Alias, upload.Content!.File.FileId);
+        var (drive, upload) = await UploadAFileAsync(owner);
+        var file = new InternalDriveFileId(drive.Alias, upload.File.FileId);
 
         await ServeStaleHeaderRowAsync(owner, drive.Alias, file.FileId, staleRow: null);
         var (scope, context) = await MigrationContextAsync(owner);
@@ -228,7 +212,7 @@ public class StaleHeaderWriteTests : V2Fixture
         }
 
         await ForgetCachedHeaderRowsAsync(owner);
-        var read = await owner.V1.Drive.GetFileHeader(upload.Content.File);
+        var read = await owner.V1.Drive.GetFileHeader(upload.File);
         Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "the file after the delete");
     }
 
@@ -278,6 +262,16 @@ public class StaleHeaderWriteTests : V2Fixture
         Assert.That(string.Join(",", header.FileMetadata.Payloads.Select(p => p.Key)), Is.EqualTo(overwriting.Key),
             "the overwrite's payloads are the file's");
         Assert.That(File.Exists(currentPath), Is.False, $"the payload the overwrite replaced is deleted: {currentPath}");
+    }
+
+    /// <summary>A file with no payload, on a drive of its own</summary>
+    private static async Task<(TargetDrive drive, UploadResult upload)> UploadAFileAsync(OwnerSession owner)
+    {
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "stale header cached missing", allowAnonymousReads: false);
+        var upload = await owner.V1.Drive.UploadNewMetadata(drive, OwnerOnlyMetadata("before"));
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        return (drive, upload.Content!);
     }
 
     /// <summary>A file whose one payload was replaced, its header row before the replace, the payload and the replace's response</summary>

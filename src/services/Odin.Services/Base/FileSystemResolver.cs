@@ -81,7 +81,8 @@ namespace Odin.Services.Base
             {
                 //try by comment
                 fs = this.ResolveFileSystem(FileSystemType.Comment);
-                file = await fs.Query.ResolveFileId(globalTransitFileId, odinContext, confirmAMiss);
+                // Not confirmed again: the first lookup's confirm read the same row, and dropped the miss if it found one
+                file = await fs.Query.ResolveFileId(globalTransitFileId, odinContext);
                 return (fs, file);
             }
 
@@ -96,8 +97,8 @@ namespace Odin.Services.Base
 
             if (t == FileIdentifierType.GlobalTransitId)
             {
-                var record = await driveQuery.GetByGlobalTransitIdConfirmingAMissAsync(fileIdentifier.DriveId,
-                    fileIdentifier.GlobalTransitId.GetValueOrDefault());
+                var record = await driveQuery.GetByGlobalTransitIdAsync(fileIdentifier.DriveId,
+                    fileIdentifier.GlobalTransitId.GetValueOrDefault(), confirmAMiss: true);
                 if (null == record)
                 {
                     throw new OdinClientException($"Could not find file with global transit id {fileIdentifier.GlobalTransitId}");
@@ -108,8 +109,8 @@ namespace Odin.Services.Base
 
             if (t == FileIdentifierType.UniqueId)
             {
-                var record = await driveQuery.GetByClientUniqueIdConfirmingAMissAsync(fileIdentifier.DriveId,
-                    fileIdentifier.UniqueId.GetValueOrDefault());
+                var record = await driveQuery.GetByClientUniqueIdAsync(fileIdentifier.DriveId,
+                    fileIdentifier.UniqueId.GetValueOrDefault(), confirmAMiss: true);
                 if (null == record)
                 {
                     throw new OdinClientException($"Could not find file with uniqueId {fileIdentifier.UniqueId}");

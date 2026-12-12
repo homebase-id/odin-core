@@ -446,12 +446,7 @@ public abstract class V2Fixture
     /// <summary><see cref="ServeStaleHeaderRowAsync(OwnerSession, DriveMainIndexRecord)"/>, or with no row: a file read as missing</summary>
     protected async Task ServeStaleHeaderRowAsync(OwnerSession owner, Guid driveId, Guid fileId, DriveMainIndexRecord? staleRow)
     {
-        await ForgetCachedHeaderRowsAsync(owner);
-        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
-        var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
-        await cache.GetOrSetAsync($"{driveId}:file:{fileId}",
-            _ => Task.FromResult(staleRow), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
-
+        await using var scope = await ServeCachedRowAsync(owner, driveId, $"{driveId}:file:{fileId}", staleRow);
         var served = await scope.Resolve<TableDriveMainIndexCached>().GetAsync(driveId, fileId);
         Assert.That(served?.hdrVersionTag, Is.EqualTo(staleRow?.hdrVersionTag),
             "precondition: the server reads the stale row (has the cache key of TableDriveMainIndexCached changed?)");
@@ -464,14 +459,23 @@ public abstract class V2Fixture
     /// </summary>
     protected async Task ServeCachedMissByGlobalTransitIdAsync(OwnerSession owner, Guid driveId, Guid globalTransitId)
     {
-        await ForgetCachedHeaderRowsAsync(owner);
-        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
-        var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
-        await cache.GetOrSetAsync($"{driveId}:globaltransit:{globalTransitId}",
-            _ => Task.FromResult<DriveMainIndexRecord?>(null), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
-
+        await using var scope = await ServeCachedRowAsync(owner, driveId, $"{driveId}:globaltransit:{globalTransitId}", row: null);
         var served = await scope.Resolve<TableDriveMainIndexCached>().GetByGlobalTransitIdAsync(driveId, globalTransitId);
         Assert.That(served, Is.Null, "precondition: the server reads the miss (has the cache key changed?)");
+    }
+
+    /// <summary>
+    /// Forgets the header rows cached, then fills <paramref name="key"/> of <see cref="TableDriveMainIndexCached"/> (its
+    /// prefix, the drive's tag) with <paramref name="row"/> through the cache's public get-or-set, so the server serves it
+    /// as its own.  Returns the scope, for the caller's check that it does.
+    /// </summary>
+    private async Task<ILifetimeScope> ServeCachedRowAsync(OwnerSession owner, Guid driveId, string key, DriveMainIndexRecord? row)
+    {
+        await ForgetCachedHeaderRowsAsync(owner);
+        var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
+        var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
+        await cache.GetOrSetAsync(key, _ => Task.FromResult(row), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
+        return scope;
     }
 
     /// <summary>Drops every header row <paramref name="owner"/>'s server has cached, stale ones included</summary>
