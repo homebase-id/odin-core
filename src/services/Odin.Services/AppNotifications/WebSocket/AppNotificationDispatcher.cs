@@ -711,18 +711,15 @@ namespace Odin.Services.AppNotifications.WebSocket
 
         private async Task TryDrainInboxForDriveAsync(Guid driveId)
         {
-            var deviceOdinContext = DrainingContext(driveId);
-
-            if (deviceOdinContext == null)
-            {
-                return;
-            }
-
             try
             {
                 using (await _inboxDrainTurns.LockAsync(driveId.ToString()))
                 {
-                    await RunDrainAsync(driveId, deviceOdinContext);
+                    // Looked up in its turn, not before: a socket may have closed, or lost its grant, while it waited
+                    if (DrainingContext(driveId) is { } deviceOdinContext)
+                    {
+                        await RunDrainAsync(driveId, deviceOdinContext);
+                    }
                 }
             }
             catch (Exception e)
