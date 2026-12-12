@@ -145,11 +145,13 @@ namespace Odin.Services.DataSubscription.ReceivingHost
         /// <summary>
         /// Looks up a file by a global transit identifier or uniqueId as a fallback
         /// </summary>
+        /// <remarks>A cached "no such file" is read again past the cache: the update creates a missing file and the delete
+        /// skips it (#2323)</remarks>
         private async Task<InternalDriveFileId?> ResolveInternalFileAsync(GlobalTransitIdFileIdentifier file, Guid? uid,
             IOdinContext odinContext)
         {
             Log.Debug("FeedDistributionPerimeterService - looking up fileId by global transit id");
-            var (fs, fileId) = await fileSystemResolver.ResolveFileSystem(file, odinContext, tryCommentDrive: false);
+            var (fs, fileId) = await fileSystemResolver.ResolveFileSystem(file, odinContext, tryCommentDrive: false, confirmAMiss: true);
 
             if (fileId == null)
             {

@@ -645,7 +645,7 @@ namespace Odin.Services.DataSubscription.Follower
 
             var existingFile = await standardFileSystem.Query.GetFileByGlobalTransitId(
                 FeedApp.FeedDrive.Alias,
-                dsr.FileMetadata.GlobalTransitId.GetValueOrDefault(), odinContext);
+                dsr.FileMetadata.GlobalTransitId.GetValueOrDefault(), odinContext, confirmAMiss: true);
             try
             {
                 if (null == existingFile)

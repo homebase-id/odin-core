@@ -219,7 +219,7 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer.FileUpdate
 
             var target = instructionSet.Request.File;
             var stored = await fileSystem.Query.GetServerFileHeaderByGlobalTransitIdSkippingFileAcl(drive.Id,
-                             target.GlobalTransitId.GetValueOrDefault(), odinContext)
+                             target.GlobalTransitId.GetValueOrDefault(), odinContext, confirmAMiss: true)
                          ?? throw new OdinSecurityException("No share with Write on the file");
             await fileSystem.Storage.AssertMayChangeSharedFileAsync(drive, stored, odinContext);
         }

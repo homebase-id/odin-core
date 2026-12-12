@@ -83,11 +83,11 @@ namespace Odin.Services.Drives.DriveCore.Query
         /// </summary>
         Task<long> GetNewestModifiedAsync(Guid driveId, int fileSystemType);
 
-        Task<DriveMainIndexRecord> GetByGlobalTransitIdAsync(Guid driveId, Guid globalTransitId);
+        Task<DriveMainIndexRecord> GetByGlobalTransitIdAsync(Guid driveId, Guid globalTransitId, bool confirmAMiss = false);
 
-        Task<DriveMainIndexRecord> GetByClientUniqueIdAsync(Guid driveId, Guid uniqueId);
+        Task<DriveMainIndexRecord> GetByClientUniqueIdAsync(Guid driveId, Guid uniqueId, bool confirmAMiss = false);
 
-        Task<ServerFileHeader> GetFileHeaderAsync(StorageDrive drive, Guid fileId, FileSystemType fileSystemType);
+        Task<ServerFileHeader> GetFileHeaderAsync(StorageDrive drive, Guid fileId, FileSystemType fileSystemType, bool confirmAMiss = false);
 
         /// <returns>The file's modified time, which saving the summary moves</returns>
         Task<UnixTimeUtc> SaveReactionSummary(StorageDrive drive, Guid fileId, ReactionSummary summary);

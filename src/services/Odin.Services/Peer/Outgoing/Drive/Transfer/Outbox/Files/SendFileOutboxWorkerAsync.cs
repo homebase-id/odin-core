@@ -89,7 +89,7 @@ public class SendFileOutboxWorkerAsync(
 
         var instructionSet = FileItem.State.TransferInstructionSet;
         var fileSystem = FileSystemResolver.ResolveFileSystem(instructionSet.FileSystemType);
-        var header = await fileSystem.Storage.GetServerFileHeader(outboxFileItem.File, odinContext);
+        var header = await fileSystem.Storage.GetServerFileHeader(outboxFileItem.File, odinContext, confirmAMiss: true);
         var versionTag = header.FileMetadata.VersionTag.GetValueOrDefault();
         var globalTransitId = header.FileMetadata.GlobalTransitId;
 
