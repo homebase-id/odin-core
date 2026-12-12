@@ -57,12 +57,9 @@ namespace Odin.Services.AppNotifications.WebSocket
         private readonly SharedDeviceSocketCollection<AppNotificationHandler> _deviceSocketCollection;
         private readonly RefCountedSubscription _notificationSubscription;
 
-        // Per-drive coalescer for server-side inbox drains triggered by InboxItemReceived
-        // notifications. The cached gate (TableInboxCached.GetReadyCountAsync) keeps repeat
-        // drains cheap, but under arrival bursts we'd still do redundant DB work; this keeps
-        // it to one in-flight drain per drive per process. Lazy<Task> ensures GetOrAdd's
-        // value factory races never start more than one drain task.
-        private readonly ConcurrentDictionary<Guid, Lazy<Task>> _inFlightDrains = new();
+        // The server-side inbox drains InboxItemReceived starts: one at a time per drive on this node, and once more
+        // after it for the arrivals heard while it ran.
+        private readonly InboxDrainCoalescer _inboxDrains = new();
 
         /// <summary>
         /// How long after a change of grants is heard this node's caches may still hold what it replaced: other nodes'
@@ -718,19 +715,7 @@ namespace Odin.Services.AppNotifications.WebSocket
                 return;
             }
 
-            var lazy = _inFlightDrains.GetOrAdd(driveId,
-                id => new Lazy<Task>(() => RunDrainAsync(id, deviceOdinContext)));
-
-            try
-            {
-                await lazy.Value;
-            }
-            catch (Exception e)
-            {
-                // InboxDrainOnQuery already swallows and logs internally; this is defensive
-                // so a drain failure can never break the WS notification fan-out.
-                _logger.LogInformation(e, "Inbox drain on WS notify failed: {error}", e.Message);
-            }
+            await _inboxDrains.DrainAsync(driveId, () => RunDrainAsync(driveId, deviceOdinContext));
         }
 
         /// <summary>
@@ -776,9 +761,11 @@ namespace Odin.Services.AppNotifications.WebSocket
                 var drain = scope.Resolve<InboxDrainOnQuery>();
                 await drain.DrainIfReadyAsync(driveId, deviceOdinContext);
             }
-            finally
+            catch (Exception e)
             {
-                _inFlightDrains.TryRemove(driveId, out _);
+                // InboxDrainOnQuery already swallows and logs internally; this is defensive
+                // so a drain failure can never break the WS notification fan-out.
+                _logger.LogInformation(e, "Inbox drain on WS notify failed: {error}", e.Message);
             }
         }
 

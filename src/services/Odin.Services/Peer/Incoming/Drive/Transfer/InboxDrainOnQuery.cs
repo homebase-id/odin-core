@@ -59,15 +59,25 @@ public sealed class InboxDrainOnQuery(
             // while we do our inline pass.
             if (readyCount > InlineBatchLimit)
             {
-                peerInboxDriveQueue.Enqueue(driveId, odinContext);
-                await peerInboxProcessorNotifier.NotifyWorkAvailableAsync();
+                await HandToBackgroundAsync(driveId, odinContext);
             }
 
             await peerInboxProcessor.ProcessInboxAsync(drive.TargetDriveInfo, odinContext, InlineBatchLimit);
         }
         catch (Exception e)
         {
-            logger.LogError(e, "Failed to drain inbox  Skipping process. {message}", e.Message);
+            // Whatever it didn't get to goes to the background processor, as the overflow does: nothing else would
+            // drain it before the next query or arrival
+            logger.LogError(e, "Failed to drain inbox; handing the drive to the background processor. {message}", e.Message);
+            await HandToBackgroundAsync(driveId, odinContext);
+        }
+    }
+
+    private async Task HandToBackgroundAsync(Guid driveId, IOdinContext odinContext)
+    {
+        if (peerInboxDriveQueue.Enqueue(driveId, odinContext))
+        {
+            await peerInboxProcessorNotifier.NotifyWorkAvailableAsync();
         }
     }
 }
