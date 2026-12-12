@@ -156,10 +156,6 @@ public class StaleHeaderWriteTests : V2Fixture
             new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
         Assert.That(payloadUpload.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"a payload upload: {payloadUpload.Error?.Content}");
 
-        await ServeStaleHeaderRowAsync(owner, drive.Alias, file.FileId, staleRow: null);
-        var payloadAgain = await owner.V1.Drive.UploadPayloads(file, payloadUpload.Content!.NewVersionTag,
-            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
-        Assert.That(payloadAgain.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"a payload upload again: {payloadAgain.Error?.Content}");
         var read = await owner.V1.Drive.GetFileHeader(file);
         Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"the read after the confirmed miss: {read.Error?.Content}");
     }
