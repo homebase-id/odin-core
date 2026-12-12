@@ -69,15 +69,16 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer.InboxStorage
 
         /// <summary>
         /// Pops the drive's next items.  A row that can't be read is logged and deleted, and the next one popped instead:
-        /// left in place it would fail every call that pops it, for every item behind it.
+        /// left in place it would fail every call that pops it, for every item behind it.  Reading does no I/O, so what it
+        /// throws is about the row (e.g. an instruction type this server doesn't have), and reading it again would fail the
+        /// same way.
         /// </summary>
         public async Task<List<TransferInboxItem>> GetPendingItemsAsync(Guid driveId, int batchSize)
         {
             while (true)
             {
-                //CRITICAL NOTE: we can only get back one item since we want to make sure the marker is for that one item in-case the operation fails
                 var records = await tableInboxCached.PopSpecificBoxAsync(driveId, batchSize == 0 ? 1 : batchSize);
-                if (records == null || records.Count == 0)
+                if (records.Count == 0)
                 {
                     return [];
                 }
@@ -85,41 +86,34 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer.InboxStorage
                 PerformanceCounter.IncrementCounter("Inbox Item Checkout");
 
                 var items = new List<TransferInboxItem>(records.Count);
+                var unreadable = new List<Guid>();
                 foreach (var record in records)
                 {
-                    if (await ReadOrDropAsync(record) is { } item)
+                    try
                     {
-                        items.Add(item);
+                        items.Add(FromRecord(record));
                     }
+                    catch (Exception e)
+                    {
+                        logger.LogError(e,
+                            "Inbox: deleting an item that can't be read. Drive: {driveId}, file: {fileId}, added: {added}, " +
+                            "correlation id: {correlationId}",
+                            record.boxId, record.fileId, record.timeStamp, record.correlationId);
+                        unreadable.Add(record.fileId);
+                    }
+                }
+
+                if (unreadable.Count > 0)
+                {
+                    // Not MarkCompleteAsync, which throws unless exactly one row goes
+                    await tableInboxCached.PopCommitListAsync(records[0].popStamp.GetValueOrDefault(), driveId, unreadable);
+                    PerformanceCounter.IncrementCounter("Inbox Item Unreadable");
                 }
 
                 if (items.Count > 0)
                 {
                     return items;
                 }
-            }
-        }
-
-        /// <summary>
-        /// The item <paramref name="record"/> holds, or null when it can't be read: then the row is deleted.  Reading does
-        /// no I/O, so what it throws is about the row (e.g. an instruction type this server doesn't have), and reading it
-        /// again would fail the same way.
-        /// </summary>
-        private async Task<TransferInboxItem> ReadOrDropAsync(InboxRecord record)
-        {
-            try
-            {
-                return FromRecord(record);
-            }
-            catch (Exception e)
-            {
-                logger.LogError(e,
-                    "Inbox: deleting an item that can't be read. Drive: {driveId}, file: {fileId}, added: {added}, " +
-                    "correlation id: {correlationId}",
-                    record.boxId, record.fileId, record.timeStamp, record.correlationId);
-                await tableInboxCached.PopCommitListAsync(record.popStamp.GetValueOrDefault(), record.boxId, [record.fileId]);
-                PerformanceCounter.IncrementCounter("Inbox Item Unreadable");
-                return null;
             }
         }
 
