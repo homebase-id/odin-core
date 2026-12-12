@@ -446,7 +446,7 @@ public abstract class V2Fixture
     /// <summary><see cref="ServeStaleHeaderRowAsync(OwnerSession, DriveMainIndexRecord)"/>, or with no row: a file read as missing</summary>
     protected async Task ServeStaleHeaderRowAsync(OwnerSession owner, Guid driveId, Guid fileId, DriveMainIndexRecord? staleRow)
     {
-        await using var scope = await ServeCachedRowAsync(owner, driveId, $"{driveId}:file:{fileId}", staleRow);
+        await using var scope = await ServeCachedRowAsync(owner, driveId, [$"{driveId}:file:{fileId}"], staleRow);
         var served = await scope.Resolve<TableDriveMainIndexCached>().GetAsync(driveId, fileId);
         Assert.That(served?.hdrVersionTag, Is.EqualTo(staleRow?.hdrVersionTag),
             "precondition: the server reads the stale row (has the cache key of TableDriveMainIndexCached changed?)");
@@ -455,28 +455,46 @@ public abstract class V2Fixture
     /// <summary>
     /// Makes <paramref name="owner"/>'s server remember "no such file" for <paramref name="globalTransitId"/>, the miss a
     /// lost or late remove leaves (#2323), as <see cref="ServeStaleHeaderRowAsync(OwnerSession, Guid, Guid, DriveMainIndexRecord?)"/>
-    /// does by file id
+    /// does by file id; and for <paramref name="uniqueId"/> too, when given
     /// </summary>
-    protected async Task ServeCachedMissByGlobalTransitIdAsync(OwnerSession owner, Guid driveId, Guid globalTransitId)
+    protected async Task ServeCachedMissByGlobalTransitIdAsync(OwnerSession owner, Guid driveId, Guid globalTransitId,
+        Guid? uniqueId = null)
     {
-        await using var scope = await ServeCachedRowAsync(owner, driveId, $"{driveId}:globaltransit:{globalTransitId}", row: null);
-        var served = await scope.Resolve<TableDriveMainIndexCached>().GetByGlobalTransitIdAsync(driveId, globalTransitId);
-        Assert.That(served, Is.Null, "precondition: the server reads the miss (has the cache key changed?)");
+        List<string> keys = [$"{driveId}:globaltransit:{globalTransitId}"];
+        if (uniqueId is { } uid)
+        {
+            keys.Add($"{driveId}:unique:{uid}");
+        }
+
+        await using var scope = await ServeCachedRowAsync(owner, driveId, keys, row: null);
+        var table = scope.Resolve<TableDriveMainIndexCached>();
+        Assert.That(await table.GetByGlobalTransitIdAsync(driveId, globalTransitId), Is.Null,
+            "precondition: the server reads the miss (has the cache key changed?)");
+        if (uniqueId is { } planted)
+        {
+            Assert.That(await table.GetByUniqueIdAsync(driveId, planted), Is.Null,
+                "precondition: the server reads the unique id's miss (has the cache key changed?)");
+        }
     }
 
     /// <summary>
-    /// Forgets the header rows cached, then fills <paramref name="key"/> of <see cref="TableDriveMainIndexCached"/> (its
-    /// prefix, the drive's tag) with <paramref name="row"/> through the cache's public get-or-set, so the server serves it
-    /// as its own.  Returns the scope, for the caller's check that it does.
+    /// Forgets the header rows cached, then fills each of <paramref name="keys"/> of <see cref="TableDriveMainIndexCached"/>
+    /// (its prefix, the drive's tag) with <paramref name="row"/> through the cache's public get-or-set, so the server serves
+    /// it as its own.  Returns the scope, for the caller's check that it does.
     /// </summary>
-    private async Task<ILifetimeScope> ServeCachedRowAsync(OwnerSession owner, Guid driveId, string key, DriveMainIndexRecord? row)
+    private async Task<ILifetimeScope> ServeCachedRowAsync(OwnerSession owner, Guid driveId, List<string> keys,
+        DriveMainIndexRecord? row)
     {
         await ForgetCachedHeaderRowsAsync(owner);
         var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
         try
         {
             var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
-            await cache.GetOrSetAsync(key, _ => Task.FromResult(row), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
+            foreach (var key in keys)
+            {
+                await cache.GetOrSetAsync(key, _ => Task.FromResult(row), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
+            }
+
             return scope;
         }
         catch

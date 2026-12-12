@@ -227,6 +227,26 @@ public class ServerShareDepositTests : V2Fixture
         Assert.That(ContentAsOwner(frodo, await HeaderByUniqueIdAsync(frodo, uniqueId, drive)), Is.EqualTo("Sam's, updated"));
     }
 
+    /// <summary>
+    /// #2323: a file sent again lands over a cached "no such file" for both its global transit id and its unique id (it
+    /// was taken for a new file, which the unique indexes refused, and the inbox dropped it as a duplicate)
+    /// </summary>
+    [Test]
+    public async Task AFileSentAgainOverCachedMissesOfItsIdsLands()
+    {
+        var (frodo, sam, drive, publicKeyJwk) = await ArrangeAsync();
+        var uniqueId = Guid.NewGuid();
+        var (fileKey, _) = await SendDepositAsync(sam, sam, frodo, publicKeyJwk, uniqueId, Content, remoteDrive: drive);
+        var read = await HeaderByUniqueIdAsync(frodo, uniqueId, drive);
+
+        await SendUnsealedAsync(sam, frodo, drive, uniqueId, "Sam's, sent again", WithNewIv(fileKey), read.FileMetadata.VersionTag);
+        await ServeCachedMissByGlobalTransitIdAsync(frodo, drive.Alias, read.FileMetadata.GlobalTransitId!.Value, uniqueId);
+        await frodo.Sync.ProcessInboxAsync(drive);
+
+        await ForgetCachedHeaderRowsAsync(frodo);
+        Assert.That(ContentAsOwner(frodo, await HeaderByUniqueIdAsync(frodo, uniqueId, drive)), Is.EqualTo("Sam's, sent again"));
+    }
+
     [Test]
     public async Task ASendersUnsealedChangeOfTheirDepositNoOneReadLands()
     {
