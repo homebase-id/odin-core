@@ -160,10 +160,11 @@ namespace Odin.Services.Peer
         /// <summary>
         /// Looks up a file by a global transit identifier
         /// </summary>
+        /// <param name="confirmAMiss">For a write that refuses a missing file; not a read (#2323)</param>
         protected async Task<InternalDriveFileId?> ResolveInternalFile(GlobalTransitIdFileIdentifier file, IOdinContext odinContext,
-            bool failIfNull = false)
+            bool failIfNull = false, bool confirmAMiss = false)
         {
-            var (_, fileId) = await FileSystemResolver.ResolveFileSystem(file, odinContext, confirmAMiss: failIfNull);
+            var (_, fileId) = await FileSystemResolver.ResolveFileSystem(file, odinContext, confirmAMiss: confirmAMiss);
 
             if (failIfNull && fileId == null)
             {

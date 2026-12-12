@@ -2160,9 +2160,8 @@ namespace Odin.Services.Drives.FileSystem.Base
 
         /// <summary>
         /// The header a write rebuilds, at the tag the write is conditional on (none, no check): a read at another is read
-        /// again past the cache, which may lag (#2093), and then refused with 4160: none too, as a stale share or ACL row can
-        /// hide the file.  <paramref name="read"/> confirms a missing row itself (#2323); for a write without a tag that is all,
-        /// so a stale share or ACL row still hides the file from it.
+        /// again past the cache, which may lag (#2093), and then refused with 4160; none is read again too, when a tag is given,
+        /// as a stale share or ACL row can hide the file.  <paramref name="read"/> confirms a missing row itself (#2323).
         /// <paramref name="assertFirst"/> runs before.
         /// </summary>
         private async Task<ServerFileHeader> ReadHeaderAtVersionAsync(Func<Task<ServerFileHeader>> read, Guid? expectedVersionTag,

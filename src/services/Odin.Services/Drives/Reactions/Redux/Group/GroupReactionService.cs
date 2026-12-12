@@ -40,7 +40,7 @@ public class GroupReactionService(
         OdinValidationUtils.AssertValidRecipientList(options?.Recipients, allowEmpty: true, tenant: tenantContext.HostOdinId);
         fileId.AssertIsValid(FileIdentifierType.GlobalTransitId);
 
-        var localFile = await GetLocalFileIdAsync(fileId, odinContext, fileSystemType);
+        var localFile = await GetLocalFileIdAsync(fileId, odinContext, fileSystemType, confirmAMiss: true);
 
         await reactionContentService.AssertMayAsync(localFile, DrivePermission.React, odinContext);
 
@@ -85,7 +85,7 @@ public class GroupReactionService(
         OdinValidationUtils.AssertValidRecipientList(options?.Recipients, allowEmpty: true, tenant: tenantContext.HostOdinId);
         fileId.AssertIsValid(FileIdentifierType.GlobalTransitId);
 
-        var localFile = await GetLocalFileIdAsync(fileId, odinContext, fileSystemType);
+        var localFile = await GetLocalFileIdAsync(fileId, odinContext, fileSystemType, confirmAMiss: true);
 
         await reactionContentService.AssertMayAsync(localFile, DrivePermission.React, odinContext);
 
@@ -154,7 +154,7 @@ public class GroupReactionService(
         IOdinContext odinContext,
         FileSystemType fileSystemType)
     {
-        var file = await GetLocalFileIdAsync(fileId, odinContext, fileSystemType);
+        var file = await GetLocalFileIdAsync(fileId, odinContext, fileSystemType, confirmAMiss: true);
 
         // React is asked by the add or the delete below, before either changes anything
         var caller = odinContext.Caller.OdinId.GetValueOrDefault();
@@ -179,11 +179,12 @@ public class GroupReactionService(
     }
     //
 
+    /// <param name="confirmAMiss">For the writes, which refuse a missing file; not the reads (#2323)</param>
     private async Task<InternalDriveFileId> GetLocalFileIdAsync(FileIdentifier fileId, IOdinContext odinContext,
-        FileSystemType fileSystemType)
+        FileSystemType fileSystemType, bool confirmAMiss = false)
     {
         var fs = _fileSystemResolver.ResolveFileSystem(fileSystemType);
-        var localFileId = (await fs.Query.ResolveFileId(fileId.ToGlobalTransitIdFileIdentifier(), odinContext, confirmAMiss: true))
+        var localFileId = (await fs.Query.ResolveFileId(fileId.ToGlobalTransitIdFileIdentifier(), odinContext, confirmAMiss))
             .GetValueOrDefault();
 
         if (!localFileId.IsValid())
