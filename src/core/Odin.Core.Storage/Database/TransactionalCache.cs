@@ -71,7 +71,8 @@ public sealed class TransactionalCache
 
     /// <param name="storeIf">
     /// When given and false for a value, the value is returned but not stored. For an answer that is only right at
-    /// the moment it was read, e.g. one that depends on the clock as well as on the data.
+    /// the moment it was read, e.g. one that depends on the clock as well as on the data; or for a miss a later decision
+    /// relies on, which a lost or late remove would leave in place (<see cref="Identity.Table.TableDriveMainIndexCached"/>).
     /// </param>
     public Task<TValue> GetOrSetAsync<TValue>(
         string key,
