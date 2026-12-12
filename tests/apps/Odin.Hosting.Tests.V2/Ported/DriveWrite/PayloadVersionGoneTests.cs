@@ -10,6 +10,7 @@ using Odin.Core.Exceptions;
 using Odin.Core.Storage;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Hosting.Tests._Universal.DriveTests;
+using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Base;
 using Odin.Services.Drives;
@@ -95,22 +96,7 @@ public class PayloadVersionGoneTests : V2Fixture
     public async Task AStaleCachedHeaderNamingAReplacedPayloadAnswersReplacedNotGone()
     {
         var owner = await LoginAsOwner();
-        var targetDrive = TargetDrive.NewTargetDrive();
-        await owner.Admin.CreateDrive(targetDrive, "version-gone-stale-cache", allowAnonymousReads: true);
-
-        var payload = SamplePayloadDefinitions.GetPayloadDefinitionWithThumbnail1();
-        var upload = await owner.V1.Drive.UploadNewFile(targetDrive, SampleMetadataData.Create(fileType: 100),
-            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
-        var file = upload.Content!.File;
-        var beforeTheReplace = await HeaderRowAsync(owner, targetDrive.Alias, file.FileId);
-        var replacedPath = await StoredPayloadPathAsync(owner, targetDrive, file.FileId, payload.Key);
-
-        // Replace the payload: the stored header moves on, and the replaced version's files are deleted
-        var reupload = await owner.V1.Drive.UploadPayloads(file, upload.Content.NewVersionTag,
-            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
-        Assert.That(reupload.StatusCode, Is.EqualTo(HttpStatusCode.OK), reupload.Error?.Content);
-        Assert.That(File.Exists(replacedPath), Is.False, $"precondition: the replaced payload is deleted: {replacedPath}");
+        var (targetDrive, file, payload, beforeTheReplace) = await UploadThenReplaceThePayloadAsync(owner);
 
         var thumbnail = payload.Thumbnails.First();
         var reads = new (string what, Func<Task<IApiResponse>> read)[]
@@ -143,19 +129,7 @@ public class PayloadVersionGoneTests : V2Fixture
     public async Task AStaleCachedHeaderIsDroppedUnderAUniqueIdTheFileNoLongerHas()
     {
         var owner = await LoginAsOwner();
-        var targetDrive = TargetDrive.NewTargetDrive();
-        await owner.Admin.CreateDrive(targetDrive, "version-gone-stale-unique-id", allowAnonymousReads: true);
-
-        var payload = SamplePayloadDefinitions.GetPayloadDefinitionWithThumbnail1();
-        var upload = await owner.V1.Drive.UploadNewFile(targetDrive, SampleMetadataData.Create(fileType: 100),
-            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
-        var file = upload.Content!.File;
-        var beforeTheReplace = await HeaderRowAsync(owner, targetDrive.Alias, file.FileId);
-
-        var reupload = await owner.V1.Drive.UploadPayloads(file, upload.Content.NewVersionTag,
-            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
-        Assert.That(reupload.StatusCode, Is.EqualTo(HttpStatusCode.OK), reupload.Error?.Content);
+        var (targetDrive, file, payload, beforeTheReplace) = await UploadThenReplaceThePayloadAsync(owner);
 
         // The cached copy is from before the replace, and from when the file had another unique id
         var earlierUniqueId = Guid.NewGuid();
@@ -168,5 +142,29 @@ public class PayloadVersionGoneTests : V2Fixture
         await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
         var byEarlierUniqueId = await scope.Resolve<TableDriveMainIndexCached>().GetByUniqueIdAsync(targetDrive.Alias, earlierUniqueId);
         Assert.That(byEarlierUniqueId?.fileId, Is.Null, "the stale copy, by the unique id the file no longer has");
+    }
+    /// <summary>
+    /// A file with one payload whose payload was then replaced: the stored header has moved on, and the replaced version's
+    /// files are deleted. Returns the file's header row from before the replace.
+    /// </summary>
+    private async Task<(TargetDrive drive, ExternalFileIdentifier file, TestPayloadDefinition payload, DriveMainIndexRecord beforeTheReplace)>
+        UploadThenReplaceThePayloadAsync(OwnerSession owner)
+    {
+        var targetDrive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(targetDrive, "version-gone-stale-cache", allowAnonymousReads: true);
+
+        var payload = SamplePayloadDefinitions.GetPayloadDefinitionWithThumbnail1();
+        var upload = await owner.V1.Drive.UploadNewFile(targetDrive, SampleMetadataData.Create(fileType: 100),
+            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        var file = upload.Content!.File;
+        var beforeTheReplace = await HeaderRowAsync(owner, targetDrive.Alias, file.FileId);
+        var replacedPath = await StoredPayloadPathAsync(owner, targetDrive, file.FileId, payload.Key);
+
+        var reupload = await owner.V1.Drive.UploadPayloads(file, upload.Content.NewVersionTag,
+            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
+        Assert.That(reupload.StatusCode, Is.EqualTo(HttpStatusCode.OK), reupload.Error?.Content);
+        Assert.That(File.Exists(replacedPath), Is.False, $"precondition: the replaced payload is deleted: {replacedPath}");
+        return (targetDrive, file, payload, beforeTheReplace);
     }
 }

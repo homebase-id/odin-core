@@ -613,7 +613,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                 {
                     // The cached header named a version the stored one doesn't: drop it, under every key it may sit under,
                     // so later reads don't serve it too
-                    await longTermStorageManager.ForgetCachedFilesAsync(file.DriveId);
+                    await db.DriveMainIndexCached.InvalidateDriveAsync(file.DriveId);
                 }
             }
 

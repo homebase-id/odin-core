@@ -453,20 +453,22 @@ public abstract class V2Fixture
         await ForgetCachedHeaderRowsAsync(owner);
         await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
         var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
-        await cache.GetOrSetAsync($"{driveId}:file:{fileId}",
-            _ => Task.FromResult(staleRow), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
+        List<string> keys = byUniqueIdToo ? [$"{driveId}:file:{fileId}", $"{driveId}:unique:{staleRow!.uniqueId}"] : [$"{driveId}:file:{fileId}"];
+        foreach (var key in keys)
+        {
+            await cache.GetOrSetAsync(key, _ => Task.FromResult(staleRow), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
+        }
+
+        var table = scope.Resolve<TableDriveMainIndexCached>();
+        var served = await table.GetAsync(driveId, fileId);
+        Assert.That(served?.hdrVersionTag, Is.EqualTo(staleRow?.hdrVersionTag),
+            "precondition: the server reads the stale row (has the cache key of TableDriveMainIndexCached changed?)");
         if (byUniqueIdToo)
         {
-            await cache.GetOrSetAsync($"{driveId}:unique:{staleRow!.uniqueId}",
-                _ => Task.FromResult(staleRow), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
-            var servedByUniqueId = await scope.Resolve<TableDriveMainIndexCached>().GetByUniqueIdAsync(driveId, staleRow.uniqueId!.Value);
+            var servedByUniqueId = await table.GetByUniqueIdAsync(driveId, staleRow!.uniqueId!.Value);
             Assert.That(servedByUniqueId?.hdrVersionTag, Is.EqualTo(staleRow.hdrVersionTag),
                 "precondition: the server reads the stale row by its unique id (has the cache key changed?)");
         }
-
-        var served = await scope.Resolve<TableDriveMainIndexCached>().GetAsync(driveId, fileId);
-        Assert.That(served?.hdrVersionTag, Is.EqualTo(staleRow?.hdrVersionTag),
-            "precondition: the server reads the stale row (has the cache key of TableDriveMainIndexCached changed?)");
     }
 
     /// <summary>Drops every header row <paramref name="owner"/>'s server has cached, stale ones included</summary>

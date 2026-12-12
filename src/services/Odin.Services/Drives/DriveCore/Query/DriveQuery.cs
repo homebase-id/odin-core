@@ -243,9 +243,6 @@ public class DriveQuery(
         return record?.fileSystemType == (int)fileSystemType ? ServerFileHeader.FromDriveMainIndexRecord(record) : null;
     }
 
-    /// <inheritdoc cref="TableDriveMainIndexCached.InvalidateDriveAsync"/>
-    public Task ForgetCachedFilesAsync(Guid driveId) => tblDriveMainIndex.InvalidateDriveAsync(driveId);
-
     public async Task SaveFileHeaderAsync(StorageDrive drive, ServerFileHeader header, Guid? useThisVersionTag, bool newFile)
     {
         if (!drive.IsSelectiveShare || header.ServerMetadata.FileSystemType != FileSystemType.Standard)
