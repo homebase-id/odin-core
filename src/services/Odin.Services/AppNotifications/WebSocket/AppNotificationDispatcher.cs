@@ -706,24 +706,8 @@ namespace Odin.Services.AppNotifications.WebSocket
 
         //
 
-        private async Task TryDrainInboxForDriveAsync(Guid driveId)
-        {
-            if (DrainingContext(driveId) == null)
-            {
-                return;
-            }
-
-            try
-            {
-                await _inboxDrains.DrainAsync(driveId, () => RunDrainAsync(driveId));
-            }
-            catch (Exception e)
-            {
-                // InboxDrainOnQuery already swallows and logs internally; this is defensive
-                // so a drain failure can never break the WS notification fan-out.
-                _logger.LogWarning(e, "Inbox drain on WS notify failed: {error}", e.Message);
-            }
-        }
+        private Task TryDrainInboxForDriveAsync(Guid driveId) =>
+            _inboxDrains.DrainAsync(driveId, () => RunDrainAsync(driveId));
 
         /// <summary>
         /// The first context of any app on any socket that may process <paramref name="driveId"/>'s inbox: on a socket
@@ -755,22 +739,32 @@ namespace Odin.Services.AppNotifications.WebSocket
             return null;
         }
 
+        // One pass.  Logs its own failure, once however many arrivals share the pass, and never throws: a drain failure
+        // can never break the WS notification fan-out.
         private async Task RunDrainAsync(Guid driveId)
         {
-            // Looked up as the pass runs: a socket may have closed, or lost its grant, since the pass was asked for
-            if (DrainingContext(driveId) is not { } deviceOdinContext)
+            try
             {
-                return;
-            }
+                // Looked up as the pass runs: a socket may have closed, or lost its grant, since the pass was asked for
+                if (DrainingContext(driveId) is not { } deviceOdinContext)
+                {
+                    return;
+                }
 
-            await using var scope = _tenantRootScope.BeginLifetimeScope();
-            if (scope == null)
+                await using var scope = _tenantRootScope.BeginLifetimeScope();
+                if (scope == null)
+                {
+                    return;
+                }
+
+                var drain = scope.Resolve<InboxDrainOnQuery>();
+                await drain.DrainIfReadyAsync(driveId, deviceOdinContext);
+            }
+            catch (Exception e)
             {
-                return;
+                // InboxDrainOnQuery already swallows and logs internally; this is defensive
+                _logger.LogWarning(e, "Inbox drain on WS notify failed: {error}", e.Message);
             }
-
-            var drain = scope.Resolve<InboxDrainOnQuery>();
-            await drain.DrainIfReadyAsync(driveId, deviceOdinContext);
         }
 
         //

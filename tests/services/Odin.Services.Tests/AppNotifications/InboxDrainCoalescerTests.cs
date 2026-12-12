@@ -28,7 +28,8 @@ public class InboxDrainCoalescerTests
         drain.Finish(0);
 
         await drain.Started(1).WaitAsync(Timeout);
-        Assert.That(arrivals.Any(a => a.IsCompleted), Is.False, "an arrival's call completed before the pass after it ran");
+        Assert.That(arrivals.Select(a => a.Status), Has.All.EqualTo(TaskStatus.WaitingForActivation),
+            "an arrival's call completed before the pass after it ran");
         drain.Finish(1);
 
         await Task.WhenAll(arrivals.Append(first)).WaitAsync(Timeout);
@@ -54,7 +55,7 @@ public class InboxDrainCoalescerTests
 
         // The arrival's pass is done; the later one's is running and held
         await arrival.WaitAsync(Timeout);
-        Assert.That(later.IsCompleted, Is.False);
+        Assert.That(later.Status, Is.EqualTo(TaskStatus.WaitingForActivation));
         drain.Finish(2);
         await later.WaitAsync(Timeout);
         Assert.That(drain.Count, Is.EqualTo(3));
