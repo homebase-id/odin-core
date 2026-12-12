@@ -2188,13 +2188,10 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// </summary>
         private static async Task<ServerFileHeader> ReadHeaderAsync(Func<Task<ServerFileHeader>> read, bool pastTheCache)
         {
-            if (!pastTheCache)
+            using (pastTheCache ? ReadPastCache.Begin() : null)
             {
                 return await read();
             }
-
-            using var pastCache = ReadPastCache.Begin();
-            return await read();
         }
 
         public async Task UpdateLocalReactionsAsync(InternalDriveFileId file, List<string> localReactions,

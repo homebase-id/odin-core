@@ -43,26 +43,18 @@ public class StaleHeaderWriteTests : V2Fixture
 
         List<TestPayloadDefinition> payloads =
             [SamplePayloadDefinitions.GetPayloadDefinition1(), SamplePayloadDefinitions.GetPayloadDefinition2()];
-        var upload = await owner.V1.Drive.UploadNewFile(drive, OwnerOnlyMetadata("before the edit"),
-            new UploadManifest { PayloadDescriptors = payloads.ToPayloadDescriptorList().ToList() }, payloads);
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
-        var file = upload.Content!.File;
-        var beforeTheEdit = await HeaderRowAsync(owner, drive.Alias, file.FileId);
-
-        // An edit since: the content changes, the payloads stay
-        var edit = await owner.V1.Drive.UpdateExistingMetadata(file, upload.Content.NewVersionTag, OwnerOnlyMetadata("the edit"));
-        Assert.That(edit.StatusCode, Is.EqualTo(HttpStatusCode.OK), edit.Error?.Content);
+        var (file, uploaded, beforeTheEdit, edited) = await UploadThenEditAsync(owner, drive, payloads);
         var deletedPath = await StoredPayloadPathAsync(owner, drive, file.FileId, payloads[1].Key);
 
         // A caller really behind the edit is refused, though the stale header the server reads is at its tag
         await ServeStaleHeaderRowAsync(owner, beforeTheEdit);
-        var behind = await owner.V1.Drive.DeletePayload(file, upload.Content.NewVersionTag, payloads[1].Key);
+        var behind = await owner.V1.Drive.DeletePayload(file, uploaded, payloads[1].Key);
         Assert.That((behind.StatusCode, TestUtils.ParseProblemDetails(behind.Error!)),
             Is.EqualTo((HttpStatusCode.BadRequest, OdinClientErrorCode.VersionTagMismatch)), $"a caller behind: {behind.Error?.Content}");
 
         // A caller at the current version deletes, built on the header as it is now
         await ServeStaleHeaderRowAsync(owner, beforeTheEdit);
-        var delete = await owner.V1.Drive.DeletePayload(file, edit.Content!.NewVersionTag, payloads[1].Key);
+        var delete = await owner.V1.Drive.DeletePayload(file, edited, payloads[1].Key);
         Assert.That(delete.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"a caller at the current version: {delete.Error?.Content}");
 
         await ForgetCachedHeaderRowsAsync(owner);
@@ -84,13 +76,7 @@ public class StaleHeaderWriteTests : V2Fixture
         await owner.Admin.CreateDrive(drive, "stale header", allowAnonymousReads: false);
 
         var payload = SamplePayloadDefinitions.GetPayloadDefinition1();
-        var upload = await owner.V1.Drive.UploadNewFile(drive, OwnerOnlyMetadata("before the edit"),
-            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
-        var file = upload.Content!.File;
-        var beforeTheEdit = await HeaderRowAsync(owner, drive.Alias, file.FileId);
-        var edit = await owner.V1.Drive.UpdateExistingMetadata(file, upload.Content.NewVersionTag, OwnerOnlyMetadata("the edit"));
-        Assert.That(edit.StatusCode, Is.EqualTo(HttpStatusCode.OK), edit.Error?.Content);
+        var (file, _, beforeTheEdit, edited) = await UploadThenEditAsync(owner, drive, [payload]);
 
         // A tag neither the stale header nor the stored one has: read past the cache, then refused
         await ServeStaleHeaderRowAsync(owner, beforeTheEdit);
@@ -100,7 +86,7 @@ public class StaleHeaderWriteTests : V2Fixture
 
         var header = (await owner.V1.Drive.GetFileHeader(file)).Content!;
         Assert.That((header.FileMetadata.AppData.Content, header.FileMetadata.VersionTag),
-            Is.EqualTo(("the edit", edit.Content!.NewVersionTag)), "the read after the refused write");
+            Is.EqualTo(("the edit", edited)), "the read after the refused write");
     }
 
     /// <summary>A payload delete over a stale cached header from before the payload was added deletes it.</summary>
@@ -208,6 +194,24 @@ public class StaleHeaderWriteTests : V2Fixture
         Assert.That(string.Join(",", header.FileMetadata.Payloads.Select(p => p.Key)), Is.EqualTo(overwriting.Key),
             "the overwrite's payloads are the file's");
         Assert.That(File.Exists(currentPath), Is.False, $"the payload the overwrite replaced is deleted: {currentPath}");
+    }
+
+    /// <summary>
+    /// A file with <paramref name="payloads"/>, then an edit to its content that keeps them: its version tags before and
+    /// after the edit, and its header row before it
+    /// </summary>
+    private async Task<(ExternalFileIdentifier file, Guid uploaded, DriveMainIndexRecord beforeTheEdit, Guid edited)> UploadThenEditAsync(
+        OwnerSession owner, TargetDrive drive, List<TestPayloadDefinition> payloads)
+    {
+        var upload = await owner.V1.Drive.UploadNewFile(drive, OwnerOnlyMetadata("before the edit"),
+            new UploadManifest { PayloadDescriptors = payloads.ToPayloadDescriptorList().ToList() }, payloads);
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        var file = upload.Content!.File;
+        var beforeTheEdit = await HeaderRowAsync(owner, drive.Alias, file.FileId);
+
+        var edit = await owner.V1.Drive.UpdateExistingMetadata(file, upload.Content.NewVersionTag, OwnerOnlyMetadata("the edit"));
+        Assert.That(edit.StatusCode, Is.EqualTo(HttpStatusCode.OK), edit.Error?.Content);
+        return (file, upload.Content.NewVersionTag, beforeTheEdit, edit.Content!.NewVersionTag);
     }
 
     /// <summary>A file whose one payload was replaced, its header row before the replace, the payload and the replace's response</summary>
