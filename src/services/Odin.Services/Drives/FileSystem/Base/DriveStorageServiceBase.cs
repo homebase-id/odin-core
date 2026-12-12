@@ -5,6 +5,7 @@ using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Core.Serialization;
 using Odin.Core.Storage;
+using Odin.Core.Storage.Cache;
 using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Time;
@@ -2157,7 +2158,9 @@ namespace Odin.Services.Drives.FileSystem.Base
 
         /// <summary>
         /// The header a write rebuilds, at the tag the write is conditional on (none, no check): a read at another is read
-        /// again past the cache, which may lag (#2093), and then refused with 4160.  <paramref name="assertFirst"/> runs before.
+        /// again past the cache, which may lag (#2093), and then refused with 4160.  When the database has another version
+        /// than the cache had, the drive's cached entries are dropped, so later reads don't serve the stale one either.
+        /// <paramref name="assertFirst"/> runs before.
         /// </summary>
         private async Task<ServerFileHeader> ReadHeaderAtVersionAsync(Func<Task<ServerFileHeader>> read, Guid? expectedVersionTag,
             Action<ServerFileHeader> assertFirst = null)
@@ -2165,7 +2168,12 @@ namespace Odin.Services.Drives.FileSystem.Base
             var header = await read();
             if (expectedVersionTag.HasValue && header?.FileMetadata.VersionTag != expectedVersionTag)
             {
+                var cached = header;
                 header = await ReadHeaderAsync(read, pastTheCache: true);
+                if (header?.FileMetadata.VersionTag != cached?.FileMetadata.VersionTag)
+                {
+                    await db.DriveMainIndexCached.InvalidateDriveAsync((header ?? cached).FileMetadata.File.DriveId);
+                }
             }
 
             assertFirst?.Invoke(header);
@@ -2174,22 +2182,19 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
         /// <summary>
-        /// <paramref name="read"/>, in a transaction when <paramref name="pastTheCache"/>, which reads past the cache: for
-        /// the retry of a write that lost to another, since the winner drops the cached header only after it commits, so
-        /// the cache may still hold the version that was refused
+        /// <paramref name="read"/>, past the cache when <paramref name="pastTheCache"/>: for the retry of a write that lost to
+        /// another, since the cache may still hold the version that was refused.  Without a transaction, which would take the
+        /// identity's writer lock for a read; a deposit the read converts takes its own.
         /// </summary>
-        private async Task<ServerFileHeader> ReadHeaderAsync(Func<Task<ServerFileHeader>> read, bool pastTheCache)
+        private static async Task<ServerFileHeader> ReadHeaderAsync(Func<Task<ServerFileHeader>> read, bool pastTheCache)
         {
             if (!pastTheCache)
             {
                 return await read();
             }
 
-            // Committed: a reader may convert a deposit, which is a write (GetServerFileHeaderForWriting does)
-            await using var tx = await db.BeginStackedTransactionAsync();
-            var header = await read();
-            tx.Commit();
-            return header;
+            using var pastCache = ReadPastCache.Begin();
+            return await read();
         }
 
         public async Task UpdateLocalReactionsAsync(InternalDriveFileId file, List<string> localReactions,

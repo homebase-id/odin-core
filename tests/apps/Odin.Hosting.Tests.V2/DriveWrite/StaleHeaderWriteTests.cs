@@ -72,6 +72,37 @@ public class StaleHeaderWriteTests : V2Fixture
         Assert.That(File.Exists(deletedPath), Is.False, $"the deleted payload's file is gone: {deletedPath}");
     }
 
+    /// <summary>
+    /// A write refused with 4160 after reading past a stale cached header drops it: the next read gets the current header,
+    /// not the stale one, though nothing was written.
+    /// </summary>
+    [Test]
+    public async Task ARefusedWriteOverAStaleHeaderDropsIt()
+    {
+        var owner = await LoginAsOwner();
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "stale header", allowAnonymousReads: false);
+
+        var payload = SamplePayloadDefinitions.GetPayloadDefinition1();
+        var upload = await owner.V1.Drive.UploadNewFile(drive, OwnerOnlyMetadata("before the edit"),
+            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        var file = upload.Content!.File;
+        var beforeTheEdit = await HeaderRowAsync(owner, drive.Alias, file.FileId);
+        var edit = await owner.V1.Drive.UpdateExistingMetadata(file, upload.Content.NewVersionTag, OwnerOnlyMetadata("the edit"));
+        Assert.That(edit.StatusCode, Is.EqualTo(HttpStatusCode.OK), edit.Error?.Content);
+
+        // A tag neither the stale header nor the stored one has: read past the cache, then refused
+        await ServeStaleHeaderRowAsync(owner, beforeTheEdit);
+        var refused = await owner.V1.Drive.DeletePayload(file, Guid.NewGuid(), payload.Key);
+        Assert.That((refused.StatusCode, TestUtils.ParseProblemDetails(refused.Error!)),
+            Is.EqualTo((HttpStatusCode.BadRequest, OdinClientErrorCode.VersionTagMismatch)), $"an unknown tag: {refused.Error?.Content}");
+
+        var header = (await owner.V1.Drive.GetFileHeader(file)).Content!;
+        Assert.That((header.FileMetadata.AppData.Content, header.FileMetadata.VersionTag),
+            Is.EqualTo(("the edit", edit.Content!.NewVersionTag)), "the read after the refused write");
+    }
+
     /// <summary>A payload delete over a stale cached header from before the payload was added deletes it.</summary>
     [Test]
     public async Task DeletingAPayloadAddedSinceTheStaleHeaderDeletesIt()
