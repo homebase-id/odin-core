@@ -83,8 +83,6 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer.InboxStorage
                     return [];
                 }
 
-                PerformanceCounter.IncrementCounter("Inbox Item Checkout");
-
                 var items = new List<TransferInboxItem>(records.Count);
                 var unreadable = new List<Guid>();
                 foreach (var record in records)
@@ -96,8 +94,8 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer.InboxStorage
                     catch (Exception e)
                     {
                         logger.LogError(e,
-                            "Inbox: deleting an item that can't be read. Drive: {driveId}, file: {fileId}, added: {added}, " +
-                            "correlation id: {correlationId}",
+                            "Inbox: deleting an item that can't be read; files it staged or streamed stay behind. Drive: " +
+                            "{driveId}, file: {fileId}, added: {added}, correlation id: {correlationId}",
                             record.boxId, record.fileId, record.timeStamp, record.correlationId);
                         unreadable.Add(record.fileId);
                     }
@@ -106,12 +104,19 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer.InboxStorage
                 if (unreadable.Count > 0)
                 {
                     // Not MarkCompleteAsync, which throws unless exactly one row goes
-                    await tableInboxCached.PopCommitListAsync(records[0].popStamp.GetValueOrDefault(), driveId, unreadable);
+                    var deleted = await tableInboxCached.PopCommitListAsync(records[0].popStamp.GetValueOrDefault(), driveId, unreadable);
+                    if (deleted != unreadable.Count)
+                    {
+                        logger.LogWarning("Inbox: deleted {deleted} of {unreadable} items that can't be read on drive {driveId}",
+                            deleted, unreadable.Count, driveId);
+                    }
+
                     PerformanceCounter.IncrementCounter("Inbox Item Unreadable");
                 }
 
                 if (items.Count > 0)
                 {
+                    PerformanceCounter.IncrementCounter("Inbox Item Checkout");
                     return items;
                 }
             }

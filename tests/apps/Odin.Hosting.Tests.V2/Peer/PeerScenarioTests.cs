@@ -7,6 +7,7 @@ using Autofac;
 using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Storage.Database.Identity.Table;
+using Odin.Core.Time;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Apps;
@@ -191,20 +192,27 @@ public class PeerScenarioTests : V2Fixture
         var frodo = await LoginAsOwner(Identities.Frodo);
         var sam = await LoginAsOwner(Identities.Sam);
         var drive = await PeerFlow.CreatePeerDriveAsync(frodo, sam, DrivePermission.Write, "unreadable-inbox-item");
-        var inbox = Host.GetTenantScope(sam.Identity.DomainName).Resolve<TableInbox>();
         var unreadable = Guid.NewGuid();
-        await inbox.InsertAsync(new InboxRecord
+        await using (var scope = Host.GetTenantScope(sam.Identity.DomainName).BeginLifetimeScope())
         {
-            boxId = drive.Alias,
-            fileId = unreadable,
-            priority = 1,
-            value = $$"""{"id":"{{Guid.NewGuid()}}","instructionType":"handleIntroductions"}""".ToUtf8ByteArray()
-        });
+            // Through the cached table, as the server writes it; added an hour ago, so it is popped first
+            await scope.Resolve<TableInboxCached>().InsertAsync(new InboxRecord
+            {
+                boxId = drive.Alias,
+                fileId = unreadable,
+                priority = 1,
+                timeStamp = UnixTimeUtc.Now().AddMinutes(-60),
+                value = $$"""{"id":"{{Guid.NewGuid()}}","instructionType":"handleIntroductions"}""".ToUtf8ByteArray()
+            });
+        }
 
         var (_, gtid) = await UploadAndDeliverAsync(frodo, sam, drive, fileType: 310);
 
         await FindLocalByGtidAsync(sam, drive, gtid);
-        Assert.That(await inbox.GetAsync(unreadable), Is.Null, "the unreadable row is deleted");
+        await using (var scope = Host.GetTenantScope(sam.Identity.DomainName).BeginLifetimeScope())
+        {
+            Assert.That(await scope.Resolve<TableInbox>().GetAsync(unreadable), Is.Null, "the unreadable row is deleted");
+        }
     }
 
     private static async Task<(Guid senderFileId, Guid gtid)> UploadAndDeliverAsync(
