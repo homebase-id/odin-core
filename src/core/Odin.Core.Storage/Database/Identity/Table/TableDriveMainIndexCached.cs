@@ -86,9 +86,6 @@ public class TableDriveMainIndexCached : AbstractTableCaching
         return _cacheKeys.InvalidateDriveAsync(driveId);
     }
 
-    /// <summary>The stored row, read past the cache and without a transaction</summary>
-    public Task<DriveMainIndexRecord?> GetUncachedAsync(Guid driveId, Guid fileId) => _table.GetAsync(driveId, fileId);
-
     /// <summary>Drops one file's cached rows: by its file id, and by the unique id and global transit id given</summary>
     public Task InvalidateFileAsync(Guid driveId, Guid fileId, Guid? uniqueId, Guid? globalTransitId)
     {
@@ -226,14 +223,6 @@ public class TableDriveMainIndexCached : AbstractTableCaching
             ttl ?? DefaultTtl);
         return result;
     }
-
-    //
-
-    /// <summary>
-    /// The same total as <see cref="GetTotalSizeAllDrivesAsync"/>, read from the database: for the quota guard, which
-    /// keeps its own (#2253), so it doesn't fill this cache with a total that a write in progress is about to change
-    /// </summary>
-    public Task<long> GetTotalSizeAllDrivesUncachedAsync() => _table.GetTotalSizeAllDrivesAsync();
 
     //
 

@@ -9,8 +9,9 @@ namespace Odin.Core.Storage.Cache;
 #nullable enable
 
 /// <summary>
-/// While begun, the cached tables' reads in this flow go to the database: for what must see a change another node made
-/// before this node's caches have dropped their copies of it.  Writes and their removes are as ever.  A read a caller
+/// While begun, the cached tables' reads in this flow go to the database and store nothing in the cache: for what must
+/// see a change another node made before this node's caches have dropped their copies of it, or must not fill the cache
+/// (the quota guard's total).  Writes and their removes are as ever.  A read a caller
 /// makes through <see cref="OnceAsync{T}"/> is made once a scope, however often it is asked for.  Each scope begun is a
 /// fresh one, reading again what one around it read; the outer is back when it ends.  A task started in a scope shares it
 /// unless started without the execution context (<see cref="System.Threading.ExecutionContext.SuppressFlow"/>).
