@@ -127,7 +127,7 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
             logger.LogDebug("[DeleteFlow] PeerFileWriter.DeleteFile -> looking up gtid:{gtid} driveId:{driveId} sender:{sender}",
                 item.GlobalTransitId, item.DriveId, item.Sender);
 
-            var clientFileHeader = await fs.Query.GetFileByGlobalTransitId(item.DriveId, item.GlobalTransitId, odinContext);
+            var clientFileHeader = await fs.Query.GetFileByGlobalTransitId(item.DriveId, item.GlobalTransitId, odinContext, confirmAMiss: true);
 
             if (clientFileHeader == null)
             {
@@ -165,7 +165,8 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                 item.GlobalTransitId,
                 odinContext,
                 excludePreviewThumbnail: false,
-                includeTransferHistory: true);
+                includeTransferHistory: true,
+                confirmAMiss: true);
 
             if (null == header)
             {

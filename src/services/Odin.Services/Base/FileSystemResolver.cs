@@ -67,20 +67,21 @@ namespace Odin.Services.Base
         public async Task<(IDriveFileSystem fileSystem, InternalDriveFileId? fileId)> ResolveFileSystem(
             GlobalTransitIdFileIdentifier globalTransitFileId,
             IOdinContext odinContext,
-            bool tryCommentDrive = true)
+            bool tryCommentDrive = true,
+            bool confirmAMiss = false)
         {
             //TODO: this sucks and is wierd.   i don't know at this point if the target file is 
             // comment or standard; so i have to get a IDriveFileSystem instance and look up
             // the type, then get a new IDriveFileSystem
 
             var fs = this.ResolveFileSystem(FileSystemType.Standard);
-            var file = await fs.Query.ResolveFileId(globalTransitFileId, odinContext);
+            var file = await fs.Query.ResolveFileId(globalTransitFileId, odinContext, confirmAMiss);
 
             if (null == file && tryCommentDrive)
             {
                 //try by comment
                 fs = this.ResolveFileSystem(FileSystemType.Comment);
-                file = await fs.Query.ResolveFileId(globalTransitFileId, odinContext);
+                file = await fs.Query.ResolveFileId(globalTransitFileId, odinContext, confirmAMiss);
                 return (fs, file);
             }
 

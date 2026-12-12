@@ -457,6 +457,23 @@ public abstract class V2Fixture
             "precondition: the server reads the stale row (has the cache key of TableDriveMainIndexCached changed?)");
     }
 
+    /// <summary>
+    /// Makes <paramref name="owner"/>'s server remember "no such file" for <paramref name="globalTransitId"/>, the miss a
+    /// lost or late remove leaves (#2323), as <see cref="ServeStaleHeaderRowAsync(OwnerSession, Guid, Guid, DriveMainIndexRecord?)"/>
+    /// does by file id
+    /// </summary>
+    protected async Task ServeCachedMissByGlobalTransitIdAsync(OwnerSession owner, Guid driveId, Guid globalTransitId)
+    {
+        await ForgetCachedHeaderRowsAsync(owner);
+        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
+        var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
+        await cache.GetOrSetAsync($"{driveId}:globaltransit:{globalTransitId}",
+            _ => Task.FromResult<DriveMainIndexRecord?>(null), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
+
+        var served = await scope.Resolve<TableDriveMainIndexCached>().GetByGlobalTransitIdAsync(driveId, globalTransitId);
+        Assert.That(served, Is.Null, "precondition: the server reads the miss (has the cache key changed?)");
+    }
+
     /// <summary>Drops every header row <paramref name="owner"/>'s server has cached, stale ones included</summary>
     protected async Task ForgetCachedHeaderRowsAsync(OwnerSession owner)
     {

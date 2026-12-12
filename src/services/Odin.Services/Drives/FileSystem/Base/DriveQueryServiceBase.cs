@@ -173,8 +173,9 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// <summary>
         /// Permissions check allows you to get the file if you only have DrivePermission.Write
         /// </summary>
+        /// <param name="confirmAMiss">For a write that refuses a missing file: <see cref="RecordByClientUniqueIdAsync"/></param>
         public async Task<SharedSecretEncryptedFileHeader> GetFileByClientUniqueIdForWriting(Guid driveId, Guid clientUniqueId,
-            IOdinContext odinContext)
+            IOdinContext odinContext, bool confirmAMiss = false)
         {
             await AssertCanReadOrWriteToDriveAsync(driveId, odinContext);
             var options = new ResultOptions()
@@ -184,7 +185,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                 ExcludePreviewThumbnail = true
             };
 
-            return await GetFileByClientUniqueIdInternal(driveId, clientUniqueId, options, odinContext);
+            return await GetFileByClientUniqueIdInternal(driveId, clientUniqueId, options, odinContext, confirmAMiss);
         }
 
         public async Task<SharedSecretEncryptedFileHeader> GetFileByClientUniqueId(Guid driveId, Guid clientUniqueId,
@@ -227,8 +228,9 @@ namespace Odin.Services.Drives.FileSystem.Base
         /// <inheritdoc cref="GetServerFileHeaderByClientUniqueIdSkippingFileAcl"/>
         /// <param name="permission">The drive permission the caller's write needs, asked instead of Read or Write: a
         /// reaction needs only <c>React</c>.</param>
+        /// <param name="confirmAMiss">For a write that refuses a missing file: <see cref="RecordByGlobalTransitIdAsync"/></param>
         public async Task<ServerFileHeader> GetServerFileHeaderByGlobalTransitIdSkippingFileAcl(Guid driveId, Guid globalTransitId,
-            IOdinContext odinContext, DrivePermission? permission = null)
+            IOdinContext odinContext, DrivePermission? permission = null, bool confirmAMiss = false)
         {
             if (permission is { } asked)
             {
@@ -241,7 +243,7 @@ namespace Odin.Services.Drives.FileSystem.Base
 
             await AssertDriveIsValidAndActive(driveId, odinContext);
 
-            var record = await _driveQuery.GetByGlobalTransitIdAsync(driveId, globalTransitId);
+            var record = await RecordByGlobalTransitIdAsync(driveId, globalTransitId, confirmAMiss);
             if (record == null || record.fileSystemType != (int)GetFileSystemType())
             {
                 return null;
@@ -308,16 +310,18 @@ namespace Odin.Services.Drives.FileSystem.Base
             return await _driveQuery.GetByGlobalTransitIdAsync(driveId, globalTransitId) != null;
         }
 
+        /// <param name="confirmAMiss">For a write that refuses or skips a missing file: <see cref="RecordByGlobalTransitIdAsync"/></param>
         public async Task<SharedSecretEncryptedFileHeader> GetFileByGlobalTransitId(Guid driveId, Guid globalTransitId,
             IOdinContext odinContext,
             bool forceIncludeServerMetadata = false,
             bool excludePreviewThumbnail = true,
-            bool includeTransferHistory = true)
+            bool includeTransferHistory = true,
+            bool confirmAMiss = false)
         {
             await AssertDriveIsValidAndActive(driveId, odinContext);
             await AssertCanReadOrWriteToDriveAsync(driveId, odinContext);
 
-            var record = await _driveQuery.GetByGlobalTransitIdAsync(driveId, globalTransitId);
+            var record = await RecordByGlobalTransitIdAsync(driveId, globalTransitId, confirmAMiss);
 
             if (null == record)
             {
@@ -353,13 +357,15 @@ namespace Odin.Services.Drives.FileSystem.Base
             return theSingleLonelyResult;
         }
 
-        public async Task<InternalDriveFileId?> ResolveFileId(GlobalTransitIdFileIdentifier file, IOdinContext odinContext)
+        /// <param name="confirmAMiss">For a write that refuses a missing file: <see cref="RecordByGlobalTransitIdAsync"/></param>
+        public async Task<InternalDriveFileId?> ResolveFileId(GlobalTransitIdFileIdentifier file, IOdinContext odinContext,
+            bool confirmAMiss = false)
         {
             var driveId = file.TargetDrive.Alias;
             await AssertDriveIsValidAndActive(driveId, odinContext);
             await AssertCanReadOrWriteToDriveAsync(driveId, odinContext);
 
-            var record = await _driveQuery.GetByGlobalTransitIdAsync(driveId, file.GlobalTransitId);
+            var record = await RecordByGlobalTransitIdAsync(driveId, file.GlobalTransitId, confirmAMiss);
 
             if (null == record)
             {
@@ -627,15 +633,30 @@ namespace Odin.Services.Drives.FileSystem.Base
             return result;
         }
 
+        /// <summary>
+        /// The file's row by global transit id; with <paramref name="confirmAMiss"/>, for a write that refuses or skips a
+        /// missing file, a cached "no such file" is read again past the cache (#2323)
+        /// </summary>
+        private Task<DriveMainIndexRecord> RecordByGlobalTransitIdAsync(Guid driveId, Guid globalTransitId, bool confirmAMiss) =>
+            confirmAMiss
+                ? _driveQuery.GetByGlobalTransitIdConfirmingAMissAsync(driveId, globalTransitId)
+                : _driveQuery.GetByGlobalTransitIdAsync(driveId, globalTransitId);
+
+        /// <summary><see cref="RecordByGlobalTransitIdAsync"/>, by client unique id</summary>
+        private Task<DriveMainIndexRecord> RecordByClientUniqueIdAsync(Guid driveId, Guid clientUniqueId, bool confirmAMiss) =>
+            confirmAMiss
+                ? _driveQuery.GetByClientUniqueIdConfirmingAMissAsync(driveId, clientUniqueId)
+                : _driveQuery.GetByClientUniqueIdAsync(driveId, clientUniqueId);
+
         private async Task AssertDriveIsValidAndActive(Guid driveId, IOdinContext odinContext) =>
             (await DriveManager.GetDriveAsync(driveId, failIfInvalid: true)).AssertNotArchivedFor(odinContext);
 
         private async Task<SharedSecretEncryptedFileHeader> GetFileByClientUniqueIdInternal(Guid driveId, Guid clientUniqueId,
-            ResultOptions options, IOdinContext odinContext)
+            ResultOptions options, IOdinContext odinContext, bool confirmAMiss = false)
         {
             await AssertDriveIsValidAndActive(driveId, odinContext);
 
-            var record = await _driveQuery.GetByClientUniqueIdAsync(driveId, clientUniqueId);
+            var record = await RecordByClientUniqueIdAsync(driveId, clientUniqueId, confirmAMiss);
 
             if (null == record)
             {

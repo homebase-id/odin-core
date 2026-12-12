@@ -181,6 +181,57 @@ public class StaleHeaderWriteTests : V2Fixture
         Assert.That(cached?.fileId, Is.EqualTo(file.FileId), "the cached read after, with no write in between");
     }
 
+    /// <summary>
+    /// #2323: writes that read the header for writing confirm a cached "no such file": local tags and a soft delete over
+    /// one land (they answered "not found").
+    /// </summary>
+    [Test]
+    public async Task LocalTagsAndASoftDeleteOverACachedMissingFileLand()
+    {
+        var owner = await LoginAsOwner();
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "stale header cached missing", allowAnonymousReads: false);
+        var upload = await owner.V1.Drive.UploadNewMetadata(drive, OwnerOnlyMetadata("before"));
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        var file = upload.Content!.File;
+
+        await ServeStaleHeaderRowAsync(owner, drive.Alias, file.FileId, staleRow: null);
+        var tags = await owner.V1.Drive.UpdateLocalAppMetadataTags(new UpdateLocalMetadataTagsRequest
+        {
+            File = file, LocalVersionTag = Guid.Empty, Tags = [Guid.NewGuid()]
+        });
+        Assert.That(tags.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"local tags: {tags.Error?.Content}");
+
+        await ServeStaleHeaderRowAsync(owner, drive.Alias, file.FileId, staleRow: null);
+        var delete = await owner.V1.Drive.SoftDeleteFile(file);
+        Assert.That((delete.StatusCode, delete.Content?.LocalFileNotFound), Is.EqualTo((HttpStatusCode.OK, false)),
+            $"a soft delete: {delete.Error?.Content}");
+    }
+
+    /// <summary>#2323: a hard delete without a version over a cached "no such file" deletes the file (it skipped it).</summary>
+    [Test]
+    public async Task AnUntaggedHardDeleteOverACachedMissingFileDeletesIt()
+    {
+        var owner = await LoginAsOwner();
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "stale header cached missing", allowAnonymousReads: false);
+        var upload = await owner.V1.Drive.UploadNewMetadata(drive, OwnerOnlyMetadata("before"));
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        var file = new InternalDriveFileId(drive.Alias, upload.Content!.File.FileId);
+
+        await ServeStaleHeaderRowAsync(owner, drive.Alias, file.FileId, staleRow: null);
+        var (scope, context) = await MigrationContextAsync(owner);
+        await using (var requestScope = scope.BeginLifetimeScope())
+        {
+            var fs = requestScope.Resolve<FileSystemResolver>().ResolveFileSystem(FileSystemType.Standard);
+            await fs.Storage.HardDeleteLongTermFile(file, context);
+        }
+
+        await ForgetCachedHeaderRowsAsync(owner);
+        var read = await owner.V1.Drive.GetFileHeader(upload.Content.File);
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "the file after the delete");
+    }
+
     /// <summary>A metadata-only overwrite over a stale cached header keeps the current header's payloads.</summary>
     [Test]
     public async Task OverwritingMetadataOverAStaleHeaderKeepsThePayloadReplacedSince()

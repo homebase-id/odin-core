@@ -155,12 +155,12 @@ public abstract class FileSystemUpdateWriterBase : IUploadPartWriter
 
             case FileIdentifierType.GlobalTransitId:
                 var fileByGlobalTransitId = await FileSystem.Query.GetFileByGlobalTransitId(fileIdentifier.TargetDrive.Alias,
-                    fileIdentifier.GlobalTransitId.GetValueOrDefault(), odinContext);
+                    fileIdentifier.GlobalTransitId.GetValueOrDefault(), odinContext, confirmAMiss: true);
                 return fileByGlobalTransitId?.FileId;
 
             case FileIdentifierType.UniqueId:
                 var fileByClientUniqueId = await FileSystem.Query.GetFileByClientUniqueIdForWriting(fileIdentifier.TargetDrive.Alias,
-                    fileIdentifier.UniqueId.GetValueOrDefault(), odinContext);
+                    fileIdentifier.UniqueId.GetValueOrDefault(), odinContext, confirmAMiss: true);
                 return fileByClientUniqueId?.FileId;
             default:
                 throw new OdinClientException("Unknown file identifier");

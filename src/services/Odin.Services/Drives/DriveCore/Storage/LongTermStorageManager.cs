@@ -541,10 +541,14 @@ namespace Odin.Services.Drives.DriveCore.Storage
 
         }
 
-        public async Task<ServerFileHeader> GetServerFileHeader(StorageDrive drive, Guid fileId, FileSystemType fileSystemType)
+        /// <param name="confirmAMiss">For a write, which refuses or skips a missing file: a cached "no such file" is read
+        /// again past the cache (<see cref="DriveQuery.GetFileHeaderConfirmingAMissAsync"/>)</param>
+        public async Task<ServerFileHeader> GetServerFileHeader(StorageDrive drive, Guid fileId, FileSystemType fileSystemType,
+            bool confirmAMiss = false)
         {
-            var header = await driveQuery.GetFileHeaderAsync(drive, fileId, fileSystemType);
-            return header;
+            return confirmAMiss
+                ? await driveQuery.GetFileHeaderConfirmingAMissAsync(drive, fileId, fileSystemType)
+                : await driveQuery.GetFileHeaderAsync(drive, fileId, fileSystemType);
         }
     }
 }

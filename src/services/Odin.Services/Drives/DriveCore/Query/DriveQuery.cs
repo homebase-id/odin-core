@@ -601,6 +601,13 @@ public class DriveQuery(
     public Task<DriveMainIndexRecord> GetByClientUniqueIdConfirmingAMissAsync(Guid driveId, Guid uniqueId) =>
         ConfirmingAMissAsync(driveId, () => tblDriveMainIndex.GetByUniqueIdAsync(driveId, uniqueId));
 
+    /// <summary><see cref="GetFileHeaderAsync(StorageDrive, Guid, FileSystemType)"/>, a miss confirmed (<see cref="ConfirmingAMissAsync"/>)</summary>
+    public async Task<ServerFileHeader> GetFileHeaderConfirmingAMissAsync(StorageDrive drive, Guid fileId, FileSystemType fileSystemType)
+    {
+        var record = await ConfirmingAMissAsync(drive.Id, () => tblDriveMainIndex.GetAsync(drive.Id, fileId));
+        return record?.fileSystemType == (int)fileSystemType ? ServerFileHeader.FromDriveMainIndexRecord(record) : null;
+    }
+
     /// <summary>Whether <paramref name="fileId"/> is stored as <paramref name="fileSystemType"/>, a miss confirmed (<see cref="ConfirmingAMissAsync"/>)</summary>
     public async Task<bool> FileExistsAsync(Guid driveId, Guid fileId, FileSystemType fileSystemType)
     {

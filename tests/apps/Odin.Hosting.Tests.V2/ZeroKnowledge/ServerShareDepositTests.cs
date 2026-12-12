@@ -182,6 +182,29 @@ public class ServerShareDepositTests : V2Fixture
         Assert.That(deleted.Content?.FileState, Is.EqualTo(Odin.Services.Drives.DriveCore.Storage.FileState.Deleted));
     }
 
+    /// <summary>
+    /// #2323: a peer's delete, found by its global transit id, lands over a cached "no such file" for that id (the inbox
+    /// dropped it as a delete of a file it doesn't have).
+    /// </summary>
+    [Test]
+    public async Task ASendersDeleteOverACachedMissOfItsGlobalTransitIdLands()
+    {
+        var (frodo, sam, drive, publicKeyJwk) = await ArrangeAsync();
+        var uniqueId = Guid.NewGuid();
+        await SendDepositAsync(sam, sam, frodo, publicKeyJwk, uniqueId, Content, remoteDrive: drive);
+        var read = await HeaderByUniqueIdAsync(frodo, uniqueId, drive);
+        var globalTransitId = read.FileMetadata.GlobalTransitId!.Value;
+
+        await sam.Drives.PeerWriter.SendDeleteRequestOverPeer(frodo.Identity, drive, globalTransitId);
+        await sam.Sync.DrainOutboxAsync();
+        await ServeCachedMissByGlobalTransitIdAsync(frodo, drive.Alias, globalTransitId);
+        await frodo.Sync.ProcessInboxAsync(drive);
+
+        await ForgetCachedHeaderRowsAsync(frodo);
+        var deleted = await frodo.Drives.Reader.GetFileHeaderAsync(drive.Alias, read.FileId);
+        Assert.That(deleted.Content?.FileState, Is.EqualTo(Odin.Services.Drives.DriveCore.Storage.FileState.Deleted));
+    }
+
     [Test]
     public async Task ASendersUnsealedChangeOfTheirDepositNoOneReadLands()
     {

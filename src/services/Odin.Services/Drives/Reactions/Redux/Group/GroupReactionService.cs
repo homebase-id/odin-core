@@ -183,7 +183,8 @@ public class GroupReactionService(
         FileSystemType fileSystemType)
     {
         var fs = _fileSystemResolver.ResolveFileSystem(fileSystemType);
-        var localFileId = (await fs.Query.ResolveFileId(fileId.ToGlobalTransitIdFileIdentifier(), odinContext)).GetValueOrDefault();
+        var localFileId = (await fs.Query.ResolveFileId(fileId.ToGlobalTransitIdFileIdentifier(), odinContext, confirmAMiss: true))
+            .GetValueOrDefault();
 
         if (!localFileId.IsValid())
         {
