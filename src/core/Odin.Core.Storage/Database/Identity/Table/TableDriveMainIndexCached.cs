@@ -83,7 +83,10 @@ public class TableDriveMainIndexCached : AbstractTableCaching
 
     /// <summary>
     /// Drops every cached row and answer of the drive, as each write to it does: also for a read that found a cached
-    /// row stale, since a stale row may sit under any of its keys (file id, unique id, global transit id) and in queries
+    /// row stale.  Dropping the row's own keys (file id, unique id, global transit id) isn't enough: a stale copy may sit
+    /// under a unique id or global transit id the file no longer has, or of a file whose row is gone, and the current row
+    /// can't name those.  The drive's tag reaches it under any key, and in queries.  The cost, the drive's other entries
+    /// read again once, is the same as a write's, and only paid when a stale copy was found.
     /// </summary>
     public Task InvalidateDriveAsync(Guid driveId)
     {

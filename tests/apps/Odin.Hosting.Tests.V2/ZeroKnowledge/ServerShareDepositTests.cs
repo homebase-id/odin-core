@@ -132,6 +132,34 @@ public class ServerShareDepositTests : V2Fixture
             "the sender's content, under the file key and the payload's IV");
     }
 
+    /// <summary>
+    /// A write whose cached header isn't at the caller's tag reads it again past the cache, which converts a deposit (a
+    /// write of its own, in its own transaction): the conversion and the write after it both land.
+    /// </summary>
+    [Test]
+    public async Task AWriteOverAStaleCachedDepositConvertsItOnTheReReadAndLands()
+    {
+        var (frodo, sam, drive, publicKeyJwk) = await ArrangeAsync();
+        var payload = SamplePayloadDefinitions.GetPayloadDefinition1();
+        await SendDepositAsync(sam, sam, frodo, publicKeyJwk, Guid.NewGuid(), Content, payload, remoteDrive: drive);
+        var deposit = (await StoredKeyHeadersAsync(frodo, drive)).Single();
+        Assert.That(deposit.KeyHeader.Type, Is.EqualTo(EncryptionType.Sealed), "precondition: no read has converted it");
+
+        // The server's cache holds the deposit at another version, so the write's first read isn't at the caller's tag
+        var row = await HeaderRowAsync(frodo, drive.Alias, deposit.FileId);
+        await ServeStaleHeaderRowAsync(frodo, row with { hdrVersionTag = Guid.NewGuid() });
+
+        var file = new ExternalFileIdentifier { FileId = deposit.FileId, TargetDrive = drive };
+        var delete = await frodo.V1.Drive.DeletePayload(file, deposit.VersionTag, payload.Key);
+        Assert.That(delete.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"a write at the stored tag: {delete.Error?.Content}");
+
+        await ForgetCachedHeaderRowsAsync(frodo);
+        var after = (await StoredKeyHeadersAsync(frodo, drive)).Single();
+        var header = (await frodo.V1.Drive.GetFileHeader(file)).Content!;
+        Assert.That((after.KeyHeader.Type, after.VersionTag, header.FileMetadata.Payloads.Count),
+            Is.EqualTo((EncryptionType.Aes, delete.Content!.NewVersionTag, 0)), "converted, and the payload deleted");
+    }
+
     [Test]
     public async Task TheOwnerCannotUploadADepositToTheirOwnServerShareDrive()
     {
