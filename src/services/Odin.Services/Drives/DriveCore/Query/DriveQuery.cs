@@ -609,10 +609,10 @@ public class DriveQuery(
     }
 
     /// <summary>
-    /// <paramref name="read"/>, and when the cache answers "no such file", the same read past it: for a caller about to
-    /// refuse because the file is missing, since a remembered miss can outlive the file's insert on a node the insert's
-    /// removes haven't reached yet (#2323).  A file found so has its cached entries dropped.  A miss costs one database
-    /// read; a hit, none.
+    /// <paramref name="read"/>, and when the cache answers "no such file", the same read past it: for an existence check,
+    /// whose callers refuse or fail when the file is missing, since a remembered miss can outlive the file's insert on a
+    /// node the insert's removes haven't reached yet (#2323).  A file found so has its cached entries dropped.  A hit costs
+    /// no database read; a remembered miss, one; a miss the cache didn't hold yet, two.
     /// </summary>
     private async Task<DriveMainIndexRecord> ConfirmingAMissAsync(Guid driveId, Func<Task<DriveMainIndexRecord>> read)
     {

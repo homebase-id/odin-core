@@ -111,7 +111,7 @@ namespace Odin.Services.Base
                     fileIdentifier.UniqueId.GetValueOrDefault());
                 if (null == record)
                 {
-                    throw new OdinClientException($"Could not find file with uniqueId {fileIdentifier.GlobalTransitId}");
+                    throw new OdinClientException($"Could not find file with uniqueId {fileIdentifier.UniqueId}");
                 }
 
                 return this.ResolveFileSystem((FileSystemType)record.fileSystemType);
