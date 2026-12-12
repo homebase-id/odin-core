@@ -121,28 +121,33 @@ public class PayloadVersionGoneTests : V2Fixture
             "through the stale header, then the read after it: " +
             string.Join("; ", answered.Select(a => $"{a.what}: {a.stale}, then {a.next} {a.content}")));
     }
+
     /// <summary>
     /// A read that finds the cached header stale drops it under every key it sits under, not only the stored header's
-    /// ids: a stale copy carrying a unique id the file no longer has is not served by that unique id after.
+    /// ids: a stale copy carrying a unique id and a global transit id the file no longer has is not served by them after.
     /// </summary>
     [Test]
-    public async Task AStaleCachedHeaderIsDroppedUnderAUniqueIdTheFileNoLongerHas()
+    public async Task AStaleCachedHeaderIsDroppedUnderIdsTheFileNoLongerHas()
     {
         var owner = await LoginAsOwner();
         var (targetDrive, file, payload, beforeTheReplace) = await UploadThenReplaceThePayloadAsync(owner);
 
-        // The cached copy is from before the replace, and from when the file had another unique id
-        var earlierUniqueId = Guid.NewGuid();
-        await ServeStaleHeaderRowAsync(owner, targetDrive.Alias, file.FileId, beforeTheReplace with { uniqueId = earlierUniqueId },
-            byUniqueIdToo: true);
+        // The cached copy is from before the replace, and from when the file had other ids
+        var (earlierUniqueId, earlierGlobalTransitId) = (Guid.NewGuid(), Guid.NewGuid());
+        await ServeStaleHeaderRowAsync(owner, targetDrive.Alias, file.FileId,
+            beforeTheReplace with { uniqueId = earlierUniqueId, globalTransitId = earlierGlobalTransitId }, byItsOtherIdsToo: true);
 
         var stale = await owner.Drives.Reader.GetPayloadAsync(targetDrive.Alias, file.FileId, payload.Key);
         Assert.That(stale.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), $"through the stale header: {stale.Error?.Content}");
 
         await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
-        var byEarlierUniqueId = await scope.Resolve<TableDriveMainIndexCached>().GetByUniqueIdAsync(targetDrive.Alias, earlierUniqueId);
-        Assert.That(byEarlierUniqueId?.fileId, Is.Null, "the stale copy, by the unique id the file no longer has");
+        var table = scope.Resolve<TableDriveMainIndexCached>();
+        var byEarlierUniqueId = await table.GetByUniqueIdAsync(targetDrive.Alias, earlierUniqueId);
+        var byEarlierGlobalTransitId = await table.GetByGlobalTransitIdAsync(targetDrive.Alias, earlierGlobalTransitId);
+        Assert.That((byEarlierUniqueId?.fileId, byEarlierGlobalTransitId?.fileId), Is.EqualTo(((Guid?)null, (Guid?)null)),
+            "the stale copy, by the unique id and the global transit id the file no longer has");
     }
+
     /// <summary>
     /// A file with one payload whose payload was then replaced: the stored header has moved on, and the replaced version's
     /// files are deleted. Returns the file's header row from before the replace.

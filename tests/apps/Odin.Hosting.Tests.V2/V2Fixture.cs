@@ -445,15 +445,24 @@ public abstract class V2Fixture
 
     /// <summary>
     /// <see cref="ServeStaleHeaderRowAsync(OwnerSession, DriveMainIndexRecord)"/>, or with no row: a file read as missing.
-    /// <paramref name="byUniqueIdToo"/> also serves the row for its unique id, as a lookup by it would have cached it.
+    /// <paramref name="byItsOtherIdsToo"/> also serves the row for its unique id and global transit id, as lookups by them
+    /// would have cached it.
     /// </summary>
     protected async Task ServeStaleHeaderRowAsync(OwnerSession owner, Guid driveId, Guid fileId, DriveMainIndexRecord? staleRow,
-        bool byUniqueIdToo = false)
+        bool byItsOtherIdsToo = false)
     {
+        if (byItsOtherIdsToo)
+        {
+            Assert.That(new[] { staleRow?.uniqueId, staleRow?.globalTransitId }, Has.None.Null,
+                "byItsOtherIdsToo needs a row with a unique id and a global transit id");
+        }
+
         await ForgetCachedHeaderRowsAsync(owner);
         await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
         var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
-        List<string> keys = byUniqueIdToo ? [$"{driveId}:file:{fileId}", $"{driveId}:unique:{staleRow!.uniqueId}"] : [$"{driveId}:file:{fileId}"];
+        List<string> keys = byItsOtherIdsToo
+            ? [$"{driveId}:file:{fileId}", $"{driveId}:unique:{staleRow!.uniqueId}", $"{driveId}:globaltransit:{staleRow.globalTransitId}"]
+            : [$"{driveId}:file:{fileId}"];
         foreach (var key in keys)
         {
             await cache.GetOrSetAsync(key, _ => Task.FromResult(staleRow), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
@@ -463,11 +472,12 @@ public abstract class V2Fixture
         var served = await table.GetAsync(driveId, fileId);
         Assert.That(served?.hdrVersionTag, Is.EqualTo(staleRow?.hdrVersionTag),
             "precondition: the server reads the stale row (has the cache key of TableDriveMainIndexCached changed?)");
-        if (byUniqueIdToo)
+        if (byItsOtherIdsToo)
         {
-            var servedByUniqueId = await table.GetByUniqueIdAsync(driveId, staleRow!.uniqueId!.Value);
-            Assert.That(servedByUniqueId?.hdrVersionTag, Is.EqualTo(staleRow.hdrVersionTag),
-                "precondition: the server reads the stale row by its unique id (has the cache key changed?)");
+            var byUniqueId = await table.GetByUniqueIdAsync(driveId, staleRow!.uniqueId!.Value);
+            var byGlobalTransitId = await table.GetByGlobalTransitIdAsync(driveId, staleRow.globalTransitId!.Value);
+            Assert.That((byUniqueId?.hdrVersionTag, byGlobalTransitId?.hdrVersionTag), Is.EqualTo((staleRow.hdrVersionTag, staleRow.hdrVersionTag)),
+                "precondition: the server reads the stale row by its unique id and global transit id (have the cache keys changed?)");
         }
     }
 
