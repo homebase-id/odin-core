@@ -765,11 +765,14 @@ reader's header and the second look in `AssertPayloadVersionHasNotMovedAsync` ca
 entry naming a replaced, deleted payload was answered 410 ("gone for good"). The stored header had moved on,
 so the right answer was the 404 for a replaced version. When the file is missing, the second look now reads
 the stored header past the cache, without a transaction. A 410 is answered only if the stored header still names the payload. If
-it doesn't, the file's cached rows are dropped, so the next read gets the current header. Payload and
+it doesn't, the drive's cached entries are dropped, as a write to the drive drops them, so a stale copy goes
+under every key it sits under (file id, unique id, global transit id) and the next read gets the current header. Payload and
 thumbnail reads share that path. Nothing else on the read paths changes. *Verified by running:*
 `PayloadVersionGoneTests.AStaleCachedHeaderNamingAReplacedPayloadAnswersReplacedNotGone` serves a stale cached
 header after a replace. Before the fix, the V1 and V2 payload and thumbnail GETs all answered 410. After it,
 they answer 404, and the read after each one gets the current version.
+`AStaleCachedHeaderIsDroppedUnderIdsTheFileNoLongerHas` checks that a stale copy under a unique id and a global
+transit id the file no longer has is dropped too.
 
 *Not reproduced, and still not established:* where the stale cache entry comes from (#2093, #2241). 13,200
 rounds locally (11 runs at 600 iterations x 2 threads, with temporary logging of every successful

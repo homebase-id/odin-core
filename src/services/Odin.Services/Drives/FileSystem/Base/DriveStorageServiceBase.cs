@@ -611,8 +611,9 @@ namespace Odin.Services.Drives.FileSystem.Base
 
                 if (isMissing)
                 {
-                    // The cached header named a version the stored one doesn't: drop it, so later reads don't serve it too
-                    await longTermStorageManager.ForgetCachedHeaderAsync(file.DriveId, file.FileId, refreshed);
+                    // The cached header named a version the stored one doesn't: drop it, under every key it may sit under,
+                    // so later reads don't serve it too
+                    await db.DriveMainIndexCached.InvalidateDriveAsync(file.DriveId);
                 }
             }
 

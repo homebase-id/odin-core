@@ -443,18 +443,42 @@ public abstract class V2Fixture
     protected Task ServeStaleHeaderRowAsync(OwnerSession owner, DriveMainIndexRecord staleRow) =>
         ServeStaleHeaderRowAsync(owner, staleRow.driveId, staleRow.fileId, staleRow);
 
-    /// <summary><see cref="ServeStaleHeaderRowAsync(OwnerSession, DriveMainIndexRecord)"/>, or with no row: a file read as missing</summary>
-    protected async Task ServeStaleHeaderRowAsync(OwnerSession owner, Guid driveId, Guid fileId, DriveMainIndexRecord? staleRow)
+    /// <summary>
+    /// <see cref="ServeStaleHeaderRowAsync(OwnerSession, DriveMainIndexRecord)"/>, or with no row: a file read as missing.
+    /// <paramref name="byItsOtherIdsToo"/> also serves the row for its unique id and global transit id, as lookups by them
+    /// would have cached it.
+    /// </summary>
+    protected async Task ServeStaleHeaderRowAsync(OwnerSession owner, Guid driveId, Guid fileId, DriveMainIndexRecord? staleRow,
+        bool byItsOtherIdsToo = false)
     {
+        if (byItsOtherIdsToo)
+        {
+            Assert.That(new[] { staleRow?.uniqueId, staleRow?.globalTransitId }, Has.None.Null,
+                "byItsOtherIdsToo needs a row with a unique id and a global transit id");
+        }
+
         await ForgetCachedHeaderRowsAsync(owner);
         await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
         var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
-        await cache.GetOrSetAsync($"{driveId}:file:{fileId}",
-            _ => Task.FromResult(staleRow), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
+        List<string> keys = byItsOtherIdsToo
+            ? [$"{driveId}:file:{fileId}", $"{driveId}:unique:{staleRow!.uniqueId}", $"{driveId}:globaltransit:{staleRow.globalTransitId}"]
+            : [$"{driveId}:file:{fileId}"];
+        foreach (var key in keys)
+        {
+            await cache.GetOrSetAsync(key, _ => Task.FromResult(staleRow), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
+        }
 
-        var served = await scope.Resolve<TableDriveMainIndexCached>().GetAsync(driveId, fileId);
+        var table = scope.Resolve<TableDriveMainIndexCached>();
+        var served = await table.GetAsync(driveId, fileId);
         Assert.That(served?.hdrVersionTag, Is.EqualTo(staleRow?.hdrVersionTag),
             "precondition: the server reads the stale row (has the cache key of TableDriveMainIndexCached changed?)");
+        if (byItsOtherIdsToo)
+        {
+            var byUniqueId = await table.GetByUniqueIdAsync(driveId, staleRow!.uniqueId!.Value);
+            var byGlobalTransitId = await table.GetByGlobalTransitIdAsync(driveId, staleRow.globalTransitId!.Value);
+            Assert.That((byUniqueId?.hdrVersionTag, byGlobalTransitId?.hdrVersionTag), Is.EqualTo((staleRow.hdrVersionTag, staleRow.hdrVersionTag)),
+                "precondition: the server reads the stale row by its unique id and global transit id (have the cache keys changed?)");
+        }
     }
 
     /// <summary>Drops every header row <paramref name="owner"/>'s server has cached, stale ones included</summary>

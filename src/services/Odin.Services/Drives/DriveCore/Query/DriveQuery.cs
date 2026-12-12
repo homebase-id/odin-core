@@ -243,10 +243,6 @@ public class DriveQuery(
         return record?.fileSystemType == (int)fileSystemType ? ServerFileHeader.FromDriveMainIndexRecord(record) : null;
     }
 
-    /// <summary>Drops a file's cached rows, by its file id and by the unique id and global transit id of <paramref name="stored"/></summary>
-    public Task ForgetCachedHeaderAsync(Guid driveId, Guid fileId, ServerFileHeader stored) =>
-        tblDriveMainIndex.InvalidateFileAsync(driveId, fileId, stored?.FileMetadata.AppData?.UniqueId, stored?.FileMetadata.GlobalTransitId);
-
     public async Task SaveFileHeaderAsync(StorageDrive drive, ServerFileHeader header, Guid? useThisVersionTag, bool newFile)
     {
         if (!drive.IsSelectiveShare || header.ServerMetadata.FileSystemType != FileSystemType.Standard)
