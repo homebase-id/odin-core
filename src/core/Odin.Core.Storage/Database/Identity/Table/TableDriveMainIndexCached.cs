@@ -118,6 +118,15 @@ public class TableDriveMainIndexCached : AbstractTableCaching
 
     //
 
+    /// <summary>
+    /// The single-file lookups below store only rows that exist (#2323): a remembered "no such file" that outlived the
+    /// file's insert, on another node or past a lost remove, refused writes to a file that exists and answered 404 for it.
+    /// A lookup of a missing file reads the database each time; the insert that follows one clears the drive anyway.
+    /// </summary>
+    private static bool Exists(DriveMainIndexRecord? record) => record != null;
+
+    //
+
     public async Task<DriveMainIndexRecord?> GetByUniqueIdAsync(Guid driveId, Guid uniqueId, TimeSpan? ttl = null)
     {
         var result = await Cache.GetOrSetAsync(
@@ -125,7 +134,8 @@ public class TableDriveMainIndexCached : AbstractTableCaching
             _ => _table.GetByUniqueIdAsync(driveId, uniqueId),
             ttl ?? DefaultTtl,
             DefaultEntrySize,
-            GetDriveIdTags(driveId));
+            GetDriveIdTags(driveId),
+            storeIf: Exists);
         return result;
     }
 
@@ -138,7 +148,8 @@ public class TableDriveMainIndexCached : AbstractTableCaching
             _ => _table.GetByGlobalTransitIdAsync(driveId, globalTransitId),
             ttl ?? DefaultTtl,
             DefaultEntrySize,
-            GetDriveIdTags(driveId));
+            GetDriveIdTags(driveId),
+            storeIf: Exists);
         return result;
     }
 
@@ -151,7 +162,8 @@ public class TableDriveMainIndexCached : AbstractTableCaching
             _ => _table.GetAsync(driveId, fileId),
             ttl ?? DefaultTtl,
             DefaultEntrySize,
-            GetDriveIdTags(driveId));
+            GetDriveIdTags(driveId),
+            storeIf: Exists);
         return result;
     }
 
