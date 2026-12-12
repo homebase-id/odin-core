@@ -593,6 +593,48 @@ public class DriveQuery(
         return record;
     }
 
+    /// <summary><see cref="GetByGlobalTransitIdAsync"/>, a miss confirmed (<see cref="ConfirmingAMissAsync"/>)</summary>
+    public Task<DriveMainIndexRecord> GetByGlobalTransitIdConfirmingAMissAsync(Guid driveId, Guid globalTransitId) =>
+        ConfirmingAMissAsync(driveId, () => tblDriveMainIndex.GetByGlobalTransitIdAsync(driveId, globalTransitId));
+
+    /// <summary><see cref="GetByClientUniqueIdAsync"/>, a miss confirmed (<see cref="ConfirmingAMissAsync"/>)</summary>
+    public Task<DriveMainIndexRecord> GetByClientUniqueIdConfirmingAMissAsync(Guid driveId, Guid uniqueId) =>
+        ConfirmingAMissAsync(driveId, () => tblDriveMainIndex.GetByUniqueIdAsync(driveId, uniqueId));
+
+    /// <summary>Whether <paramref name="fileId"/> is stored as <paramref name="fileSystemType"/>, a miss confirmed (<see cref="ConfirmingAMissAsync"/>)</summary>
+    public async Task<bool> FileExistsAsync(Guid driveId, Guid fileId, FileSystemType fileSystemType)
+    {
+        var record = await ConfirmingAMissAsync(driveId, () => tblDriveMainIndex.GetAsync(driveId, fileId));
+        return record?.fileSystemType == (int)fileSystemType;
+    }
+
+    /// <summary>
+    /// <paramref name="read"/>, and when the cache answers "no such file", the same read past it: for a caller about to
+    /// refuse because the file is missing, since a remembered miss can outlive the file's insert on a node the insert's
+    /// removes haven't reached yet (#2323).  A file found so has its cached entries dropped.  A miss costs one database
+    /// read; a hit, none.
+    /// </summary>
+    private async Task<DriveMainIndexRecord> ConfirmingAMissAsync(Guid driveId, Func<Task<DriveMainIndexRecord>> read)
+    {
+        var record = await read();
+        if (record != null)
+        {
+            return record;
+        }
+
+        using (ReadPastCache.Begin())
+        {
+            record = await read();
+        }
+
+        if (record != null)
+        {
+            await tblDriveMainIndex.InvalidateFileAsync(driveId, record.fileId, record.uniqueId, record.globalTransitId);
+        }
+
+        return record;
+    }
+
 /*
     private async Task<(QueryBatchCursor cursor, List<DriveMainIndexRecord> fileIds, bool hasMoreRows)> GetBatchExplicitOrderingAsync(
         StorageDrive drive,

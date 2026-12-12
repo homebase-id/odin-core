@@ -420,19 +420,9 @@ namespace Odin.Services.Drives.DriveCore.Storage
         }
 
 
-        /// <summary>
-        /// Checks if the header file exists in db.  Does not check the validity of the header
-        /// </summary>
-        public async Task<bool> HeaderFileExists(StorageDrive drive, Guid fileId, FileSystemType fileSystemType)
-        {
-            var header = await this.GetServerFileHeader(drive, fileId, fileSystemType);
-            if (header == null)
-            {
-                return false;
-            }
-
-            return true;
-        }
+        /// <inheritdoc cref="DriveQuery.FileExistsAsync"/>
+        public Task<bool> HeaderFileExists(StorageDrive drive, Guid fileId, FileSystemType fileSystemType) =>
+            driveQuery.FileExistsAsync(drive.Id, fileId, fileSystemType);
 
         /// <summary>
         /// Moves the specified <param name="sourceFile"></param> to long term storage.

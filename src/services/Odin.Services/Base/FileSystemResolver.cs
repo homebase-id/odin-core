@@ -95,7 +95,7 @@ namespace Odin.Services.Base
 
             if (t == FileIdentifierType.GlobalTransitId)
             {
-                var record = await driveQuery.GetByGlobalTransitIdAsync(fileIdentifier.DriveId,
+                var record = await driveQuery.GetByGlobalTransitIdConfirmingAMissAsync(fileIdentifier.DriveId,
                     fileIdentifier.GlobalTransitId.GetValueOrDefault());
                 if (null == record)
                 {
@@ -107,7 +107,8 @@ namespace Odin.Services.Base
 
             if (t == FileIdentifierType.UniqueId)
             {
-                var record = await driveQuery.GetByClientUniqueIdAsync(fileIdentifier.DriveId, fileIdentifier.UniqueId.GetValueOrDefault());
+                var record = await driveQuery.GetByClientUniqueIdConfirmingAMissAsync(fileIdentifier.DriveId,
+                    fileIdentifier.UniqueId.GetValueOrDefault());
                 if (null == record)
                 {
                     throw new OdinClientException($"Could not find file with uniqueId {fileIdentifier.GlobalTransitId}");

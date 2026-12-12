@@ -105,8 +105,8 @@ public class StaleHeaderWriteTests : V2Fixture
     }
 
     /// <summary>
-    /// A write over a cached "no such file" for a file that exists builds on the stored header.  Asked of the service: the
-    /// routes resolve the file system through the same cached read first.
+    /// A write over a cached "no such file" for a file that exists builds on the stored header, asked of the service
+    /// (<see cref="WritesThroughTheRoutesOverACachedMissingFileLand"/> asks the routes).
     /// </summary>
     [Test]
     public async Task AWriteOverACachedMissingFileReadsTheStoredOne()
@@ -129,6 +129,39 @@ public class StaleHeaderWriteTests : V2Fixture
         await ForgetCachedHeaderRowsAsync(owner);
         var header = (await owner.V1.Drive.GetFileHeader(file)).Content!;
         Assert.That(header.FileMetadata.AppData.ArchivalStatus, Is.EqualTo(1), "the write stands");
+    }
+
+    /// <summary>
+    /// #2323: the routes that check a file exists before a write confirm a cached "no such file" against the database:
+    /// a metadata overwrite and a payload upload over one land (they answered 4101, the V2 update 500, as it asks the same
+    /// check), and the miss is dropped, so a read after finds the file.
+    /// </summary>
+    [Test]
+    public async Task WritesThroughTheRoutesOverACachedMissingFileLand()
+    {
+        var owner = await LoginAsOwner();
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "stale header cached missing", allowAnonymousReads: false);
+        var upload = await owner.V1.Drive.UploadNewMetadata(drive, OwnerOnlyMetadata("before"));
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        var file = upload.Content!.File;
+
+        await ServeStaleHeaderRowAsync(owner, drive.Alias, file.FileId, staleRow: null);
+        var overwrite = await owner.V1.Drive.UpdateExistingMetadata(file, upload.Content.NewVersionTag, OwnerOnlyMetadata("after"));
+        Assert.That(overwrite.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"a metadata overwrite: {overwrite.Error?.Content}");
+
+        await ServeStaleHeaderRowAsync(owner, drive.Alias, file.FileId, staleRow: null);
+        var payload = SamplePayloadDefinitions.GetPayloadDefinition1();
+        var payloadUpload = await owner.V1.Drive.UploadPayloads(file, overwrite.Content!.NewVersionTag,
+            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
+        Assert.That(payloadUpload.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"a payload upload: {payloadUpload.Error?.Content}");
+
+        await ServeStaleHeaderRowAsync(owner, drive.Alias, file.FileId, staleRow: null);
+        var payloadAgain = await owner.V1.Drive.UploadPayloads(file, payloadUpload.Content!.NewVersionTag,
+            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
+        Assert.That(payloadAgain.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"a payload upload again: {payloadAgain.Error?.Content}");
+        var read = await owner.V1.Drive.GetFileHeader(file);
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"the read after the confirmed miss: {read.Error?.Content}");
     }
 
     /// <summary>A metadata-only overwrite over a stale cached header keeps the current header's payloads.</summary>
