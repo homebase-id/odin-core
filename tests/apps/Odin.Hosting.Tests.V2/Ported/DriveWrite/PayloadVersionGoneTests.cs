@@ -8,6 +8,7 @@ using Autofac;
 using NUnit.Framework;
 using Odin.Core.Exceptions;
 using Odin.Core.Storage;
+using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Base;
@@ -133,5 +134,39 @@ public class PayloadVersionGoneTests : V2Fixture
         Assert.That(answered.Select(a => (a.stale, a.next)), Is.All.EqualTo((HttpStatusCode.NotFound, HttpStatusCode.OK)),
             "through the stale header, then the read after it: " +
             string.Join("; ", answered.Select(a => $"{a.what}: {a.stale}, then {a.next} {a.content}")));
+    }
+    /// <summary>
+    /// A read that finds the cached header stale drops it under every key it sits under, not only the stored header's
+    /// ids: a stale copy carrying a unique id the file no longer has is not served by that unique id after.
+    /// </summary>
+    [Test]
+    public async Task AStaleCachedHeaderIsDroppedUnderAUniqueIdTheFileNoLongerHas()
+    {
+        var owner = await LoginAsOwner();
+        var targetDrive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(targetDrive, "version-gone-stale-unique-id", allowAnonymousReads: true);
+
+        var payload = SamplePayloadDefinitions.GetPayloadDefinitionWithThumbnail1();
+        var upload = await owner.V1.Drive.UploadNewFile(targetDrive, SampleMetadataData.Create(fileType: 100),
+            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        var file = upload.Content!.File;
+        var beforeTheReplace = await HeaderRowAsync(owner, targetDrive.Alias, file.FileId);
+
+        var reupload = await owner.V1.Drive.UploadPayloads(file, upload.Content.NewVersionTag,
+            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
+        Assert.That(reupload.StatusCode, Is.EqualTo(HttpStatusCode.OK), reupload.Error?.Content);
+
+        // The cached copy is from before the replace, and from when the file had another unique id
+        var earlierUniqueId = Guid.NewGuid();
+        await ServeStaleHeaderRowAsync(owner, targetDrive.Alias, file.FileId, beforeTheReplace with { uniqueId = earlierUniqueId },
+            byUniqueIdToo: true);
+
+        var stale = await owner.Drives.Reader.GetPayloadAsync(targetDrive.Alias, file.FileId, payload.Key);
+        Assert.That(stale.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), $"through the stale header: {stale.Error?.Content}");
+
+        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
+        var byEarlierUniqueId = await scope.Resolve<TableDriveMainIndexCached>().GetByUniqueIdAsync(targetDrive.Alias, earlierUniqueId);
+        Assert.That(byEarlierUniqueId?.fileId, Is.Null, "the stale copy, by the unique id the file no longer has");
     }
 }

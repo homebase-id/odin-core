@@ -443,14 +443,26 @@ public abstract class V2Fixture
     protected Task ServeStaleHeaderRowAsync(OwnerSession owner, DriveMainIndexRecord staleRow) =>
         ServeStaleHeaderRowAsync(owner, staleRow.driveId, staleRow.fileId, staleRow);
 
-    /// <summary><see cref="ServeStaleHeaderRowAsync(OwnerSession, DriveMainIndexRecord)"/>, or with no row: a file read as missing</summary>
-    protected async Task ServeStaleHeaderRowAsync(OwnerSession owner, Guid driveId, Guid fileId, DriveMainIndexRecord? staleRow)
+    /// <summary>
+    /// <see cref="ServeStaleHeaderRowAsync(OwnerSession, DriveMainIndexRecord)"/>, or with no row: a file read as missing.
+    /// <paramref name="byUniqueIdToo"/> also serves the row for its unique id, as a lookup by it would have cached it.
+    /// </summary>
+    protected async Task ServeStaleHeaderRowAsync(OwnerSession owner, Guid driveId, Guid fileId, DriveMainIndexRecord? staleRow,
+        bool byUniqueIdToo = false)
     {
         await ForgetCachedHeaderRowsAsync(owner);
         await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
         var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
         await cache.GetOrSetAsync($"{driveId}:file:{fileId}",
             _ => Task.FromResult(staleRow), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
+        if (byUniqueIdToo)
+        {
+            await cache.GetOrSetAsync($"{driveId}:unique:{staleRow!.uniqueId}",
+                _ => Task.FromResult(staleRow), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
+            var servedByUniqueId = await scope.Resolve<TableDriveMainIndexCached>().GetByUniqueIdAsync(driveId, staleRow.uniqueId!.Value);
+            Assert.That(servedByUniqueId?.hdrVersionTag, Is.EqualTo(staleRow.hdrVersionTag),
+                "precondition: the server reads the stale row by its unique id (has the cache key changed?)");
+        }
 
         var served = await scope.Resolve<TableDriveMainIndexCached>().GetAsync(driveId, fileId);
         Assert.That(served?.hdrVersionTag, Is.EqualTo(staleRow?.hdrVersionTag),
