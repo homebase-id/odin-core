@@ -763,8 +763,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             return driveAclAuthorizationService.CallerMayReadAsync(drive, header, odinContext, sharedWithCaller);
         }
 
-        /// <param name="confirmAMiss">For a write: a cached "no such file" is read again past the cache
-        /// (#2323)</param>
+        /// <param name="confirmAMiss">For a write: a cached "no such file" is read again past the cache (#2323)</param>
         public async Task<ServerFileHeader> GetServerFileHeader(InternalDriveFileId file, IOdinContext odinContext,
             bool confirmAMiss = false) =>
             (await GetServerFileHeaderAndSharesAsync(file, odinContext, confirmAMiss)).header;
@@ -2694,8 +2693,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             };
         }
 
-        /// <param name="confirmAMiss">For a write: a cached "no such file" is read again past the cache
-        /// (#2323)</param>
+        /// <param name="confirmAMiss">For a write: a cached "no such file" is read again past the cache (#2323)</param>
         private async Task<ServerFileHeader> GetServerFileHeaderInternal(InternalDriveFileId file, IOdinContext odinContext,
             bool includeExpired = false, bool aclDeniedAsMissing = false, bool confirmAMiss = false) =>
             (await ReadForCallerAsync(file, odinContext, includeExpired, aclDeniedAsMissing, confirmAMiss)).header;

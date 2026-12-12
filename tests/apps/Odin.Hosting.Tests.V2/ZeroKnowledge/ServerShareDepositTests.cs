@@ -219,11 +219,7 @@ public class ServerShareDepositTests : V2Fixture
         var read = await HeaderByUniqueIdAsync(frodo, uniqueId, drive);
         var globalTransitId = read.FileMetadata.GlobalTransitId!.Value;
 
-        var newKey = WithNewIv(fileKey);
-        var samsSecret = sam.SharedSecret;
-        var update = await UpdatePeerCopyAsync(sam, frodo, drive, globalTransitId, uniqueId, "Sam's, updated", newKey,
-            EncryptedKeyHeader.EncryptKeyHeaderAes(newKey, newKey.Iv, ref samsSecret));
-        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+        await SendUnsealedUpdateAsync(sam, frodo, drive, globalTransitId, uniqueId, "Sam's, updated", fileKey);
         await ServeCachedMissByGlobalTransitIdAsync(frodo, drive.Alias, globalTransitId);
         await frodo.Sync.ProcessInboxAsync(drive);
 
@@ -286,11 +282,7 @@ public class ServerShareDepositTests : V2Fixture
         var gtid = (await Host.GetTenantScope(frodo.Identity.DomainName).Resolve<TableDriveMainIndexCached>()
             .GetAsync(drive.Alias, stored.FileId))!.globalTransitId!.Value;
 
-        var newKey = WithNewIv(fileKey);
-        var samsSecret = sam.SharedSecret;
-        var update = await UpdatePeerCopyAsync(sam, frodo, drive, gtid, uniqueId, "Sam's, updated", newKey,
-            EncryptedKeyHeader.EncryptKeyHeaderAes(newKey, newKey.Iv, ref samsSecret));
-        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+        await SendUnsealedUpdateAsync(sam, frodo, drive, gtid, uniqueId, "Sam's, updated", fileKey);
         await frodo.Sync.ProcessInboxAsync(drive);
 
         Assert.That(ContentAsOwner(frodo, await HeaderByUniqueIdAsync(frodo, uniqueId, drive)), Is.EqualTo("Sam's, updated"));
@@ -347,6 +339,20 @@ public class ServerShareDepositTests : V2Fixture
             }, metadata, [], locked);
         await sam.Sync.DrainOutboxAsync();
         return update;
+    }
+
+    /// <summary>
+    /// Sam updates Frodo's copy the old way, through the inbox: <paramref name="content"/> under <paramref name="fileKey"/>
+    /// with a new IV, its key header locked with his shared secret
+    /// </summary>
+    private static async Task SendUnsealedUpdateAsync(OwnerSession sam, OwnerSession frodo, TargetDrive drive,
+        Guid globalTransitId, Guid uniqueId, string content, KeyHeader fileKey)
+    {
+        var newKey = WithNewIv(fileKey);
+        var samsSecret = sam.SharedSecret;
+        var update = await UpdatePeerCopyAsync(sam, frodo, drive, globalTransitId, uniqueId, content, newKey,
+            EncryptedKeyHeader.EncryptKeyHeaderAes(newKey, newKey.Iv, ref samsSecret));
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
     }
 
     private Task<int> InboxCountAsync(OwnerSession owner, TargetDrive drive) =>

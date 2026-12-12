@@ -59,7 +59,7 @@ namespace Odin.Services.Base
         /// </summary>
         public async Task<IDriveFileSystem> ResolveFileSystemOfStoredFileAsync(InternalDriveFileId file)
         {
-            var fileSystemType = await driveQuery.GetFileSystemTypeAsync(file.DriveId, file.FileId, confirmAMiss: true) ??
+            var fileSystemType = await driveQuery.GetFileSystemTypeAsync(file.DriveId, file.FileId) ??
                                  throw new OdinSystemException($"Could not resolve file system type for file {file}");
             return ResolveFileSystem(fileSystemType);
         }
