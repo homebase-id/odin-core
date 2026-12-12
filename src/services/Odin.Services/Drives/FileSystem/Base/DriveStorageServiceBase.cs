@@ -675,7 +675,7 @@ namespace Odin.Services.Drives.FileSystem.Base
         {
             await AssertDriveIsNotArchived(file.DriveId, odinContext);
             // The header written back is this one less the payload; the read also ensures the caller can read the file
-            var header = await ReadHeaderAtVersionAsync(() => GetServerFileHeaderToWriteAsync(file, odinContext), targetVersionTag,
+            var header = await ReadHeaderAtVersionAsync(() => GetServerFileHeader(file, odinContext, confirmAMiss: true), targetVersionTag,
                 read => _ = read ?? throw new OdinClientException($"No such file {file.FileId}", OdinClientErrorCode.FileNotFound));
             var descriptorIndex = header.FileMetadata.Payloads?.FindIndex(p => p.KeyEquals(key)) ?? -1;
             if (descriptorIndex == -1)
@@ -763,15 +763,11 @@ namespace Odin.Services.Drives.FileSystem.Base
             return driveAclAuthorizationService.CallerMayReadAsync(drive, header, odinContext, sharedWithCaller);
         }
 
-        public async Task<ServerFileHeader> GetServerFileHeader(InternalDriveFileId file, IOdinContext odinContext) =>
-            (await GetServerFileHeaderAndSharesAsync(file, odinContext)).header;
-
-        /// <summary>
-        /// <see cref="GetServerFileHeader"/>, for a write that refuses a missing file: a cached "no such file" is read again past
-        /// the cache (#2323)
-        /// </summary>
-        private async Task<ServerFileHeader> GetServerFileHeaderToWriteAsync(InternalDriveFileId file, IOdinContext odinContext) =>
-            (await GetServerFileHeaderAndSharesAsync(file, odinContext, confirmAMiss: true)).header;
+        /// <param name="confirmAMiss">For a write that refuses or skips a missing file: a cached "no such file" is read again
+        /// past the cache (#2323)</param>
+        public async Task<ServerFileHeader> GetServerFileHeader(InternalDriveFileId file, IOdinContext odinContext,
+            bool confirmAMiss = false) =>
+            (await GetServerFileHeaderAndSharesAsync(file, odinContext, confirmAMiss)).header;
 
         /// <summary><see cref="GetServerFileHeader"/>, with the caller's shares its read rule asked (null as that answers).</summary>
         private async Task<(ServerFileHeader header, CallerShares shares)> GetServerFileHeaderAndSharesAsync(InternalDriveFileId file,
@@ -1327,7 +1323,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             var drive = await DriveManager.GetDriveAsync(targetFile.DriveId);
 
             // The payloads replaced below are the ones this header lists
-            var existingServerHeader = await ReadHeaderAtVersionAsync(() => GetServerFileHeaderToWriteAsync(targetFile, odinContext),
+            var existingServerHeader = await ReadHeaderAtVersionAsync(() => GetServerFileHeader(targetFile, odinContext, confirmAMiss: true),
                 expectedVersionTag, AssertActiveForUpdate);
 
             AssertPayloadsAreStoredHere(existingServerHeader);
@@ -1392,7 +1388,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             await AssertDriveIsNotArchived(targetFile.DriveId, odinContext);
             await AssertCanWriteToDrive(targetFile.DriveId, odinContext);
 
-            var existingServerHeader = await ReadHeaderAtVersionAsync(() => GetServerFileHeaderToWriteAsync(targetFile, odinContext),
+            var existingServerHeader = await ReadHeaderAtVersionAsync(() => GetServerFileHeader(targetFile, odinContext, confirmAMiss: true),
                 newMetadata.VersionTag, AssertActiveForUpdate);
 
             await OverwriteMetadataInternal(newKeyHeader, existingServerHeader, newMetadata, newServerMetadata, odinContext);
@@ -1420,6 +1416,7 @@ namespace Odin.Services.Drives.FileSystem.Base
         public async Task UpdateReactionSummary(InternalDriveFileId targetFile, ReactionSummary summary, IOdinContext odinContext)
         {
             var (drive, existingHeader) = await ReactionSummaryHeaderAsync(targetFile, odinContext);
+            _ = existingHeader ?? throw new OdinClientException($"No such file {targetFile.FileId}", OdinClientErrorCode.FileNotFound);
             await SaveReactionSummaryAsync(drive, existingHeader, summary ?? new ReactionSummary(), odinContext);
         }
 
@@ -1433,7 +1430,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                 DrivePermission.Write);
 
             var drive = await DriveManager.GetDriveAsync(targetFile.DriveId);
-            return (drive, await longTermStorageManager.GetServerFileHeader(drive, targetFile.FileId, GetFileSystemType()));
+            return (drive, await longTermStorageManager.GetServerFileHeader(drive, targetFile.FileId, GetFileSystemType(), confirmAMiss: true));
         }
 
         private async Task SaveReactionSummaryAsync(StorageDrive drive, ServerFileHeader existingHeader, ReactionSummary summary,
@@ -2163,14 +2160,15 @@ namespace Odin.Services.Drives.FileSystem.Base
 
         /// <summary>
         /// The header a write rebuilds, at the tag the write is conditional on (none, no check): a read at another is read
-        /// again past the cache, which may lag (#2093), and then refused with 4160.  <paramref name="read"/> confirms a miss
-        /// itself (#2323).  <paramref name="assertFirst"/> runs before.
+        /// again past the cache, which may lag (#2093), and then refused with 4160: none too, as a stale share or ACL row can
+        /// hide the file.  <paramref name="read"/> confirms a missing row itself (#2323), which covers a write without a tag.
+        /// <paramref name="assertFirst"/> runs before.
         /// </summary>
         private async Task<ServerFileHeader> ReadHeaderAtVersionAsync(Func<Task<ServerFileHeader>> read, Guid? expectedVersionTag,
             Action<ServerFileHeader> assertFirst = null)
         {
             var header = await read();
-            if (header != null && expectedVersionTag.HasValue && header.FileMetadata.VersionTag != expectedVersionTag)
+            if (expectedVersionTag.HasValue && header?.FileMetadata.VersionTag != expectedVersionTag)
             {
                 header = await ReadHeaderAsync(read, pastTheCache: true);
             }

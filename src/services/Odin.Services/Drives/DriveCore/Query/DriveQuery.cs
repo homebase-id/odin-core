@@ -426,9 +426,10 @@ public class DriveQuery(
     }
 
     /// <summary>The file system <paramref name="fileId"/> is stored in, or null when there is no such file.</summary>
-    public async Task<FileSystemType?> GetFileSystemTypeAsync(Guid driveId, Guid fileId)
+    /// <param name="confirmAMiss">For a write that refuses or skips a missing file: <see cref="ConfirmingAMissAsync"/></param>
+    public async Task<FileSystemType?> GetFileSystemTypeAsync(Guid driveId, Guid fileId, bool confirmAMiss = false)
     {
-        var record = await tblDriveMainIndex.GetAsync(driveId, fileId);
+        var record = await ConfirmingAMissAsync(driveId, () => tblDriveMainIndex.GetAsync(driveId, fileId), confirmAMiss);
         return record == null ? null : (FileSystemType)record.fileSystemType;
     }
 
@@ -601,7 +602,8 @@ public class DriveQuery(
         bool confirmAMiss)
     {
         var record = await read();
-        if (record != null || !confirmAMiss)
+        // A read in a transaction or a ReadPastCache scope already went to the database
+        if (record != null || !confirmAMiss || ReadPastCache.IsActive || tblDriveMainIndex.InDatabaseTransaction)
         {
             return record;
         }

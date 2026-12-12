@@ -123,7 +123,7 @@ namespace Odin.Services.DataSubscription.ReceivingHost
             await followerService.AssertTenantFollowsTheCallerAsync(odinContext);
             var newContext = OdinContextUpgrades.UpgradeToReadFollowersForDistribution(odinContext);
             {
-                var fileId = await this.ResolveInternalFileAsync(request.FileId, request.UniqueId, newContext);
+                var fileId = await this.ResolveInternalFileAsync(request.FileId, request.UniqueId, newContext, confirmAMiss: true);
                 if (null == fileId)
                 {
                     //TODO: what's the right status code here
@@ -145,11 +145,12 @@ namespace Odin.Services.DataSubscription.ReceivingHost
         /// <summary>
         /// Looks up a file by a global transit identifier or uniqueId as a fallback
         /// </summary>
+        /// <param name="confirmAMiss">For the delete, which skips a missing file; not the update, which creates one (#2323)</param>
         private async Task<InternalDriveFileId?> ResolveInternalFileAsync(GlobalTransitIdFileIdentifier file, Guid? uid,
-            IOdinContext odinContext)
+            IOdinContext odinContext, bool confirmAMiss = false)
         {
             Log.Debug("FeedDistributionPerimeterService - looking up fileId by global transit id");
-            var (fs, fileId) = await fileSystemResolver.ResolveFileSystem(file, odinContext, tryCommentDrive: false);
+            var (fs, fileId) = await fileSystemResolver.ResolveFileSystem(file, odinContext, tryCommentDrive: false, confirmAMiss);
 
             if (fileId == null)
             {

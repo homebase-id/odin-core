@@ -147,7 +147,6 @@ public class StaleHeaderWriteTests : V2Fixture
         var payloadUpload = await owner.V1.Drive.UploadPayloads(file, overwrite.Content!.NewVersionTag,
             new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
         Assert.That(payloadUpload.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"a payload upload: {payloadUpload.Error?.Content}");
-
     }
 
     /// <summary>

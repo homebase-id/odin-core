@@ -99,7 +99,7 @@ public abstract class FileSystemUpdateWriterBase : IUploadPartWriter
             FileIdentifier peerTarget = null;
             if (sending)
             {
-                var header = await FileSystem.Storage.GetServerFileHeader(file, odinContext);
+                var header = await FileSystem.Storage.GetServerFileHeader(file, odinContext, confirmAMiss: true);
                 peerTarget = new FileIdentifier
                 {
                     GlobalTransitId = header?.FileMetadata.GlobalTransitId,
@@ -520,7 +520,7 @@ public abstract class FileSystemUpdateWriterBase : IUploadPartWriter
         if (package.InstructionSet.Locale == UpdateLocale.Local)
         {
             await PayloadHash.AssertIvsRotatedAsync(package.Payloads, metadata.IsEncrypted,
-                () => FileSystem.Storage.GetServerFileHeader(package.InternalFile, odinContext));
+                () => FileSystem.Storage.GetServerFileHeader(package.InternalFile, odinContext, confirmAMiss: true));
         }
 
         if (metadata.AppData.UniqueId.HasValue)
