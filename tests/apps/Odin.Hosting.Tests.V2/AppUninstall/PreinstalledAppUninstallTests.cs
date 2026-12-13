@@ -502,32 +502,18 @@ public class PreinstalledAppUninstallTests : V2Fixture
         var circleId = MomentsApp.MomentsCircle.Id.Value;
         var moments = await AppSession.ForRegisteredAppAsync(owner, MomentsApp.AppId);
         var api = moments.RefitFor<IConnectionNetworkHttpClientApiV2>();
-        try
-        {
-            var definition = await owner.Admin.GetCircleDefinition(circleId);
-            Assert.That(definition.GrantOn, Is.EqualTo(CircleGrantOn.Review), "arrange");
-            definition.GrantOn = CircleGrantOn.None;
-            var update = await api.UpdateCircleDefinition(definition);
-            Assert.That(update.IsSuccessStatusCode, Is.True, update.Error?.Content);
-            Assert.That((await owner.Admin.GetCircleDefinition(circleId)).GrantOn, Is.EqualTo(CircleGrantOn.None));
 
-            var delete = await api.DeleteCircle(circleId);
-            Assert.That(delete.IsSuccessStatusCode, Is.True, delete.Error?.Content);
-            var (scope, _) = await MigrationContextAsync(owner);
-            Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleAsync(circleId), Is.Null, "the circle is still there");
-        }
-        finally
-        {
-            // As provisioning made it, for the class's other tests
-            var (scope, _) = await MigrationContextAsync(owner);
-            var definitions = scope.Resolve<CircleDefinitionService>();
-            if (await definitions.GetCircleAsync(circleId) is { } left)
-            {
-                await definitions.DeleteAsync(left.Id, MomentsApp.AppId);
-            }
+        var definition = await owner.Admin.GetCircleDefinition(circleId);
+        Assert.That(definition.GrantOn, Is.EqualTo(CircleGrantOn.Review), "arrange");
+        definition.GrantOn = CircleGrantOn.None;
+        var update = await api.UpdateCircleDefinition(definition);
+        Assert.That(update.IsSuccessStatusCode, Is.True, update.Error?.Content);
+        Assert.That((await owner.Admin.GetCircleDefinition(circleId)).GrantOn, Is.EqualTo(CircleGrantOn.None));
 
-            await definitions.EnsureCircleExistsAsync(MomentsApp.MomentsCircle);
-        }
+        var delete = await api.DeleteCircle(circleId);
+        Assert.That(delete.IsSuccessStatusCode, Is.True, delete.Error?.Content);
+        var (scope, _) = await MigrationContextAsync(owner);
+        Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleAsync(circleId), Is.Null, "the circle is still there");
     }
 
     [Test]

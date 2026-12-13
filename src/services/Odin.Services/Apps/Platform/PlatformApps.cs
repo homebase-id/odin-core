@@ -135,6 +135,9 @@ public static class PlatformApps
         TreeOwnerOfCircle(circle.Id.Value) ??
         (circle.AppId is { } appId && circle.Slug.HasValue && DeclaredCircleAddresses.Contains((appId, circle.Slug)) ? appId : null);
 
+    /// <summary>True when the platform declares this circle for the app it now names: that app's own, to change and delete.</summary>
+    public static bool IsDeclaredForItsApp(CircleDefinition circle) => TreeOwnerOfCircle(circle) is { } owner && owner == circle.AppId;
+
     private static readonly Dictionary<Guid, Guid> TreeCircleOwners =
         All.SelectMany(a => a.Circles.Select(c => (CircleId: c.Id.Value, a.AppId))).ToDictionary(x => x.CircleId, x => x.AppId);
 }

@@ -93,7 +93,7 @@ Same guards. It drops pending transfers, then records the purge with the time of
 - **odin-core:**
   - `DriveDeletionTests`: batch hard delete, empty, delete, guards, alias lock, empty cutoff, batching, grant removal, purge status, retry.
   - `AppUninstallTests`: core refused, clients removed, owned drives and circles, connection grants.
-  - `PreinstalledAppUninstallTests`: each pre-installed app goes and stays gone across the whole version ladder, and comes back as its install defines it when registered again, a never-registered one in one call too; core apps refused; system drives and declared circles refused outside an uninstall; a connection loses only that app's circle; every provisioned app is on `CoreApps` or `PreinstalledApps`.
+  - `PreinstalledAppUninstallTests`: each pre-installed app goes and stays gone across the whole version ladder, and comes back as its install defines it when registered again, a never-registered one in one call too; core apps refused; system drives refused outside an uninstall, and a declared circle to all but its own app and (an optional app's) the owner; its app changes and deletes it; a connection loses only that app's circle; every provisioned app is on `CoreApps` or `PreinstalledApps`.
   - Storage tests for per-file cleanup, batched select and delete, and a coverage guard that fails if a drive-keyed table is not cleared.
 - **Each safeguard is shown to matter:** removing the alias lock, the cutoff, the per-file payload delete or the grant removal fails its test.
 - **Jobs are cleared before each test:** they live in the system database, which the per-test reset does not restore.

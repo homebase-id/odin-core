@@ -436,12 +436,10 @@ namespace Odin.Services.Membership.Circles
         /// </summary>
         /// <remarks>
         /// Refused for any circle <see cref="AssertDeletableAsync"/> refuses, and for a circle with any
-        /// member, identity or YouAuth domain -- deleting it would strand their grants.
+        /// member, identity or YouAuth domain -- deleting it would strand their grants.  <paramref name="deletingAppId"/>
+        /// is the app deleting it (or uninstalling), null for the owner.
         /// </remarks>
-        public Task DeleteAsync(GuidId id) => DeleteAsync(id, deletingAppId: null);
-
-        /// <summary>As <see cref="DeleteAsync(GuidId)"/>, by an app (or its uninstall); see <see cref="AssertDeletableAsync(GuidId, Guid?)"/>.</summary>
-        public async Task DeleteAsync(GuidId id, Guid? deletingAppId)
+        public async Task DeleteAsync(GuidId id, Guid? deletingAppId = null)
         {
             await AssertDeletableAsync(id, deletingAppId);
 
@@ -456,17 +454,11 @@ namespace Odin.Services.Membership.Circles
         }
 
         /// <summary>
-        /// Throws unless the circle exists and the owner may delete it, members aside: not a system app's declared circle,
-        /// which that app depends on.
-        /// </summary>
-        public Task AssertDeletableAsync(GuidId id) => AssertDeletableAsync(id, deletingAppId: null);
-
-        /// <summary>
         /// Throws unless the circle exists and may be deleted, members aside.  A circle the platform declares for an app
         /// may be deleted by that app (<paramref name="deletingAppId"/>, deleting it or uninstalling), and by the owner
         /// (null) when that app is an optional one; a system app's (Chat's, Friends) stays, as the app depends on it.
         /// </summary>
-        public async Task AssertDeletableAsync(GuidId id, Guid? deletingAppId)
+        public async Task AssertDeletableAsync(GuidId id, Guid? deletingAppId = null)
         {
             var circle = await GetCircleAsync(id);
 
@@ -483,7 +475,7 @@ namespace Odin.Services.Membership.Circles
             }
 
             var mayGo = deletingAppId is { } appId
-                ? circle.AppId == appId && treeOwner == appId
+                ? circle.AppId == appId && PlatformApps.IsDeclaredForItsApp(circle)
                 : Reserved.IsOptionalPlatformApp(treeOwner);
             if (!mayGo)
             {

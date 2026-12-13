@@ -584,7 +584,7 @@ public class CircleMembershipService(
     /// change, even to rename.
     /// <para>
     /// Its kind changes only between kinds an app can create, so an adopted circle keeps one the owner chose (Recovery
-    /// enrols at the review so nobody unvetted joins it), and a circle the app tree declares keeps the tree's.
+    /// enrols at the review so nobody unvetted joins it); a circle the platform declares for the app is the app's own.
     /// </para>
     /// </remarks>
     public async Task AssertCallerMayUpdateAsync(CircleDefinition update, IOdinContext odinContext)
@@ -598,31 +598,27 @@ public class CircleMembershipService(
         // The circle names the calling app once this returns
         var existing = CircleDefinitionService.FromRecord(await GetCircleCallerMayManageAsync(update.Id, "update", odinContext));
 
-        if (existing.Designation != update.Designation || existing.GrantOn != update.GrantOn)
+        // Each half only when it changes: an unchanged Connect needs no ReadConnections to keep.  A kind the owner gave
+        // a circle adopted into the app stays the owner's; one the platform declares for the app is the app's own
+        var ownKind = PlatformApps.IsDeclaredForItsApp(existing);
+        if (existing.Designation != update.Designation)
         {
-            // Each half only when it changes: an unchanged Connect needs no ReadConnections to keep.  A kind the owner
-            // gave a circle adopted into the app stays the owner's; the kind of a circle the platform declares for the
-            // app is the app's own, as of any circle it made
-            if (existing.Designation != update.Designation)
+            if (!ownKind)
             {
-                if (!existing.IsTreeDeclared)
-                {
-                    CreateAppCircleRequest.AssertDesignation(existing.Designation);
-                }
-
-                CreateAppCircleRequest.AssertDesignation(update.Designation);
+                CreateAppCircleRequest.AssertDesignation(existing.Designation);
             }
 
-            if (existing.GrantOn != update.GrantOn)
-            {
-                if (!existing.IsTreeDeclared)
-                {
-                    CreateAppCircleRequest.AssertGrantOn(existing.GrantOn, readsConnections: true);
-                }
+            CreateAppCircleRequest.AssertDesignation(update.Designation);
+        }
 
-                CreateAppCircleRequest.AssertGrantOn(update.GrantOn,
-                    odinContext.PermissionsContext.HasPermission(PermissionKeys.ReadConnections));
+        if (existing.GrantOn != update.GrantOn)
+        {
+            if (!ownKind)
+            {
+                CreateAppCircleRequest.AssertGrantOn(existing.GrantOn, readsConnections: true);
             }
+
+            CreateAppCircleRequest.AssertGrantOn(update.GrantOn, odinContext.PermissionsContext.HasPermission(PermissionKeys.ReadConnections));
         }
 
         await AssertAppMayGrantAsync(existing.AppId!.Value, update.Permissions, update.DriveGrants, odinContext);
@@ -655,13 +651,9 @@ public class CircleMembershipService(
     /// </remarks>
     public async Task DeleteAsync(GuidId circleId, IOdinContext odinContext)
     {
-        await AssertCallerMayManageCircleAsync(circleId, "delete", odinContext);
-        await circleDefinitionService.DeleteAsync(circleId, DeletingAppId(circleId, odinContext));
+        var appId = await AssertCallerMayManageCircleAsync(circleId, "delete", odinContext);
+        await circleDefinitionService.DeleteAsync(circleId, appId);
     }
-
-    // Null for the owner; else the app asking, which AssertCallerMayManageCircleAsync has checked owns the circle
-    private static Guid? DeletingAppId(GuidId circleId, IOdinContext odinContext) =>
-        odinContext.Caller.HasMasterKey ? null : CallingAppId(circleId, "delete", odinContext);
 
     /// <summary>
     /// Throws unless this caller may delete this circle once it has no members -- the question to ask
@@ -669,8 +661,8 @@ public class CircleMembershipService(
     /// </summary>
     public async Task AssertCallerMayDeleteAsync(GuidId circleId, IOdinContext odinContext)
     {
-        await AssertCallerMayManageCircleAsync(circleId, "delete", odinContext);
-        await circleDefinitionService.AssertDeletableAsync(circleId, DeletingAppId(circleId, odinContext));
+        var appId = await AssertCallerMayManageCircleAsync(circleId, "delete", odinContext);
+        await circleDefinitionService.AssertDeletableAsync(circleId, appId);
     }
 
     /// <summary>
@@ -718,18 +710,18 @@ public class CircleMembershipService(
 
     /// <summary>
     /// Who may enable, disable or delete a circle: the owner console (master key) any circle; otherwise the
-    /// owner acting through an app, and only on a circle that app owns.
+    /// owner acting through an app, and only on a circle that app owns.  Returns that app, null for the owner.
     /// </summary>
     /// <remarks>
     /// No permission key: an app is the owner acting, and owning the circle is the whole of its
     /// authority over it.  An owner-console circle (no AppId, or the owner console's) is never an
     /// app's.
     /// </remarks>
-    private async Task AssertCallerMayManageCircleAsync(GuidId circleId, string action, IOdinContext odinContext)
+    private async Task<Guid?> AssertCallerMayManageCircleAsync(GuidId circleId, string action, IOdinContext odinContext)
     {
         if (odinContext.Caller.HasMasterKey)
         {
-            return;
+            return null;
         }
 
         var callerAppId = CallingAppId(circleId, action, odinContext);
@@ -741,6 +733,7 @@ public class CircleMembershipService(
         }
 
         AssertCircleIsTheApps(circleId, circle.AppId, callerAppId, action);
+        return callerAppId;
     }
 
     /// <summary>
