@@ -21,6 +21,7 @@ using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Apps.Platform;
+using Odin.Test.Helpers;
 
 namespace Odin.Hosting.Tests.V2.Ported.Apps;
 
@@ -45,6 +46,84 @@ namespace Odin.Hosting.Tests.V2.Ported.Apps;
 [TestFixture]
 public class AppRegistrationTests : V2Fixture
 {
+    /// <summary>
+    /// An install makes the drives the app owns, as its request defines them, and grants them in the same call: the app
+    /// before anything of its own exists only in the request.
+    /// </summary>
+    [Test]
+    public async Task AnAppIsInstalledWithItsOwnDriveInOneCall()
+    {
+        var owner = await LoginAsOwner();
+        var appId = Guid.NewGuid();
+        var drive = TargetDrive.NewTargetDrive();
+
+        var install = await owner.Admin.TryRegisterApp(appId, GrantOn(drive), ownDrives: [OwnDrive(drive, "the app's own")]);
+        Assert.That(install.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), install.Error?.Content);
+
+        var made = await DriveAsync(owner, drive);
+        Assert.That((made?.Name, made?.AppId, made?.OwnerOnly), Is.EqualTo(("the app's own", appId, true)),
+            "not the drive the install asked for");
+        var registration = (await owner.RefitFor<IRefitOwnerAppRegistration>().GetRegisteredApp(new GetAppRequest { AppId = appId })).Content!;
+        Assert.That(registration.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(drive));
+    }
+
+    /// <summary>A drive the install names that is already there is left as it is, and granted.</summary>
+    [Test]
+    public async Task AnInstallLeavesADriveThatIsThereAsItIs()
+    {
+        var owner = await LoginAsOwner();
+        var appId = Guid.NewGuid();
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "made before", allowAnonymousReads: false, appId: appId,
+            driveSlug: TestSlug.New(), driveTypeSlug: TestSlug.DriveType);
+
+        var install = await owner.Admin.TryRegisterApp(appId, GrantOn(drive), ownDrives: [OwnDrive(drive, "asked for")]);
+        Assert.That(install.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), install.Error?.Content);
+        Assert.That((await DriveAsync(owner, drive))?.Name, Is.EqualTo("made before"));
+    }
+
+    /// <summary>
+    /// An install makes only its own drives: not one named for another app, nor another app's in the platform tree
+    /// (Vault's).  Refused whole: no drive and no registration are left behind.
+    /// </summary>
+    [Test]
+    public async Task AnInstallCantMakeAnotherAppsDrive()
+    {
+        var owner = await LoginAsOwner();
+
+        var appId = Guid.NewGuid();
+        var drive = TargetDrive.NewTargetDrive();
+        var forAnother = OwnDrive(drive, "for another");
+        forAnother.AppId = Guid.NewGuid();
+        var refused = await owner.Admin.TryRegisterApp(appId, GrantOn(drive), ownDrives: [forAnother]);
+        Assert.That(refused.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "made a drive for another app");
+        Assert.That(await DriveAsync(owner, drive), Is.Null, "the refused install left its drive");
+        Assert.That(await owner.Admin.IsAppRegistered(appId), Is.False, "the refused install left its registration");
+
+        var vault = PlatformApps.DriveDefinition(VaultApp.VaultDrive);
+        var vaults = OwnDrive(vault.TargetDrive, vault.Name);
+        var takesVaults = await owner.Admin.TryRegisterApp(Guid.NewGuid(), new PermissionSetGrantRequest(), ownDrives: [vaults]);
+        Assert.That(takesVaults.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "made Vault's drive for another app");
+    }
+
+    private static Odin.Services.Drives.Management.CreateDriveRequest OwnDrive(TargetDrive drive, string name) => new()
+    {
+        Name = name, TargetDrive = drive, Metadata = "", OwnerOnly = true,
+        DriveSlug = TestSlug.New(), DriveTypeSlug = TestSlug.DriveType
+    };
+
+    private static PermissionSetGrantRequest GrantOn(TargetDrive drive) => new()
+    {
+        Drives = [new DriveGrantRequest { PermissionedDrive = new PermissionedDrive { Drive = drive, Permission = DrivePermission.ReadWrite } }]
+    };
+
+    private async Task<Odin.Services.Drives.StorageDrive> DriveAsync(OwnerSession owner, TargetDrive drive)
+    {
+        var (scope, _) = await MigrationContextAsync(owner);
+        return await Autofac.ResolutionExtensions.Resolve<Odin.Services.Drives.Management.IDriveManager>(scope)
+            .GetDriveAsync(drive.Alias);
+    }
+
     [Test]
     public async Task RegisterNewApp()
     {

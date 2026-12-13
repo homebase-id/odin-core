@@ -65,7 +65,7 @@ Same guards. It drops pending transfers, then records the purge with the time of
 3. **A known app is remembered as uninstalled** (`UninstalledApps`, one identity KeyThreeValue row per app), before anything is deleted, so an uninstall that fails partway is finished by uninstalling it again:
    - `Provisioner` and `missing-drives` skip it and the drives and circles it owns, so an upgrade doesn't bring it back, and its browser-made drive can't be created;
    - the provisioned registrations, and the migrations that re-apply them, leave out grants on its drives;
-   - registering it again makes its drives and circles first, so the new registration can be granted them, takes it off with the registration's save, and gives the other provisioned apps back their grants on its drives (Chat's on Moments and Location, for example). A drive still being purged refuses the install until the purge ends.
+   - registering it again takes it off, in the same transaction as the install, which makes the drives and circles its request defines (`OwnDrives`, `Circles`), not the server's definitions. Then the other provisioned apps get back their grants on its drives (Chat's on Moments and Location, for example). A drive still being purged refuses the install until the purge ends.
 4. **In an order that can be re-run** (the registration goes last):
    - its drives are deleted, as above: archived first, but a system drive, which can't be archived and goes only this way, with its own pre-installed or known app;
    - it is removed from every connection: its grants, the grants it deposited, the enrollments it owns or requested;
@@ -93,7 +93,7 @@ Same guards. It drops pending transfers, then records the purge with the time of
 - **odin-core:**
   - `DriveDeletionTests`: batch hard delete, empty, delete, guards, alias lock, empty cutoff, batching, grant removal, purge status, retry.
   - `AppUninstallTests`: core refused, clients removed, owned drives and circles, connection grants.
-  - `PreinstalledAppUninstallTests`: each pre-installed app goes and stays gone across the whole version ladder, and comes back when registered again; core apps refused; system drives and declared circles refused outside an uninstall; a connection loses only that app's circle; every provisioned app is on `CoreApps` or `PreinstalledApps`.
+  - `PreinstalledAppUninstallTests`: each pre-installed app goes and stays gone across the whole version ladder, and comes back as its install defines it when registered again, a never-registered one in one call too; core apps refused; system drives and declared circles refused outside an uninstall; a connection loses only that app's circle; every provisioned app is on `CoreApps` or `PreinstalledApps`.
   - Storage tests for per-file cleanup, batched select and delete, and a coverage guard that fails if a drive-keyed table is not cleared.
 - **Each safeguard is shown to matter:** removing the alias lock, the cutoff, the per-file payload delete or the grant removal fails its test.
 - **Jobs are cleared before each test:** they live in the system database, which the per-test reset does not restore.

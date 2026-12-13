@@ -59,7 +59,7 @@ public class CreateAppCircleRequest
     /// An app makes <see cref="CircleDesignation.Personal"/> circles, as it always has, and individual ones; the other
     /// kinds change how the owner reviews a connection (<c>CircleNetworkService.ClearReviewAsync</c>), so they stay
     /// the owner's.  It enrols by hand or on connect; enrolling through its own consent flow or at the owner's review
-    /// stays with the built-in apps.  A circle every connection joins needs <c>ReadConnections</c>
+    /// is declared at its install only (<see cref="AssertDeclarableAtInstall"/>).  A circle every connection joins needs <c>ReadConnections</c>
     /// (<paramref name="readsConnections"/>): the app may list its own circle's members, so through it the app would
     /// learn every new connection, which that key is for.
     /// </summary>
@@ -67,6 +67,25 @@ public class CreateAppCircleRequest
     {
         AssertDesignation(Designation);
         AssertGrantOn(GrantOn, readsConnections);
+    }
+
+    /// <summary>
+    /// What an install may declare: a circle that enrols in any way, Review and the app's own consent flow included.
+    /// The install request is the app's definition, which the owner approves on the install screen, so a pre-installed
+    /// app's install makes its circles as it defines them (Moments' enrols at the review).  A circle the app makes later
+    /// by itself keeps to <see cref="AssertKind"/>.
+    /// </summary>
+    /// <param name="readsConnections">Whether the app holds <c>ReadConnections</c>, which a circle every connection, or
+    /// every reviewed one, joins needs: through its members the app would learn of each.  One its own flow fills only
+    /// holds the connections the app made.</param>
+    public void AssertDeclarableAtInstall(bool readsConnections)
+    {
+        AssertDesignation(Designation);
+        if (GrantOn is CircleGrantOn.Connect or CircleGrantOn.Review && !readsConnections)
+        {
+            throw new OdinSecurityException(
+                $"An app's circle that every {(GrantOn == CircleGrantOn.Review ? "reviewed " : "")}connection joins lists them all, so the app needs ReadConnections");
+        }
     }
 
     /// <summary>The designation half of <see cref="AssertKind"/>, for an update that changes it.</summary>

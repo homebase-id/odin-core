@@ -22,6 +22,7 @@ using Odin.Services.Base;
 using Odin.Services.Configuration.VersionUpgrade.Version12tov13;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
+using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.Mediator;
 using Odin.Services.AppNotifications.ClientNotifications;
 using Odin.Services.Membership.Circles;
@@ -44,6 +45,7 @@ namespace Odin.Services.Authorization.Apps
         CircleDefinitionService circleDefinitionService,
         IDriveManager driveManager,
         Lazy<Provisioner> provisioner,
+        Lazy<ZeroKnowledgeKeyService> zeroKnowledgeKeys,
         UninstalledApps uninstalledApps,
         ScopedIdentityConnectionFactory scopedConnectionFactory)
         : IAppRegistrationService
@@ -72,39 +74,28 @@ namespace Odin.Services.Authorization.Apps
                 throw AlreadyRegistered(request.AppId);
             }
 
-            // Reinstalling: it comes off the list and its drives and circles come back first, so it can be granted
-            // them, all in one transaction with the save, so a refused install leaves it as it was; the notifications
-            // below come after its commit.  Grants on its browser-made drives wait for the browser to make them.
-            // Lazy: the provisioner registers the provisioned apps through this service.
+            // The app, then what belongs to it, from the request alone, in one transaction: a refused install leaves
+            // nothing behind.  The notifications below come after its commit.
             AppRegistration appReg;
             List<Guid> createdCircles;
-            await using (var reinstallTx = reinstalling ? await db.BeginStackedTransactionAsync() : null)
+            await using (var installTx = await db.BeginStackedTransactionAsync())
             {
-                var notYetMade = reinstalling
-                    ? await provisioner.Value.PrepareReinstallAsync(request.AppId, odinContext)
-                    : [];
-                var requestedDrives = request.Drives?.Where(g => !notYetMade.Contains(g.PermissionedDrive.Drive)).ToList();
-                var circleMemberGrant = request.CircleMemberPermissionGrant == null || notYetMade.Count == 0
-                    ? request.CircleMemberPermissionGrant
-                    : new PermissionSetGrantRequest
-                    {
-                        PermissionSet = request.CircleMemberPermissionGrant.PermissionSet,
-                        Drives = request.CircleMemberPermissionGrant.Drives?
-                            .Where(g => !notYetMade.Contains(g.PermissionedDrive.Drive)).ToList()
-                    };
+                if (reinstalling)
+                {
+                    // Off the list first: its drives can't be made while it is on it (OwningAppUninstalled)
+                    await uninstalledApps.RemoveAsync(request.AppId);
+                }
+
+                // Its own drives before its grants: a grant can't be issued for a drive that isn't there
+                await CreateOwnDrivesAsync(request, odinContext);
 
                 var masterKey = odinContext.Caller.GetMasterKey();
                 var keyStoreKey = ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray();
-                var (drives, icrKey) = await GrantInputsAsync(request.PermissionSet, requestedDrives, odinContext);
+                var (drives, icrKey) = await GrantInputsAsync(request.PermissionSet, request.Drives, odinContext);
 
                 // Before anything is written: the install screen is shown once, so a declared circle refused after
-                // the save would never be offered again (#1939).
-                // But the app's own tree circles while its browser-made drive is still to come: the provisioner makes
-                // them with the drive, which their grants need (Provisioner.EnsureAppOfBrowserMadeDriveAsync)
-                var heldBack = notYetMade.Count == 0
-                    ? []
-                    : PlatformApps.All.FirstOrDefault(a => a.AppId == request.AppId)?.Circles.Select(c => c.Slug).ToHashSet() ?? [];
-                var declaredCircles = (request.Circles ?? []).Where(c => !heldBack.Contains(c.Slug)).ToList();
+                // the save would never be offered again (#1939)
+                var declaredCircles = request.Circles ?? [];
                 await circleDefinitionService.AssertDeclaredCirclesAsync(declaredCircles, request.AppId, drives,
                     request.PermissionSet!);
                 await AssertCirclesExistAsync(request.AuthorizedCircles);
@@ -122,32 +113,29 @@ namespace Odin.Services.Authorization.Apps
                     AppKeyStore = appGrant,
 
                     CorsHostName = request.CorsHostName,
-                    CircleMemberPermissionGrant = circleMemberGrant,
+                    CircleMemberPermissionGrant = request.CircleMemberPermissionGrant,
                     AuthorizedCircles = request.AuthorizedCircles
                 };
 
-                await using (var tx = await db.BeginStackedTransactionAsync())
+                // Insert only: a registration made since the checks above is refused by the database, not replaced.
+                // Either unique key refuses it, so say which.
+                if (!await db.AppRegistrations.TryInsertAsync(ToRecord(appReg)))
                 {
-                    // Insert only: a registration made since the checks above is refused by the database, not replaced.
-                    // Either unique key refuses it, so say which.
-                    if (!await db.AppRegistrations.TryInsertAsync(ToRecord(appReg)))
-                    {
-                        throw await GetAppRegistrationInternalAsync(request.AppId) != null
-                            ? AlreadyRegistered(request.AppId)
-                            : new OdinClientException($"The app slug '{appSlug}' was just taken by another app",
-                                OdinClientErrorCode.IdAlreadyExists);
-                    }
-
-                    // After the save: a circle's owning app must exist.
-                    createdCircles = await circleDefinitionService.CreateDeclaredCirclesAsync(declaredCircles, request.AppId);
-                    tx.Commit();
+                    throw await GetAppRegistrationInternalAsync(request.AppId) != null
+                        ? AlreadyRegistered(request.AppId)
+                        : new OdinClientException($"The app slug '{appSlug}' was just taken by another app",
+                            OdinClientErrorCode.IdAlreadyExists);
                 }
 
-                if (reinstallTx != null)
+                // After the save: a circle's owning app must exist.
+                createdCircles = await circleDefinitionService.CreateDeclaredCirclesAsync(declaredCircles, request.AppId);
+
+                if (reinstalling)
                 {
                     await provisioner.Value.RestoreOtherAppsGrantsOnItsDrivesAsync(request.AppId, odinContext);
-                    reinstallTx.Commit();
                 }
+
+                installTx.Commit();
             }
 
             foreach (var circleId in createdCircles)
@@ -237,6 +225,52 @@ namespace Odin.Services.Authorization.Apps
         /// Connections, Auto Connections, deleted by #1809) has no members to reconcile, so authorizing it silently
         /// grants nothing; it is refused with a pointer to app-owned circles instead.
         /// </summary>
+        /// <summary>
+        /// Creates the drives the request says the app owns, but those already there, which are left as they are.
+        /// </summary>
+        /// <remarks>
+        /// Only the app's own: a drive named for another app, or one the platform's tree gives another app, is refused,
+        /// as when an app creates a drive itself (<c>DriveManager.CreateDriveLockedByAppAsync</c>).  Made as the
+        /// request says, a pre-installed app's included, and with none of what creating a browser-made drive by itself
+        /// sets off (<c>Provisioner.EnsureAppOfBrowserMadeDriveAsync</c>): that would register the app from the server's
+        /// own definition before this request could.
+        /// </remarks>
+        private async Task CreateOwnDrivesAsync(AppRegistrationRequest request, IOdinContext odinContext)
+        {
+            foreach (var drive in request.OwnDrives ?? [])
+            {
+                if (drive?.TargetDrive == null)
+                {
+                    throw new OdinClientException("A drive the app owns needs its target drive", OdinClientErrorCode.ArgumentError);
+                }
+
+                if (drive.AppId is { } owner && owner != request.AppId.Value)
+                {
+                    throw new OdinSecurityException($"App {request.AppId} can't create a drive for app {owner}");
+                }
+
+                var alias = drive.TargetDrive.Alias.Value;
+                if (PlatformApps.All.Any(app => app.AppId != request.AppId.Value && app.Drives.Any(d => d.TargetDrive?.Alias.Value == alias)))
+                {
+                    throw new OdinSecurityException($"App {request.AppId} can't create drive {alias}: it is another app's");
+                }
+
+                if (await driveManager.GetDriveAsync(alias) != null)
+                {
+                    continue;
+                }
+
+                drive.AppId = request.AppId;
+                if (drive.SharingModel.IsZeroKnowledgeDrive())
+                {
+                    // Its key is locked with the zero-knowledge master key, which must exist first
+                    await zeroKnowledgeKeys.Value.AssertKeysExistAsync();
+                }
+
+                await driveManager.CreateDriveAsync(drive, odinContext);
+            }
+        }
+
         private async Task AssertCirclesExistAsync(IEnumerable<Guid>? circleIds)
         {
             foreach (var circleId in (circleIds ?? []).Distinct())

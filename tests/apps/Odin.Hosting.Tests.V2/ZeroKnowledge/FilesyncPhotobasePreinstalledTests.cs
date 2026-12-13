@@ -232,11 +232,11 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
     }
 
     /// <summary>
-    /// Installed again after an uninstall, an app may declare its tree circle with a grant on the drive the browser hasn't
-    /// made yet: that circle waits for the drive, as on a new identity, and there is then one of it (#2138).
+    /// Installed again after an uninstall, an app's install makes its private drive, with the keys the owner's browser
+    /// made, and its circle with a grant on it, as the install defines them: one of each, and nothing left for the browser.
     /// </summary>
     [TestCaseSource(nameof(AppIds))]
-    public async Task AReinstallDeclaringItsCircleOnItsNotYetMadeDriveSucceeds_AndTheCircleFollowsTheDrive(Guid appId)
+    public async Task AReinstallMakesItsPrivateDriveAndTheCircleOnIt(Guid appId)
     {
         var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
@@ -244,6 +244,7 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
         await RunPurgeAsync(frodo);
 
         var (_, drive, circle, circlePermission) = Apps.Single(a => a.AppId == appId);
+        var definition = PlatformApps.DriveDefinition(drive);
         var (scope, ctx) = await MigrationContextAsync(frodo);
         await scope.Resolve<IAppRegistrationService>().RegisterAppAsync(new AppRegistrationRequest
         {
@@ -252,6 +253,16 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
             AppSlug = PreinstalledApps.Apps.Single(a => a.AppId == appId).AppSlug,
             PermissionSet = new PermissionSet(),
             Drives = [Grant(drive, DrivePermission.ReadWrite)],
+            OwnDrives =
+            [
+                new CreateDriveRequest
+                {
+                    Name = definition.Name, TargetDrive = drive, Metadata = definition.Metadata, AppId = appId,
+                    DriveSlug = definition.DriveSlug, DriveTypeSlug = definition.DriveTypeSlug,
+                    OwnerOnly = definition.OwnerOnly, SharingModel = definition.SharingModel,
+                    ZkKeys = ZkBrowser.MakeDriveKeys(drive.Alias, zkMasterKey).Request
+                }
+            ],
             Circles =
             [
                 new CreateAppCircleRequest
@@ -262,13 +273,13 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
             ]
         }, ctx);
 
-        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
-
         var circles = (await frodo.RefitFor<IRefitOwnerCircleDefinition>().GetCircleDefinitions(includeSystemCircle: true)).Content!;
         var appCircle = circles.Single(c => c.AppId == appId);
-        Assert.That(appCircle.Id.Value, Is.EqualTo(circle.Id.Value), "the tree's circle, made with the drive");
+        Assert.That(appCircle.Id.Value, Is.Not.EqualTo(circle.Id.Value), "made from the server's definition, not the install");
         Assert.That(appCircle.DriveGrants.Select(g => (g.PermissionedDrive.Drive, g.PermissionedDrive.Permission)),
             Is.EqualTo(new[] { (drive, circlePermission) }));
+        Assert.That((await scope.Resolve<Provisioner>().GetMissingZeroKnowledgeDrivesAsync()).Select(d => d.AppId),
+            Does.Not.Contain(appId), "the owner's browser is asked for the drive the install made");
     }
 
     /// <summary>
