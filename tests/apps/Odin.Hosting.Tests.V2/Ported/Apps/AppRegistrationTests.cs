@@ -94,6 +94,65 @@ public class AppRegistrationTests : V2Fixture
         Assert.That(install.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), install.Error?.Content);
     }
 
+    /// <summary>
+    /// A circle declared with an id keeps it, so identities that address it by id find it after a reinstall; one
+    /// declared without gets an id the server makes.
+    /// </summary>
+    [Test]
+    public async Task ACircleDeclaredWithAnIdKeepsIt()
+    {
+        var owner = await LoginAsOwner();
+        var appId = Guid.NewGuid();
+        var drive = TargetDrive.NewTargetDrive();
+        var named = new CreateAppCircleRequest
+        {
+            Id = Guid.NewGuid(), Name = "named", Slug = TestSlug.New(), DriveGrants = [AppCircles.WriteOn(drive)],
+            Permissions = new PermissionSet()
+        };
+        var unnamed = new CreateAppCircleRequest
+        {
+            Name = "unnamed", Slug = TestSlug.New(), DriveGrants = [AppCircles.WriteOn(drive)], Permissions = new PermissionSet()
+        };
+
+        var install = await owner.Admin.TryRegisterApp(appId, GrantOn(drive), ownDrives: [OwnDrive(drive, "the app's own")],
+            circles: [named, unnamed]);
+        Assert.That(install.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), install.Error?.Content);
+
+        var (scope, _) = await MigrationContextAsync(owner);
+        var circles = Autofac.ResolutionExtensions.Resolve<CircleDefinitionService>(scope);
+        Assert.That((await circles.GetCircleByAppSlugAsync(appId, named.Slug))?.Id.Value, Is.EqualTo(named.Id),
+            "not under the id the install declared");
+        Assert.That((await circles.GetCircleByAppSlugAsync(appId, unnamed.Slug))?.Id.Value, Is.Not.Null.And.Not.EqualTo(Guid.Empty));
+    }
+
+    /// <summary>An install can't declare an id another circle has, nor one the platform gives another app's circle.</summary>
+    [Test]
+    public async Task AnInstallCantDeclareACircleIdThatIsTaken()
+    {
+        var owner = await LoginAsOwner();
+        var drive = TargetDrive.NewTargetDrive();
+        CreateAppCircleRequest WithId(Guid id) => new()
+        {
+            Id = id, Name = "mine", Slug = TestSlug.New(), DriveGrants = [AppCircles.WriteOn(drive)], Permissions = new PermissionSet()
+        };
+
+        var takesChats = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(drive),
+            ownDrives: [OwnDrive(drive, "the app's own")], circles: [WithId(ChatApp.ChatCircle.Id.Value)]);
+        Assert.That(takesChats.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "declared Chat's circle id");
+
+        var first = WithId(Guid.NewGuid());
+        var firstApp = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(drive), ownDrives: [OwnDrive(drive, "the app's own")],
+            circles: [first]);
+        Assert.That(firstApp.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), firstApp.Error?.Content);
+
+        var otherDrive = TargetDrive.NewTargetDrive();
+        var secondCircle = WithId(first.Id!.Value);
+        secondCircle.DriveGrants = [AppCircles.WriteOn(otherDrive)];
+        var second = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(otherDrive),
+            ownDrives: [OwnDrive(otherDrive, "another's own")], circles: [secondCircle]);
+        Assert.That(second.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.BadRequest), "declared an id another circle has");
+    }
+
     /// <summary>A drive the install names that is already there is left as it is, and granted.</summary>
     [Test]
     public async Task AnInstallLeavesADriveThatIsThereAsItIs()

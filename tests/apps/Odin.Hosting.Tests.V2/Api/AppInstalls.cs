@@ -38,11 +38,11 @@ public static class AppInstalls
             : null
     };
 
-    /// <summary>The circles <paramref name="appId"/>'s install declares: as defined, with no id, which the server gives.</summary>
+    /// <summary>The circles <paramref name="appId"/>'s install declares: as defined, its well-known ids included.</summary>
     public static List<CreateAppCircleRequest> CirclesOf(Guid appId) =>
         PlatformApps.AllCircles.Where(c => c.AppId == appId).Select(c => new CreateAppCircleRequest
         {
-            Name = c.Name, Slug = c.Slug, Description = c.Description, Emoji = c.Emoji, DriveGrants = c.DriveGrants,
+            Id = c.Id.Value, Name = c.Name, Slug = c.Slug, Description = c.Description, Emoji = c.Emoji, DriveGrants = c.DriveGrants,
             Permissions = c.Permissions, Designation = c.Designation, GrantOn = c.GrantOn
         }).ToList();
 }

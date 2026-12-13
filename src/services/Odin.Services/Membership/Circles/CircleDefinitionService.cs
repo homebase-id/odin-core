@@ -585,6 +585,7 @@ namespace Odin.Services.Membership.Circles
                 }
 
                 circle.AssertKind(heldKeys.Contains(PermissionKeys.ReadConnections), atInstall: true);
+                await AssertDeclarableIdAsync(circle, appId);
 
                 // Required here, unlike on circles/create: a declared circle is one the app means to find again.
                 var slug = OdinSlug.Required(circle.Slug, nameof(CreateAppCircleRequest.Slug));
@@ -611,6 +612,26 @@ namespace Odin.Services.Membership.Circles
             }
         }
 
+        // A declared id is the app's to name, but not one the tree gives another app's circle, nor one another circle has
+        // (the app's own circle at this slug, already there, is the one the install finds and keeps)
+        private async Task AssertDeclarableIdAsync(CreateAppCircleRequest circle, Guid appId)
+        {
+            if (circle.Id is not { } id || id == Guid.Empty)
+            {
+                return;
+            }
+
+            if (PlatformApps.TreeOwnerOfCircle(id) is { } owner && owner != appId)
+            {
+                throw new OdinSecurityException($"App {appId} can't declare circle {id}: it is app {owner}'s");
+            }
+
+            if (await GetCircleAsync(id) is { } there && !(there.AppId == appId && there.Slug == circle.Slug))
+            {
+                throw new OdinClientException($"A circle with id {id} is already there", OdinClientErrorCode.IdAlreadyExists);
+            }
+        }
+
         /// <summary>
         /// Creates the circles an app declared in its install request, skipping any slug the app already holds.
         /// Returns the ids of the ones it created.
@@ -629,7 +650,7 @@ namespace Odin.Services.Membership.Circles
                     continue;
                 }
 
-                var request = CreateCircleRequest.ForApp(appId, circle);
+                var request = CreateCircleRequest.ForApp(appId, circle, declaredId: true);
                 await CreateCircleInternalAsync(request, mayGrantNothing: true);
                 created.Add(request.Id);
             }
