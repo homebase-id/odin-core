@@ -474,8 +474,10 @@ namespace Odin.Services.Membership.Circles
                 return;
             }
 
+            // The app holding it: its own declared circle, or an optional app's the owner moved onto it, which the owner
+            // may delete too (as by uninstalling the app holding it)
             var mayGo = deletingAppId is { } appId
-                ? circle.AppId == appId && PlatformApps.IsDeclaredForItsApp(circle)
+                ? circle.AppId == appId && (PlatformApps.IsDeclaredForItsApp(circle) || Reserved.IsOptionalPlatformApp(treeOwner))
                 : Reserved.IsOptionalPlatformApp(treeOwner);
             if (!mayGo)
             {

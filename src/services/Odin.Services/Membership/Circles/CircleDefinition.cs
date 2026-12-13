@@ -65,8 +65,9 @@ namespace Odin.Services.Membership.Circles
         /// for a related reason: the tree changes with the build, not with the row, so a copy at rest
         /// could disagree with the catalogue it came from.
         /// <para>
-        /// Its app may change and delete it as any circle it owns, and the owner may delete it when that app is
-        /// an optional one; a system app's declared circle is not the owner's to delete.  Some earlier version
+        /// The app it is declared for may change and delete it as any circle it owns, and the owner may delete it
+        /// when that app is an optional one; a system app's declared circle is not the owner's to delete, and moved
+        /// onto another app it keeps its kind.  Some earlier version
         /// upgrades (v13 -&gt; v17) re-applied the platform's owner, grant rule and designation; nothing does now.
         /// <see cref="AppId"/> alone does not tell a declared circle from an app's runtime one.
         /// </para>

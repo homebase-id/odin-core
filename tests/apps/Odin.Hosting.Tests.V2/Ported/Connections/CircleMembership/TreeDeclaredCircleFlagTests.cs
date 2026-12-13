@@ -13,12 +13,11 @@ using Odin.Services.Drives;
 namespace Odin.Hosting.Tests.V2.Ported.Connections.CircleMembership;
 
 /// <summary>
-/// <c>CircleDefinition.IsTreeDeclared</c> tells a client whether editing a circle's owner, grant rule or
-/// designation will survive the next version upgrade.
+/// <c>CircleDefinition.IsTreeDeclared</c> tells a client whether the platform declares a circle for an app.
 /// </summary>
 /// <remarks>
-/// The flag exists because owning an app and being declared by one are different things, and only the
-/// second is re-applied by <c>ApplyTreeDefinitionAsync</c>.  An app mints circles at runtime too -- one
+/// The flag exists because owning an app and being declared by one are different things: some earlier upgrades
+/// re-applied only the second (<c>ApplyTreeDefinitionAsync</c>), and who may delete it depends on it.  An app mints circles at runtime too -- one
 /// per feed channel, say -- and those are named in no catalogue, so an edit to one sticks.  A client that
 /// keys "don't offer to edit this" on <c>AppId</c> therefore hides the control from nearly every circle
 /// that has one, which is what the owner console did before this flag existed.

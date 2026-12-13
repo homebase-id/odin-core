@@ -599,8 +599,15 @@ public class CircleMembershipService(
         var existing = CircleDefinitionService.FromRecord(await GetCircleCallerMayManageAsync(update.Id, "update", odinContext));
 
         // Each half only when it changes: an unchanged Connect needs no ReadConnections to keep.  A kind the owner gave
-        // a circle adopted into the app stays the owner's; one the platform declares for the app is the app's own
+        // a circle adopted into the app stays the owner's, and so does another app's declared circle moved onto it; one
+        // the platform declares for the app is the app's own, any kind its install could have declared
         var ownKind = PlatformApps.IsDeclaredForItsApp(existing);
+        if (!ownKind && existing.IsTreeDeclared &&
+            (existing.Designation != update.Designation || existing.GrantOn != update.GrantOn))
+        {
+            throw new OdinSecurityException($"An app cannot change the kind of circle {update.Id}; the platform declares it for another app");
+        }
+
         if (existing.Designation != update.Designation)
         {
             if (!ownKind)
@@ -618,7 +625,8 @@ public class CircleMembershipService(
                 CreateAppCircleRequest.AssertGrantOn(existing.GrantOn, readsConnections: true);
             }
 
-            CreateAppCircleRequest.AssertGrantOn(update.GrantOn, odinContext.PermissionsContext.HasPermission(PermissionKeys.ReadConnections));
+            CreateAppCircleRequest.AssertGrantOn(update.GrantOn, odinContext.PermissionsContext.HasPermission(PermissionKeys.ReadConnections),
+                atInstall: ownKind);
         }
 
         await AssertAppMayGrantAsync(existing.AppId!.Value, update.Permissions, update.DriveGrants, odinContext);

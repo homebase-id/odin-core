@@ -494,6 +494,45 @@ public class PreinstalledAppUninstallTests : V2Fixture
         Assert.That(await definitions.GetCircleAsync(MomentsApp.MomentsCircle.Id), Is.Not.Null);
     }
 
+    /// <summary>The owner deletes an optional app's declared circle from the owner console; a system app's stays.</summary>
+    [Test]
+    public async Task TheOwnerDeletesAnOptionalAppsDeclaredCircleNotASystemAppsOne()
+    {
+        var owner = await LoginAsOwner();
+        var circles = owner.RefitFor<Odin.Hosting.Tests.OwnerApi.ApiClient.Membership.Circles.IRefitOwnerCircleDefinition>();
+
+        var moments = await circles.DeleteCircleDefinition(MomentsApp.MomentsCircle.Id.Value);
+        Assert.That(moments.IsSuccessStatusCode, Is.True, moments.Error?.Content);
+        var (scope, _) = await MigrationContextAsync(owner);
+        Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleAsync(MomentsApp.MomentsCircle.Id), Is.Null);
+
+        var chat = await circles.DeleteCircleDefinition(ChatApp.ChatCircle.Id.Value);
+        Assert.That(chat.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a system app's");
+    }
+
+    /// <summary>
+    /// A declared circle the owner moved onto another app keeps its kind, and goes with that app only when it is an
+    /// optional app's, which the owner may delete too.
+    /// </summary>
+    [Test]
+    public async Task ADeclaredCircleMovedOntoAnotherAppKeepsItsKind()
+    {
+        var owner = await LoginAsOwner();
+        var moments = await AppSession.ForRegisteredAppAsync(owner, MomentsApp.AppId);
+        var api = moments.RefitFor<IConnectionNetworkHttpClientApiV2>();
+
+        await owner.Admin.ReassignCircleOwningApp(ChatApp.ChatCircle.Id.Value, MomentsApp.AppId);
+        var chats = await owner.Admin.GetCircleDefinition(ChatApp.ChatCircle.Id.Value);
+        chats.GrantOn = CircleGrantOn.None;
+        var change = await api.UpdateCircleDefinition(chats);
+        Assert.That(change.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "changed the kind of Chat's circle");
+        Assert.That((await api.DeleteCircle(ChatApp.ChatCircle.Id.Value)).IsSuccessStatusCode, Is.False, "deleted Chat's circle");
+
+        await owner.Admin.ReassignCircleOwningApp(WebDropApp.WebDropCircle.Id.Value, MomentsApp.AppId);
+        var webDrop = await api.DeleteCircle(WebDropApp.WebDropCircle.Id.Value);
+        Assert.That(webDrop.IsSuccessStatusCode, Is.True, webDrop.Error?.Content);
+    }
+
     /// <summary>An app changes the kind of the circle the platform declares for it, and deletes it, as any circle of its own.</summary>
     [Test]
     public async Task AnAppChangesAndDeletesItsOwnDeclaredCircle()
@@ -509,6 +548,11 @@ public class PreinstalledAppUninstallTests : V2Fixture
         var update = await api.UpdateCircleDefinition(definition);
         Assert.That(update.IsSuccessStatusCode, Is.True, update.Error?.Content);
         Assert.That((await owner.Admin.GetCircleDefinition(circleId)).GrantOn, Is.EqualTo(CircleGrantOn.None));
+
+        // And back: any kind its install could have declared
+        definition.GrantOn = CircleGrantOn.Review;
+        var back = await api.UpdateCircleDefinition(definition);
+        Assert.That(back.IsSuccessStatusCode, Is.True, back.Error?.Content);
 
         var delete = await api.DeleteCircle(circleId);
         Assert.That(delete.IsSuccessStatusCode, Is.True, delete.Error?.Content);
