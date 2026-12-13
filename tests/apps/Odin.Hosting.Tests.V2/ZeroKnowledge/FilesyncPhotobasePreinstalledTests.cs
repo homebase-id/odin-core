@@ -266,6 +266,8 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
         var circles = (await frodo.RefitFor<IRefitOwnerCircleDefinition>().GetCircleDefinitions(includeSystemCircle: true)).Content!;
         var appCircle = circles.Single(c => c.AppId == appId);
         Assert.That(appCircle.Id.Value, Is.Not.EqualTo(circle.Id.Value), "made from the server's definition, not the install");
+        var made = await scope.Resolve<CircleDefinitionService>().GetCircleByAppSlugAsync(appId, circle.Slug);
+        Assert.That(PlatformApps.IsTreeDeclaredCircle(made!), Is.True, "a circle installed without an id isn't known by its address");
         Assert.That(appCircle.DriveGrants.Select(g => (g.PermissionedDrive.Drive, g.PermissionedDrive.Permission)),
             Is.EqualTo(new[] { (drive, circlePermission) }));
         Assert.That((await scope.Resolve<Provisioner>().GetMissingZeroKnowledgeDrivesAsync()).Select(d => d.AppId),

@@ -23,6 +23,13 @@ public class TableCircle(
         return await base.GetAsync(odinIdentity, circleId);
     }
 
+    /// <summary>Inserts unless the id or the app's slug is taken (ON CONFLICT DO NOTHING): false then, and nothing written.</summary>
+    internal new async Task<bool> TryInsertAsync(CircleRecord item)
+    {
+        item.identityId = odinIdentity;
+        return await base.TryInsertAsync(item);
+    }
+
     internal new async Task<int> InsertAsync(CircleRecord item)
     {
         item.identityId = odinIdentity;

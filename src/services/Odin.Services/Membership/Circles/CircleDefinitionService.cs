@@ -20,6 +20,7 @@ using Odin.Services.Apps.Platform;
 using Odin.Services.Base;
 using Odin.Services.Configuration.VersionUpgrade.Version12tov13;
 using Odin.Services.Configuration.VersionUpgrade.Version19tov20;
+using Odin.Services.Configuration.VersionUpgrade.Version20tov21;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 
@@ -636,11 +637,11 @@ namespace Odin.Services.Membership.Circles
                 throw new OdinSecurityException($"App {appId} can't declare circle {id}: it is app {owner}'s");
             }
 
-            // Reserved too: older registrations may still authorize them (UpdateAuthorizedCirclesAsync), which a new circle
-            // under one would take over.  Moves to the planned Reserved list.
-            if (V19ToV20VersionMigrationService.RetiredSystemCircleIds.Contains(id))
+            // Reserved too, the platform's retired circles: older registrations and upgrades may still name them
+            // (UpdateAuthorizedCirclesAsync), which a new circle under one would take over.  Moves to the planned Reserved list.
+            if (V19ToV20VersionMigrationService.RetiredSystemCircleIds.Contains(id) || V20ToV21VersionMigrationService.RetiredCircleIds.Contains(id))
             {
-                throw new OdinSecurityException($"App {appId} can't declare circle {id}: it is a retired system circle's");
+                throw new OdinSecurityException($"App {appId} can't declare circle {id}: it is a retired platform circle's");
             }
 
             // The tree's id goes with the tree's address, which upgrades find it by
@@ -656,7 +657,8 @@ namespace Odin.Services.Membership.Circles
             }
 
             // The app's circle already at this slug is the one the install keeps: under another id, the declared one
-            // would quietly not be what other identities find
+            // would quietly not be what other identities find.  Only a circle made for the app before it was installed
+            // can be here (Community's, by the owner); an uninstall takes the app's circles with it
             if (circle.Slug.HasValue && await GetCircleByAppSlugAsync(appId, circle.Slug) is { } atSlug && atSlug.Id.Value != id)
             {
                 throw new OdinClientException($"The app's circle '{circle.Slug}' is there under another id, {atSlug.Id}",
@@ -974,15 +976,11 @@ namespace Odin.Services.Membership.Circles
 
             await AssertGrantRulesAsync(circle);
 
-            try
+            // Insert only: an id is the caller's to name at an install, and a create that took it meanwhile is refused, not
+            // overwritten.  ON CONFLICT DO NOTHING rather than a caught violation, which on Postgres aborts the transaction
+            // the re-read below needs
+            if (!await db.CircleCached.TryInsertAsync(ToRecord(circle)))
             {
-                // Insert only: an id is the caller's to name at an install, and a create that took it meanwhile is refused,
-                // not overwritten
-                await db.CircleCached.InsertAsync(ToRecord(circle));
-            }
-            catch (OdinDatabaseException e) when (e.IsUniqueConstraintViolation)
-            {
-                // Another create took the id, or the slug, since they were checked above
                 throw await GetCircleAsync(request.Id) != null
                     ? new OdinClientException("Circle with Id already exists", OdinClientErrorCode.IdAlreadyExists)
                     : SlugTaken(slug, appId);

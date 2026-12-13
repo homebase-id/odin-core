@@ -133,6 +133,10 @@ public class AppRegistrationTests : V2Fixture
             ownDrives: [OwnDrive(drive, "the app's own")],
             circles: [WriteCircle(drive, Odin.Services.Configuration.VersionUpgrade.Version19tov20.V19ToV20VersionMigrationService.RetiredSystemCircleIds[0])]);
         Assert.That(takesRetired.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "declared a retired system circle's id");
+        var takesFamily = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(drive),
+            ownDrives: [OwnDrive(drive, "the app's own")],
+            circles: [WriteCircle(drive, Odin.Services.Configuration.VersionUpgrade.Version20tov21.V20ToV21VersionMigrationService.RetiredCircleIds[^1])]);
+        Assert.That(takesFamily.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "declared the retired Family circle's id");
 
         var first = WriteCircle(drive, Guid.NewGuid());
         var firstApp = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(drive), ownDrives: [OwnDrive(drive, "the app's own")],
@@ -151,6 +155,51 @@ public class AppRegistrationTests : V2Fixture
             ownDrives: [OwnDrive(thirdDrive, "the app's own")], circles: [WriteCircle(thirdDrive, twice), WriteCircle(thirdDrive, twice)]);
         Assert.That(sameIdTwice.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.BadRequest), "declared one id twice");
         Assert.That(sameIdTwice.Error?.Content, Does.Contain("declared twice"));
+    }
+
+    /// <summary>An app installed again, after an uninstall took its circle, makes it again under the id it declares.</summary>
+    [Test]
+    public async Task AReinstallKeepsADeclaredCircleId()
+    {
+        var owner = await LoginAsOwner();
+        var appId = Guid.NewGuid();
+        var drive = TargetDrive.NewTargetDrive();
+        var circle = WriteCircle(drive, Guid.NewGuid());
+        Task<Refit.ApiResponse<RedactedAppRegistration>> Install() => owner.Admin.TryRegisterApp(appId, GrantOn(drive),
+            ownDrives: [OwnDrive(drive, "the app's own")], circles: [circle]);
+
+        Assert.That((await Install()).StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), "arrange: first install");
+        Assert.That(await owner.Admin.Uninstall(appId, deleteOwnedCirclesAndDrives: true), Is.EqualTo(System.Net.HttpStatusCode.OK));
+        await RunPurgeAsync(owner);
+
+        var again = await Install();
+        Assert.That(again.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), again.Error?.Content);
+        var (scope, _) = await MigrationContextAsync(owner);
+        Assert.That((await Autofac.ResolutionExtensions.Resolve<CircleDefinitionService>(scope).GetCircleByAppSlugAsync(appId, circle.Slug))?.Id.Value,
+            Is.EqualTo(circle.Id), "the reinstall didn't keep the declared id");
+    }
+
+    /// <summary>
+    /// A circle made for an app before it was installed (Community's, by the owner) under another id is the one at that
+    /// slug: an install declaring another id there is refused rather than quietly keeping the circle under the old id.
+    /// </summary>
+    [Test]
+    public async Task ADeclaredIdIsRefusedWhenTheAppsCircleAtThatSlugHasAnother()
+    {
+        var owner = await LoginAsOwner();
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "a drive", allowAnonymousReads: false);
+        var (scope, _) = await MigrationContextAsync(owner);
+        await Autofac.ResolutionExtensions.Resolve<CircleDefinitionService>(scope).CreateAsync(new CreateCircleRequest
+        {
+            Id = Guid.NewGuid(), Name = "Community", Slug = CommunityApp.CommunityCircle.Slug, AppId = CommunityApp.AppId,
+            DriveGrants = [AppCircles.WriteOn(drive)], Permissions = new PermissionSet()
+        });
+
+        var refused = await owner.Admin.TryRegisterApp(CommunityApp.AppId, new PermissionSetGrantRequest(),
+            ownDrives: AppInstalls.OwnDrivesOf(CommunityApp.AppId), circles: AppInstalls.CirclesOf(CommunityApp.AppId));
+        Assert.That(refused.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.BadRequest), refused.Error?.Content);
+        Assert.That(refused.Error?.Content, Does.Contain("under another id"));
     }
 
     /// <summary>A platform app's well-known circle id goes with the slug the platform gives it, which upgrades find it by.</summary>
