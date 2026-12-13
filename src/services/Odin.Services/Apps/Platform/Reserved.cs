@@ -42,8 +42,16 @@ public static class Reserved
     /// True when <paramref name="circleId"/> is another platform app's circle, or a retired platform circle's, which
     /// older registrations and upgrades may still name.
     /// </summary>
-    public static bool IsCircleIdReservedForAnother(Guid circleId, Guid appId) =>
-        RetiredCircleIds.Contains(circleId) || (PlatformApps.TreeOwnerOfCircle(circleId) is { } owner && owner != appId);
+    public static bool IsCircleIdReservedForAnother(Guid circleId, Guid appId) => WhyCircleIdIsReserved(circleId, appId) != null;
+
+    /// <summary>Why <paramref name="circleId"/> is reserved against <paramref name="appId"/>, or null when it isn't.</summary>
+    public static string? WhyCircleIdIsReserved(Guid circleId, Guid appId) =>
+        RetiredCircleIds.Contains(circleId) ? "it was a platform circle's, retired, which older registrations may still name"
+        : PlatformApps.TreeOwnerOfCircle(circleId) is { } owner && owner != appId ? $"it is platform app {owner}'s circle"
+        : null;
+
+    /// <summary>The slug the platform gives the circle <paramref name="circleId"/>, or null for one not the platform's.</summary>
+    public static OdinSlug? PlatformCircleSlugOf(Guid circleId) => CircleSlugsById.TryGetValue(circleId, out var slug) ? slug : null;
 
     /// <summary>A slug one of the platform's circles has, which a slug made for another circle avoids.</summary>
     public static bool IsPlatformCircleSlug(OdinSlug slug) => CircleSlugs.Contains(slug);
@@ -57,11 +65,12 @@ public static class Reserved
 
     private static readonly Dictionary<Guid, Guid> DriveOwners = PlatformApps.All
         .SelectMany(a => a.Drives.Select(d => (Id: d.TargetDrive.Alias.Value, a.AppId)))
-        .DistinctBy(d => d.Id)
         .ToDictionary(d => d.Id, d => d.AppId);
 
     private static readonly HashSet<Guid> RetiredCircleIds =
         [..V19ToV20VersionMigrationService.RetiredSystemCircleIds, ..V20ToV21VersionMigrationService.RetiredCircleIds];
 
     private static readonly HashSet<OdinSlug> CircleSlugs = PlatformApps.AllCircles.Select(c => c.Slug).ToHashSet();
+
+    private static readonly Dictionary<Guid, OdinSlug> CircleSlugsById = PlatformApps.AllCircles.ToDictionary(c => c.Id.Value, c => c.Slug);
 }

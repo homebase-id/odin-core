@@ -465,7 +465,7 @@ public class DriveManager : IDriveManager
                            throw new OdinClientException($"Invalid drive id {driveId}", OdinClientErrorCode.InvalidDrive);
         AssertCallerMayManage(storageDrive.Id, storageDrive.AppId, odinContext);
 
-        if (refuseSystemDrive && PlatformApps.ProtectedDrives.Any(d => d == storageDrive.TargetDriveInfo))
+        if (refuseSystemDrive && Reserved.IsSystemDrive(storageDrive.Id))
         {
             throw new OdinSecurityException("Cannot change system drive");
         }
@@ -532,7 +532,7 @@ public class DriveManager : IDriveManager
 
         AssertCallerMayManage(storageDrive.Id, storageDrive.AppId, odinContext);
 
-        if (PlatformApps.ProtectedDrives.Any(d => d == storageDrive.TargetDriveInfo))
+        if (Reserved.IsSystemDrive(storageDrive.Id))
         {
             throw new OdinClientException("Cannot archive system drive");
         }
@@ -806,10 +806,8 @@ public class DriveManager : IDriveManager
     /// </para>
     /// <para>
     /// Provisioned drives are refused outright.  They already belong to the app that ships them, and
-    /// which app that is comes from the tree -- not from the owner guessing.  The check is the same
-    /// TargetDrive comparison
-    /// <see cref="SetArchiveDriveFlagAsync"/> uses, not <c>IsProtected</c>, which matches on alias
-    /// alone.
+    /// which app that is comes from the tree -- not from the owner guessing (<see cref="Reserved.IsSystemDrive"/>; a
+    /// drive's id is its alias).
     /// </para>
     /// <para>
     /// Slug and type slug are required, as on <see cref="CreateDriveAsync"/> (#1901): the caller names
@@ -827,7 +825,7 @@ public class DriveManager : IDriveManager
             throw new OdinClientException($"Invalid drive id {driveId}", OdinClientErrorCode.InvalidDrive);
         }
 
-        if (PlatformApps.ProtectedDrives.Any(d => d == storageDrive.TargetDriveInfo))
+        if (Reserved.IsSystemDrive(storageDrive.Id))
         {
             throw new OdinClientException("Cannot set the owning app of a system drive",
                 OdinClientErrorCode.CannotSetOwningAppOnSystemDrive);
@@ -911,7 +909,7 @@ public class DriveManager : IDriveManager
             throw new OdinClientException($"Invalid drive id {driveId}", OdinClientErrorCode.InvalidDrive);
         }
 
-        if (PlatformApps.ProtectedDrives.Any(d => d == storageDrive.TargetDriveInfo))
+        if (Reserved.IsSystemDrive(storageDrive.Id))
         {
             throw new OdinClientException("Cannot reassign the owning app of a system drive",
                 OdinClientErrorCode.CannotSetOwningAppOnSystemDrive);

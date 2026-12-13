@@ -96,7 +96,7 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
     Write only on that drive, and nobody joins it without the owner's review (`GrantOn = Review`) **(V)**.
 - **System drives** belong to the System app, which is the owner console (`SystemAppId`, e.g. the transient drive) **(V)**.
 - **Core apps** (`CoreApps`): Chat, Contacts, Feed, HomePage, Recovery and System, with the owner console. Every
-  identity has them, and the owner can neither uninstall nor revoke one (`AppUninstallService.IsCore`,
+  identity has them, and the owner can neither uninstall nor revoke one (`Reserved.IsSystemApp`,
   `AppRegistrationService.RevokeAppAsync`); one revoked before that may still be restored **(V)**.
 - **Pre-installed apps** (`PreinstalledApps`): Email, Location (Emergency Location Access), Moments, Webdrop, Vault,
   Filesync and Photos. They are only
@@ -310,6 +310,10 @@ Location → Emergency Location Access, Contacts → Friends, …; `PlatformApps
   anyone into an owner circle **(V)**. An app creates `Personal` and `Individual` circles, enrolling by hand or on
   connect, the latter only with `ReadConnections`, since the app may list its own circle's members
   (`CreateAppCircleRequest.AssertKind`) **(V)**.
+- The platform's circle ids are reserved (`Reserved`): no one but provisioning makes a circle under another platform
+  app's circle id or a retired platform circle's (Confirmed and Auto Connections, Work, Acquaintances, Family), and a
+  platform circle's id is only made at its own slug. This holds for the owner's and an app's `circles/create` and for
+  a circle an install declares **(V)**.
 - **Who may see a circle's members** (and who is pending in it): the owner; the app that owns the circle, always; any
   other app only with `ReadCircleMembership` (`CircleMembershipService.AssertCallerMayReadMembersAsync`) **(V)**.
   Listing every circle with its members still needs the key.

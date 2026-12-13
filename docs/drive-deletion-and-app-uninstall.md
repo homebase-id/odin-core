@@ -27,7 +27,7 @@ All of these are **owner only** (master key) and **local only**: nothing is sent
 | `POST appmanagement/uninstall` | 200 | `{ AppId, DeleteOwnedCirclesAndDrives }` |
 | ~~`POST appmanagement/deleteApp`~~ | — | **Removed.** It deleted only the registration row and left the app's clients behind |
 
-App registrations now carry `IsBuiltIn`, true for a core app (`AppUninstallService.IsCore`: the owner console and `CoreApps`), so the console can tell before asking that an app cannot be uninstalled. The wire name is kept for the clients that read it.
+App registrations now carry `IsBuiltIn`, true for a core app (`Reserved.IsSystemApp`: the owner console and `CoreApps`), so the console can tell before asking that an app cannot be uninstalled. The wire name is kept for the clients that read it.
 
 ## How a drive delete works
 
@@ -58,7 +58,7 @@ Same guards. It drops pending transfers, then records the purge with the time of
 
 ## How an app uninstall works
 
-1. **Guards:** master key; not a core app (`AppUninstallService.IsCore`); not while the v13 registration move is pending (its blob copy would bring the app back).
+1. **Guards:** master key; not a core app (`Reserved.IsSystemApp`); not while the v13 registration move is pending (its blob copy would bring the app back).
    - The core apps are the owner console and `CoreApps`: Chat, Contacts, Feed, HomePage, Recovery and System.
    - Every other app can be uninstalled (#2138): the pre-installed apps (`PreinstalledApps`: Email, Location, Moments, WebDrop, Vault, Filesync and Photos); the known apps installed on demand (`KnownApps`: Community and Social Sync); and any other app (the old photo-app, no longer known, uninstalls like any app). The list an app is on says which.
 2. **Refused if the app owns circles or drives,** unless `DeleteOwnedCirclesAndDrives` is set.

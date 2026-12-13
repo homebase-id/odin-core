@@ -1140,5 +1140,14 @@ public class AppCircleDefinitionTests : V2Fixture
             var response = await owner.Admin.TryCreateCircle(id, $"{Guid.NewGuid():N}"[..12], new PermissionSetGrantRequest());
             Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), $"{id}: {response.Error?.Content}");
         }
+
+        // Made for the app that owns it, before it is installed: only at the slug the platform gives it, which the app's
+        // install finds it by
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "a drive", allowAnonymousReads: false);
+        var elsewhere = await owner.Admin.TryCreateCircle(CommunityApp.CommunityCircle.Id.Value, "community elsewhere",
+            new PermissionSetGrantRequest { Drives = [AppCircles.WriteOn(drive)] }, CommunityApp.AppId);
+        Assert.That(elsewhere.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), elsewhere.Error?.Content);
+        Assert.That(elsewhere.Error?.Content, Does.Contain("is at slug"));
     }
 }

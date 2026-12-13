@@ -74,7 +74,6 @@ public static class PlatformApps
     private static readonly Dictionary<TargetDrive, CreateDriveRequest> ProtectedDefinitions =
         SeededDrives.DistinctBy(d => d.TargetDrive).ToDictionary(d => d.TargetDrive);
 
-
     /// <summary>
     /// What a system drive's definition says of <see cref="StorageDrive.BlockEnumeration"/>, which is what the drive
     /// has: the owner can't change it on a system drive, and one stored before the option existed has it off.  Null for
@@ -138,9 +137,4 @@ public static class PlatformApps
 
     private static readonly Dictionary<Guid, Guid> TreeCircleOwners =
         All.SelectMany(a => a.Circles.Select(c => (CircleId: c.Id.Value, a.AppId))).ToDictionary(x => x.CircleId, x => x.AppId);
-
-    //
-    // The apps
-    //
-
 }

@@ -331,8 +331,8 @@ public sealed partial class OwnerAdmin
     }
 
     /// <summary>Creates an owner's circle, returning the response whatever it is.</summary>
-    public Task<ApiResponse<HttpContent>> TryCreateCircle(Guid id, string name, PermissionSetGrantRequest grant) =>
-        _network.CreateCircle(id, name, grant, null, CircleGrantOn.None, CircleDesignation.Personal);
+    public Task<ApiResponse<HttpContent>> TryCreateCircle(Guid id, string name, PermissionSetGrantRequest grant, Guid? appId = null) =>
+        _network.CreateCircle(id, name, grant, appId, CircleGrantOn.None, CircleDesignation.Personal);
 
     /// <summary>The connections eligible for one circle that are not in it.</summary>
     public async Task<ApiResponse<CircleEnrollmentCandidates>> GetEnrollmentCandidatesForCircle(Guid circleId)

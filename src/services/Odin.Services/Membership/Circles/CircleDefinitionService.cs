@@ -617,6 +617,15 @@ namespace Odin.Services.Membership.Circles
             }
         }
 
+        // A platform circle's id goes with its slug, which upgrades and a later install find it by
+        private static void AssertPlatformCircleAtItsSlug(Guid id, OdinSlug slug)
+        {
+            if (Reserved.PlatformCircleSlugOf(id) is { } platformSlug && platformSlug != slug)
+            {
+                throw new OdinClientException($"Circle {id} is at slug '{platformSlug}', not '{slug}'", OdinClientErrorCode.ArgumentError);
+            }
+        }
+
         // Not another app's (the tree's) nor another circle's; this app's own at this slug is the one the install keeps
         private async Task AssertDeclarableIdAsync(CreateAppCircleRequest circle, Guid appId)
         {
@@ -630,17 +639,12 @@ namespace Odin.Services.Membership.Circles
                 throw new OdinClientException("A declared circle's id can't be empty", OdinClientErrorCode.ArgumentError);
             }
 
-            if (Reserved.IsCircleIdReservedForAnother(id, appId))
+            if (Reserved.WhyCircleIdIsReserved(id, appId) is { } why)
             {
-                throw new OdinSecurityException($"App {appId} can't declare circle {id}: the platform reserves it for another circle");
+                throw new OdinSecurityException($"App {appId} can't declare circle {id}: {why}");
             }
 
-            // The tree's id goes with the tree's address, which upgrades find it by
-            if (PlatformApps.AllCircles.FirstOrDefault(c => c.Id.Value == id) is { } treeCircle && treeCircle.Slug != circle.Slug)
-            {
-                throw new OdinClientException($"Circle {id} is at slug '{treeCircle.Slug}', not '{circle.Slug}'",
-                    OdinClientErrorCode.ArgumentError);
-            }
+            AssertPlatformCircleAtItsSlug(id, circle.Slug);
 
             if (await GetCircleAsync(id) is { } there && !(there.AppId == appId && there.Slug == circle.Slug))
             {
@@ -938,9 +942,9 @@ namespace Odin.Services.Membership.Circles
             if (!skipValidation)
             {
                 // Provisioning, which skips this, makes the platform's circles
-                if (Reserved.IsCircleIdReservedForAnother(request.Id, appId))
+                if (Reserved.WhyCircleIdIsReserved(request.Id, appId) is { } why)
                 {
-                    throw new OdinSecurityException($"Circle {request.Id} is reserved by the platform");
+                    throw new OdinSecurityException($"Circle {request.Id} can't be made: {why}");
                 }
 
                 await AssertValidAsync(request.Designation, request.Permissions, request.DriveGrants?.ToList(), mayGrantNothing);
@@ -953,6 +957,10 @@ namespace Odin.Services.Membership.Circles
             }
 
             var slug = await ResolveSlugAsync(request.Slug, request.Name, appId);
+            if (!skipValidation)
+            {
+                AssertPlatformCircleAtItsSlug(request.Id, slug);
+            }
 
             var now = UnixTimeUtc.Now().milliseconds;
             var circle = new CircleDefinition()
