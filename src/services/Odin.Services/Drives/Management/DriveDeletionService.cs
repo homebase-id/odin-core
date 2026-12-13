@@ -170,7 +170,7 @@ public class DriveDeletionService(
             odinContext.Caller.AssertHasMasterKey();
         }
 
-        if (PlatformApps.IsProtected(driveId) && !(uninstallingAppId is { } uninstalling && Reserved.IsOptionalPlatformApp(uninstalling)))
+        if (Reserved.IsSystemDrive(driveId) && !(uninstallingAppId is { } uninstalling && Reserved.IsOptionalPlatformApp(uninstalling)))
         {
             throw new OdinClientException("Cannot delete a system drive or its content");
         }

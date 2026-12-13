@@ -477,7 +477,7 @@ namespace Odin.Services.Membership.Circles
 
             // By the tree, not only the stored owner, which the owner may move: a core circle moved onto an optional app
             // must not go with it
-            var goesWithItsApp = uninstallingAppId is { } appId && circle.AppId == appId && PlatformApps.IsPreinstalledOrKnown(appId) &&
+            var goesWithItsApp = uninstallingAppId is { } appId && circle.AppId == appId && Reserved.IsOptionalPlatformApp(appId) &&
                                  PlatformApps.TreeOwnerOfCircle(circle) == appId;
             if (PlatformApps.IsTreeDeclaredCircle(circle) && !goesWithItsApp)
             {
@@ -937,8 +937,7 @@ namespace Odin.Services.Membership.Circles
 
             if (!skipValidation)
             {
-                // The platform's circle ids are its apps' (provisioning, which skips this, makes them), and the retired
-                // ones', which older registrations may still name: not the owner's, nor another app's, to take
+                // Provisioning, which skips this, makes the platform's circles
                 if (Reserved.IsCircleIdReservedForAnother(request.Id, appId))
                 {
                     throw new OdinSecurityException($"Circle {request.Id} is reserved by the platform");

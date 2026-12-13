@@ -135,7 +135,7 @@ public class DriveManager : IDriveManager
         }
 
         var alias = request.TargetDrive?.Alias.Value;
-        if (alias != null && ((!systemDrives && PlatformApps.IsProtected(alias.Value)) || Reserved.IsDriveIdReservedForAnother(alias.Value, appId)))
+        if (alias != null && ((!systemDrives && Reserved.IsSystemDrive(alias.Value)) || Reserved.IsDriveIdReservedForAnother(alias.Value, appId)))
         {
             throw new OdinSecurityException($"App {appId} can't create drive {alias}: it is a system drive or another app's");
         }
@@ -492,7 +492,7 @@ public class DriveManager : IDriveManager
         }
 
         var callerAppId = CallingApp.Id(odinContext, $"Caller cannot change drive {driveId}; it is not an app");
-        if (!CallingApp.Owns(driveAppId, callerAppId) || PlatformApps.IsProtected(driveId))
+        if (!CallingApp.Owns(driveAppId, callerAppId) || Reserved.IsSystemDrive(driveId))
         {
             throw new OdinSecurityException(
                 $"App {callerAppId} cannot change drive {driveId}; an app changes only a non-system drive it owns");

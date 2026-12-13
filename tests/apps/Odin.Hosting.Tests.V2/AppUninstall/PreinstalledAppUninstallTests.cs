@@ -79,13 +79,13 @@ public class PreinstalledAppUninstallTests : V2Fixture
             Is.EquivalentTo(PreinstalledAppIds));
         Assert.That(PlatformApps.Provisioned.Select(a => a.AppId), Is.EquivalentTo(CoreAppIds.Concat(PreinstalledAppIds)
             ));
-        Assert.That(KnownApps.Apps.All(a => PlatformApps.IsPreinstalledOrKnown(a.AppId)), Is.True, "every app installed on demand is optional");
+        Assert.That(KnownApps.Apps.All(a => Reserved.IsOptionalPlatformApp(a.AppId)), Is.True, "every app installed on demand is optional");
 
         Assert.That(PreinstalledAppIds.All(PreinstalledApps.Contains), Is.True);
         Assert.That(PreinstalledAppIds.All(Provisioner.IsProvisioned), Is.True);
-        Assert.That(CoreAppIds.Any(PlatformApps.IsPreinstalledOrKnown), Is.False);
-        Assert.That(CoreAppIds.All(AppUninstallService.IsCore), Is.True);
-        Assert.That(PreinstalledAppIds.Any(AppUninstallService.IsCore), Is.False);
+        Assert.That(CoreAppIds.Any(Reserved.IsOptionalPlatformApp), Is.False);
+        Assert.That(CoreAppIds.All(Reserved.IsSystemApp), Is.True);
+        Assert.That(PreinstalledAppIds.Any(Reserved.IsSystemApp), Is.False);
     }
 
     [TestCaseSource(nameof(CoreAppIds))]

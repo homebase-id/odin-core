@@ -74,10 +74,6 @@ public static class PlatformApps
     private static readonly Dictionary<TargetDrive, CreateDriveRequest> ProtectedDefinitions =
         SeededDrives.DistinctBy(d => d.TargetDrive).ToDictionary(d => d.TargetDrive);
 
-    /// <summary>True when the owner may not modify this drive.  See <see cref="ProtectedDrives"/>.</summary>
-    public static bool IsProtected(Guid driveId) => ProtectedAliases.Contains(driveId);
-
-    private static readonly HashSet<Guid> ProtectedAliases = ProtectedDrives.Select(d => d.Alias.Value).ToHashSet();
 
     /// <summary>
     /// What a system drive's definition says of <see cref="StorageDrive.BlockEnumeration"/>, which is what the drive
@@ -147,9 +143,4 @@ public static class PlatformApps
     // The apps
     //
 
-    /// <summary>
-    /// True when the owner may uninstall this app the platform knows (#2138): a pre-installed app or one installed on
-    /// demand.  False for the core apps, and for any id the platform doesn't know.
-    /// </summary>
-    public static bool IsPreinstalledOrKnown(Guid appId) => PreinstalledApps.Contains(appId) || KnownApps.Contains(appId);
 }

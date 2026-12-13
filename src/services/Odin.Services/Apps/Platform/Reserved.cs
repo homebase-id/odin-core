@@ -10,9 +10,8 @@ namespace Odin.Services.Apps.Platform;
 #nullable enable
 
 /// <summary>
-/// What the platform reserves for its own apps, installed here or not: their ids, slugs, drive ids and circle ids and
-/// slugs, and which are system apps.  What code outside setup asks of the platform's apps, through these questions
-/// only; the setup definitions (<see cref="PlatformApps"/>) are what it is built from, so there is one list.
+/// What the platform reserves for its apps, installed here or not: what code outside setup asks of them.  Built from the
+/// setup definitions (<see cref="PlatformApps"/>), so there is one list.
 /// </summary>
 public static class Reserved
 {
@@ -23,10 +22,13 @@ public static class Reserved
     /// An app the platform ships, installed here or not: one the owner console may make a circle for before it is
     /// installed (<c>CircleDefinitionService.AssertOwningAppExistsAsync</c>).
     /// </summary>
-    public static bool IsPlatformApp(Guid appId) => AppSlugs.ContainsKey(appId);
+    public static bool IsPlatformApp(Guid appId) => AppIds.Contains(appId);
 
     /// <summary>A platform app the owner may uninstall and install again: a pre-installed or known one.</summary>
-    public static bool IsOptionalPlatformApp(Guid appId) => PlatformApps.IsPreinstalledOrKnown(appId);
+    public static bool IsOptionalPlatformApp(Guid appId) => PreinstalledApps.Contains(appId) || KnownApps.Contains(appId);
+
+    /// <summary>A drive the platform makes for its system and pre-installed apps, which the owner may not modify.</summary>
+    public static bool IsSystemDrive(Guid driveId) => SystemDriveIds.Contains(driveId);
 
     /// <summary>The platform app <paramref name="slug"/> is reserved for when that isn't <paramref name="appId"/>, else null.</summary>
     public static (Guid AppId, string Name)? AppSlugReservedForAnother(OdinSlug slug, Guid appId) =>
@@ -37,8 +39,8 @@ public static class Reserved
         DriveOwners.TryGetValue(driveId, out var owner) && owner != appId;
 
     /// <summary>
-    /// True when <paramref name="circleId"/> is the circle of a platform app other than <paramref name="appId"/>, or a
-    /// retired platform circle's, which older registrations and upgrades may still name.
+    /// True when <paramref name="circleId"/> is another platform app's circle, or a retired platform circle's, which
+    /// older registrations and upgrades may still name.
     /// </summary>
     public static bool IsCircleIdReservedForAnother(Guid circleId, Guid appId) =>
         RetiredCircleIds.Contains(circleId) || (PlatformApps.TreeOwnerOfCircle(circleId) is { } owner && owner != appId);
@@ -46,7 +48,9 @@ public static class Reserved
     /// <summary>A slug one of the platform's circles has, which a slug made for another circle avoids.</summary>
     public static bool IsPlatformCircleSlug(OdinSlug slug) => CircleSlugs.Contains(slug);
 
-    private static readonly Dictionary<Guid, OdinSlug> AppSlugs = PlatformApps.All.ToDictionary(a => a.AppId, a => a.AppSlug);
+    private static readonly HashSet<Guid> AppIds = PlatformApps.All.Select(a => a.AppId).ToHashSet();
+
+    private static readonly HashSet<Guid> SystemDriveIds = PlatformApps.ProtectedDrives.Select(d => d.Alias.Value).ToHashSet();
 
     private static readonly Dictionary<OdinSlug, (Guid AppId, string Name)> AppsBySlug =
         PlatformApps.All.ToDictionary(a => a.AppSlug, a => (a.AppId, a.Name));

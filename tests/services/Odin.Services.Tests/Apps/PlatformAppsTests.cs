@@ -45,10 +45,10 @@ public class PlatformAppsTests
             Type = Guid.Parse("2dfecc40311e41e5a12455e925144202")
         };
 
-        Assert.That(PlatformApps.IsProtected(mailDrive.Alias), Is.False);
+        Assert.That(Reserved.IsSystemDrive(mailDrive.Alias), Is.False);
         Assert.That(PlatformApps.DefinitionOf(mailDrive), Is.Null);
         Assert.That(PlatformApps.Find(mailAppId), Is.Null);
         Assert.That(Reserved.IsPlatformApp(mailAppId), Is.False);
-        Assert.That(PlatformApps.IsPreinstalledOrKnown(mailAppId), Is.False);
+        Assert.That(Reserved.IsOptionalPlatformApp(mailAppId), Is.False);
     }
 }

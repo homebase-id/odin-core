@@ -5,6 +5,8 @@ using Odin.Core.Time;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
 
+using Odin.Services.Apps.Platform;
+
 namespace Odin.Services.Authorization.Apps
 {
     public class RedactedAppRegistration
@@ -19,7 +21,7 @@ namespace Odin.Services.Authorization.Apps
         public bool IsRevoked { get; set; }
 
         /// <summary>
-        /// A core app: it can be neither revoked nor uninstalled (<see cref="AppUninstallService.IsCore"/>).  The wire name
+        /// A core app: it can be neither revoked nor uninstalled (<see cref="Reserved.IsSystemApp"/>).  The wire name
         /// stays as clients read it.
         /// </summary>
         public bool IsBuiltIn { get; set; }

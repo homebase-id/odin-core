@@ -42,12 +42,6 @@ public class AppUninstallService(
     IdentityDatabase db,
     AppDriveService appDriveService)
 {
-    /// <summary>
-    /// The owner console and the core apps: never uninstalled or revoked (<see cref="CoreApps"/>).  A pre-installed
-    /// app is not core, and the owner may uninstall it.
-    /// </summary>
-    public static bool IsCore(Guid appId) => Reserved.IsSystemApp(appId);
-
     public async Task UninstallAsync(Guid appId, bool deleteOwnedCirclesAndDrives, IOdinContext odinContext)
     {
         odinContext.Caller.AssertHasMasterKey();
@@ -57,7 +51,7 @@ public class AppUninstallService(
             throw new OdinClientException("Invalid App Id", OdinClientErrorCode.AppNotRegistered);
         }
 
-        if (IsCore(appId))
+        if (Reserved.IsSystemApp(appId))
         {
             throw new OdinClientException("A core app cannot be uninstalled");
         }
@@ -102,7 +96,7 @@ public class AppUninstallService(
         // drive); a system drive can't be, and none of an uninstallable app's is a channel drive.
         foreach (var drive in drives)
         {
-            if (!PlatformApps.IsProtected(drive.Id))
+            if (!Reserved.IsSystemDrive(drive.Id))
             {
                 await driveManager.SetArchiveDriveFlagAsync(drive.Id, true, odinContext);
             }
