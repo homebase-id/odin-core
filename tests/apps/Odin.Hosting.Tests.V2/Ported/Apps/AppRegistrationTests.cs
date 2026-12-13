@@ -61,7 +61,7 @@ public class AppRegistrationTests : V2Fixture
         Assert.That(install.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), install.Error?.Content);
 
         var made = await DriveAsync(owner, drive);
-        Assert.That((made?.Name, made?.AppId, made?.OwnerOnly), Is.EqualTo(("the app's own", appId, true)),
+        Assert.That((made?.Name, made?.AppId, made?.OwnerOnly), Is.EqualTo(("the app's own", (Guid?)appId, (bool?)true)),
             "not the drive the install asked for");
         var registration = (await owner.RefitFor<IRefitOwnerAppRegistration>().GetRegisteredApp(new GetAppRequest { AppId = appId })).Content!;
         Assert.That(registration.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(drive));
@@ -112,17 +112,11 @@ public class AppRegistrationTests : V2Fixture
         DriveSlug = TestSlug.New(), DriveTypeSlug = TestSlug.DriveType
     };
 
-    private static PermissionSetGrantRequest GrantOn(TargetDrive drive) => new()
-    {
-        Drives = [new DriveGrantRequest { PermissionedDrive = new PermissionedDrive { Drive = drive, Permission = DrivePermission.ReadWrite } }]
-    };
+    private static PermissionSetGrantRequest GrantOn(TargetDrive drive) => new() { Drives = [AppCircles.On(drive, DrivePermission.ReadWrite)] };
 
-    private async Task<Odin.Services.Drives.StorageDrive> DriveAsync(OwnerSession owner, TargetDrive drive)
-    {
-        var (scope, _) = await MigrationContextAsync(owner);
-        return await Autofac.ResolutionExtensions.Resolve<Odin.Services.Drives.Management.IDriveManager>(scope)
-            .GetDriveAsync(drive.Alias);
-    }
+    private static async Task<Odin.Hosting.Controllers.OwnerToken.Drive.OwnerClientDriveData> DriveAsync(OwnerSession owner,
+        TargetDrive drive) =>
+        (await owner.Admin.GetDrives()).SingleOrDefault(d => d.TargetDriveInfo == drive);
 
     [Test]
     public async Task RegisterNewApp()

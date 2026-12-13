@@ -244,7 +244,6 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
         await RunPurgeAsync(frodo);
 
         var (_, drive, circle, circlePermission) = Apps.Single(a => a.AppId == appId);
-        var definition = PlatformApps.DriveDefinition(drive);
         var (scope, ctx) = await MigrationContextAsync(frodo);
         await scope.Resolve<IAppRegistrationService>().RegisterAppAsync(new AppRegistrationRequest
         {
@@ -253,16 +252,7 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
             AppSlug = PreinstalledApps.Apps.Single(a => a.AppId == appId).AppSlug,
             PermissionSet = new PermissionSet(),
             Drives = [Grant(drive, DrivePermission.ReadWrite)],
-            OwnDrives =
-            [
-                new CreateDriveRequest
-                {
-                    Name = definition.Name, TargetDrive = drive, Metadata = definition.Metadata, AppId = appId,
-                    DriveSlug = definition.DriveSlug, DriveTypeSlug = definition.DriveTypeSlug,
-                    OwnerOnly = definition.OwnerOnly, SharingModel = definition.SharingModel,
-                    ZkKeys = ZkBrowser.MakeDriveKeys(drive.Alias, zkMasterKey).Request
-                }
-            ],
+            OwnDrives = [AppInstalls.OwnDrive(PlatformApps.DriveDefinition(drive), zkMasterKey)],
             Circles =
             [
                 new CreateAppCircleRequest

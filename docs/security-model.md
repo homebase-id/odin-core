@@ -117,7 +117,7 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
    - `Drives`: drive grants, each with `driveMeta` to create the drive if it's missing. For example, two drives;
    - `Circles`: circles the app declares and will own (#1939). They may enrol in any way, at the review and through
      the app's own flow included: the request is the app's definition, which the owner approves. A circle every
-     connection, or every reviewed one, joins needs `ReadConnections` (`CreateAppCircleRequest.AssertDeclarableAtInstall`).
+     connection, or every reviewed one, joins needs `ReadConnections` (`CreateAppCircleRequest.AssertKind`, `atInstall`).
      A circle the app makes later by itself keeps to enrolling by hand or on connect;
    - `OwnDrives`: the drives the app owns, as it defines them, a Private or SelectiveShare one with its keys from the
      owner's browser. The server makes those that aren't there before granting them, and refuses one named for another

@@ -145,13 +145,8 @@ public class Provisioner(
             }
         }
 
-        await EnsureDrivesAsync(drives, odinContext);
-    }
-
-    private async Task EnsureDrivesAsync(IEnumerable<CreateDriveRequest> requests, IOdinContext odinContext)
-    {
         // Non-anonymous first -- see EnsureAllAsync for why.
-        foreach (var request in requests.OrderBy(d => d.AllowAnonymousReads))
+        foreach (var request in drives.OrderBy(d => d.AllowAnonymousReads))
         {
             AssertAddressed(request);
 

@@ -580,7 +580,7 @@ namespace Odin.Services.Membership.Circles
                     throw new OdinClientException("A declared circle needs a name", OdinClientErrorCode.ArgumentError);
                 }
 
-                circle.AssertDeclarableAtInstall(heldKeys.Contains(PermissionKeys.ReadConnections));
+                circle.AssertKind(heldKeys.Contains(PermissionKeys.ReadConnections), atInstall: true);
 
                 // Required here, unlike on circles/create: a declared circle is one the app means to find again.
                 var slug = OdinSlug.Required(circle.Slug, nameof(CreateAppCircleRequest.Slug));

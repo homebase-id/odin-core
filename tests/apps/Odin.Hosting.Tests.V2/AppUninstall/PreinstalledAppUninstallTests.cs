@@ -186,7 +186,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
         Assert.That(await owner.Admin.Uninstall(appId, deleteOwnedCirclesAndDrives: true), Is.EqualTo(HttpStatusCode.OK));
         await RunPurgeAsync(owner);
 
-        var ownDrives = OwnDrivesOf(appId, zkMasterKey);
+        var ownDrives = AppInstalls.OwnDrivesOf(appId, zkMasterKey);
         var install = await InstallAsItsDefinitionSaysAsync(owner, appId, ownDrives);
         Assert.That(install.StatusCode, Is.EqualTo(HttpStatusCode.OK), install.Error?.Content);
 
@@ -205,7 +205,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
 
         var circles = (await scope.Resolve<CircleDefinitionService>().GetCirclesAsync())
             .Where(c => c.AppId == appId).Select(c => c.Slug.ToString());
-        Assert.That(circles, Is.EquivalentTo(CirclesOf(appId).Select(c => c.Slug.ToString())), "not the circles the install declared");
+        Assert.That(circles, Is.EquivalentTo(AppInstalls.CirclesOf(appId).Select(c => c.Slug.ToString())), "not the circles the install declared");
 
         // Chat is given back what its registration declares on the app's drives, which the uninstall took off it.
         var chatDeclared = ChatApp.Definition.Registration!;
@@ -233,7 +233,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
         var appId = MomentsApp.AppId;
         Assert.That(await owner.Admin.Uninstall(appId, deleteOwnedCirclesAndDrives: true), Is.EqualTo(HttpStatusCode.OK));
 
-        var refused = await InstallAsItsDefinitionSaysAsync(owner, appId, OwnDrivesOf(appId));
+        var refused = await InstallAsItsDefinitionSaysAsync(owner, appId, AppInstalls.OwnDrivesOf(appId));
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the drive is still being purged");
         Assert.That(refused.Error?.Content, Does.Contain("being removed in the background"));
 
@@ -244,7 +244,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
         Assert.That(await owner.Admin.IsAppRegistered(appId), Is.False, "the failed install left it to the provisioner");
         Assert.That(await scope.Resolve<IDriveManager>().GetDriveAsync(MomentsApp.MomentsDrive.Alias), Is.Null);
 
-        var install = await InstallAsItsDefinitionSaysAsync(owner, appId, OwnDrivesOf(appId));
+        var install = await InstallAsItsDefinitionSaysAsync(owner, appId, AppInstalls.OwnDrivesOf(appId));
         Assert.That(install.StatusCode, Is.EqualTo(HttpStatusCode.OK), install.Error?.Content);
         Assert.That(await scope.Resolve<IDriveManager>().GetDriveAsync(MomentsApp.MomentsDrive.Alias), Is.Not.Null);
     }
@@ -262,7 +262,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
             Is.EqualTo(HttpStatusCode.OK));
 
         // Its drive is still being purged, which can't be made again yet, so the install waits for that
-        var tooSoon = await InstallAsItsDefinitionSaysAsync(owner, VaultApp.AppId, OwnDrivesOf(VaultApp.AppId, zkMasterKey));
+        var tooSoon = await InstallAsItsDefinitionSaysAsync(owner, VaultApp.AppId, AppInstalls.OwnDrivesOf(VaultApp.AppId, zkMasterKey));
         Assert.That(tooSoon.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "installed while its drive is purged");
         await RunPurgeAsync(owner);
 
@@ -293,7 +293,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
     // Installs Vault with a drive named otherwise than the server's definition, and checks the request is what was made
     private async Task AssertInstalledAsItsRequestDefinesAsync(OwnerSession owner, byte[] zkMasterKey)
     {
-        var ownDrives = OwnDrivesOf(VaultApp.AppId, zkMasterKey);
+        var ownDrives = AppInstalls.OwnDrivesOf(VaultApp.AppId, zkMasterKey);
         ownDrives.Single().Name = "My vault";
         var install = await InstallAsItsDefinitionSaysAsync(owner, VaultApp.AppId, ownDrives);
         Assert.That(install.StatusCode, Is.EqualTo(HttpStatusCode.OK), install.Error?.Content);
@@ -331,7 +331,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
         await registrations.MarkRevokedAsync(ChatApp.AppId);
 
         await owner.Admin.RegisterApp(appId, new PermissionSetGrantRequest(), appSlug: new Odin.Core.OdinSlug("my-moments"),
-            ownDrives: OwnDrivesOf(appId));
+            ownDrives: AppInstalls.OwnDrivesOf(appId));
 
         var moments = (await registrations.GetAppRegistration(appId, ctx))!;
         Assert.That(moments.AppSlug.ToString(), Is.EqualTo("moments"), "not at the tree's address");
@@ -418,7 +418,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
             PermissionedDrive = new PermissionedDrive { Drive = drive.TargetDrive, Permission = DrivePermission.ReadWrite }
         };
         var install = await owner.Admin.TryRegisterApp(app.AppId, new PermissionSetGrantRequest { Drives = [onItsDrive] },
-            ownDrives: OwnDrivesOf(app.AppId));
+            ownDrives: AppInstalls.OwnDrivesOf(app.AppId));
         Assert.That(install.StatusCode, Is.EqualTo(HttpStatusCode.OK), install.Error?.Content);
 
         var (scope, ctx) = await MigrationContextAsync(owner);
@@ -507,28 +507,6 @@ public class PreinstalledAppUninstallTests : V2Fixture
             Is.False, "Sam still holds a grant on the Moments drive");
     }
 
-    /// <summary>
-    /// What an app's install sends for the drives it owns: its definition of each (here the tree's, as the app ships it),
-    /// a private one with its keys made in the owner's browser.
-    /// </summary>
-    private static List<CreateDriveRequest> OwnDrivesOf(Guid appId, byte[]? zkMasterKey = null) =>
-        KnownDrives.Where(d => d.AppId == appId).Select(d => new CreateDriveRequest
-        {
-            Name = d.Name, TargetDrive = d.TargetDrive, Metadata = d.Metadata, AppId = d.AppId,
-            DriveSlug = d.DriveSlug, DriveTypeSlug = d.DriveTypeSlug, AllowAnonymousReads = d.AllowAnonymousReads,
-            AllowSubscriptions = d.AllowSubscriptions, AllowCdn = d.AllowCdn, RequirePayloadHashes = d.RequirePayloadHashes,
-            BlockEnumeration = d.BlockEnumeration, OwnerOnly = d.OwnerOnly, Attributes = d.Attributes, SharingModel = d.SharingModel,
-            ZkKeys = d.SharingModel.IsZeroKnowledgeDrive() ? ZkBrowser.MakeDriveKeys(d.TargetDrive.Alias, zkMasterKey!).Request : null
-        }).ToList();
-
-    /// <summary>The circles an app's install declares: as its definition has them, with no id, which the server gives.</summary>
-    private static List<CreateAppCircleRequest> CirclesOf(Guid appId) =>
-        PlatformApps.AllCircles.Where(c => c.AppId == appId).Select(c => new CreateAppCircleRequest
-        {
-            Name = c.Name, Slug = c.Slug, Description = c.Description, Emoji = c.Emoji, DriveGrants = c.DriveGrants,
-            Permissions = c.Permissions, Designation = c.Designation, GrantOn = c.GrantOn
-        }).ToList();
-
     /// <summary>The app's install as its definition says, with <paramref name="ownDrives"/> and its circles.</summary>
     private static Task<Refit.ApiResponse<RedactedAppRegistration>> InstallAsItsDefinitionSaysAsync(OwnerSession owner,
         Guid appId, List<CreateDriveRequest> ownDrives)
@@ -539,7 +517,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
         return owner.Admin.TryRegisterApp(appId,
             new PermissionSetGrantRequest { PermissionSet = registration?.PermissionSet, Drives = registration?.Drives },
             circleMemberGrantRequest: registration?.CircleMemberPermissionGrant, appSlug: app.AppSlug,
-            ownDrives: ownDrives, circles: CirclesOf(appId));
+            ownDrives: ownDrives, circles: AppInstalls.CirclesOf(appId));
     }
 
     /// <summary>

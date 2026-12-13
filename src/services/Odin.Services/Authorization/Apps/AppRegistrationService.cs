@@ -44,6 +44,8 @@ namespace Odin.Services.Authorization.Apps
         OdinContextCache cache,
         CircleDefinitionService circleDefinitionService,
         IDriveManager driveManager,
+        // Lazy, both: the provisioner registers apps through this service, and creating a zero-knowledge drive can
+        // complete a built-in app through the provisioner
         Lazy<Provisioner> provisioner,
         Lazy<ZeroKnowledgeKeyService> zeroKnowledgeKeys,
         UninstalledApps uninstalledApps,
@@ -78,7 +80,11 @@ namespace Odin.Services.Authorization.Apps
             // nothing behind.  The notifications below come after its commit.
             AppRegistration appReg;
             List<Guid> createdCircles;
-            await using (var installTx = await db.BeginStackedTransactionAsync())
+            // Wide only when the install makes drives or takes the app off the uninstalled list: inside a transaction the
+            // reads below skip the caches, and every registration at an identity's setup comes this way
+            await using (var installTx = reinstalling || request.OwnDrives is { Count: > 0 }
+                             ? await db.BeginStackedTransactionAsync()
+                             : null)
             {
                 if (reinstalling)
                 {
@@ -117,25 +123,29 @@ namespace Odin.Services.Authorization.Apps
                     AuthorizedCircles = request.AuthorizedCircles
                 };
 
-                // Insert only: a registration made since the checks above is refused by the database, not replaced.
-                // Either unique key refuses it, so say which.
-                if (!await db.AppRegistrations.TryInsertAsync(ToRecord(appReg)))
+                await using (var tx = await db.BeginStackedTransactionAsync())
                 {
-                    throw await GetAppRegistrationInternalAsync(request.AppId) != null
-                        ? AlreadyRegistered(request.AppId)
-                        : new OdinClientException($"The app slug '{appSlug}' was just taken by another app",
-                            OdinClientErrorCode.IdAlreadyExists);
-                }
+                    // Insert only: a registration made since the checks above is refused by the database, not replaced.
+                    // Either unique key refuses it, so say which.
+                    if (!await db.AppRegistrations.TryInsertAsync(ToRecord(appReg)))
+                    {
+                        throw await GetAppRegistrationInternalAsync(request.AppId) != null
+                            ? AlreadyRegistered(request.AppId)
+                            : new OdinClientException($"The app slug '{appSlug}' was just taken by another app",
+                                OdinClientErrorCode.IdAlreadyExists);
+                    }
 
-                // After the save: a circle's owning app must exist.
-                createdCircles = await circleDefinitionService.CreateDeclaredCirclesAsync(declaredCircles, request.AppId);
+                    // After the save: a circle's owning app must exist.
+                    createdCircles = await circleDefinitionService.CreateDeclaredCirclesAsync(declaredCircles, request.AppId);
+                    tx.Commit();
+                }
 
                 if (reinstalling)
                 {
                     await provisioner.Value.RestoreOtherAppsGrantsOnItsDrivesAsync(request.AppId, odinContext);
                 }
 
-                installTx.Commit();
+                installTx?.Commit();
             }
 
             foreach (var circleId in createdCircles)
@@ -221,11 +231,6 @@ namespace Odin.Services.Authorization.Apps
         }
 
         /// <summary>
-        /// An app may only be authorized for circles this identity has (#2001). A retired system circle (Confirmed
-        /// Connections, Auto Connections, deleted by #1809) has no members to reconcile, so authorizing it silently
-        /// grants nothing; it is refused with a pointer to app-owned circles instead.
-        /// </summary>
-        /// <summary>
         /// Creates the drives the request says the app owns, but those already there, which are left as they are.
         /// </summary>
         /// <remarks>
@@ -244,33 +249,24 @@ namespace Odin.Services.Authorization.Apps
                     throw new OdinClientException("A drive the app owns needs its target drive", OdinClientErrorCode.ArgumentError);
                 }
 
-                if (drive.AppId is { } owner && owner != request.AppId.Value)
-                {
-                    throw new OdinSecurityException($"App {request.AppId} can't create a drive for app {owner}");
-                }
-
-                var alias = drive.TargetDrive.Alias.Value;
-                if (PlatformApps.All.Any(app => app.AppId != request.AppId.Value && app.Drives.Any(d => d.TargetDrive?.Alias.Value == alias)))
-                {
-                    throw new OdinSecurityException($"App {request.AppId} can't create drive {alias}: it is another app's");
-                }
-
-                if (await driveManager.GetDriveAsync(alias) != null)
+                DriveManager.AssertAppMayCreate(drive, request.AppId, systemDrives: true);
+                if (await driveManager.GetDriveAsync(drive.TargetDrive.Alias) != null)
                 {
                     continue;
                 }
 
                 drive.AppId = request.AppId;
-                if (drive.SharingModel.IsZeroKnowledgeDrive())
-                {
-                    // Its key is locked with the zero-knowledge master key, which must exist first
-                    await zeroKnowledgeKeys.Value.AssertKeysExistAsync();
-                }
-
-                await driveManager.CreateDriveAsync(drive, odinContext);
+                _ = drive.SharingModel.IsZeroKnowledgeDrive()
+                    ? await zeroKnowledgeKeys.Value.CreateZeroKnowledgeDriveAsync(drive, odinContext, completeItsBuiltInApp: false)
+                    : await driveManager.CreateDriveAsync(drive, odinContext);
             }
         }
 
+        /// <summary>
+        /// An app may only be authorized for circles this identity has (#2001). A retired system circle (Confirmed
+        /// Connections, Auto Connections, deleted by #1809) has no members to reconcile, so authorizing it silently
+        /// grants nothing; it is refused with a pointer to app-owned circles instead.
+        /// </summary>
         private async Task AssertCirclesExistAsync(IEnumerable<Guid>? circleIds)
         {
             foreach (var circleId in (circleIds ?? []).Distinct())
