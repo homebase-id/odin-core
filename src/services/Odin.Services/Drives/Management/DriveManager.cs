@@ -378,7 +378,7 @@ public class DriveManager : IDriveManager
 
     /// <summary>
     /// The upgrades' reset of a drive the owner made before it became a system drive (Filesync, Photos: #2136), whose
-    /// settings an owner can no longer change: unarchives it and stores the settings its built-in definition gives.
+    /// settings an owner can no longer change, but block listing: unarchives it and stores the settings its built-in definition gives.
     /// </summary>
     public async Task ResetToDefinitionAsync(Guid driveId, IOdinContext odinContext)
     {
@@ -467,8 +467,8 @@ public class DriveManager : IDriveManager
     /// </summary>
     /// <remarks>
     /// No permission key: owning the drive is the whole of an app's authority over it (<see cref="CallingApp"/>), and none
-    /// of these changes uses the master key for cryptography.  A system drive keeps what its tree definition says, so
-    /// an app may change none, its own included.  Moving a drive to another app stays the owner console's; zero-knowledge
+    /// of these changes uses the master key for cryptography.  A system drive's settings are the owner's to change (and
+    /// only block listing among them), so an app may change none, its own included.  Moving a drive to another app stays the owner console's; zero-knowledge
     /// conversion the app asks for and the owner's browser does (ZkDriveConversionService).
     /// </remarks>
     internal static void AssertCallerMayManage(Guid driveId, Guid driveAppId, IOdinContext odinContext)

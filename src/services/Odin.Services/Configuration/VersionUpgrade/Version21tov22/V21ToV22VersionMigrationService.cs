@@ -88,7 +88,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         //
 
         /// <summary>
-        /// Filesync and Photos are system drives now, so an owner can no longer change one's settings or archive state.  One
+        /// Filesync and Photos are system drives now, so an owner can no longer change one's settings (but block listing) or archive state.  One
         /// the owner made by installing the app, before, keeps whatever it was given -- archived, say, for good.  It is
         /// unarchived and given its definition's settings, as a new identity's drive has them (decided on #2136), and the
         /// app and its circles get the grants on it the tree declares

@@ -145,9 +145,11 @@ public class BlockEnumerationTests : V2Fixture
         Assert.That((await frodo.Admin.GetAppDrive(appId, "drops")).BlockEnumeration, Is.False);
 
         await frodo.Admin.SetBlockEnumeration(drive, true);
-        var seen = await frodo.Admin.GetAppDrive(appId, "drops");
-        Assert.That(seen.BlockEnumeration, Is.True, "the app doesn't see it");
-        Assert.That(seen.OwnerOnly, Is.False);
+        var app = await AppSession.ForRegisteredAppAsync(frodo, appId);
+        var answer = await app.RefitFor<IAppDriveHttpClientApiV2>().GetAppDrive(OwnerAdmin.SlugFor(appId).ToString(), "drops");
+        Assert.That(answer.IsSuccessStatusCode, Is.True, answer.Error?.Content);
+        Assert.That(answer.Content!.BlockEnumeration, Is.True, "the app doesn't see it");
+        Assert.That(answer.Content.OwnerOnly, Is.False);
     }
 
     [Test]
