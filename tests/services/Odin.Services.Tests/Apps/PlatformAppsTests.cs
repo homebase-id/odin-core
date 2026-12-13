@@ -48,7 +48,7 @@ public class PlatformAppsTests
         Assert.That(PlatformApps.IsProtected(mailDrive.Alias), Is.False);
         Assert.That(PlatformApps.DefinitionOf(mailDrive), Is.Null);
         Assert.That(PlatformApps.Find(mailAppId), Is.Null);
-        Assert.That(PlatformApps.IsPlatformApp(mailAppId), Is.False);
+        Assert.That(Reserved.IsPlatformApp(mailAppId), Is.False);
         Assert.That(PlatformApps.IsPreinstalledOrKnown(mailAppId), Is.False);
     }
 }

@@ -135,8 +135,7 @@ public class DriveManager : IDriveManager
         }
 
         var alias = request.TargetDrive?.Alias.Value;
-        if (alias != null && ((!systemDrives && PlatformApps.IsProtected(alias.Value)) || PlatformApps.All.Any(app =>
-                app.AppId != appId && app.Drives.Any(d => d.TargetDrive?.Alias.Value == alias))))
+        if (alias != null && ((!systemDrives && PlatformApps.IsProtected(alias.Value)) || Reserved.IsDriveIdReservedForAnother(alias.Value, appId)))
         {
             throw new OdinSecurityException($"App {appId} can't create drive {alias}: it is a system drive or another app's");
         }

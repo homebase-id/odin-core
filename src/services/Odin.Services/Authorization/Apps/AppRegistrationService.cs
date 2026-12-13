@@ -61,7 +61,7 @@ namespace Odin.Services.Authorization.Apps
             }
 
             // An app the owner uninstalled is being installed again (#2138)
-            var reinstalling = PlatformApps.IsPreinstalledOrKnown(request.AppId) && await uninstalledApps.ContainsAsync(request.AppId);
+            var reinstalling = Reserved.IsOptionalPlatformApp(request.AppId) && await uninstalledApps.ContainsAsync(request.AppId);
 
             // At the slug the request names, a platform app's too: installed again, it may take another (Michael).  A slug
             // the tree gives another app stays that app's (AssignSlugAsync)
@@ -682,7 +682,7 @@ namespace Odin.Services.Authorization.Apps
         /// </summary>
         public async Task RevokeAppAsync(GuidId appId, IOdinContext odinContext)
         {
-            if (CoreApps.Contains(appId))
+            if (Reserved.IsSystemApp(appId))
             {
                 throw new OdinClientException("A core app cannot be revoked");
             }
@@ -986,9 +986,7 @@ namespace Odin.Services.Authorization.Apps
             // The tree's slugs belong to the apps it names, registered or not: "chat" resolving to
             // whoever asked for it first would put another app at the address every client already
             // builds.
-            var reservedBy = PlatformApps.All.FirstOrDefault(
-                a => a.AppId != appId && a.AppSlug == requestedSlug);
-            if (reservedBy != null)
+            if (Reserved.AppSlugReservedForAnother(requestedSlug, appId) is { } reservedBy)
             {
                 throw new OdinClientException(
                     $"The app slug '{requestedSlug}' is reserved for {reservedBy.Name} ({reservedBy.AppId}).",

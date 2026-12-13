@@ -31,8 +31,6 @@ public static class CircleSlugGenerator
     /// <summary>The circles whose slug is fixed in code: the platform apps'.</summary>
     private static readonly List<CircleDefinition> FixedCircles = PlatformApps.AllCircles.ToList();
 
-    private static readonly HashSet<OdinSlug> PlatformSlugs = FixedCircles.Select(c => c.Slug).ToHashSet();
-
     /// <summary>
     /// The slugs the platform's own circles carry: the platform apps'.
     /// </summary>
@@ -52,7 +50,7 @@ public static class CircleSlugGenerator
     public static OdinSlug Generate(string? name, ISet<OdinSlug> taken)
     {
         bool IsFree(string candidate, out OdinSlug slug) =>
-            OdinSlug.TryParse(candidate, out slug) && !taken.Contains(slug) && !PlatformSlugs.Contains(slug);
+            OdinSlug.TryParse(candidate, out slug) && !taken.Contains(slug) && !Reserved.IsPlatformCircleSlug(slug);
 
         var baseSlug = AppSlugGenerator.Slugify(name) ?? FallbackSlug;
         if (IsFree(baseSlug, out var free))

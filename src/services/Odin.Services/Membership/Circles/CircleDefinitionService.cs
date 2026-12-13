@@ -19,8 +19,6 @@ using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Base;
 using Odin.Services.Configuration.VersionUpgrade.Version12tov13;
-using Odin.Services.Configuration.VersionUpgrade.Version19tov20;
-using Odin.Services.Configuration.VersionUpgrade.Version20tov21;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 
@@ -632,16 +630,9 @@ namespace Odin.Services.Membership.Circles
                 throw new OdinClientException("A declared circle's id can't be empty", OdinClientErrorCode.ArgumentError);
             }
 
-            if (PlatformApps.TreeOwnerOfCircle(id) is { } owner && owner != appId)
+            if (Reserved.IsCircleIdReservedForAnother(id, appId))
             {
-                throw new OdinSecurityException($"App {appId} can't declare circle {id}: it is app {owner}'s");
-            }
-
-            // Reserved too, the platform's retired circles: older registrations and upgrades may still name them
-            // (UpdateAuthorizedCirclesAsync), which a new circle under one would take over.  Moves to the planned Reserved list.
-            if (V19ToV20VersionMigrationService.RetiredSystemCircleIds.Contains(id) || V20ToV21VersionMigrationService.RetiredCircleIds.Contains(id))
-            {
-                throw new OdinSecurityException($"App {appId} can't declare circle {id}: it is a retired platform circle's");
+                throw new OdinSecurityException($"App {appId} can't declare circle {id}: the platform reserves it for another circle");
             }
 
             // The tree's id goes with the tree's address, which upgrades find it by
@@ -918,7 +909,7 @@ namespace Odin.Services.Membership.Circles
         {
             // Not one the owner uninstalled (#2138): a circle left without its app couldn't go with it.  Installing the
             // app again comes first, as for its drives.
-            if (PlatformApps.IsPlatformApp(appId))
+            if (Reserved.IsPlatformApp(appId))
             {
                 if (await uninstalledApps.ContainsAsync(appId))
                 {
@@ -946,6 +937,13 @@ namespace Odin.Services.Membership.Circles
 
             if (!skipValidation)
             {
+                // The platform's circle ids are its apps' (provisioning, which skips this, makes them), and the retired
+                // ones', which older registrations may still name: not the owner's, nor another app's, to take
+                if (Reserved.IsCircleIdReservedForAnother(request.Id, appId))
+                {
+                    throw new OdinSecurityException($"Circle {request.Id} is reserved by the platform");
+                }
+
                 await AssertValidAsync(request.Designation, request.Permissions, request.DriveGrants?.ToList(), mayGrantNothing);
                 await AssertOwningAppExistsAsync(appId);
             }

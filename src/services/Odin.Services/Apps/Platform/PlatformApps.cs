@@ -148,19 +148,6 @@ public static class PlatformApps
     //
 
     /// <summary>
-    /// True when the id names an app the platform ships, whether or not it is registered here.
-    /// </summary>
-    /// <remarks>
-    /// The exemption circle creation applies before consulting the registration table
-    /// (<c>CircleDefinitionService.AssertOwningAppExistsAsync</c>): a platform app the identity has not
-    /// installed may still own a circle the console makes for it.  Provisioning does not need this -- it
-    /// creates its circles with validation skipped -- so the only caller is a person naming an app.
-    /// </remarks>
-    public static bool IsPlatformApp(Guid appId) => PlatformAppIds.Contains(appId);
-
-    private static readonly HashSet<Guid> PlatformAppIds = All.Select(a => a.AppId).ToHashSet();
-
-    /// <summary>
     /// True when the owner may uninstall this app the platform knows (#2138): a pre-installed app or one installed on
     /// demand.  False for the core apps, and for any id the platform doesn't know.
     /// </summary>
