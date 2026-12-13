@@ -262,29 +262,6 @@ public class Provisioner(
     }
 
     /// <summary>
-    /// After <paramref name="appId"/> is installed again: the grants the other provisioned registrations declare on its
-    /// drives, which its uninstall took off them (Chat's on Moments and Location), are given back, as a new
-    /// identity has them.  Only on drives that exist.  The app itself keeps what its install asked for.
-    /// </summary>
-    public async Task RestoreOtherAppsGrantsOnItsDrivesAsync(Guid appId, IOdinContext odinContext)
-    {
-        var itsDrives = new List<TargetDrive>();
-        foreach (var alias in OwningAppOfDrive.Where(kv => kv.Value == appId).Select(kv => kv.Key))
-        {
-            var drive = await driveManager.GetDriveAsync(alias);
-            if (drive != null)
-            {
-                itsDrives.Add(drive.TargetDriveInfo);
-            }
-        }
-
-        foreach (var otherAppId in PlatformApps.ProvisionedAppIds.Where(id => id != appId))
-        {
-            await RestoreDeclaredGrantsAsync(otherAppId, itsDrives, odinContext);
-        }
-    }
-
-    /// <summary>
     /// Gives <paramref name="appId"/>'s registration the grants its tree definition declares on
     /// <paramref name="drives"/> that it holds none on, app-level and circle-member.  A revoked app stays revoked:
     /// rewriting its grant would lift that, so it is revoked again after; and its circle members are given nothing, since

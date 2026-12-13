@@ -207,16 +207,11 @@ public class PreinstalledAppUninstallTests : V2Fixture
             .Where(c => c.AppId == appId).Select(c => c.Slug.ToString());
         Assert.That(circles, Is.EquivalentTo(AppInstalls.CirclesOf(appId).Select(c => c.Slug.ToString())), "not the circles the install declared");
 
-        // Chat is given back what its registration declares on the app's drives, which the uninstall took off it.
-        var chatDeclared = ChatApp.Definition.Registration!;
+        // Chat isn't given grants on the app's drives: its client asks for them
         var chat = (await scope.Resolve<IAppRegistrationService>().GetAppRegistration(ChatApp.AppId, ctx))!;
-        var returned = ownDrives.Select(d => d.TargetDrive).ToList();
-        Assert.That(chat.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive),
-            Is.SupersetOf(chatDeclared.Drives.Select(g => g.PermissionedDrive.Drive).Where(returned.Contains)),
-            "Chat lost its grant on the app's drive");
-        Assert.That(chat.CircleMemberPermissionSetGrantRequest.Drives.Select(g => g.PermissionedDrive.Drive),
-            Is.SupersetOf(chatDeclared.CircleMemberPermissionGrant.Drives.Select(g => g.PermissionedDrive.Drive).Where(returned.Contains)),
-            "Chat's circle members lost their grant on the app's drive");
+        var made = ownDrives.Select(d => d.TargetDrive).ToList();
+        Assert.That(chat.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive).Where(made.Contains), Is.Empty,
+            "the install gave Chat a grant on the app's drive");
 
         await scope.Resolve<Provisioner>().EnsureAllAsync(ctx);
         Assert.That(await owner.Admin.IsAppRegistered(appId), Is.True);
@@ -305,12 +300,12 @@ public class PreinstalledAppUninstallTests : V2Fixture
 
         var registrations = scope.Resolve<IAppRegistrationService>();
         var registration = await registrations.GetAppRegistration(VaultApp.AppId, ctx);
-        Assert.That(registration!.AppSlug.ToString(), Is.EqualTo("vault"), "not at the address peers build for it");
+        Assert.That(registration!.AppSlug.ToString(), Is.EqualTo(askedSlug ?? "vault"), "not at the slug the install asked for");
         Assert.That(registration!.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(VaultApp.VaultDrive),
             "the Vault app wasn't granted its drive");
         var chat = await registrations.GetAppRegistration(ChatApp.AppId, ctx);
-        Assert.That(chat!.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(VaultApp.VaultDrive),
-            "Chat wasn't given what it declares on the drive the install made");
+        Assert.That(chat!.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Not.Contain(VaultApp.VaultDrive),
+            "the install gave Chat a grant on the drive it made");
 
         var circles = scope.Resolve<CircleDefinitionService>();
         var circle = await circles.GetCircleByAppSlugAsync(VaultApp.AppId, VaultApp.VaultCircle.Slug);
@@ -322,11 +317,11 @@ public class PreinstalledAppUninstallTests : V2Fixture
     }
 
     /// <summary>
-    /// Installed again, an app has what its install asked for, under the tree's address; Chat, revoked meanwhile, gets its
-    /// grant on the returning drive back and stays revoked.
+    /// Installed again, an app has what its install asked for, at the slug it asked for; Chat, revoked meanwhile, stays
+    /// revoked and is given nothing on the returning drive.
     /// </summary>
     [Test]
-    public async Task AReinstallKeepsWhatTheInstallAskedForAtTheTreesAddressAndARevokedChatStaysRevoked()
+    public async Task AReinstallKeepsWhatTheInstallAskedForAtItsSlugAndChatIsGivenNothing()
     {
         var owner = await LoginAsOwner();
         var appId = MomentsApp.AppId;
@@ -340,14 +335,13 @@ public class PreinstalledAppUninstallTests : V2Fixture
             ownDrives: AppInstalls.OwnDrivesOf(appId));
 
         var moments = (await registrations.GetAppRegistration(appId, ctx))!;
-        Assert.That(moments.AppSlug.ToString(), Is.EqualTo("moments"), "not at the tree's address");
+        Assert.That(moments.AppSlug.ToString(), Is.EqualTo("my-moments"), "not at the slug the install asked for");
         Assert.That(moments.Grant.DriveGrants, Is.Empty, "given grants its install didn't ask for");
 
         var chat = (await registrations.GetAppRegistration(ChatApp.AppId, ctx))!;
-        Assert.That(chat.IsRevoked, Is.True, "restoring Chat's grant lifted its revocation");
-        Assert.That(chat.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(MomentsApp.MomentsDrive));
-        Assert.That(chat.CircleMemberPermissionSetGrantRequest.Drives.Select(g => g.PermissionedDrive.Drive),
-            Does.Not.Contain(MomentsApp.MomentsDrive), "a revoked Chat's members were handed a grant");
+        Assert.That(chat.IsRevoked, Is.True, "the install lifted Chat's revocation");
+        Assert.That(chat.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Not.Contain(MomentsApp.MomentsDrive),
+            "the install gave Chat a grant on the returning drive");
     }
 
     [Test]

@@ -44,9 +44,7 @@ namespace Odin.Services.Authorization.Apps
         OdinContextCache cache,
         CircleDefinitionService circleDefinitionService,
         IDriveManager driveManager,
-        // Lazy, both: the provisioner registers apps through this service, and creating a zero-knowledge drive can
-        // complete a built-in app through the provisioner
-        Lazy<Provisioner> provisioner,
+        // Lazy: it reaches the provisioner, which registers apps through this service
         Lazy<ZeroKnowledgeKeyService> zeroKnowledgeKeys,
         UninstalledApps uninstalledApps,
         ScopedIdentityConnectionFactory scopedConnectionFactory)
@@ -65,11 +63,9 @@ namespace Odin.Services.Authorization.Apps
             // An app the owner uninstalled is being installed again (#2138)
             var reinstalling = PlatformApps.IsPreinstalledOrKnown(request.AppId) && await uninstalledApps.ContainsAsync(request.AppId);
 
-            // A platform app is at the address the tree gives it, installed again or for the first time, as the
-            // provisioner registers it: peers build /apps/{slug} from the tree.  One that names none is still refused (#1901)
-            var treeSlug = PlatformApps.All.FirstOrDefault(a => a.AppId == request.AppId)?.AppSlug;
-            var appSlug = await AssignSlugAsync(request.AppId,
-                request.AppSlug.HasValue && treeSlug is { } slug ? slug : request.AppSlug);
+            // At the slug the request names, a platform app's too: installed again, it may take another (Michael).  A slug
+            // the tree gives another app stays that app's (AssignSlugAsync)
+            var appSlug = await AssignSlugAsync(request.AppId, request.AppSlug);
 
             // Registering again would replace the app's keys and cut off its devices (#2039).  Changing what it may do
             // has its own calls, and starting over with new keys is uninstalling it first.
@@ -99,7 +95,7 @@ namespace Odin.Services.Authorization.Apps
                 await AssertCirclesExistAsync(request.AuthorizedCircles);
 
                 // Its own drives before its grants: a grant can't be issued for a drive that isn't there
-                var madeDrives = await CreateOwnDrivesAsync(request, odinContext);
+                await CreateOwnDrivesAsync(request, odinContext);
 
                 var masterKey = odinContext.Caller.GetMasterKey();
                 var keyStoreKey = ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray();
@@ -145,13 +141,8 @@ namespace Odin.Services.Authorization.Apps
                     tx.Commit();
                 }
 
-                // The other provisioned apps' declared grants on drives it now has again, or for the first time (Chat's
-                // on Vault, made by its install): an uninstall took them off, and the drive is new to them
-                if (reinstalling || madeDrives)
-                {
-                    await provisioner.Value.RestoreOtherAppsGrantsOnItsDrivesAsync(request.AppId, odinContext);
-                }
-
+                // Other apps (Chat) get no grants on its drives here: theirs come at the identity's setup, and after
+                // that only as their own clients ask (Michael)
                 installTx?.Commit();
             }
 
@@ -247,10 +238,8 @@ namespace Odin.Services.Authorization.Apps
         /// sets off (<c>Provisioner.EnsureAppOfBrowserMadeDriveAsync</c>): that would register the app from the server's
         /// own definition before this request could.
         /// </remarks>
-        /// <returns>Whether it made any.</returns>
-        private async Task<bool> CreateOwnDrivesAsync(AppRegistrationRequest request, IOdinContext odinContext)
+        private async Task CreateOwnDrivesAsync(AppRegistrationRequest request, IOdinContext odinContext)
         {
-            var made = false;
             foreach (var drive in request.OwnDrives ?? [])
             {
                 if (drive?.TargetDrive == null)
@@ -282,10 +271,7 @@ namespace Odin.Services.Authorization.Apps
                 _ = drive.SharingModel.IsZeroKnowledgeDrive()
                     ? await zeroKnowledgeKeys.Value.CreateZeroKnowledgeDriveAsync(drive, odinContext, completeItsBuiltInApp: false)
                     : await driveManager.CreateDriveAsync(drive, odinContext);
-                made = true;
             }
-
-            return made;
         }
 
         /// <summary>
