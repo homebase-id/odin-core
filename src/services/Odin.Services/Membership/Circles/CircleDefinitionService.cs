@@ -317,9 +317,12 @@ namespace Odin.Services.Membership.Circles
 
             if (!skipValidation)
             {
-                // One that granted nothing, as an install may declare it, may stay so (renamed, say)
+                // An app's circle that granted nothing, as an install may declare it, may stay so (renamed, say); the
+                // owner's own circles keep the rule
+                var appsCircleGrantingNothing = existingCircle is { AppId: { } owningApp } && !OwnerConsoleApp.IsOwnerConsole(owningApp) &&
+                                                GrantsNothing(existingCircle);
                 await AssertValidAsync(newCircleDefinition.Designation, newCircleDefinition.Permissions,
-                    newCircleDefinition.DriveGrants?.ToList(), mayGrantNothing: existingCircle != null && GrantsNothing(existingCircle));
+                    newCircleDefinition.DriveGrants?.ToList(), mayGrantNothing: appsCircleGrantingNothing);
             }
 
             if (null == existingCircle)

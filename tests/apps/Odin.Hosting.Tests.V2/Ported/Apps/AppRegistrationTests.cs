@@ -18,6 +18,7 @@ using Odin.Services.Apps;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
+using Odin.Services.Membership.Circles;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Apps.Platform;
@@ -78,9 +79,15 @@ public class AppRegistrationTests : V2Fixture
         var appId = Guid.NewGuid();
         var drive = TargetDrive.NewTargetDrive();
 
-        var refused = await owner.Admin.TryRegisterApp(appId, GrantOn(drive), authorizedCircles: [Guid.NewGuid()],
-            ownDrives: [OwnDrive(drive, "the app's own")]);
-        Assert.That(refused.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.BadRequest), "an unknown circle was authorized");
+        // Refused after its drive is made: a circle every connection joins, by an app that may not read connections
+        var everyone = new CreateAppCircleRequest
+        {
+            Name = "everyone", Slug = TestSlug.New(), GrantOn = CircleGrantOn.Connect,
+            DriveGrants = [AppCircles.WriteOn(drive)], Permissions = new PermissionSet()
+        };
+        var refused = await owner.Admin.TryRegisterApp(appId, GrantOn(drive), ownDrives: [OwnDrive(drive, "the app's own")],
+            circles: [everyone]);
+        Assert.That(refused.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "the circle was declared");
         Assert.That(await DriveAsync(owner, drive), Is.Null, "the refused install left its drive");
 
         var install = await owner.Admin.TryRegisterApp(appId, GrantOn(drive), ownDrives: [OwnDrive(drive, "the app's own")]);
@@ -104,7 +111,8 @@ public class AppRegistrationTests : V2Fixture
 
     /// <summary>
     /// An install makes only its own drives: not one named for another app, nor another app's in the platform tree
-    /// (Vault's).  Refused whole: no drive and no registration are left behind.
+    /// (Vault's), nor does it count another app's existing drive as its own.  Refused whole: no drive and no registration
+    /// are left behind.
     /// </summary>
     [Test]
     public async Task AnInstallCantMakeAnotherAppsDrive()
@@ -129,6 +137,13 @@ public class AppRegistrationTests : V2Fixture
         Assert.That((await DriveAsync(owner, vault.TargetDrive))?.AppId, Is.EqualTo(vaultBefore?.AppId),
             "the refused install made or took Vault's drive");
         Assert.That(await owner.Admin.IsAppRegistered(otherAppId), Is.False, "the refused install left its registration");
+
+        var anothersDrive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(anothersDrive, "another's", allowAnonymousReads: false, appId: Guid.NewGuid(),
+            driveSlug: TestSlug.New(), driveTypeSlug: TestSlug.DriveType);
+        var takesAnothers = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(anothersDrive),
+            ownDrives: [OwnDrive(anothersDrive, "mine now")]);
+        Assert.That(takesAnothers.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "counted another app's drive as its own");
     }
 
     private static Odin.Services.Drives.Management.CreateDriveRequest OwnDrive(TargetDrive drive, string name) => new()

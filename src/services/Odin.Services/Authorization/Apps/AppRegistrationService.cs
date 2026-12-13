@@ -92,7 +92,8 @@ namespace Odin.Services.Authorization.Apps
                     await uninstalledApps.RemoveAsync(request.AppId);
                 }
 
-                // Before its drives are made: a refusal then leaves no folders behind on disk
+                // Before its drives are made, so this refusal leaves no empty folders behind (a later one does, which a
+                // try again reuses: StorageDrive.CreateDirectories)
                 await AssertCirclesExistAsync(request.AuthorizedCircles);
 
                 // Its own drives before its grants: a grant can't be issued for a drive that isn't there
@@ -258,6 +259,13 @@ namespace Odin.Services.Authorization.Apps
                 DriveManager.AssertAppMayCreate(drive, request.AppId, systemDrives: true);
                 if (await driveManager.GetDriveAsync(drive.TargetDrive.Alias) is { } there)
                 {
+                    // Another's drive isn't the app's own: it is granted only as Drives asks, not taken over here
+                    if (there.AppId != request.AppId.Value)
+                    {
+                        throw new OdinSecurityException(
+                            $"App {request.AppId} can't count drive {drive.TargetDrive.Alias} as its own: it is app {there.AppId}'s");
+                    }
+
                     if (there.TargetDriveInfo != drive.TargetDrive)
                     {
                         throw new OdinClientException(
