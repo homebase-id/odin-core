@@ -305,8 +305,8 @@ the Email drive. Alias `6d1711af-8b93-43ef-b798-b84d51f25828`, type
 `edee430a-73d4-49ae-a9ae-2d3091957702` (chat-kmp `AppConfig.webDropLabeledDrive`); mirror them in
 the app files under `Apps/Platform/` when server-side authorization needs to name the drive.
 
-Done: the built-in definition sets `BlockEnumeration`, and a system drive has what its definition says whatever is
-stored (`PlatformApps.BlockEnumerationOf`), so WebDrop drives made before it block enumeration too, with no migration.
+Done: the built-in definition sets `BlockEnumeration`, which the drive stores when it is made; WebDrop drives made
+before it store it from the v21 -> v22 upgrade.
 
 **Expire-now.** The viewer's *"I'm done — destroy it now"* button calls
 `POST /api/v2/drives/{driveId}/files/by-uid/{uid}/expire-now` (anonymous, no shared secret), which

@@ -37,8 +37,8 @@ public class WebDropBlockEnumerationMigrationTests : V2Fixture
         // As an older identity has it: the option stored off
         await driveManager.StoreBlockEnumerationAsync(WebDrop.Alias, false, ctx);
         Assert.That(await StoredAsync(driveManager), Is.False, "precondition: stored off, as before the option");
-        Assert.That((await driveManager.GetDriveAsync(WebDrop.Alias))!.BlockEnumeration, Is.True,
-            "precondition: the built-in definition still blocks it");
+        Assert.That((await driveManager.GetDriveAsync(WebDrop.Alias))!.BlockEnumeration, Is.False,
+            "precondition: the drive has what it stores, not what its definition says");
 
         var migration = scope.Resolve<V21ToV22VersionMigrationService>();
         Assert.ThrowsAsync<OdinSystemException>(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None),
@@ -47,7 +47,8 @@ public class WebDropBlockEnumerationMigrationTests : V2Fixture
         await migration.StoreWebDropBlockEnumerationAsync(ctx, CancellationToken.None);
         await migration.StoreWebDropBlockEnumerationAsync(ctx, CancellationToken.None);
 
-        Assert.That(await StoredAsync(driveManager), Is.True, "the stored value is what the drive does");
+        Assert.That(await StoredAsync(driveManager), Is.True, "the upgrade didn't store it");
+        Assert.That((await driveManager.GetDriveAsync(WebDrop.Alias))!.BlockEnumeration, Is.True, "the drive doesn't block it");
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
 
         var anonymous = await Host.AnonymousRefitFor<IDriveQueryHttpClientApiV2>(Identities.Frodo).GetBatch(WebDrop.Alias,
