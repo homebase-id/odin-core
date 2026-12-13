@@ -508,6 +508,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
 
         var chat = await circles.DeleteCircleDefinition(ChatApp.ChatCircle.Id.Value);
         Assert.That(chat.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "a system app's");
+        Assert.That(TestUtils.ParseProblemDetails(chat.Error!), Is.EqualTo(Odin.Core.Exceptions.OdinClientErrorCode.CannotDeleteBuiltInCircle));
     }
 
     /// <summary>
@@ -526,11 +527,26 @@ public class PreinstalledAppUninstallTests : V2Fixture
         chats.GrantOn = CircleGrantOn.None;
         var change = await api.UpdateCircleDefinition(chats);
         Assert.That(change.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "changed the kind of Chat's circle");
+        Assert.That(change.Error?.Content, Does.Contain("cannot change the kind"), "refused for another reason");
         Assert.That((await api.DeleteCircle(ChatApp.ChatCircle.Id.Value)).IsSuccessStatusCode, Is.False, "deleted Chat's circle");
 
         await owner.Admin.ReassignCircleOwningApp(WebDropApp.WebDropCircle.Id.Value, MomentsApp.AppId);
         var webDrop = await api.DeleteCircle(WebDropApp.WebDropCircle.Id.Value);
         Assert.That(webDrop.IsSuccessStatusCode, Is.True, webDrop.Error?.Content);
+    }
+
+    /// <summary>Uninstalling an app takes an optional app's declared circle the owner moved onto it.</summary>
+    [Test]
+    public async Task AnUninstallTakesAnOptionalAppsDeclaredCircleMovedOntoTheApp()
+    {
+        var owner = await LoginAsOwner();
+        await owner.Admin.ReassignCircleOwningApp(WebDropApp.WebDropCircle.Id.Value, MomentsApp.AppId);
+
+        Assert.That(await owner.Admin.Uninstall(MomentsApp.AppId, deleteOwnedCirclesAndDrives: true), Is.EqualTo(HttpStatusCode.OK));
+        await RunPurgeAsync(owner);
+
+        var (scope, _) = await MigrationContextAsync(owner);
+        Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleAsync(WebDropApp.WebDropCircle.Id), Is.Null);
     }
 
     /// <summary>An app changes the kind of the circle the platform declares for it, and deletes it, as any circle of its own.</summary>

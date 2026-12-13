@@ -456,7 +456,8 @@ namespace Odin.Services.Membership.Circles
         /// <summary>
         /// Throws unless the circle exists and may be deleted, members aside.  A circle the platform declares for an app
         /// may be deleted by that app (<paramref name="deletingAppId"/>, deleting it or uninstalling), and by the owner
-        /// (null) when that app is an optional one; a system app's (Chat's, Friends) stays, as the app depends on it.
+        /// (null) when that app is an optional one.  A system app's (Chat's, Friends) is not the owner's nor another app's
+        /// to delete, as the system app depends on it; it is the system app's own.
         /// </summary>
         public async Task AssertDeletableAsync(GuidId id, Guid? deletingAppId = null)
         {
