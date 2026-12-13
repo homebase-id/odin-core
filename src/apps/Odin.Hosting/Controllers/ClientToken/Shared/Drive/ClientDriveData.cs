@@ -44,6 +44,12 @@ namespace Odin.Hosting.Controllers.ClientToken.Shared.Drive
         /// </summary>
         public DriveSharingModel? SharingModel { get; set; }
 
+        /// <summary>Only the owner, the owner's apps and the server may list it; an app lacking it asks the owner to extend its permissions.</summary>
+        public bool? BlockEnumeration { get; set; }
+
+        /// <summary>Only the owner may reach it; set when the drive is made, and not changed after.</summary>
+        public bool? OwnerOnly { get; set; }
+
         /// <summary>
         /// The drive as a caller may see it: whole for an owner or an app, and only its address for anyone
         /// else, with the name blank, as V1's <c>metadata/type</c> has always answered a guest.
@@ -62,7 +68,9 @@ namespace Odin.Hosting.Controllers.ClientToken.Shared.Drive
             DriveSlug = drive.DriveSlug,
             DriveTypeSlug = drive.DriveTypeSlug,
             Created = drive.Created,
-            SharingModel = drive.SharingModel
+            SharingModel = drive.SharingModel,
+            BlockEnumeration = drive.BlockEnumeration,
+            OwnerOnly = drive.OwnerOnly
         };
     }
 }

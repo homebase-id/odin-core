@@ -111,7 +111,7 @@ public class BlockEnumerationTests : V2Fixture
     }
 
     [Test]
-    public async Task TheOwnerTurnsItOnAndOffButNotOnASystemDrive()
+    public async Task TheOwnerTurnsItOnAndOffOnAnyDriveASystemDriveToo()
     {
         var frodo = await LoginAsOwner(Identities.Frodo);
         var drive = await CreateDriveAsync(frodo, blockEnumeration: false);
@@ -124,9 +124,32 @@ public class BlockEnumerationTests : V2Fixture
         Assert.That(await BlocksAsync(frodo, drive), Is.False, "off");
         Assert.That(await AnonymousQueryAsync(drive), Is.EqualTo(HttpStatusCode.OK), "and listable again");
 
-        var webDrop = await frodo.Admin.TrySetBlockEnumeration(WebDropApp.WebDropDrive, false);
-        Assert.That(webDrop.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "a system drive keeps its built-in definition");
+        // A system drive has what it stores, so the owner is how one made without it gets it (an app asks, by extending
+        // its permissions)
         Assert.That(await BlocksAsync(frodo, WebDropApp.WebDropDrive), Is.True, "WebDrop's drive, as provisioned");
+        await frodo.Admin.SetBlockEnumeration(WebDropApp.WebDropDrive, false);
+        Assert.That(await BlocksAsync(frodo, WebDropApp.WebDropDrive), Is.False, "off on a system drive");
+        await frodo.Admin.SetBlockEnumeration(WebDropApp.WebDropDrive, true);
+        Assert.That(await BlocksAsync(frodo, WebDropApp.WebDropDrive), Is.True, "and on again");
+    }
+
+    /// <summary>An app sees whether its drive blocks listing, to ask the owner when it doesn't.</summary>
+    [Test]
+    public async Task AnAppSeesItOnItsDrive()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var appId = Guid.NewGuid();
+        await frodo.Admin.EnsureAppRegistered(appId);
+        var drive = TargetDrive.NewTargetDrive();
+        await frodo.Admin.CreateDrive(drive, "drops", appId: appId, driveSlug: new Odin.Core.OdinSlug("drops"));
+        Assert.That((await frodo.Admin.GetAppDrive(appId, "drops")).BlockEnumeration, Is.False);
+
+        await frodo.Admin.SetBlockEnumeration(drive, true);
+        var app = await AppSession.ForRegisteredAppAsync(frodo, appId);
+        var answer = await app.RefitFor<IAppDriveHttpClientApiV2>().GetAppDrive(OwnerAdmin.SlugFor(appId).ToString(), "drops");
+        Assert.That(answer.IsSuccessStatusCode, Is.True, answer.Error?.Content);
+        Assert.That(answer.Content!.BlockEnumeration, Is.True, "the app doesn't see it");
+        Assert.That(answer.Content.OwnerOnly, Is.False);
     }
 
     [Test]

@@ -51,12 +51,10 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         //
 
         /// <summary>
-        /// A WebDrop drive made before the option existed already blocks enumeration: a system drive has what its built-in
-        /// definition says (<see cref="StorageDrive.BlockEnumeration"/>).  But its stored value is still off, so anything
-        /// that reads the stored details directly -- a report, a backup, an export -- sees a drive anyone may list.  Every
-        /// drive of WebDrop's type, the system one included, now stores it, as the issue asks.  For the system drive that
-        /// only records what it does; an owner-made drive of the type stops being listable by anyone but the owner, its apps
-        /// and the server.  Except one that allows subscriptions, which can't block enumeration
+        /// A WebDrop drive made before the option existed stores it off, and the drive has what it stores
+        /// (<see cref="StorageDrive.BlockEnumeration"/>).  Every drive of WebDrop's type, the system one included, now
+        /// stores it, as the issue asks (#2136), so it stops being listable by anyone but the owner, its apps and the
+        /// server.  Except one that allows subscriptions, which can't block enumeration
         /// (<c>DriveManager.AssertListingFits</c>): storing it would throw and fail the upgrade on every attempt, so that
         /// drive is left as it is and logged.
         /// </summary>
@@ -64,7 +62,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         {
             odinContext.Caller.AssertHasMasterKey();
 
-            foreach (var drive in await WebDropDrivesStoredListableAsync(odinContext))
+            foreach (var drive in await WebDropDrivesListableAsync(odinContext))
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -75,14 +73,14 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
                 }
 
                 logger.LogInformation("Storing BlockEnumeration on the WebDrop drive {driveId}", drive.Id);
-                await driveManager.StoreBlockEnumerationAsync(drive.Id, true, odinContext);
+                await driveManager.SetDriveBlockEnumerationAsync(drive.Id, true, odinContext);
             }
         }
 
-        private async Task<List<StorageDrive>> WebDropDrivesStoredListableAsync(IOdinContext odinContext)
+        private async Task<List<StorageDrive>> WebDropDrivesListableAsync(IOdinContext odinContext)
         {
             var drives = await driveManager.GetDrivesAsync(WebDropApp.WebDropDrive.Type, PageOptions.All, odinContext);
-            return drives.Results.Where(d => !d.Data.BlockEnumeration).ToList();
+            return drives.Results.Where(d => !d.BlockEnumeration).ToList();
         }
 
         //
@@ -90,7 +88,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         //
 
         /// <summary>
-        /// Filesync and Photos are system drives now, so an owner can no longer change one's settings or archive state.  One
+        /// Filesync and Photos are system drives now, so an owner can no longer change one's settings (but block listing) or archive state.  One
         /// the owner made by installing the app, before, keeps whatever it was given -- archived, say, for good.  It is
         /// unarchived and given its definition's settings, as a new identity's drive has them (decided on #2136), and the
         /// app and its circles get the grants on it the tree declares
@@ -539,7 +537,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             odinContext.Caller.AssertHasMasterKey();
             cancellationToken.ThrowIfCancellationRequested();
 
-            var listable = (await WebDropDrivesStoredListableAsync(odinContext)).Where(d => !d.AllowSubscriptions).ToList();
+            var listable = (await WebDropDrivesListableAsync(odinContext)).Where(d => !d.AllowSubscriptions).ToList();
             if (listable.Count > 0)
             {
                 throw new OdinSystemException(

@@ -74,13 +74,6 @@ public static class PlatformApps
     private static readonly Dictionary<TargetDrive, CreateDriveRequest> ProtectedDefinitions =
         SeededDrives.DistinctBy(d => d.TargetDrive).ToDictionary(d => d.TargetDrive);
 
-    /// <summary>
-    /// What a system drive's definition says of <see cref="StorageDrive.BlockEnumeration"/>, which is what the drive
-    /// has: the owner can't change it on a system drive, and one stored before the option existed has it off.  Null for
-    /// every other drive.
-    /// </summary>
-    public static bool? BlockEnumerationOf(TargetDrive drive) => DefinitionOf(drive)?.BlockEnumeration;
-
     /// <summary>A system drive's definition; null for every other drive.</summary>
     public static CreateDriveRequest? DefinitionOf(TargetDrive? drive) =>
         drive != null && ProtectedDefinitions.TryGetValue(drive, out var definition) ? definition : null;
@@ -88,9 +81,9 @@ public static class PlatformApps
     /// <summary>Whether the drive is unarchived and stores the settings its definition gives.</summary>
     public static bool MatchesDefinition(StorageDrive drive, CreateDriveRequest definition) =>
         !drive.IsArchived &&
-        drive.Data.AllowAnonymousReads == definition.AllowAnonymousReads &&
-        drive.Data.AllowSubscriptions == definition.AllowSubscriptions &&
-        drive.Data.BlockEnumeration == definition.BlockEnumeration;
+        drive.AllowAnonymousReads == definition.AllowAnonymousReads &&
+        drive.AllowSubscriptions == definition.AllowSubscriptions &&
+        drive.BlockEnumeration == definition.BlockEnumeration;
 
     //
     // Circles
