@@ -6,6 +6,7 @@ using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Apps.Platform;
+using Odin.Services.Drives.Management;
 
 namespace Odin.Services.Authorization.Apps
 {
@@ -66,6 +67,18 @@ namespace Odin.Services.Authorization.Apps
         /// and created after, so a refused circle refuses the install rather than leaving an app without it.
         /// </remarks>
         public List<CreateAppCircleRequest> Circles { get; set; }
+
+        /// <summary>
+        /// The drives the app owns, as the app defines them: created with it, before it and its circles are granted them,
+        /// when they aren't there yet.  One that is there is left as it is.  A Private or SelectiveShare drive carries its
+        /// keys, made in the owner's browser.  Optional.
+        /// </summary>
+        /// <remarks>
+        /// The request is the app's definition, a pre-installed app's included: the install makes what it says and fills
+        /// in nothing from a definition of the server's, which may be older than the app.  (Provisioning, at an identity's
+        /// setup and its upgrades, still makes a provisioned app's server-made drives and circles from those.)
+        /// </remarks>
+        public List<CreateDriveRequest> OwnDrives { get; set; }
 
         public bool IsValid()
         {

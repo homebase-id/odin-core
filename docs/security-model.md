@@ -115,19 +115,33 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
    - `AppId`, `AppSlug` (required, first-come, immutable), `Name`, `CorsHostName`;
    - `PermissionSet`: the permission keys the app wants;
    - `Drives`: drive grants, each with `driveMeta` to create the drive if it's missing. For example, two drives;
-   - `Circles`: circles the app declares and will own (#1939);
+   - `Circles`: circles the app declares and will own (#1939). They may enrol in any way, at the review and through
+     the app's own flow included: the request is the app's definition, which the owner approves. A circle every
+     connection, or every reviewed one, joins needs `ReadConnections` (`CreateAppCircleRequest.AssertKind`, `atInstall`).
+     A circle may name its id, kept when the app is installed again, as other identities may address it by id
+     (Location's emergency contacts). Refused: an empty id; one another circle has; one the platform gives another
+     app's circle, or a retired platform circle's; the tree's id of this app's circle at another slug than the tree's;
+     and an id when the app's circle at that slug is there under another id. Without one the server makes one. Unlike the owner's circles, one declared at install may grant nothing: it only marks
+     who belongs (Community's).
+     An app's circle that grants nothing (declared so, or left so when its drive was deleted) may be updated as it is.
+     A circle the app makes later by itself keeps to enrolling by hand or on connect;
+   - `OwnDrives`: the drives the app owns, as it defines them, a Private or SelectiveShare one with its keys from the
+     owner's browser. The server makes those that aren't there before granting them, and refuses one named for another
+     app or one the platform's tree gives another app (`AppRegistrationService.CreateOwnDrivesAsync`). The install fills
+     in nothing from the server's definitions, a pre-installed app's included; provisioning, at setup and upgrades,
+     still makes a provisioned app's server-made drives and circles from them;
    - `AuthorizedCircles` + `CircleMemberPermissionGrant`: existing circles whose members may use the identity through
      this app, and what they get. Each must be a circle this identity has: an unknown id, or one of the retired
      Confirmed Connections / Auto Connections circles (deleted by #1809), is refused with 400
      (`AppRegistrationService.AssertCirclesExistAsync`, #2001). Authorizing a circle with no members would grant
      nothing, silently. Updating the authorized circles checks only the ones added, so a registration that already
      holds a circle that is gone still saves **(V)**.
-4. The owner approves [047]. The console then:
-   - creates each missing drive with the installing app as owner (`useApp.ts ensureAppOwnedDrives`, odin-js). It never
-     creates a well-known drive for an app that doesn't own it; that grant is left for the server to refuse;
-   - registers the app.
-5. The server checks the declared circles **before** saving the registration, bounded by what the registration grants
-   (`CircleDefinitionService.AssertDeclaredCirclesAsync`), and creates them after it. A refused circle refuses the install.
+4. The owner approves [047]. The console then registers the app, with each drive the app owns that isn't there yet
+   in `OwnDrives` (`useApp.ts installApp`, odin-js; a private one with its keys, made there). It never sends a
+   well-known drive for an app that doesn't own it; a grant on one that is missing is left for the server to refuse.
+5. In one transaction, the server makes the request's `OwnDrives`, checks the declared circles **before** saving the
+   registration, bounded by what the registration grants (`CircleDefinitionService.AssertDeclaredCirclesAsync`), and
+   creates them after it. A refused drive or circle refuses the whole install.
 6. Consent [050–055], then the token exchange gives the device its client token and shared secret. The owner's click
    lets through only a sign-in with the public key it was given to, whose token only that key's holder can open; any
    other sign-in of the same client that needs consent goes to the consent page (`YouAuthUnifiedService.NeedConsent`)

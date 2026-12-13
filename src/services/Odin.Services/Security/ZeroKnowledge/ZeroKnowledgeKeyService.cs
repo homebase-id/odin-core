@@ -386,7 +386,11 @@ public class ZeroKnowledgeKeyService(
     /// Creates a drive Private or SelectiveShare with the keys the owner's browser made (docs/zero-knowledge-drive-api-plan.md,
     /// 4.2): its key is locked with the zero-knowledge master key, which must exist first.
     /// </summary>
-    public async Task<StorageDrive> CreateZeroKnowledgeDriveAsync(CreateDriveRequest request, IOdinContext odinContext)
+    /// <param name="completeItsBuiltInApp">Whether a built-in app that waited for this drive is then registered from the
+    /// server's definition (<c>Provisioner.EnsureAppOfBrowserMadeDriveAsync</c>).  Not when an install makes the drive:
+    /// the install registers its app itself, from its request.</param>
+    public async Task<StorageDrive> CreateZeroKnowledgeDriveAsync(CreateDriveRequest request, IOdinContext odinContext,
+        bool completeItsBuiltInApp = true)
     {
         await GetRecordOrFailAsync();
 
@@ -394,7 +398,11 @@ public class ZeroKnowledgeKeyService(
         // transaction: a failure leaves the drive missing, so the next login creates it again
         await using var tx = await db.BeginStackedTransactionAsync();
         var drive = await driveManager.CreateDriveAsync(request, odinContext);
-        await provisioner.EnsureAppOfBrowserMadeDriveAsync(drive.Id, odinContext);
+        if (completeItsBuiltInApp)
+        {
+            await provisioner.EnsureAppOfBrowserMadeDriveAsync(drive.Id, odinContext);
+        }
+
         tx.Commit();
         return drive;
     }

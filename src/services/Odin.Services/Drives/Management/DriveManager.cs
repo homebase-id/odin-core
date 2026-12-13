@@ -114,22 +114,32 @@ public class DriveManager : IDriveManager
                 OdinClientErrorCode.ArgumentError);
         }
 
+        // A system drive is made by the platform or the owner's browser (Vault, Email), and a well-known app's drive by
+        // its install; an app that made one first would hold its key and every permission on it
+        AssertAppMayCreate(request, appId, systemDrives: false);
+
+        var (drive, appKeyCopy) = await CreateDriveInternalAsync(request, appId, appKeyStoreKey, odinContext);
+        return (drive, appKeyCopy!);
+    }
+
+    /// <summary>
+    /// Throws unless <paramref name="appId"/> may create the drive <paramref name="request"/> describes: one named for it,
+    /// and not one the platform's tree gives another app.  A system drive only when <paramref name="systemDrives"/>: an
+    /// install makes its own (Vault's), an app at work never does.
+    /// </summary>
+    internal static void AssertAppMayCreate(CreateDriveRequest request, Guid appId, bool systemDrives)
+    {
         if (request.AppId.HasValue && request.AppId != appId)
         {
             throw new OdinSecurityException($"App {appId} can't create a drive for app {request.AppId}");
         }
 
-        // A system drive is made by the platform or the owner's browser (Vault, Email), and a well-known app's drive by
-        // its install; an app that made one first would hold its key and every permission on it
         var alias = request.TargetDrive?.Alias.Value;
-        if (alias != null && (PlatformApps.IsProtected(alias.Value) || PlatformApps.All.Any(app =>
+        if (alias != null && ((!systemDrives && PlatformApps.IsProtected(alias.Value)) || PlatformApps.All.Any(app =>
                 app.AppId != appId && app.Drives.Any(d => d.TargetDrive?.Alias.Value == alias))))
         {
             throw new OdinSecurityException($"App {appId} can't create drive {alias}: it is a system drive or another app's");
         }
-
-        var (drive, appKeyCopy) = await CreateDriveInternalAsync(request, appId, appKeyStoreKey, odinContext);
-        return (drive, appKeyCopy!);
     }
 
     /// <param name="appKeyStoreKey">Null for the owner console, whose copy is locked with the master key; otherwise the

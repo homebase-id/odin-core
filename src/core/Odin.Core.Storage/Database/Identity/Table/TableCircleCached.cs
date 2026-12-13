@@ -68,6 +68,11 @@ public class TableCircleCached(TableCircle table, IIdentityTransactionalCacheFac
 
     //
 
+    public Task<bool> TryInsertAsync(CircleRecord item) =>
+        WriteAsync(() => table.TryInsertAsync(item), () => InvalidateAsync(item));
+
+    //
+
     public Task<int> UpsertAsync(CircleRecord item) =>
         WriteAsync(() => table.UpsertAsync(item), () => InvalidateAsync(item));
 

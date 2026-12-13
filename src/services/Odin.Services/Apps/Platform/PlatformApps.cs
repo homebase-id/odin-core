@@ -101,26 +101,27 @@ public static class PlatformApps
     // Circles
     //
 
-    /// <summary>Apps an owner could install before they were pre-installed, so their declared circle may sit under another id.</summary>
+    /// <summary>Apps an owner could install before they were pre-installed, whose install's grants an upgrade sets to the tree's.</summary>
     public static bool InstalledBeforePreinstalled(Guid appId) => AppsInstalledBeforePreinstalled.Contains(appId);
 
     private static readonly HashSet<Guid> AppsInstalledBeforePreinstalled = [FilesyncApp.AppId, PhotosApp.AppId];
 
+    // Every app's, as an install may declare an app's circles without the tree's ids; an app holds one circle per slug
     private static readonly HashSet<(Guid AppId, OdinSlug Slug)> DeclaredCircleAddresses =
-        SeededCircles.Where(c => AppsInstalledBeforePreinstalled.Contains(c.AppId!.Value)).Select(c => (c.AppId!.Value, c.Slug)).ToHashSet();
+        All.SelectMany(a => a.Circles.Select(c => (a.AppId, c.Slug))).ToHashSet();
 
     /// <summary>
     /// True when the app tree declares this circle.  Known by its id, when the tree re-applies its owner, grant rule
-    /// and designation on version upgrades; or, for Filesync and Photos, by its address: an app that was pre-installed after
-    /// the owner installed it holds its declared circle under the id it was created with, which the upgrades, looking
-    /// circles up by id, leave as the install made it (#2136).
+    /// and designation on version upgrades -- an install that declares the tree's id makes such a circle; or by its
+    /// address (app and slug): an install that declares none, as Filesync's and Photos' before they were pre-installed
+    /// (#2136), and the upgrades, looking circles up by id, leave such a circle as the install made it.
     /// </summary>
     /// <remarks>
-    /// The distinction a client needs before offering to edit any of those: a change to a declared
-    /// circle is undone by the next upgrade without saying so (one found by its address, Filesync's or Photos', has its
-    /// grants set to the tree's once, by v21->v22 and when its drive is made again), while an app's runtime circle -- the
-    /// feed app minting one per channel, say -- is owned by an app but named by nobody and stays as
-    /// the owner leaves it.  App ownership alone does not separate the two, which is the mistake
+    /// The distinction a client needs before offering to edit any of those: a change to a declared circle under the tree's
+    /// id may be undone by an upgrade that re-applies it, while one found by its address (an install made it, any app's) is
+    /// left as the install made it -- but Filesync's and Photos', whose grants are set to the tree's when the browser makes
+    /// their drive again (<see cref="InstalledBeforePreinstalled"/>) -- as is an app's runtime circle -- the feed app minting one per channel, say -- owned
+    /// by an app but named by nobody.  App ownership alone does not separate declared from runtime, which is the mistake
     /// this exists to stop a client making.
     /// <para>
     /// Built once: the tree is static, and this is asked per circle on a page that lists them.
@@ -132,8 +133,8 @@ public static class PlatformApps
     public static Guid? TreeOwnerOfCircle(Guid circleId) => TreeCircleOwners.TryGetValue(circleId, out var appId) ? appId : null;
 
     /// <summary>
-    /// As <see cref="TreeOwnerOfCircle(Guid)"/>, and for a Filesync or Photos circle an install made under its own id,
-    /// found by its address (<see cref="IsTreeDeclaredCircle"/>), the app the address names.
+    /// As <see cref="TreeOwnerOfCircle(Guid)"/>, and for a circle an install made under its own id, found by its address
+    /// (<see cref="IsTreeDeclaredCircle"/>), the app the address names.
     /// </summary>
     public static Guid? TreeOwnerOfCircle(CircleDefinition circle) =>
         TreeOwnerOfCircle(circle.Id.Value) ??

@@ -145,13 +145,8 @@ public class Provisioner(
             }
         }
 
-        await EnsureDrivesAsync(drives, odinContext);
-    }
-
-    private async Task EnsureDrivesAsync(IEnumerable<CreateDriveRequest> requests, IOdinContext odinContext)
-    {
         // Non-anonymous first -- see EnsureAllAsync for why.
-        foreach (var request in requests.OrderBy(d => d.AllowAnonymousReads))
+        foreach (var request in drives.OrderBy(d => d.AllowAnonymousReads))
         {
             AssertAddressed(request);
 
@@ -267,76 +262,6 @@ public class Provisioner(
     }
 
     /// <summary>
-    /// The owner is installing <paramref name="appId"/> again, after uninstalling it: it comes off
-    /// <see cref="UninstalledApps"/>, and its drives and circles are made as on a new identity, so the
-    /// registration being made can be granted them.  The caller holds the transaction, so a refused install undoes it.
-    /// </summary>
-    /// <returns>
-    /// The app's browser-made drives (Vault, Email) that aren't there, which the registration can't grant yet: the
-    /// owner's browser makes them once the app is registered (<see cref="GetMissingZeroKnowledgeDrivesAsync"/>), and
-    /// the app is given its declared grants on them then (<see cref="EnsureAppOfBrowserMadeDriveAsync"/>).
-    /// </returns>
-    /// <remarks>
-    /// Its circles wait for its browser-made drives, as at setup.  A drive whose delete is still being purged can't be
-    /// made again yet, which refuses the install with that reason.
-    /// </remarks>
-    public async Task<List<TargetDrive>> PrepareReinstallAsync(Guid appId, IOdinContext odinContext)
-    {
-        await uninstalledApps.RemoveAsync(appId);
-        // Every server-made drive it owns, a known but unprovisioned app's (Community's) included: none can be made by
-        // hand while it is uninstalled
-        await EnsureDrivesAsync(PlatformApps.AllDrives
-            .Where(d => d.AppId == appId && !d.SharingModel.IsZeroKnowledgeDrive()), odinContext);
-
-        var missing = new List<TargetDrive>();
-        foreach (var drive in (await AbsentBrowserMadeDrivesAsync()).Where(d => d.AppId == appId))
-        {
-            // The browser couldn't make it until the purge ends, so the install waits for it, as for a server-made one
-            if (await drivePurges.GetAsync(drive.TargetDrive.Alias) != null)
-            {
-                throw new OdinClientException(
-                    $"The deleted drive '{drive.Name}' is still being removed in the background; install the app again " +
-                    "once that has finished", OdinClientErrorCode.DriveStillBeingDeleted);
-            }
-
-            missing.Add(drive.TargetDrive);
-        }
-
-        if (missing.Count == 0)
-        {
-            foreach (var def in PlatformApps.AllCircles.Where(c => c.AppId == appId))
-            {
-                await circleDefinitionService.EnsureCircleExistsAsync(def);
-            }
-        }
-
-        return missing;
-    }
-
-    /// <summary>
-    /// After <paramref name="appId"/> is installed again: the grants the other provisioned registrations declare on its
-    /// drives, which its uninstall took off them (Chat's on Moments and Location), are given back, as a new
-    /// identity has them.  Only on drives that exist.  The app itself keeps what its install asked for.
-    /// </summary>
-    public async Task RestoreOtherAppsGrantsOnItsDrivesAsync(Guid appId, IOdinContext odinContext)
-    {
-        var itsDrives = new List<TargetDrive>();
-        foreach (var alias in OwningAppOfDrive.Where(kv => kv.Value == appId).Select(kv => kv.Key))
-        {
-            var drive = await driveManager.GetDriveAsync(alias);
-            if (drive != null)
-            {
-                itsDrives.Add(drive.TargetDriveInfo);
-            }
-        }
-
-        foreach (var otherAppId in PlatformApps.ProvisionedAppIds.Where(id => id != appId))
-        {
-            await RestoreDeclaredGrantsAsync(otherAppId, itsDrives, odinContext);
-        }
-    }
-
-    /// <summary>
     /// Gives <paramref name="appId"/>'s registration the grants its tree definition declares on
     /// <paramref name="drives"/> that it holds none on, app-level and circle-member.  A revoked app stays revoked:
     /// rewriting its grant would lift that, so it is revoked again after; and its circle members are given nothing, since
@@ -410,6 +335,10 @@ public class Provisioner(
     /// circles and registration, which waited for it, follow once none of that app's browser-made drives is missing.
     /// Nothing for any other drive.
     /// </summary>
+    /// <remarks>
+    /// For the drives a password login makes for an identity that lacks them.  Not for an install: the install request
+    /// creates its app's drives itself, as that app defines them (<c>AppRegistrationService.RegisterAppAsync</c>).
+    /// </remarks>
     public async Task EnsureAppOfBrowserMadeDriveAsync(Guid driveId, IOdinContext odinContext)
     {
         var app = PlatformApps.Provisioned.SingleOrDefault(a =>
@@ -436,8 +365,8 @@ public class Provisioner(
         await EnsureAppAsync(app, AbsentDrives(uninstalled, await AbsentBrowserMadeDrivesAsync()), odinContext);
         await ReconcileInstalledGrantsAsync(app.AppId, odinContext);
 
-        // Registered before its drives were made, as an app installed again is: its own declared grants on them now, and
-        // any other provisioned app's (Chat's).  On all of them, not just this one: making an earlier one returned above
+        // Registered before its drives were made, by an upgrade that left them out: its own declared grants on them now,
+        // and any other provisioned app's (Chat's).  On all of them, not just this one: making an earlier one returned above
         var made = app.Drives.Where(d => d.SharingModel.IsZeroKnowledgeDrive()).Select(d => d.TargetDrive).ToList();
         foreach (var appId in PlatformApps.ProvisionedAppIds)
         {

@@ -474,6 +474,12 @@ public class CircleMembershipService(
         }
 
         request.AssertKind(odinContext.PermissionsContext.HasPermission(PermissionKeys.ReadConnections));
+        if (request.Id.HasValue)
+        {
+            throw new OdinClientException("An app names a circle's id at its install only; here it finds its circle by slug",
+                OdinClientErrorCode.ArgumentError);
+        }
+
         if (request.Slug.HasValue)
         {
             var existing = await circleDefinitionService.GetCircleByAppSlugAsync(appId.Value, request.Slug);
