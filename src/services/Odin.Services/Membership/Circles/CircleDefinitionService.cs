@@ -313,13 +313,14 @@ namespace Odin.Services.Membership.Circles
 
         public async Task UpdateAsync(CircleDefinition newCircleDefinition, bool skipValidation = false)
         {
+            var existingCircle = await GetCircleAsync(newCircleDefinition.Id);
+
             if (!skipValidation)
             {
+                // One that granted nothing, as an install may declare it, may stay so (renamed, say)
                 await AssertValidAsync(newCircleDefinition.Designation, newCircleDefinition.Permissions,
-                    newCircleDefinition.DriveGrants?.ToList());
+                    newCircleDefinition.DriveGrants?.ToList(), mayGrantNothing: existingCircle != null && GrantsNothing(existingCircle));
             }
-
-            var existingCircle = await GetCircleAsync(newCircleDefinition.Id);
 
             if (null == existingCircle)
             {
@@ -670,6 +671,9 @@ namespace Odin.Services.Membership.Circles
         }
 
         //
+
+        private static bool GrantsNothing(CircleDefinition circle) =>
+            !(circle.DriveGrants?.Any() ?? false) && !(circle.Permissions?.Keys?.Any() ?? false);
 
         /// <param name="mayGrantNothing">Declared at an app's install: the app's definition may have a circle that only
         /// marks who belongs, as Community's does.</param>

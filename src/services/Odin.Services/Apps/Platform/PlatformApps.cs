@@ -106,14 +106,15 @@ public static class PlatformApps
 
     private static readonly HashSet<Guid> AppsInstalledBeforePreinstalled = [FilesyncApp.AppId, PhotosApp.AppId];
 
+    // Every app's, as an install declares an app's circles without the tree's ids; an app holds one circle per slug
     private static readonly HashSet<(Guid AppId, OdinSlug Slug)> DeclaredCircleAddresses =
-        SeededCircles.Where(c => AppsInstalledBeforePreinstalled.Contains(c.AppId!.Value)).Select(c => (c.AppId!.Value, c.Slug)).ToHashSet();
+        All.SelectMany(a => a.Circles.Select(c => (a.AppId, c.Slug))).ToHashSet();
 
     /// <summary>
     /// True when the app tree declares this circle.  Known by its id, when the tree re-applies its owner, grant rule
-    /// and designation on version upgrades; or, for Filesync and Photos, by its address: an app that was pre-installed after
-    /// the owner installed it holds its declared circle under the id it was created with, which the upgrades, looking
-    /// circles up by id, leave as the install made it (#2136).
+    /// and designation on version upgrades; or by its address (app and slug): an app's install declares its circles
+    /// without the tree's ids, as Filesync's and Photos' installs before they were pre-installed did (#2136), and the
+    /// upgrades, looking circles up by id, leave such a circle as the install made it.
     /// </summary>
     /// <remarks>
     /// The distinction a client needs before offering to edit any of those: a change to a declared
@@ -132,8 +133,8 @@ public static class PlatformApps
     public static Guid? TreeOwnerOfCircle(Guid circleId) => TreeCircleOwners.TryGetValue(circleId, out var appId) ? appId : null;
 
     /// <summary>
-    /// As <see cref="TreeOwnerOfCircle(Guid)"/>, and for a Filesync or Photos circle an install made under its own id,
-    /// found by its address (<see cref="IsTreeDeclaredCircle"/>), the app the address names.
+    /// As <see cref="TreeOwnerOfCircle(Guid)"/>, and for a circle an install made under its own id, found by its address
+    /// (<see cref="IsTreeDeclaredCircle"/>), the app the address names.
     /// </summary>
     public static Guid? TreeOwnerOfCircle(CircleDefinition circle) =>
         TreeOwnerOfCircle(circle.Id.Value) ??

@@ -92,6 +92,9 @@ namespace Odin.Services.Authorization.Apps
                     await uninstalledApps.RemoveAsync(request.AppId);
                 }
 
+                // Before its drives are made: a refusal then leaves no folders behind on disk
+                await AssertCirclesExistAsync(request.AuthorizedCircles);
+
                 // Its own drives before its grants: a grant can't be issued for a drive that isn't there
                 var madeDrives = await CreateOwnDrivesAsync(request, odinContext);
 
@@ -104,7 +107,6 @@ namespace Odin.Services.Authorization.Apps
                 var declaredCircles = request.Circles ?? [];
                 await circleDefinitionService.AssertDeclaredCirclesAsync(declaredCircles, request.AppId, drives,
                     request.PermissionSet!);
-                await AssertCirclesExistAsync(request.AuthorizedCircles);
 
                 var appGrant = await exchangeGrantService.CreateExchangeGrantAsync(
                     keyStoreKey, request.PermissionSet!, drives, new MasterKeyStorageKeySource(masterKey), masterKey, icrKey);
@@ -254,8 +256,15 @@ namespace Odin.Services.Authorization.Apps
                 }
 
                 DriveManager.AssertAppMayCreate(drive, request.AppId, systemDrives: true);
-                if (await driveManager.GetDriveAsync(drive.TargetDrive.Alias) != null)
+                if (await driveManager.GetDriveAsync(drive.TargetDrive.Alias) is { } there)
                 {
+                    if (there.TargetDriveInfo != drive.TargetDrive)
+                    {
+                        throw new OdinClientException(
+                            $"The app's drive {drive.TargetDrive.Alias} is there with another type, {there.TargetDriveInfo.Type}",
+                            OdinClientErrorCode.InvalidDrive);
+                    }
+
                     continue;
                 }
 

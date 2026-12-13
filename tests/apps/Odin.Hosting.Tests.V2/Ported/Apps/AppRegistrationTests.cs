@@ -121,9 +121,14 @@ public class AppRegistrationTests : V2Fixture
         Assert.That(await owner.Admin.IsAppRegistered(appId), Is.False, "the refused install left its registration");
 
         var vault = PlatformApps.DriveDefinition(VaultApp.VaultDrive);
-        var vaults = OwnDrive(vault.TargetDrive, vault.Name);
-        var takesVaults = await owner.Admin.TryRegisterApp(Guid.NewGuid(), new PermissionSetGrantRequest(), ownDrives: [vaults]);
+        var vaultBefore = await DriveAsync(owner, vault.TargetDrive);
+        var otherAppId = Guid.NewGuid();
+        var takesVaults = await owner.Admin.TryRegisterApp(otherAppId, new PermissionSetGrantRequest(),
+            ownDrives: [OwnDrive(vault.TargetDrive, vault.Name)]);
         Assert.That(takesVaults.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "made Vault's drive for another app");
+        Assert.That((await DriveAsync(owner, vault.TargetDrive))?.AppId, Is.EqualTo(vaultBefore?.AppId),
+            "the refused install made or took Vault's drive");
+        Assert.That(await owner.Admin.IsAppRegistered(otherAppId), Is.False, "the refused install left its registration");
     }
 
     private static Odin.Services.Drives.Management.CreateDriveRequest OwnDrive(TargetDrive drive, string name) => new()

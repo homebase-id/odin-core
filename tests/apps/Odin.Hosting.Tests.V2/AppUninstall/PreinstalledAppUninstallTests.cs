@@ -315,6 +315,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
         var circle = await circles.GetCircleByAppSlugAsync(VaultApp.AppId, VaultApp.VaultCircle.Slug);
         Assert.That(circle?.Id.Value, Is.Not.Null.And.Not.EqualTo(VaultApp.VaultCircle.Id.Value),
             "the circle is missing, or was made from the server's definition");
+        Assert.That(PlatformApps.IsTreeDeclaredCircle(circle!), Is.True, "the app's declared circle isn't known as such by its address");
         Assert.That((await scope.Resolve<Provisioner>().GetMissingZeroKnowledgeDrivesAsync()).Select(d => d.AppId),
             Does.Not.Contain(VaultApp.AppId), "the owner's browser is asked for the Vault drive");
     }
@@ -430,8 +431,14 @@ public class PreinstalledAppUninstallTests : V2Fixture
         Assert.That(registration!.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(drive.TargetDrive));
         Assert.That(await scope.Resolve<IDriveManager>().GetDriveAsync(drive.TargetDrive.Alias), Is.Not.Null,
             "its drive doesn't come back with its install");
-        Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleByAppSlugAsync(app.AppId, CommunityApp.CommunityCircle.Slug),
-            Is.Not.Null, "its circle doesn't come back with its install");
+        var circles = scope.Resolve<CircleDefinitionService>();
+        var circle = await circles.GetCircleByAppSlugAsync(app.AppId, CommunityApp.CommunityCircle.Slug);
+        Assert.That(circle, Is.Not.Null, "its circle doesn't come back with its install");
+
+        // Granting nothing, as it was declared, it can still be changed: renamed, say
+        circle!.Name = "Neighbours";
+        await circles.UpdateAsync(circle);
+        Assert.That((await circles.GetCircleAsync(circle.Id))?.Name, Is.EqualTo("Neighbours"));
     }
 
     [TestCase("community")]
