@@ -18,11 +18,7 @@ namespace Odin.Services.Membership.Circles;
 /// </remarks>
 public class CreateAppCircleRequest
 {
-    /// <summary>
-    /// The id the app wants its circle to have, declared in its install request: kept when the circle is made again
-    /// (a reinstall), so other identities that address it by id (Location's emergency contacts) still find it.  Without
-    /// one the server makes one.  Not taken by a later <c>circles/create</c>, which an app finds its circle by slug with.
-    /// </summary>
+    /// <summary>At install only: the id other identities address the circle by (Location's emergency contacts).</summary>
     public Guid? Id { get; set; }
 
     public string Name { get; set; }

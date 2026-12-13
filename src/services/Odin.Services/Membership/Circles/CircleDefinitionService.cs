@@ -612,13 +612,17 @@ namespace Odin.Services.Membership.Circles
             }
         }
 
-        // A declared id is the app's to name, but not one the tree gives another app's circle, nor one another circle has
-        // (the app's own circle at this slug, already there, is the one the install finds and keeps)
+        // Not another app's (the tree's) nor another circle's; this app's own at this slug is the one the install keeps
         private async Task AssertDeclarableIdAsync(CreateAppCircleRequest circle, Guid appId)
         {
-            if (circle.Id is not { } id || id == Guid.Empty)
+            if (circle.Id is not { } id)
             {
                 return;
+            }
+
+            if (id == Guid.Empty)
+            {
+                throw new OdinClientException("A declared circle's id can't be empty", OdinClientErrorCode.ArgumentError);
             }
 
             if (PlatformApps.TreeOwnerOfCircle(id) is { } owner && owner != appId)
@@ -650,7 +654,7 @@ namespace Odin.Services.Membership.Circles
                     continue;
                 }
 
-                var request = CreateCircleRequest.ForApp(appId, circle, declaredId: true);
+                var request = CreateCircleRequest.ForApp(appId, circle, circle.Id);
                 await CreateCircleInternalAsync(request, mayGrantNothing: true);
                 created.Add(request.Id);
             }

@@ -104,15 +104,8 @@ public class AppRegistrationTests : V2Fixture
         var owner = await LoginAsOwner();
         var appId = Guid.NewGuid();
         var drive = TargetDrive.NewTargetDrive();
-        var named = new CreateAppCircleRequest
-        {
-            Id = Guid.NewGuid(), Name = "named", Slug = TestSlug.New(), DriveGrants = [AppCircles.WriteOn(drive)],
-            Permissions = new PermissionSet()
-        };
-        var unnamed = new CreateAppCircleRequest
-        {
-            Name = "unnamed", Slug = TestSlug.New(), DriveGrants = [AppCircles.WriteOn(drive)], Permissions = new PermissionSet()
-        };
+        var named = WriteCircle(drive, Guid.NewGuid());
+        var unnamed = WriteCircle(drive);
 
         var install = await owner.Admin.TryRegisterApp(appId, GrantOn(drive), ownDrives: [OwnDrive(drive, "the app's own")],
             circles: [named, unnamed]);
@@ -131,23 +124,18 @@ public class AppRegistrationTests : V2Fixture
     {
         var owner = await LoginAsOwner();
         var drive = TargetDrive.NewTargetDrive();
-        CreateAppCircleRequest WithId(Guid id) => new()
-        {
-            Id = id, Name = "mine", Slug = TestSlug.New(), DriveGrants = [AppCircles.WriteOn(drive)], Permissions = new PermissionSet()
-        };
 
         var takesChats = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(drive),
-            ownDrives: [OwnDrive(drive, "the app's own")], circles: [WithId(ChatApp.ChatCircle.Id.Value)]);
+            ownDrives: [OwnDrive(drive, "the app's own")], circles: [WriteCircle(drive, ChatApp.ChatCircle.Id.Value)]);
         Assert.That(takesChats.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "declared Chat's circle id");
 
-        var first = WithId(Guid.NewGuid());
+        var first = WriteCircle(drive, Guid.NewGuid());
         var firstApp = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(drive), ownDrives: [OwnDrive(drive, "the app's own")],
             circles: [first]);
         Assert.That(firstApp.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), firstApp.Error?.Content);
 
         var otherDrive = TargetDrive.NewTargetDrive();
-        var secondCircle = WithId(first.Id!.Value);
-        secondCircle.DriveGrants = [AppCircles.WriteOn(otherDrive)];
+        var secondCircle = WriteCircle(otherDrive, first.Id);
         var second = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(otherDrive),
             ownDrives: [OwnDrive(otherDrive, "another's own")], circles: [secondCircle]);
         Assert.That(second.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.BadRequest), "declared an id another circle has");
@@ -209,6 +197,12 @@ public class AppRegistrationTests : V2Fixture
     {
         Name = name, TargetDrive = drive, Metadata = "", OwnerOnly = true,
         DriveSlug = TestSlug.New(), DriveTypeSlug = TestSlug.DriveType
+    };
+
+    // A circle an install declares, granting Write on the app's drive
+    private static CreateAppCircleRequest WriteCircle(TargetDrive drive, Guid? id = null) => new()
+    {
+        Id = id, Name = "circle", Slug = TestSlug.New(), DriveGrants = [AppCircles.WriteOn(drive)], Permissions = new PermissionSet()
     };
 
     private static PermissionSetGrantRequest GrantOn(TargetDrive drive) => new() { Drives = [AppCircles.On(drive, DrivePermission.ReadWrite)] };
