@@ -317,7 +317,7 @@ public class VaultConversionTests : V2Fixture
             new DriveConversionRequest { DriveId = ChatApp.ChatDrive.Alias.Value, SharingModel = DriveSharingModel.Private });
         Assert.That(chatsOwn.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "Chat's own drive, a system drive");
 
-        // A built-in drive without a ticket converts only to the model its definition gives it: Filesync is Selective Share
+        // A built-in drive without a ticket converts only to the model its definition gives it: Filesync is Private Share
         var (scope, context) = await MigrationContextAsync(frodo);
         var filesync = PlatformApps.DriveDefinition(FilesyncApp.FilesyncDrive);
         await scope.Resolve<IDriveManager>().CreateDriveAsync(new CreateDriveRequest

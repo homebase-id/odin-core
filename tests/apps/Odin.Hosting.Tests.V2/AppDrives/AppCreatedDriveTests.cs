@@ -413,7 +413,7 @@ public class AppCreatedDriveTests : V2Fixture
             Is.EqualTo((true, (object?)null, (object?)null)), "a converted drive the server could still open");
     }
 
-    /// <summary>A ticket is refused for a model the drive can't take: no owner-only drive becomes Selective Share.</summary>
+    /// <summary>A ticket is refused for a model the drive can't take: no owner-only drive becomes Private Share.</summary>
     [Test]
     public async Task AnAppIsRefusedATicketForAModelItsDriveCantTake()
     {

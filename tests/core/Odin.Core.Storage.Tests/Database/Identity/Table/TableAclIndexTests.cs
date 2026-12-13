@@ -39,7 +39,7 @@ namespace Odin.Core.Storage.Tests.Database.Identity.Table
 
             Assert.That(await tblDriveAclIndex.GetAsync(driveId, k1), Is.EqualTo(a1), "after the write");
 
-            // A file's ACL grants read; nothing narrower is written until Selective Share.
+            // A file's ACL grants read; nothing narrower is written until Private Share.
             var (rows, _) = await tblDriveAclIndex.PagingByRowIdAsync(10, null);
             Assert.That(rows.Select(r => (r.aclMemberId, r.permissions, r.expiresAt)),
                 Is.EqualTo(new[] { (a1[0], 1, (UnixTimeUtc?)null) }));
@@ -72,7 +72,7 @@ namespace Odin.Core.Storage.Tests.Database.Identity.Table
         #if RUN_POSTGRES_TESTS
         [TestCase(DatabaseType.Postgres)]
         #endif
-        // Selective Share: the row is the share, so it holds the file key locked with the circle key,
+        // Private Share: the row is the share, so it holds the file key locked with the circle key,
         // and keeps its own created and modified apart from the file's
         public async Task ARowHoldsItsLockedFileKeyAndItsOwnTimes(DatabaseType databaseType)
         {
@@ -316,7 +316,7 @@ namespace Odin.Core.Storage.Tests.Database.Identity.Table
         #if RUN_POSTGRES_TESTS
         [TestCase(DatabaseType.Postgres)]
         #endif
-        // On a Selective Share drive the rows are the shares: a header write that doesn't reconcile leaves every row as
+        // On a Private Share drive the rows are the shares: a header write that doesn't reconcile leaves every row as
         // it was, whatever list it carries, and a hard delete still deletes them
         public async Task AHeaderWriteThatDoesntReconcileLeavesTheRowsAlone(DatabaseType databaseType)
         {

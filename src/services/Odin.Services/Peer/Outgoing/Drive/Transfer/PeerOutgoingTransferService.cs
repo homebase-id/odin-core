@@ -114,7 +114,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
         /// Sends the specified file
         /// </summary>
         /// <returns></returns>
-        /// <param name="shares">A member's shares for the file they add to a peer's Selective Share drive, sent on with it.</param>
+        /// <param name="shares">A member's shares for the file they add to a peer's Private Share drive, sent on with it.</param>
         /// <param name="expectedVersionTag">For a file sent from the transient drive, the version tag of the recipient's copy
         /// it changes, as the client named it.</param>
         /// <param name="tellSendersClient">A client's upload sent from the transient drive, which keeps it no copy: its

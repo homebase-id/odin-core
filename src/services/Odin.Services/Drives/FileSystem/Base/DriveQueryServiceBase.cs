@@ -485,7 +485,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                 headers.Add(serverFileHeader);
             }
 
-            // The drive once for the page, and on a Selective Share drive the page's share rows in one read, not one per file
+            // The drive once for the page, and on a Private Share drive the page's share rows in one read, not one per file
             var drive = await DriveManager.GetDriveAsync(driveId);
             await _storage.ConvertDepositsAsync(drive, headers, odinContext);
             var sharedWithCaller = await _storage.FilesSharedWithCallerAsync(drive, headers, odinContext);
@@ -506,7 +506,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                 var isClientLocked = ZkDriveFiles.IsClientLocked(serverFileHeader);
                 if (!await _storage.CallerMayReadFileOnLiveDrive(drive, serverFileHeader, odinContext, sharedWithCaller))
                 {
-                    // On a Selective Share drive, a file a row names the caller on that they may no longer read
+                    // On a Private Share drive, a file a row names the caller on that they may no longer read
                     // (withdrawn, expired, a level below its group) comes back as a deleted file's tombstone, so their sync
                     // removes it, without a key (docs/selective-share-pr3-plan.md, section 8); a file no row names them
                     // on is missing, as a client-locked one is below

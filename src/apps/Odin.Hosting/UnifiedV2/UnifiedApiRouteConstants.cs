@@ -75,7 +75,7 @@ public static class UnifiedApiRouteConstants
     public const string PeerReactionsByGtid = PeerByGtid + "/reactions";
     public const string PeerSendStatus = PeerByGtid + "/send-status";
 
-    // This identity's sealed copy of a peer's circle key (Selective Share)
+    // This identity's sealed copy of a peer's circle key (Private Share)
     public const string PeerCircleShareKey = PeerByOdinId + "/circles/{circleId:guid}/share-key";
 
     // Temporal (time-boxed) read of a drive hosted by another identity. Parallels the peer file-read

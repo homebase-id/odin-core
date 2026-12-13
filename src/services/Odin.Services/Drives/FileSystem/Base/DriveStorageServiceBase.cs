@@ -134,7 +134,7 @@ namespace Odin.Services.Drives.FileSystem.Base
         private async Task<ServerFileHeader> GetTemporalServerFileHeader(InternalDriveFileId file, IOdinContext odinContext) =>
             (await GetTemporalServerFileHeaderWithSharesAsync(file, odinContext)).header;
 
-        /// <summary>The temporal read of a header, with the caller's shares on a Selective Share drive (section 6), and its drive.</summary>
+        /// <summary>The temporal read of a header, with the caller's shares on a Private Share drive (section 6), and its drive.</summary>
         private async Task<(ServerFileHeader header, CallerShares shares, StorageDrive drive)> GetTemporalServerFileHeaderWithSharesAsync(
             InternalDriveFileId file, IOdinContext odinContext)
         {
@@ -726,7 +726,7 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
         /// <summary>
-        /// Gives each of <paramref name="headers"/> its live shares, in one read, on a Selective Share drive, for the
+        /// Gives each of <paramref name="headers"/> its live shares, in one read, on a Private Share drive, for the
         /// callers who manage its shares (<c>includeShares</c>, docs/selective-share-pr3-plan.md, section 5;
         /// <see cref="SelectiveShareDrives.CallerManagesShares"/>); any other caller or drive gets none, and nothing is
         /// read.
@@ -943,7 +943,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                 }
                 catch (OdinSecurityException) when (attempt > 1)
                 {
-                    // The write it lost to also took the caller's write rights (a Selective Share member's share):
+                    // The write it lost to also took the caller's write rights (a Private Share member's share):
                     // the file changed since the caller acted, as without the retry the first round would have said
                     throw new OdinClientException("The file changed since it was read", OdinClientErrorCode.VersionTagMismatch);
                 }
@@ -962,7 +962,7 @@ namespace Odin.Services.Drives.FileSystem.Base
 
         /// <summary>
         /// A delete without a version that lost to another delete: the file is deleted, by that one tombstone, which keeps
-        /// what its own delete asked for (tombstoneOptions included). A Selective Share member's write rights were asked on
+        /// what its own delete asked for (tombstoneOptions included). A Private Share member's write rights were asked on
         /// the first attempt, before its conditional write (<see cref="WriteFileHeaderInternal"/>), so only a member who may
         /// write gets here. An inbox delete completes its record; a failure there answers null, as
         /// <see cref="WriteDeletedFileHeader"/> does, so the inbox tries it again.
@@ -2353,7 +2353,7 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
         /// <summary>
-        /// On a Selective Share drive an outside caller writes through their share rows, for a file and a comment alike
+        /// On a Private Share drive an outside caller writes through their share rows, for a file and a comment alike
         /// (docs/file-access.md, "A share row narrows its circle's grant").  Asked where every header is written, and by a
         /// hard delete, which writes none, so no path that changes a shared file skips it: a member's peer write, and a
         /// member calling the owner's own routes with a YouAuth token, which carries their circles' drive grants
@@ -2381,7 +2381,7 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
         /// <summary>
-        /// An outside caller writes <paramref name="stored"/> on a Selective Share drive: its original sender while it has no
+        /// An outside caller writes <paramref name="stored"/> on a Private Share drive: its original sender while it has no
         /// share, otherwise through a live share with <c>Write</c> on it (docs/file-access.md, "Changing a file you sent").
         /// </summary>
         private Task AssertMayWriteStoredFileAsync(StorageDrive drive, ServerFileHeader stored, IOdinContext odinContext,
@@ -2411,7 +2411,7 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
         /// <summary>
-        /// On a Selective Share drive an outside caller writes only their own comment, on a file shared with them with
+        /// On a Private Share drive an outside caller writes only their own comment, on a file shared with them with
         /// <c>Comment</c>, which the comment's group names, and which they may read: adding, editing and deleting it
         /// alike, as well as drive <c>Comment</c> (docs/file-access.md, "A share row narrows its circle's grant").
         /// </summary>
@@ -2507,7 +2507,7 @@ namespace Odin.Services.Drives.FileSystem.Base
 
         /// <summary>
         /// The tombstone a soft delete stores: the file's ids, group, types, dates and ACL, no content or payloads, and no
-        /// unique id unless <paramref name="options"/> keeps it.  Not what a Selective Share member gets for a file no
+        /// unique id unless <paramref name="options"/> keeps it.  Not what a Private Share member gets for a file no
         /// longer shared with them, which holds less
         /// (<see cref="NoLongerSharedTombstoneOf"/>).  It keeps the key header, which opens nothing, for who may see it: on a
         /// zero-knowledge drive a client-locked one keeps it from callers without the drive's key (ZkDriveFiles.VisibleTo), and
@@ -2559,7 +2559,7 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
         /// <summary>
-        /// What a Selective Share member's sync and socket get for <paramref name="header"/> when they may not read it: its
+        /// What a Private Share member's sync and socket get for <paramref name="header"/> when they may not read it: its
         /// tombstone (<see cref="NoLongerSharedTombstoneOf"/>) while a row still names them, so their sync removes it; null,
         /// as for a missing file, when none does.  One answer for the query and the socket.
         /// </summary>
@@ -2567,7 +2567,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             sharedWithCaller.Names(header.FileMetadata.File.FileId) ? NoLongerSharedTombstoneOf(header) : null;
 
         /// <summary>
-        /// What a Selective Share member's sync and socket get for a file a row names them on that they may no longer read
+        /// What a Private Share member's sync and socket get for a file a row names them on that they may no longer read
         /// (withdrawn, expired, a level below its group): its tombstone, without a key (docs/selective-share-pr3-plan.md, section 8).
         /// </summary>
         /// <remarks>
@@ -2701,7 +2701,7 @@ namespace Odin.Services.Drives.FileSystem.Base
             (await ReadForCallerAsync(file, odinContext, includeExpired, aclDeniedAsMissing, confirmAMiss)).header;
 
         /// <summary>
-        /// The stored header the caller may read, and on a Selective Share drive the caller's shares it was read through,
+        /// The stored header the caller may read, and on a Private Share drive the caller's shares it was read through,
         /// from the one read the read rule made of them; with its drive, which building the caller's header asks again.
         /// </summary>
         private async Task<(ServerFileHeader header, CallerShares shares, StorageDrive drive)> ReadForCallerAsync(InternalDriveFileId file,
@@ -2755,7 +2755,7 @@ namespace Odin.Services.Drives.FileSystem.Base
 
         /// <summary>
         /// Whether the context changes <paramref name="header"/> for its original sender, who may change a file they sent
-        /// without reading it (docs/file-access.md, "Changing a file you sent"): on a Selective Share drive only while the
+        /// without reading it (docs/file-access.md, "Changing a file you sent"): on a Private Share drive only while the
         /// file has no share, since once it has one the shares decide.  A context marked for the file by anyone else than
         /// its sender is refused.
         /// </summary>
@@ -2775,7 +2775,7 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
         /// <summary>
-        /// Whether a file's sender changes it without reading it: always, but on a Selective Share drive only a standard file
+        /// Whether a file's sender changes it without reading it: always, but on a Private Share drive only a standard file
         /// with no share, since once it has one the shares decide, and a comment there goes by the shares of the file it
         /// comments on.
         /// </summary>
@@ -2785,7 +2785,7 @@ namespace Odin.Services.Drives.FileSystem.Base
              !await db.DriveAclIndex.HasRowsAsync(drive.Id, header.FileMetadata.File.FileId));
 
         /// <summary>
-        /// A change of <paramref name="stored"/> arriving from a peer on a Selective Share drive: its original sender's while
+        /// A change of <paramref name="stored"/> arriving from a peer on a Private Share drive: its original sender's while
         /// it has no share, otherwise a member's through a live share with <c>Write</c> on it (docs/file-access.md, "Changing
         /// a file you sent").  Asked before anything is staged; the header write asks again.
         /// </summary>

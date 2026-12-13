@@ -408,7 +408,7 @@ public class ZeroKnowledgeKeyService(
     }
 
     /// <summary>
-    /// The built-in Private or SelectiveShare drives the identity doesn't have yet (PlatformApps.BrowserMadeDrives, on an identity made
+    /// The built-in Private or Private Share drives the identity doesn't have yet (PlatformApps.BrowserMadeDrives, on an identity made
     /// since 4.7): the owner's browser creates each with its keys, at setup or a password login.
     /// </summary>
     public async Task<List<CreateDriveRequest>> GetMissingZeroKnowledgeDrivesAsync(IOdinContext odinContext)

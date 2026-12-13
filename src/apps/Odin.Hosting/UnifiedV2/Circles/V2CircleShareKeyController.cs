@@ -13,7 +13,7 @@ using Swashbuckle.AspNetCore.Annotations;
 namespace Odin.Hosting.UnifiedV2.Circles;
 
 /// <summary>
-/// Selective Share's circle keys, for the app that owns the circle (docs/selective-share-plan.md): the circle's
+/// Private Share's circle keys, for the app that owns the circle (docs/selective-share-plan.md): the circle's
 /// key locked with the app's key, and each member's sealed copy.  The server keeps them and opens none.
 /// </summary>
 /// <remarks>

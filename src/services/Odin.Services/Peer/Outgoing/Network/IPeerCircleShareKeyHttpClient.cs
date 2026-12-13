@@ -6,7 +6,7 @@ using Refit;
 namespace Odin.Services.Peer.Outgoing.Network;
 
 /// <summary>
-/// Reads this identity's own sealed copy of a connected identity's circle key (Selective Share).  The remote
+/// Reads this identity's own sealed copy of a connected identity's circle key (Private Share).  The remote
 /// answers only for a circle that currently grants this identity, and only with this identity's copy.
 /// </summary>
 public interface IPeerCircleShareKeyHttpClient

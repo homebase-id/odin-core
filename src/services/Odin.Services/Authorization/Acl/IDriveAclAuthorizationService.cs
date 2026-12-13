@@ -22,13 +22,13 @@ namespace Odin.Services.Authorization.Acl
         /// the system pass (a drive event without one).
         /// </summary>
         /// <param name="drive">The file's drive (another drive's is refused); null when it is gone.</param>
-        /// <param name="sharedWithCaller">On a Selective Share drive, the caller's share rows for the page
+        /// <param name="sharedWithCaller">On a Private Share drive, the caller's share rows for the page
         /// (<see cref="FilesSharedWithCallerAsync"/>), so a page costs one read; read for this file when not given.</param>
         Task<bool> CallerMayReadAsync(StorageDrive drive, ServerFileHeader header, IOdinContext odinContext,
             CallerShares sharedWithCaller = null);
 
         /// <summary>
-        /// On a Selective Share drive, the share rows naming the caller for <paramref name="headers"/>, in one read: a
+        /// On a Private Share drive, the share rows naming the caller for <paramref name="headers"/>, in one read: a
         /// file's own, a comment's those of the file it comments on (docs/selective-share-pr3-plan.md, section 10).  Null
         /// when the caller's reads don't depend on rows: an owner caller, the System, or any other drive.
         /// </summary>

@@ -49,7 +49,7 @@ public class CommentFileStorageService(
 
     public override async Task AssertCanWriteToDrive(Guid driveId, IOdinContext odinContext)
     {
-        // On a Selective Share drive the share's Comment bit is asked too, of each comment where its header is written
+        // On a Private Share drive the share's Comment bit is asked too, of each comment where its header is written
         // (DriveStorageServiceBase.AssertMayWriteSharedCommentAsync)
         var drive = await DriveManager.GetDriveAsync(driveId, true);
         if (!PrivateDriveAllowsCaller(drive, odinContext))

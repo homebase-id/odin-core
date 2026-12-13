@@ -16,7 +16,7 @@ namespace Odin.Core.Storage.Tests.Database.Identity.Migrations;
 
 /// <summary>
 /// <see cref="TableCircleMigrationV202610301200"/>, <see cref="TableCircleMemberMigrationV202610301200"/> and
-/// <see cref="TableDriveAclIndexMigrationV202610301200"/> add the Selective Share columns
+/// <see cref="TableDriveAclIndexMigrationV202610301200"/> add the Private Share columns
 /// (docs/selective-share-plan.md), run as the whole migrator from the version before.  Every existing row is
 /// carried over: no circle has a key, no member a sealed copy, no share expires or holds a locked file key, and
 /// every index row means read.  That upserts keep the keys is <c>TableCircleTests</c>' and

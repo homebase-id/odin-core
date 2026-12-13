@@ -42,7 +42,7 @@ public class ResultOptions
     public bool IncludeTransferHistory { get; set; }
 
     /// <summary>
-    /// On a Selective Share drive, each file's live shares for an owner caller, read once for the page
+    /// On a Private Share drive, each file's live shares for an owner caller, read once for the page
     /// (docs/selective-share-pr3-plan.md, section 5).  Not serialized: peers are never owner callers.
     /// </summary>
     [JsonIgnore]

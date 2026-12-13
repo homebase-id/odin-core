@@ -67,7 +67,7 @@ public class TableDriveAclIndex(
             await base.DeleteAsync(odinIdentity, driveId, fileId, memberId);
         }
 
-        // permissions keeps the record's default, 1 (DrivePermission.Read): until Selective Share writes its own,
+        // permissions keeps the record's default, 1 (DrivePermission.Read): until Private Share writes its own,
         // every row means "may read". TryInsert, as a row added meanwhile by another writer is no conflict.
         var item = new DriveAclIndexRecord { identityId = odinIdentity, driveId = driveId, fileId = fileId };
         foreach (var memberId in wanted.Except(existing))

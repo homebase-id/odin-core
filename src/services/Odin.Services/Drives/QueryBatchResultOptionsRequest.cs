@@ -33,7 +33,7 @@ public class QueryBatchResultOptionsRequest
     /// </summary>
     public bool IncludeTransferHistory { get; set; }
 
-    /// <summary>On a Selective Share drive, each file's live shares, for an owner caller (section 5 of the PR 3 plan).</summary>
+    /// <summary>On a Private Share drive, each file's live shares, for an owner caller (section 5 of the PR 3 plan).</summary>
     public bool IncludeShares { get; set; }
 
     public QueryBatchSortOrder Ordering { get; set; }

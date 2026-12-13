@@ -126,7 +126,7 @@ public class OwnerZeroKnowledgeController(
     }
 
     /// <summary>
-    /// The built-in Private or SelectiveShare drives the identity doesn't have yet, for the browser to create at a
+    /// The built-in Private or Private Share drives the identity doesn't have yet, for the browser to create at a
     /// password login with its own keys (POST drive/mgmt/create, with each request's model and the keys).
     /// </summary>
     [HttpGet("missing-drives")]

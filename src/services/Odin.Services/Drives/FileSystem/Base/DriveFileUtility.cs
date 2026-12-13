@@ -52,7 +52,7 @@ public static class DriveFileUtility
     /// <summary>
     /// Converts the ServerFileHeader to a SharedSecretEncryptedHeader
     /// </summary>
-    /// <param name="callerShares">On a Selective Share drive, an outside caller's live shares (<see cref="CallerShares.LiveRowsOf"/>),
+    /// <param name="callerShares">On a Private Share drive, an outside caller's live shares (<see cref="CallerShares.LiveRowsOf"/>),
     /// the one the read rule let them in through first: the header comes with them, and an encrypted file's key header is
     /// that first share's locked file key with the file's IV (docs/selective-share-pr3-plan.md, section 6), never the
     /// file's own.  For a comment, the shares of the file it comments on: its key header is that file's locked file key
@@ -168,7 +168,7 @@ public static class DriveFileUtility
         if (ZkDriveFiles.IsClientLocked(header))
         {
             // No key header: the client opens a payload with the file's AES key and the payload's IV.  The read rule ran
-            // when the header was read, and lets in a member of a Selective Share circle too (section 6), so there is
+            // when the header was read, and lets in a member of a Private Share circle too (section 6), so there is
             // nothing to hand out or guard here
             return null;
         }

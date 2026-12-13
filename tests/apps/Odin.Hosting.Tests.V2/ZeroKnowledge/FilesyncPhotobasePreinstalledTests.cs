@@ -29,7 +29,7 @@ using Odin.Services.Membership.Connections;
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
 /// <summary>
-/// Filesync and Photobase are pre-installed (#2136): every identity has their apps and circles, and their SelectiveShare drives
+/// Filesync and Photobase are pre-installed (#2136): every identity has their apps and circles, and their Private Share drives
 /// once the owner's browser makes them at a password login.  An identity that installed either first keeps what it has.
 /// The old photo-app's definitions are retired, so an identity that used it can uninstall it.
 /// </summary>

@@ -92,7 +92,7 @@ namespace Odin.Hosting.Controllers.Base.Drive
 
         /// <summary>
         /// A V2 update of a file on <paramref name="recipient"/>'s drive, named by its global transit id: staged here
-        /// and sent there (Locale=Peer), as a member of a Selective Share circle edits a shared file
+        /// and sent there (Locale=Peer), as a member of a Private Share circle edits a shared file
         /// (docs/selective-share-pr3-plan.md, section 7).  The route's recipient, drive and file replace the body's.
         /// </summary>
         protected Task<FileUpdateResult> ReceivePeerFileUpdateV2(OdinId recipient, Guid driveId, Guid globalTransitId)

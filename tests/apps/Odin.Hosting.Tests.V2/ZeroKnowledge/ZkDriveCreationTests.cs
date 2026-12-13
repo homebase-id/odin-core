@@ -31,7 +31,7 @@ using static Odin.Hosting.Tests.V2.ZeroKnowledge.ZkTestFiles;
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
 /// <summary>
-/// A drive whose app asks for it Private or Selective Share is created zero knowledge, with keys made in the owner's
+/// A drive whose app asks for it Private or Private Share is created zero knowledge, with keys made in the owner's
 /// browser, and never converted (docs/zero-knowledge-drive-api-plan.md, step 4).  The test plays the browser.
 /// </summary>
 [TestFixture]

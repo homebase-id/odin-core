@@ -25,7 +25,7 @@ using Odin.Services.Tests.Drives;
 namespace Odin.Services.Tests.AppNotifications;
 
 /// <summary>
-/// A drive event on a Selective Share drive, for a member's socket (docs/selective-share-pr3-plan.md, section 9): the
+/// A drive event on a Private Share drive, for a member's socket (docs/selective-share-pr3-plan.md, section 9): the
 /// file with their share's key while they may read it, the tombstone once a share naming them ends, nothing otherwise.
 /// Any other socket is judged as before.
 /// </summary>
