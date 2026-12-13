@@ -44,7 +44,7 @@ public class CircleSlugMapTests
     [Test]
     public void EveryBuiltinSlugIsValidAndUnique()
     {
-        var slugs = CircleSlugGenerator.PlatformCircleSlugs().ToList();
+        var slugs = PlatformApps.AllCircles.Select(c => c.Slug.Value).ToList();
         Assert.That(slugs, Is.All.Matches<string>(Odin.Core.OdinSlug.IsValid));
         Assert.That(slugs, Is.Unique);
     }

@@ -103,7 +103,7 @@ namespace Odin.Hosting.Controllers.OwnerToken.Drive
                 OwnerOnly = drive.OwnerOnly,
                 Attributes = drive.Attributes,
                 IsArchived = drive.IsArchived,
-                IsSystemDrive = PlatformApps.IsProtected(drive.Id),
+                IsSystemDrive = Reserved.IsSystemDrive(drive.Id),
                 AppId = drive.AppId,
                 DriveSlug = drive.DriveSlug,
                 DriveTypeSlug = drive.DriveTypeSlug,

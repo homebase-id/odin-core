@@ -28,21 +28,11 @@ public static class CircleSlugGenerator
     private const string FallbackSlug = "circle";
     private const int MaxSuffix = 9999;
 
-    /// <summary>The circles whose slug is fixed in code: the platform apps'.</summary>
-    private static readonly List<CircleDefinition> FixedCircles = PlatformApps.AllCircles.ToList();
-
-    private static readonly HashSet<OdinSlug> PlatformSlugs = FixedCircles.Select(c => c.Slug).ToHashSet();
-
-    /// <summary>
-    /// The slugs the platform's own circles carry: the platform apps'.
-    /// </summary>
-    public static IEnumerable<string> PlatformCircleSlugs() => FixedCircles.Select(c => c.Slug.Value);
-
     /// <summary>
     /// The fixed slug of a built-in circle, or null for any other circle.
     /// </summary>
     public static string? FixedSlugFor(System.Guid circleId) =>
-        FixedCircles.FirstOrDefault(c => c.Id.Value == circleId) is { } circle ? circle.Slug.Value : null;
+        PlatformApps.AllCircles.FirstOrDefault(c => c.Id.Value == circleId) is { } circle ? circle.Slug.Value : null;
 
     /// <summary>
     /// A slug made from <paramref name="name"/> that is not in <paramref name="taken"/>, the slugs the
@@ -52,7 +42,7 @@ public static class CircleSlugGenerator
     public static OdinSlug Generate(string? name, ISet<OdinSlug> taken)
     {
         bool IsFree(string candidate, out OdinSlug slug) =>
-            OdinSlug.TryParse(candidate, out slug) && !taken.Contains(slug) && !PlatformSlugs.Contains(slug);
+            OdinSlug.TryParse(candidate, out slug) && !taken.Contains(slug) && !Reserved.IsPlatformCircleSlug(slug);
 
         var baseSlug = AppSlugGenerator.Slugify(name) ?? FallbackSlug;
         if (IsFree(baseSlug, out var free))

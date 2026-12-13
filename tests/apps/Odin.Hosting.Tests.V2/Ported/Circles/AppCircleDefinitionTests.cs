@@ -1122,4 +1122,32 @@ public class AppCircleDefinitionTests : V2Fixture
             CircleId = circleId
         });
     }
+
+    /// <summary>
+    /// The platform's circle ids (its apps', installed or not, and its retired circles') are not the owner's to take:
+    /// provisioning makes them, and older registrations may still name the retired ones.
+    /// </summary>
+    [Test]
+    public async Task TheOwnerCantCreateACircleUnderAnIdThePlatformReserves()
+    {
+        var owner = await LoginAsOwner();
+        foreach (var id in new[]
+                 {
+                     CommunityApp.CommunityCircle.Id.Value,
+                     Odin.Services.Configuration.VersionUpgrade.Version20tov21.V20ToV21VersionMigrationService.RetiredCircleIds[^1]
+                 })
+        {
+            var response = await owner.Admin.TryCreateCircle(id, $"{Guid.NewGuid():N}"[..12], new PermissionSetGrantRequest());
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), $"{id}: {response.Error?.Content}");
+        }
+
+        // Made for the app that owns it, before it is installed: only at the slug the platform gives it, which the app's
+        // install finds it by
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "a drive", allowAnonymousReads: false);
+        var elsewhere = await owner.Admin.TryCreateCircle(CommunityApp.CommunityCircle.Id.Value, "community elsewhere",
+            new PermissionSetGrantRequest { Drives = [AppCircles.WriteOn(drive)] }, CommunityApp.AppId);
+        Assert.That(elsewhere.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), elsewhere.Error?.Content);
+        Assert.That(elsewhere.Error?.Content, Does.Contain("is at slug"));
+    }
 }

@@ -74,11 +74,6 @@ public static class PlatformApps
     private static readonly Dictionary<TargetDrive, CreateDriveRequest> ProtectedDefinitions =
         SeededDrives.DistinctBy(d => d.TargetDrive).ToDictionary(d => d.TargetDrive);
 
-    /// <summary>True when the owner may not modify this drive.  See <see cref="ProtectedDrives"/>.</summary>
-    public static bool IsProtected(Guid driveId) => ProtectedAliases.Contains(driveId);
-
-    private static readonly HashSet<Guid> ProtectedAliases = ProtectedDrives.Select(d => d.Alias.Value).ToHashSet();
-
     /// <summary>
     /// What a system drive's definition says of <see cref="StorageDrive.BlockEnumeration"/>, which is what the drive
     /// has: the owner can't change it on a system drive, and one stored before the option existed has it off.  Null for
@@ -142,27 +137,4 @@ public static class PlatformApps
 
     private static readonly Dictionary<Guid, Guid> TreeCircleOwners =
         All.SelectMany(a => a.Circles.Select(c => (CircleId: c.Id.Value, a.AppId))).ToDictionary(x => x.CircleId, x => x.AppId);
-
-    //
-    // The apps
-    //
-
-    /// <summary>
-    /// True when the id names an app the platform ships, whether or not it is registered here.
-    /// </summary>
-    /// <remarks>
-    /// The exemption circle creation applies before consulting the registration table
-    /// (<c>CircleDefinitionService.AssertOwningAppExistsAsync</c>): a platform app the identity has not
-    /// installed may still own a circle the console makes for it.  Provisioning does not need this -- it
-    /// creates its circles with validation skipped -- so the only caller is a person naming an app.
-    /// </remarks>
-    public static bool IsPlatformApp(Guid appId) => PlatformAppIds.Contains(appId);
-
-    private static readonly HashSet<Guid> PlatformAppIds = All.Select(a => a.AppId).ToHashSet();
-
-    /// <summary>
-    /// True when the owner may uninstall this app the platform knows (#2138): a pre-installed app or one installed on
-    /// demand.  False for the core apps, and for any id the platform doesn't know.
-    /// </summary>
-    public static bool IsPreinstalledOrKnown(Guid appId) => PreinstalledApps.Contains(appId) || KnownApps.Contains(appId);
 }
