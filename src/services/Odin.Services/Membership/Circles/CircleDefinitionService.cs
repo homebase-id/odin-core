@@ -438,12 +438,12 @@ namespace Odin.Services.Membership.Circles
         /// Refused for any circle <see cref="AssertDeletableAsync"/> refuses, and for a circle with any
         /// member, identity or YouAuth domain -- deleting it would strand their grants.
         /// </remarks>
-        public Task DeleteAsync(GuidId id) => DeleteAsync(id, uninstallingAppId: null);
+        public Task DeleteAsync(GuidId id) => DeleteAsync(id, deletingAppId: null);
 
-        /// <summary>As <see cref="DeleteAsync(GuidId)"/>, as part of uninstalling an app; see <see cref="AssertDeletableAsync(GuidId, Guid?)"/>.</summary>
-        public async Task DeleteAsync(GuidId id, Guid? uninstallingAppId)
+        /// <summary>As <see cref="DeleteAsync(GuidId)"/>, by an app (or its uninstall); see <see cref="AssertDeletableAsync(GuidId, Guid?)"/>.</summary>
+        public async Task DeleteAsync(GuidId id, Guid? deletingAppId)
         {
-            await AssertDeletableAsync(id, uninstallingAppId);
+            await AssertDeletableAsync(id, deletingAppId);
 
             var members = await db.CircleMemberCached.GetCircleMembersAsync(id);
             if (members.Count > 0)
@@ -456,17 +456,17 @@ namespace Odin.Services.Membership.Circles
         }
 
         /// <summary>
-        /// Throws unless the circle exists and is one that may be deleted at all, members aside: not a
-        /// built-in circle (provisioning and every upgrade assume it exists).
+        /// Throws unless the circle exists and the owner may delete it, members aside: not a system app's declared circle,
+        /// which that app depends on.
         /// </summary>
-        public Task AssertDeletableAsync(GuidId id) => AssertDeletableAsync(id, uninstallingAppId: null);
+        public Task AssertDeletableAsync(GuidId id) => AssertDeletableAsync(id, deletingAppId: null);
 
         /// <summary>
-        /// As <see cref="AssertDeletableAsync(GuidId)"/>, but a built-in circle may go with the app that owns it, when
-        /// <paramref name="uninstallingAppId"/> is that app and the owner may uninstall it (#2138): uninstalling the
-        /// app is the one way to delete it.
+        /// Throws unless the circle exists and may be deleted, members aside.  A circle the platform declares for an app
+        /// may be deleted by that app (<paramref name="deletingAppId"/>, deleting it or uninstalling), and by the owner
+        /// (null) when that app is an optional one; a system app's (Chat's, Friends) stays, as the app depends on it.
         /// </summary>
-        public async Task AssertDeletableAsync(GuidId id, Guid? uninstallingAppId)
+        public async Task AssertDeletableAsync(GuidId id, Guid? deletingAppId)
         {
             var circle = await GetCircleAsync(id);
 
@@ -475,11 +475,17 @@ namespace Odin.Services.Membership.Circles
                 throw new OdinClientException($"Invalid circle {id}", OdinClientErrorCode.UnknownId);
             }
 
-            // By the tree, not only the stored owner, which the owner may move: a core circle moved onto an optional app
-            // must not go with it
-            var goesWithItsApp = uninstallingAppId is { } appId && circle.AppId == appId && Reserved.IsOptionalPlatformApp(appId) &&
-                                 PlatformApps.TreeOwnerOfCircle(circle) == appId;
-            if (PlatformApps.IsTreeDeclaredCircle(circle) && !goesWithItsApp)
+            // By the tree, not only the stored owner, which the owner may move: a system app's circle moved onto another
+            // app is still the system app's
+            if (PlatformApps.TreeOwnerOfCircle(circle) is not { } treeOwner)
+            {
+                return;
+            }
+
+            var mayGo = deletingAppId is { } appId
+                ? circle.AppId == appId && treeOwner == appId
+                : Reserved.IsOptionalPlatformApp(treeOwner);
+            if (!mayGo)
             {
                 throw new OdinClientException($"Circle {id} is a built-in circle and cannot be deleted",
                     OdinClientErrorCode.CannotDeleteBuiltInCircle);

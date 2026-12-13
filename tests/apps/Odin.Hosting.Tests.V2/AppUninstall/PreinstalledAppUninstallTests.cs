@@ -465,8 +465,12 @@ public class PreinstalledAppUninstallTests : V2Fixture
         Assert.That(await owner.Admin.IsAppRegistered(app.AppId), Is.True);
     }
 
+    /// <summary>
+    /// A system drive goes only with its app's uninstall.  A declared circle may go by its own app, or by the owner when
+    /// the app is an optional one; not by another app, nor by the owner when a system app depends on it.
+    /// </summary>
     [Test]
-    public async Task ASystemDriveOrBuiltInCircleIsStillRefusedOutsideAnUninstall()
+    public async Task ASystemDriveIsRefusedOutsideAnUninstallAndADeclaredCircleToAllButItsAppAndTheOwner()
     {
         var owner = await LoginAsOwner();
         var deleteDrive = await owner.RefitFor<IRefitDriveManagement>().DeleteDrive(
@@ -475,17 +479,55 @@ public class PreinstalledAppUninstallTests : V2Fixture
 
         var (scope, _) = await MigrationContextAsync(owner);
         var definitions = scope.Resolve<CircleDefinitionService>();
-        Assert.ThrowsAsync<Odin.Core.Exceptions.OdinClientException>(() =>
-            definitions.AssertDeletableAsync(MomentsApp.MomentsCircle.Id));
+        Assert.DoesNotThrowAsync(() => definitions.AssertDeletableAsync(MomentsApp.MomentsCircle.Id), "the owner, an optional app's");
+        Assert.DoesNotThrowAsync(() => definitions.AssertDeletableAsync(MomentsApp.MomentsCircle.Id, MomentsApp.AppId), "its own app");
+        Assert.DoesNotThrowAsync(() => definitions.AssertDeletableAsync(ChatApp.ChatCircle.Id, ChatApp.AppId), "Chat, its own");
 
-        // Nor does naming an app that doesn't own the circle, or a core app, let one through.
         Assert.ThrowsAsync<Odin.Core.Exceptions.OdinClientException>(() =>
-            definitions.AssertDeletableAsync(MomentsApp.MomentsCircle.Id, LocationApp.AppId));
+            definitions.AssertDeletableAsync(MomentsApp.MomentsCircle.Id, LocationApp.AppId), "another app");
         Assert.ThrowsAsync<Odin.Core.Exceptions.OdinClientException>(() =>
-            definitions.AssertDeletableAsync(ChatApp.ChatCircle.Id, ChatApp.AppId));
+            definitions.AssertDeletableAsync(ChatApp.ChatCircle.Id), "the owner, a system app's");
+        Assert.ThrowsAsync<Odin.Core.Exceptions.OdinClientException>(() =>
+            definitions.AssertDeletableAsync(ContactsApp.FriendsCircle.Id), "the owner, Friends");
 
         Assert.That(await scope.Resolve<IDriveManager>().GetDriveAsync(MomentsApp.MomentsDrive.Alias), Is.Not.Null);
         Assert.That(await definitions.GetCircleAsync(MomentsApp.MomentsCircle.Id), Is.Not.Null);
+    }
+
+    /// <summary>An app changes the kind of the circle the platform declares for it, and deletes it, as any circle of its own.</summary>
+    [Test]
+    public async Task AnAppChangesAndDeletesItsOwnDeclaredCircle()
+    {
+        var owner = await LoginAsOwner();
+        var circleId = MomentsApp.MomentsCircle.Id.Value;
+        var moments = await AppSession.ForRegisteredAppAsync(owner, MomentsApp.AppId);
+        var api = moments.RefitFor<IConnectionNetworkHttpClientApiV2>();
+        try
+        {
+            var definition = await owner.Admin.GetCircleDefinition(circleId);
+            Assert.That(definition.GrantOn, Is.EqualTo(CircleGrantOn.Review), "arrange");
+            definition.GrantOn = CircleGrantOn.None;
+            var update = await api.UpdateCircleDefinition(definition);
+            Assert.That(update.IsSuccessStatusCode, Is.True, update.Error?.Content);
+            Assert.That((await owner.Admin.GetCircleDefinition(circleId)).GrantOn, Is.EqualTo(CircleGrantOn.None));
+
+            var delete = await api.DeleteCircle(circleId);
+            Assert.That(delete.IsSuccessStatusCode, Is.True, delete.Error?.Content);
+            var (scope, _) = await MigrationContextAsync(owner);
+            Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleAsync(circleId), Is.Null, "the circle is still there");
+        }
+        finally
+        {
+            // As provisioning made it, for the class's other tests
+            var (scope, _) = await MigrationContextAsync(owner);
+            var definitions = scope.Resolve<CircleDefinitionService>();
+            if (await definitions.GetCircleAsync(circleId) is { } left)
+            {
+                await definitions.DeleteAsync(left.Id, MomentsApp.AppId);
+            }
+
+            await definitions.EnsureCircleExistsAsync(MomentsApp.MomentsCircle);
+        }
     }
 
     [Test]

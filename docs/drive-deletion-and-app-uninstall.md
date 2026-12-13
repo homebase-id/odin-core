@@ -69,7 +69,7 @@ Same guards. It drops pending transfers, then records the purge with the time of
 4. **In an order that can be re-run** (the registration goes last):
    - its drives are deleted, as above: archived first, but a system drive, which can't be archived and goes only this way, with its own pre-installed or known app;
    - it is removed from every connection: its grants, the grants it deposited, the enrollments it owns or requested;
-   - its circles are removed from other apps, then their members, then the circles themselves. A declared circle (the app definitions in `Apps/Platform/`) goes only this way, with its own pre-installed or known app;
+   - its circles are removed from other apps, then their members, then the circles themselves. A declared circle (the app definitions in `Apps/Platform/`) goes with its own app, which may also delete it itself; the owner may delete an optional app's, not a system app's;
    - its clients (live and expired) and their push subscriptions are deleted;
    - its registration is deleted.
 
