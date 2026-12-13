@@ -55,13 +55,10 @@ public sealed class StorageDrive(TenantPathManager tenantPathManager, StorageDri
         set => Data.RequirePayloadHashes = value;
     }
 
-    /// <summary>
-    /// Only the owner, the owner's apps and the server may list it. See <see cref="StorageDriveDetails"/>.  A system drive
-    /// has what its built-in definition says (<see cref="PlatformApps.BlockEnumerationOf"/>), whatever is stored.
-    /// </summary>
+    /// <summary>Only the owner, the owner's apps and the server may list it. See <see cref="StorageDriveDetails"/>.</summary>
     public bool BlockEnumeration
     {
-        get => PlatformApps.BlockEnumerationOf(TargetDriveInfo) ?? Data.BlockEnumeration;
+        get => Data.BlockEnumeration;
         set => Data.BlockEnumeration = value;
     }
 

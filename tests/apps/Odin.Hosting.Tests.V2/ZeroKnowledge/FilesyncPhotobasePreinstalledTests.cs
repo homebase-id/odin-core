@@ -124,7 +124,7 @@ public class FilesyncPhotobasePreinstalledTests : V2Fixture
             await scope.Resolve<CircleNetworkService>().EnrollInCircleAsync(appCircle.Id, sam.Identity, ctx);
 
             // The owner had blocked listing on it, which the upgrade resets to the built-in definition
-            await scope.Resolve<DriveManager>().StoreBlockEnumerationAsync((await driveManager.GetDriveAsync(drive.Alias))!.Id, true, ctx);
+            await scope.Resolve<DriveManager>().SetDriveBlockEnumerationAsync((await driveManager.GetDriveAsync(drive.Alias))!.Id, true, ctx);
 
             var app = (await registrations.GetRegisteredApp(new GetAppRequest { AppId = appId })).Content!;
             installed[appId] = ((await driveManager.GetDriveAsync(drive.Alias))!, appCircle, app);

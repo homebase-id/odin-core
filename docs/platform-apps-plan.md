@@ -43,7 +43,7 @@ Odin.Services/Apps/Platform/
 ├─ PreinstalledApps.cs       list of pre-installed apps (later: configuration)
 ├─ KnownApps.cs              list of known apps
 ├─ PlatformApps.cs           projections only: All, Provisioned, ProtectedDrives,
-│                            AllCircles, BlockEnumerationOf(drive), Find(appId)
+│                            AllCircles, Find(appId)
 ├─ Provisioner.cs            walks CoreApps + PreinstalledApps (was BuiltinProvisioner)
 ├─ OrphanDrives.cs           drives with no app (none, if Vault takes Wallet)
 │
