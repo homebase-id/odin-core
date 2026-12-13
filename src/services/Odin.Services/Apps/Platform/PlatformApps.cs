@@ -136,6 +136,10 @@ public static class PlatformApps
     /// <summary>True when the platform declares this circle for the app it now names: that app's own, to change and delete.</summary>
     public static bool IsDeclaredForItsApp(CircleDefinition circle) => TreeOwnerOfCircle(circle) is { } owner && owner == circle.AppId;
 
+    /// <summary>True when the owner may delete this circle, members aside: any but a system app's declared one, which that app depends on.</summary>
+    public static bool OwnerMayDeleteCircle(CircleDefinition circle) =>
+        TreeOwnerOfCircle(circle) is not { } owner || Reserved.IsOptionalPlatformApp(owner);
+
     private static readonly Dictionary<Guid, Guid> TreeCircleOwners =
         All.SelectMany(a => a.Circles.Select(c => (CircleId: c.Id.Value, a.AppId))).ToDictionary(x => x.CircleId, x => x.AppId);
 }

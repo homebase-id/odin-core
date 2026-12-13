@@ -74,11 +74,7 @@ namespace Odin.Services.Membership.Circles
         /// </remarks>
         public bool IsTreeDeclared { get; set; }
 
-        /// <summary>
-        /// True when the owner may delete this circle, members aside: any but a system app's declared circle
-        /// (<c>CircleDefinitionService.AssertDeletableAsync</c>).  Derived at read time, never stored, as
-        /// <see cref="IsTreeDeclared"/> is; for the owner console to offer delete where it would succeed.
-        /// </summary>
+        /// <summary>True when the owner may delete this circle, members aside (<see cref="Apps.Platform.PlatformApps.OwnerMayDeleteCircle"/>).  Derived, never stored.</summary>
         public bool OwnerMayDelete { get; set; }
 
         /// <summary>

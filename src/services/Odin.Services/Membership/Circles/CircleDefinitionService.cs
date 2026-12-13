@@ -459,10 +459,6 @@ namespace Odin.Services.Membership.Circles
         /// (null) when that app is an optional one.  A system app's (Chat's, Friends) is not the owner's nor another app's
         /// to delete, as the system app depends on it; it is the system app's own.
         /// </summary>
-        // Any circle but a system app's declared one, which the system app depends on
-        private static bool OwnerMayDelete(CircleDefinition circle) =>
-            PlatformApps.TreeOwnerOfCircle(circle) is not { } treeOwner || Reserved.IsOptionalPlatformApp(treeOwner);
-
         public async Task AssertDeletableAsync(GuidId id, Guid? deletingAppId = null)
         {
             var circle = await GetCircleAsync(id);
@@ -483,7 +479,7 @@ namespace Odin.Services.Membership.Circles
             // may delete too (as by uninstalling the app holding it)
             var mayGo = deletingAppId is { } appId
                 ? circle.AppId == appId && (PlatformApps.IsDeclaredForItsApp(circle) || Reserved.IsOptionalPlatformApp(treeOwner))
-                : OwnerMayDelete(circle);
+                : PlatformApps.OwnerMayDeleteCircle(circle);
             if (!mayGo)
             {
                 throw new OdinClientException($"Circle {id} is a built-in circle and cannot be deleted",
@@ -1134,7 +1130,7 @@ namespace Odin.Services.Membership.Circles
 
             // Derived from the catalogue, not the row: the tree changes with the build.
             definition.IsTreeDeclared = PlatformApps.IsTreeDeclaredCircle(definition);
-            definition.OwnerMayDelete = OwnerMayDelete(definition);
+            definition.OwnerMayDelete = PlatformApps.OwnerMayDeleteCircle(definition);
 
             return definition;
         }
