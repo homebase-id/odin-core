@@ -75,6 +75,13 @@ namespace Odin.Services.Membership.Circles
         public bool IsTreeDeclared { get; set; }
 
         /// <summary>
+        /// True when the owner may delete this circle, members aside: any but a system app's declared circle
+        /// (<c>CircleDefinitionService.AssertDeletableAsync</c>).  Derived at read time, never stored, as
+        /// <see cref="IsTreeDeclared"/> is; for the owner console to offer delete where it would succeed.
+        /// </summary>
+        public bool OwnerMayDelete { get; set; }
+
+        /// <summary>
         /// When the owning app wants members enrolled.  See <see cref="CircleGrantOn"/>.
         /// </summary>
         public CircleGrantOn GrantOn { get; set; } = CircleGrantOn.None;
@@ -150,6 +157,7 @@ namespace Odin.Services.Membership.Circles
                 AppId = AppId,
                 Slug = Slug,
                 IsTreeDeclared = IsTreeDeclared,
+                OwnerMayDelete = OwnerMayDelete,
                 GrantOn = GrantOn,
                 Designation = Designation,
                 Emoji = Emoji,
@@ -178,6 +186,9 @@ namespace Odin.Services.Membership.Circles
         /// True when the platform declares this circle for one of its apps.  Derived, never stored.
         /// </summary>
         public bool IsTreeDeclared { get; set; }
+
+        /// <summary>True when the owner may delete this circle, members aside.  Derived, never stored.</summary>
+        public bool OwnerMayDelete { get; set; }
 
         /// <summary>When the owning app wants members enrolled.</summary>
         public CircleGrantOn GrantOn { get; set; }

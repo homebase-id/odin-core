@@ -500,6 +500,9 @@ public class PreinstalledAppUninstallTests : V2Fixture
     {
         var owner = await LoginAsOwner();
         var circles = owner.RefitFor<Odin.Hosting.Tests.OwnerApi.ApiClient.Membership.Circles.IRefitOwnerCircleDefinition>();
+        Assert.That((await owner.Admin.GetCircleDefinition(MomentsApp.MomentsCircle.Id.Value)).OwnerMayDelete, Is.True,
+            "the console isn't told it may offer delete");
+        Assert.That((await owner.Admin.GetCircleDefinition(ChatApp.ChatCircle.Id.Value)).OwnerMayDelete, Is.False);
 
         var moments = await circles.DeleteCircleDefinition(MomentsApp.MomentsCircle.Id.Value);
         Assert.That(moments.IsSuccessStatusCode, Is.True, moments.Error?.Content);
