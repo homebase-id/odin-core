@@ -74,7 +74,10 @@ namespace Odin.Services.Membership.Circles
         /// </remarks>
         public bool IsTreeDeclared { get; set; }
 
-        /// <summary>True when the owner may delete this circle, members aside (<see cref="Apps.Platform.PlatformApps.OwnerMayDeleteCircle"/>).  Derived, never stored.</summary>
+        /// <summary>
+        /// True when the owner (the owner console) may delete this circle, members aside
+        /// (<see cref="Apps.Platform.PlatformApps.OwnerMayDeleteCircle"/>); not what an app may do.  Derived, never stored.
+        /// </summary>
         public bool OwnerMayDelete { get; set; }
 
         /// <summary>
@@ -183,7 +186,7 @@ namespace Odin.Services.Membership.Circles
         /// </summary>
         public bool IsTreeDeclared { get; set; }
 
-        /// <summary>True when the owner may delete this circle, members aside.  Derived, never stored.</summary>
+        /// <summary>True when the owner (the owner console) may delete this circle, members aside; not what an app may do.  Derived, never stored.</summary>
         public bool OwnerMayDelete { get; set; }
 
         /// <summary>When the owning app wants members enrolled.</summary>

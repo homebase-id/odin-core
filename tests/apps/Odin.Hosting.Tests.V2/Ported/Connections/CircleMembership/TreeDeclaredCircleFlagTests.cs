@@ -73,6 +73,31 @@ public class TreeDeclaredCircleFlagTests : V2Fixture
             "the answer comes from the build's catalogue, never from the row");
     }
 
+    /// <summary>
+    /// ownerMayDelete is derived too: true for a circle the owner made and an app's runtime circle, whatever a client
+    /// sends back.
+    /// </summary>
+    [Test]
+    public async Task OwnerMayDeleteIsDerivedForEveryCircle()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var (appCircleId, _) = await CreateAppOwnedCircleAsync(frodo);
+        var drive = TargetDrive.NewTargetDrive();
+        await frodo.Admin.CreateDrive(drive, "ownersDrive", allowAnonymousReads: false);
+        var ownersCircleId = Guid.NewGuid();
+        await frodo.Admin.CreateCircle(ownersCircleId, $"{ownersCircleId:N}"[..12],
+            new PermissionSetGrantRequest { Drives = [AppCircles.WriteOn(drive)] });
+
+        Assert.That((await frodo.Admin.GetCircleDefinition(ownersCircleId)).OwnerMayDelete, Is.True, "the owner's own circle");
+        var definition = await frodo.Admin.GetCircleDefinition(appCircleId);
+        Assert.That(definition.OwnerMayDelete, Is.True, "an app's runtime circle");
+
+        definition.OwnerMayDelete = false;
+        var update = await frodo.Admin.TryUpdateCircleDefinition(definition);
+        Assert.That(update.IsSuccessStatusCode, Is.True, "the field is ignored, not rejected");
+        Assert.That((await frodo.Admin.GetCircleDefinition(appCircleId)).OwnerMayDelete, Is.True, "written from the client");
+    }
+
     /// <summary>A circle owned by a real app, created the way an app creates one at runtime.</summary>
     private static async Task<(Guid circleId, Guid appId)> CreateAppOwnedCircleAsync(OwnerSession frodo)
     {
