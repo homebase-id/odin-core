@@ -577,6 +577,7 @@ namespace Odin.Services.Membership.Circles
         {
             var heldKeys = registeredPermissions?.Keys ?? [];
             var slugs = new HashSet<OdinSlug>();
+            var ids = new HashSet<Guid>();
             foreach (var circle in circles)
             {
                 if (circle == null || string.IsNullOrWhiteSpace(circle.Name))
@@ -586,6 +587,10 @@ namespace Odin.Services.Membership.Circles
 
                 circle.AssertKind(heldKeys.Contains(PermissionKeys.ReadConnections), atInstall: true);
                 await AssertDeclarableIdAsync(circle, appId);
+                if (circle.Id is { } declaredId && !ids.Add(declaredId))
+                {
+                    throw new OdinClientException($"Circle id '{declaredId}' is declared twice", OdinClientErrorCode.ArgumentError);
+                }
 
                 // Required here, unlike on circles/create: a declared circle is one the app means to find again.
                 var slug = OdinSlug.Required(circle.Slug, nameof(CreateAppCircleRequest.Slug));
@@ -630,9 +635,24 @@ namespace Odin.Services.Membership.Circles
                 throw new OdinSecurityException($"App {appId} can't declare circle {id}: it is app {owner}'s");
             }
 
+            // The tree's id goes with the tree's address, which upgrades find it by
+            if (PlatformApps.AllCircles.FirstOrDefault(c => c.Id.Value == id) is { } treeCircle && treeCircle.Slug != circle.Slug)
+            {
+                throw new OdinClientException($"Circle {id} is at slug '{treeCircle.Slug}', not '{circle.Slug}'",
+                    OdinClientErrorCode.ArgumentError);
+            }
+
             if (await GetCircleAsync(id) is { } there && !(there.AppId == appId && there.Slug == circle.Slug))
             {
                 throw new OdinClientException($"A circle with id {id} is already there", OdinClientErrorCode.IdAlreadyExists);
+            }
+
+            // The app's circle already at this slug is the one the install keeps: under another id, the declared one
+            // would quietly not be what other identities find
+            if (circle.Slug.HasValue && await GetCircleByAppSlugAsync(appId, circle.Slug) is { } atSlug && atSlug.Id.Value != id)
+            {
+                throw new OdinClientException($"The app's circle '{circle.Slug}' is there under another id, {atSlug.Id}",
+                    OdinClientErrorCode.IdAlreadyExists);
             }
         }
 
@@ -948,12 +968,16 @@ namespace Odin.Services.Membership.Circles
 
             try
             {
-                await db.CircleCached.UpsertAsync(ToRecord(circle));
+                // Insert only: an id is the caller's to name at an install, and a create that took it meanwhile is refused,
+                // not overwritten
+                await db.CircleCached.InsertAsync(ToRecord(circle));
             }
             catch (OdinDatabaseException e) when (e.IsUniqueConstraintViolation)
             {
-                // The id was checked above, so it is the slug: another create took it since ResolveSlugAsync.
-                throw SlugTaken(slug, appId);
+                // Another create took the id, or the slug, since they were checked above
+                throw await GetCircleAsync(request.Id) != null
+                    ? new OdinClientException("Circle with Id already exists", OdinClientErrorCode.IdAlreadyExists)
+                    : SlugTaken(slug, appId);
             }
 
             return circle;

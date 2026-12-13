@@ -95,8 +95,8 @@ public class AppRegistrationTests : V2Fixture
     }
 
     /// <summary>
-    /// A circle declared with an id keeps it, so identities that address it by id find it after a reinstall; one
-    /// declared without gets an id the server makes.
+    /// A circle declared with an id is made under it, which is what lets identities that address it by id find it again
+    /// after a reinstall; one declared without gets an id the server makes.
     /// </summary>
     [Test]
     public async Task ACircleDeclaredWithAnIdKeepsIt()
@@ -139,6 +139,32 @@ public class AppRegistrationTests : V2Fixture
         var second = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(otherDrive),
             ownDrives: [OwnDrive(otherDrive, "another's own")], circles: [secondCircle]);
         Assert.That(second.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.BadRequest), "declared an id another circle has");
+
+        var twice = Guid.NewGuid();
+        var thirdDrive = TargetDrive.NewTargetDrive();
+        var sameIdTwice = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(thirdDrive),
+            ownDrives: [OwnDrive(thirdDrive, "the app's own")], circles: [WriteCircle(thirdDrive, twice), WriteCircle(thirdDrive, twice)]);
+        Assert.That(sameIdTwice.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.BadRequest), "declared one id twice");
+        Assert.That(sameIdTwice.Error?.Content, Does.Contain("declared twice"));
+    }
+
+    /// <summary>A platform app's well-known circle id goes with the slug the platform gives it, which upgrades find it by.</summary>
+    [Test]
+    public async Task AWellKnownCircleIdIsDeclaredAtItsSlugOnly()
+    {
+        var owner = await LoginAsOwner();
+        Assert.That(await owner.Admin.Uninstall(MomentsApp.AppId, deleteOwnedCirclesAndDrives: true),
+            Is.EqualTo(System.Net.HttpStatusCode.OK));
+        await RunPurgeAsync(owner);
+
+        var circle = AppInstalls.CirclesOf(MomentsApp.AppId).Single();
+        circle.Slug = new OdinSlug("not-moments");
+        var registration = MomentsApp.Definition.Registration!;
+        var refused = await owner.Admin.TryRegisterApp(MomentsApp.AppId,
+            new PermissionSetGrantRequest { PermissionSet = registration.PermissionSet, Drives = registration.Drives },
+            ownDrives: AppInstalls.OwnDrivesOf(MomentsApp.AppId), circles: [circle]);
+        Assert.That(refused.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.BadRequest), refused.Error?.Content);
+        Assert.That(refused.Error?.Content, Does.Contain("is at slug").And.Contain("moments"));
     }
 
     /// <summary>A drive the install names that is already there is left as it is, and granted.</summary>

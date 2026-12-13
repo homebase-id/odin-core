@@ -106,15 +106,15 @@ public static class PlatformApps
 
     private static readonly HashSet<Guid> AppsInstalledBeforePreinstalled = [FilesyncApp.AppId, PhotosApp.AppId];
 
-    // Every app's, as an install declares an app's circles without the tree's ids; an app holds one circle per slug
+    // Every app's, as an install may declare an app's circles without the tree's ids; an app holds one circle per slug
     private static readonly HashSet<(Guid AppId, OdinSlug Slug)> DeclaredCircleAddresses =
         All.SelectMany(a => a.Circles.Select(c => (a.AppId, c.Slug))).ToHashSet();
 
     /// <summary>
     /// True when the app tree declares this circle.  Known by its id, when the tree re-applies its owner, grant rule
-    /// and designation on version upgrades; or by its address (app and slug): an app's install declares its circles
-    /// without the tree's ids, as Filesync's and Photos' installs before they were pre-installed did (#2136), and the
-    /// upgrades, looking circles up by id, leave such a circle as the install made it.
+    /// and designation on version upgrades -- an install that declares the tree's id makes such a circle; or by its
+    /// address (app and slug): an install that declares none, as Filesync's and Photos' before they were pre-installed
+    /// (#2136), and the upgrades, looking circles up by id, leave such a circle as the install made it.
     /// </summary>
     /// <remarks>
     /// The distinction a client needs before offering to edit any of those: a change to a declared circle under the tree's
