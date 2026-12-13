@@ -249,7 +249,7 @@ namespace Odin.Core.Storage.Database.Identity.Abstractions
         /// <param name="tagIdList"></param>
         /// <param name="useThisNewVersionTag"></param>
         /// <param name="reconcileAcl">False leaves the file's ACL rows as they are, whatever
-        /// <paramref name="accessControlList"/> says: on a Selective Share drive the rows are the shares, written on
+        /// <paramref name="accessControlList"/> says: on a Private Share drive the rows are the shares, written on
         /// their own (docs/selective-share-pr3-plan.md, section 1).</param>
         /// <param name="newFile">False for a change of a stored file: written only over the row as read
         /// (<see cref="TableDriveMainIndex.UpsertAllButReactionsAndTransferAsync"/>)</param>

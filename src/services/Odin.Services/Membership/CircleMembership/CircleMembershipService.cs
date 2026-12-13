@@ -746,7 +746,7 @@ public class CircleMembershipService(
 
     /// <summary>
     /// <see cref="AssertCallerMayManageCircleAsync"/>'s rule, returning the circle, for the newer paths (member
-    /// lists, Selective Share's keys) that don't tell an app which circle ids exist.
+    /// lists, Private Share's keys) that don't tell an app which circle ids exist.
     /// </summary>
     /// <remarks>
     /// An app gets the same 403 for a circle that doesn't exist as for one it doesn't own; only the owner console

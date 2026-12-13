@@ -115,7 +115,7 @@ public class PeerDriveQueryService(
     /// <summary>
     /// The write-only public key of <paramref name="odinId"/>'s <c>/apps/{appSlug}/drives/{driveSlug}</c>, so this
     /// identity can seal a deposit to a drive it may write but never read, or a key for that identity to open (a
-    /// Selective Share circle key).
+    /// Private Share circle key).
     /// </summary>
     /// <remarks>
     /// Cached for <c>Host:PeerDriveKeyCacheSeconds</c> (docs/drive-public-keys-plan.md), and only for a
@@ -963,7 +963,7 @@ public class PeerDriveQueryService(
         if (encryptedKeyHeader.IsOpaqueToServer())
         {
             // A client-locked key header comes from the peer as stored: only a device holding that drive's keys
-            // opens it; a share's comes locked with the member's circle key (Selective Share).  A peer shows one only
+            // opens it; a share's comes locked with the member's circle key (Private Share).  A peer shows one only
             // to a caller its read rule admits; passed on rather than failing the whole read
             return encryptedKeyHeader;
         }

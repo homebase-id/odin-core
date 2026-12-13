@@ -12,7 +12,7 @@ using Odin.Services.Peer.Outgoing.Network;
 namespace Odin.Hosting.Controllers.PeerIncoming.Membership;
 
 /// <summary>
-/// A connected identity's own sealed copy of one of this identity's circle keys (Selective Share).  Only while
+/// A connected identity's own sealed copy of one of this identity's circle keys (Private Share).  Only while
 /// the circle grants the caller, and only the caller's copy (<see cref="CircleShareKeyService"/>).
 /// </summary>
 [ApiController]

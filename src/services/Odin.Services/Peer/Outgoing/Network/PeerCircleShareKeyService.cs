@@ -14,7 +14,7 @@ using Odin.Services.Util;
 namespace Odin.Services.Peer.Outgoing.Network;
 
 /// <summary>
-/// Fetches this identity's sealed copy of a connected identity's circle key from their server (Selective Share,
+/// Fetches this identity's sealed copy of a connected identity's circle key from their server (Private Share,
 /// docs/selective-share-plan.md).  The remote answers only while the circle grants this identity.
 /// </summary>
 public class PeerCircleShareKeyService(

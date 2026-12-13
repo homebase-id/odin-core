@@ -9,7 +9,7 @@ using Odin.Services.Drives;
 namespace Odin.Services.Authorization.Acl;
 
 /// <summary>
-/// On a Selective Share drive, the share rows naming an outside caller, live or not, for some files: a file's own, a
+/// On a Private Share drive, the share rows naming an outside caller, live or not, for some files: a file's own, a
 /// comment's those of the file it comments on (docs/selective-share-pr3-plan.md, section 10).
 /// </summary>
 /// <param name="heldBack">The files whose rows name the caller but whose shared file's group their level doesn't reach

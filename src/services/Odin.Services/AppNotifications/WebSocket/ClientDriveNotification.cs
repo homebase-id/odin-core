@@ -45,7 +45,7 @@ public class ClientDriveNotification
     /// A context without a shared secret gets neither headers nor refs. The headers are the event's, shared by
     /// every socket, so they are never changed here.
     /// </summary>
-    /// <param name="callerShares">On a Selective Share drive, a member's live shares on the file, the one they read it
+    /// <param name="callerShares">On a Private Share drive, a member's live shares on the file, the one they read it
     /// through first (section 6).</param>
     public static ClientDriveNotification For(FileResultShape shape, IOdinContext? deviceOdinContext, StorageDrive? drive,
         ServerFileHeader? header, ServerFileHeader? previousHeader, IReadOnlyList<DriveAclIndexRecord>? callerShares = null)
@@ -236,7 +236,7 @@ public sealed class DriveEventMessage(
     }
 
     /// <summary>
-    /// The message for <paramref name="socket"/>, or null when it doesn't get this event.  On a Selective Share drive a
+    /// The message for <paramref name="socket"/>, or null when it doesn't get this event.  On a Private Share drive a
     /// member's socket is judged by their share, not the event's headers alone (docs/selective-share-pr3-plan.md,
     /// section 9): the file with their share's key while they may read it, and once a share naming them ends, the
     /// tombstone their sync gets (section 8).  Every other socket: <see cref="VisibleToAsync"/>, then <see cref="JsonFor"/>.

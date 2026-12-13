@@ -161,7 +161,7 @@ public class DriveQuery(
     }
 
 
-    // On a Selective Share drive an outside caller sees a file only through a row naming them (QueryBatch, aclRowsRequired)
+    // On a Private Share drive an outside caller sees a file only through a row naming them (QueryBatch, aclRowsRequired)
     private static bool AclRowsRequired(StorageDrive drive, IOdinContext odinContext) =>
         SelectiveShareDrives.RowsDecideFor(drive, odinContext.Caller);
 
@@ -251,7 +251,7 @@ public class DriveQuery(
             return;
         }
 
-        // On a Selective Share drive a stored file keeps its group, whatever the write sends: the server decides it,
+        // On a Private Share drive a stored file keeps its group, whatever the write sends: the server decides it,
         // Owner until the first share lifts it to Connected (decision A), so an owner client that sends Owner with an
         // edit doesn't close a shared file to its members; withdrawing the shares un-shares it.
         // Read with the row locked, in the write's transaction, so a share written meanwhile waits rather than being
@@ -282,7 +282,7 @@ public class DriveQuery(
         header.ServerMetadata.FileByteCount = sumBytes;
         driveMainIndexRecord.byteCount = sumBytes;
 
-        // On a Selective Share drive the ACL rows are the shares, written on their own, and the ACL names no one
+        // On a Private Share drive the ACL rows are the shares, written on their own, and the ACL names no one
         // (SelectiveShareDrives): a header write leaves them as they are
         var reconcileAcl = !drive.IsSelectiveShare;
         var acl = new List<Guid>();

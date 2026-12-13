@@ -176,7 +176,7 @@ namespace Odin.Services.Peer.Incoming.Drive.Query
 
         /// <summary>
         /// Serves a drive's write-only public key, so a caller can seal a deposit to a drive it may
-        /// write but never read, or seal a key for this identity to open (a Selective Share circle key).
+        /// write but never read, or seal a key for this identity to open (a Private Share circle key).
         /// </summary>
         /// <remarks>
         /// <b>To any identity, on every drive.</b>  The key is public, and sealing to it puts nothing on the

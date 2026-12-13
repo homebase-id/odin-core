@@ -302,7 +302,7 @@ public static class DataImporter
         totalRows += await ImportTableAsync(sourceIdentityDatabase.DriveTransferHistory.PagingByRowIdAsync,
             r => targetIdentityDatabase.DriveTransferHistory.InsertAsync(r), logger, sourceIdentityDatabase.DriveTransferHistory.TableName);
 
-        // DriveAclIndex: a Selective Share row keeps its own times, the cursor a member syncs by
+        // DriveAclIndex: a Private Share row keeps its own times, the cursor a member syncs by
         totalRows += await ImportTimestampedTableAsync(sourceIdentityDatabase.DriveAclIndex.PagingByRowIdAsync,
             r => targetIdentityDatabase.DriveAclIndex.InsertAsync(r),
             r => r.created.milliseconds, r => r.modified.milliseconds, r => r.rowId,

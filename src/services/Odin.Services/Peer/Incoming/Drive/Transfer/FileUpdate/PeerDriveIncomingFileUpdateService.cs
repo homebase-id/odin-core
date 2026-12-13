@@ -202,7 +202,7 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer.FileUpdate
         }
 
         /// <summary>
-        /// A member's update of a file on a Selective Share drive (docs/selective-share-pr3-plan.md, section 7): they need a
+        /// A member's update of a file on a Private Share drive (docs/selective-share-pr3-plan.md, section 7): they need a
         /// live share with <c>Write</c> on the file its global transit id names.  Asked when the
         /// update arrives, before anything is staged; the header write asks it again, after the payloads streamed in
         /// (<c>DriveStorageServiceBase.AssertMemberMayWriteAsync</c>).  Applied directly, as the member: no inbox on these

@@ -22,7 +22,7 @@ namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
 /// <summary>
 /// Telling someone you shared with them (file-access.md, "Telling someone you shared with them: markers"): Sam's app
-/// makes a circle every connection joins, granting Write on his Selective Share drive and nothing else, so Frodo, whom
+/// makes a circle every connection joins, granting Write on his Private Share drive and nothing else, so Frodo, whom
 /// Sam never added to anything, can leave a marker there, once.
 /// </summary>
 public partial class SelectiveShareTests
@@ -32,7 +32,7 @@ public partial class SelectiveShareTests
     [Test]
     public async Task AMarkerReachesSomeoneWhoNeverAddedTheSenderOnce()
     {
-        // Sam's side: his app's Selective Share drive, and its circle every connection joins, granting Write alone.
+        // Sam's side: his app's Private Share drive, and its circle every connection joins, granting Write alone.
         // Frodo connected before it existed, so Sam's app enrols the connections it already has, as any app would
         // ReadConnections: to find the connections made before its circle every connection joins
         var sams = await ArrangeDriveAsync(await LoginAsOwner(Identities.Sam), PermissionKeys.ReadConnections);
@@ -87,7 +87,7 @@ public partial class SelectiveShareTests
         return marker;
     }
 
-    /// <summary>A zero-knowledge owner's app, holding <paramref name="permissionKeys"/>, with a Selective Share drive of its own.</summary>
+    /// <summary>A zero-knowledge owner's app, holding <paramref name="permissionKeys"/>, with a Private Share drive of its own.</summary>
     private static async Task<OwnersDrive> ArrangeDriveAsync(OwnerSession owner, params int[] permissionKeys)
     {
         var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(owner, OwnerLogin.DefaultPassword);

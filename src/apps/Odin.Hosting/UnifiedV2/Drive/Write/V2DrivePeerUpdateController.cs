@@ -14,7 +14,7 @@ namespace Odin.Hosting.UnifiedV2.Drive.Write;
 
 /// <summary>
 /// Updates a file on another identity's drive, named by its global transit id: staged on this identity's server and
-/// sent there.  A member of a Selective Share circle edits a file shared with them this way, keeping its file key
+/// sent there.  A member of a Private Share circle edits a file shared with them this way, keeping its file key
 /// (docs/selective-share-pr3-plan.md, section 7).
 /// </summary>
 [ApiController]

@@ -70,7 +70,7 @@ namespace Odin.Services.Authorization.Apps
 
         /// <summary>
         /// The drives the app owns, as the app defines them: created with it, before it and its circles are granted them,
-        /// when they aren't there yet.  One that is there is left as it is.  A Private or SelectiveShare drive carries its
+        /// when they aren't there yet.  One that is there is left as it is.  A Private or Private Share drive carries its
         /// keys, made in the owner's browser.  Optional.
         /// </summary>
         /// <remarks>

@@ -9,7 +9,7 @@ using Odin.Services.Drives;
 namespace Odin.Services.Tests.Drives;
 
 /// <summary>
-/// What a Selective Share drive refuses (docs/selective-share-pr3-plan.md, section 1): of a file's ACL, names and every
+/// What a Private Share drive refuses (docs/selective-share-pr3-plan.md, section 1): of a file's ACL, names and every
 /// rung but Owner and Connected; of the drive, OwnerOnly and the collaborative channel.  Other drives answer as before.
 /// </summary>
 public class SelectiveShareDrivesTests

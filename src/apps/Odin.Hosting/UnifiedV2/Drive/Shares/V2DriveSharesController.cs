@@ -11,7 +11,7 @@ using Swashbuckle.AspNetCore.Annotations;
 namespace Odin.Hosting.UnifiedV2.Drive.Shares;
 
 /// <summary>
-/// A file's shares on a Selective Share drive (docs/selective-share-pr3-plan.md, section 3): one per circle, with what
+/// A file's shares on a Private Share drive (docs/selective-share-pr3-plan.md, section 3): one per circle, with what
 /// its members may do, an expiry and the file key locked with the circle's key, which the server never opens.
 /// </summary>
 /// <remarks>

@@ -51,7 +51,7 @@ public class DepositRulesTests
         Assert.That(e!.ErrorCode, Is.EqualTo(OdinClientErrorCode.DepositNeedsZeroKnowledgeDrive));
     }
 
-    // Not Selective Share: its comments take only a fileKey key header, refused by an earlier rule
+    // Not Private Share: its comments take only a fileKey key header, refused by an earlier rule
     [TestCase(DriveSharingModel.Collaborative)]
     [TestCase(DriveSharingModel.Private)]
     public void ACommentIsNeverSealed(DriveSharingModel model)
