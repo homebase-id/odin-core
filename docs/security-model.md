@@ -101,7 +101,7 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
 - **Pre-installed apps** (`PreinstalledApps`): Email, Location (Emergency Location Access), Moments, Webdrop, Vault,
   Filesync and Photos. They are only
   there so the user doesn't have to install them one by one: the owner may uninstall each, with its system drives and
-  declared circles, which nothing else may delete, and an upgrade doesn't bring it back (#2138) **(V)**. The list is
+  declared circles, and an upgrade doesn't bring it back (#2138) **(V)**. The list is
   self-contained, to move to configuration later.
 - **Known apps** (`KnownApps`): Community and Social Sync. The platform knows their drives and circles, which arrive
   when the owner installs the app; the owner may uninstall them as a pre-installed one **(V)**.
@@ -310,6 +310,11 @@ Location → Emergency Location Access, Contacts → Friends, …; `PlatformApps
   anyone into an owner circle **(V)**. An app creates `Personal` and `Individual` circles, enrolling by hand or on
   connect, the latter only with `ReadConnections`, since the app may list its own circle's members
   (`CreateAppCircleRequest.AssertKind`) **(V)**.
+- A circle the platform declares for an app is that app's to delete, and to change to any kind its install could
+  declare, Review included (`CircleMembershipService.AssertCallerMayUpdateAsync`). The owner may delete one of an
+  optional (pre-installed or known) app's, not a system app's, which the system app depends on; moved onto another
+  app, a declared circle keeps its kind, and goes with that app only when it is an optional app's
+  (`CircleDefinitionService.AssertDeletableAsync`) **(V)**.
 - The platform's circle ids are reserved (`Reserved`): no one but provisioning makes a circle under another platform
   app's circle id or a retired platform circle's (Confirmed and Auto Connections, Work, Acquaintances, Family), and a
   platform circle's id is only made at its own slug. This holds for the owner's and an app's `circles/create` and for

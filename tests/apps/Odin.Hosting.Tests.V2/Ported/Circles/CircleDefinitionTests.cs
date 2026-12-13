@@ -538,7 +538,7 @@ public class CircleDefinitionTests : V2Fixture
     }
 
     /// <summary>
-    /// Even the owner console cannot delete a built-in circle: the app tree assumes its circles exist.
+    /// Even the owner console cannot delete a system app's declared circle: the system app depends on it.
     /// </summary>
     [Test]
     public async Task OwnerFailsToDeleteBuiltInCircle()

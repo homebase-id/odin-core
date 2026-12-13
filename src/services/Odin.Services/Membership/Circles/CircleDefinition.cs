@@ -57,8 +57,7 @@ namespace Odin.Services.Membership.Circles
         public OdinSlug Slug { get; set; }
 
         /// <summary>
-        /// True when the app tree declares this circle, so its owner, grant rule and designation are
-        /// re-applied on every version upgrade.
+        /// True when the platform declares this circle for one of its apps.
         /// </summary>
         /// <remarks>
         /// Derived at read time from <see cref="Apps.Platform.PlatformApps.IsTreeDeclaredCircle"/>, never
@@ -66,13 +65,20 @@ namespace Odin.Services.Membership.Circles
         /// for a related reason: the tree changes with the build, not with the row, so a copy at rest
         /// could disagree with the catalogue it came from.
         /// <para>
-        /// A client needs this before offering to edit any of those three.  Editing a declared circle is
-        /// undone by the next upgrade without saying so, whereas an app's runtime circle -- the feed app
-        /// minting one per channel, say -- is owned by an app but named by nobody and stays as the owner
-        /// leaves it.  <see cref="AppId"/> alone does not separate the two.
+        /// The app it is declared for may change and delete it as any circle it owns, and the owner may delete it
+        /// when that app is an optional one; a system app's declared circle is not the owner's to delete.  Any declared
+        /// circle moved onto another app keeps its kind.  Some earlier version upgrades (v13 -&gt; v14, v17 -&gt; v18)
+        /// re-applied the platform's owner, grant rule and designation; nothing does now.
+        /// <see cref="AppId"/> alone does not tell a declared circle from an app's runtime one.
         /// </para>
         /// </remarks>
         public bool IsTreeDeclared { get; set; }
+
+        /// <summary>
+        /// True when the owner (the owner console) may delete this circle, members aside
+        /// (<see cref="Apps.Platform.PlatformApps.OwnerMayDeleteCircle"/>); not what an app may do.  Derived, never stored.
+        /// </summary>
+        public bool OwnerMayDelete { get; set; }
 
         /// <summary>
         /// When the owning app wants members enrolled.  See <see cref="CircleGrantOn"/>.
@@ -150,6 +156,7 @@ namespace Odin.Services.Membership.Circles
                 AppId = AppId,
                 Slug = Slug,
                 IsTreeDeclared = IsTreeDeclared,
+                OwnerMayDelete = OwnerMayDelete,
                 GrantOn = GrantOn,
                 Designation = Designation,
                 Emoji = Emoji,
@@ -175,10 +182,12 @@ namespace Odin.Services.Membership.Circles
         public OdinSlug Slug { get; set; }
 
         /// <summary>
-        /// True when the app tree declares this circle, so the next version upgrade re-applies its owner,
-        /// grant rule and designation -- and silently undoes any edit to them.  Derived, never stored.
+        /// True when the platform declares this circle for one of its apps.  Derived, never stored.
         /// </summary>
         public bool IsTreeDeclared { get; set; }
+
+        /// <summary>True when the owner (the owner console) may delete this circle, members aside; not what an app may do.  Derived, never stored.</summary>
+        public bool OwnerMayDelete { get; set; }
 
         /// <summary>When the owning app wants members enrolled.</summary>
         public CircleGrantOn GrantOn { get; set; }

@@ -436,14 +436,12 @@ namespace Odin.Services.Membership.Circles
         /// </summary>
         /// <remarks>
         /// Refused for any circle <see cref="AssertDeletableAsync"/> refuses, and for a circle with any
-        /// member, identity or YouAuth domain -- deleting it would strand their grants.
+        /// member, identity or YouAuth domain -- deleting it would strand their grants.  <paramref name="deletingAppId"/>
+        /// is the app deleting it (or uninstalling), null for the owner.
         /// </remarks>
-        public Task DeleteAsync(GuidId id) => DeleteAsync(id, uninstallingAppId: null);
-
-        /// <summary>As <see cref="DeleteAsync(GuidId)"/>, as part of uninstalling an app; see <see cref="AssertDeletableAsync(GuidId, Guid?)"/>.</summary>
-        public async Task DeleteAsync(GuidId id, Guid? uninstallingAppId)
+        public async Task DeleteAsync(GuidId id, Guid? deletingAppId = null)
         {
-            await AssertDeletableAsync(id, uninstallingAppId);
+            await AssertDeletableAsync(id, deletingAppId);
 
             var members = await db.CircleMemberCached.GetCircleMembersAsync(id);
             if (members.Count > 0)
@@ -456,17 +454,12 @@ namespace Odin.Services.Membership.Circles
         }
 
         /// <summary>
-        /// Throws unless the circle exists and is one that may be deleted at all, members aside: not a
-        /// built-in circle (provisioning and every upgrade assume it exists).
+        /// Throws unless the circle exists and may be deleted, members aside.  A circle the platform declares for an app
+        /// may be deleted by that app (<paramref name="deletingAppId"/>, deleting it or uninstalling), and by the owner
+        /// (null) when that app is an optional one.  A system app's (Chat's, Friends) is not the owner's nor another app's
+        /// to delete, as the system app depends on it; it is the system app's own.
         /// </summary>
-        public Task AssertDeletableAsync(GuidId id) => AssertDeletableAsync(id, uninstallingAppId: null);
-
-        /// <summary>
-        /// As <see cref="AssertDeletableAsync(GuidId)"/>, but a built-in circle may go with the app that owns it, when
-        /// <paramref name="uninstallingAppId"/> is that app and the owner may uninstall it (#2138): uninstalling the
-        /// app is the one way to delete it.
-        /// </summary>
-        public async Task AssertDeletableAsync(GuidId id, Guid? uninstallingAppId)
+        public async Task AssertDeletableAsync(GuidId id, Guid? deletingAppId = null)
         {
             var circle = await GetCircleAsync(id);
 
@@ -475,11 +468,19 @@ namespace Odin.Services.Membership.Circles
                 throw new OdinClientException($"Invalid circle {id}", OdinClientErrorCode.UnknownId);
             }
 
-            // By the tree, not only the stored owner, which the owner may move: a core circle moved onto an optional app
-            // must not go with it
-            var goesWithItsApp = uninstallingAppId is { } appId && circle.AppId == appId && Reserved.IsOptionalPlatformApp(appId) &&
-                                 PlatformApps.TreeOwnerOfCircle(circle) == appId;
-            if (PlatformApps.IsTreeDeclaredCircle(circle) && !goesWithItsApp)
+            // By the tree, not only the stored owner, which the owner may move: a system app's circle moved onto another
+            // app is still the system app's
+            if (PlatformApps.TreeOwnerOfCircle(circle) is not { } treeOwner)
+            {
+                return;
+            }
+
+            // The app holding it: its own declared circle, or an optional app's the owner moved onto it, which the owner
+            // may delete too (as by uninstalling the app holding it)
+            var mayGo = deletingAppId is { } appId
+                ? circle.AppId == appId && (PlatformApps.IsDeclaredForItsApp(circle) || Reserved.IsOptionalPlatformApp(treeOwner))
+                : PlatformApps.OwnerMayDeleteCircle(circle);
+            if (!mayGo)
             {
                 throw new OdinClientException($"Circle {id} is a built-in circle and cannot be deleted",
                     OdinClientErrorCode.CannotDeleteBuiltInCircle);
@@ -1075,6 +1076,7 @@ namespace Odin.Services.Membership.Circles
             var designation = definition.Designation;
             var emoji = definition.Emoji;
             var isTreeDeclared = definition.IsTreeDeclared;
+            var ownerMayDelete = definition.OwnerMayDelete;
 
             // Clear before serializing so the blob holds no second copy of what the columns own -- the
             // same trick ToConnectionsRecord uses for the grant collections. Restored immediately: the
@@ -1085,6 +1087,7 @@ namespace Odin.Services.Membership.Circles
             definition.Designation = CircleDesignation.Personal;
             definition.Emoji = null;
             definition.IsTreeDeclared = false;
+            definition.OwnerMayDelete = false;
 
             byte[] data;
             try
@@ -1099,6 +1102,7 @@ namespace Odin.Services.Membership.Circles
                 definition.Designation = designation;
                 definition.Emoji = emoji;
                 definition.IsTreeDeclared = isTreeDeclared;
+                definition.OwnerMayDelete = ownerMayDelete;
             }
 
             return new CircleRecord
@@ -1126,6 +1130,7 @@ namespace Odin.Services.Membership.Circles
 
             // Derived from the catalogue, not the row: the tree changes with the build.
             definition.IsTreeDeclared = PlatformApps.IsTreeDeclaredCircle(definition);
+            definition.OwnerMayDelete = PlatformApps.OwnerMayDeleteCircle(definition);
 
             return definition;
         }
