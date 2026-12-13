@@ -44,12 +44,10 @@ namespace Odin.Hosting.Controllers.ClientToken.Shared.Drive
         /// </summary>
         public DriveSharingModel? SharingModel { get; set; }
 
-        /// <summary>
-        /// Whether only the owner, the owner's apps and the server may list it, and whether only the owner may reach it:
-        /// for an app to see that its drive has the settings it needs, and ask the owner (extend permissions) if not.
-        /// </summary>
+        /// <summary>Only the owner, the owner's apps and the server may list it; an app lacking it asks the owner to extend its permissions.</summary>
         public bool? BlockEnumeration { get; set; }
 
+        /// <summary>Only the owner may reach it; set when the drive is made, and not changed after.</summary>
         public bool? OwnerOnly { get; set; }
 
         /// <summary>

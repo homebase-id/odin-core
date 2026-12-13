@@ -362,8 +362,7 @@ public class DriveManager : IDriveManager
 
     /// <summary>
     /// Lets only the owner, the owner's apps and the server list the drive, or lets everyone who reads it list it again.
-    /// On a system drive too: a drive has what it stores, so this is how one made without it (an install link that
-    /// didn't ask, an identity before the v21 -&gt; v22 upgrade) gets it, from the owner or the upgrade.
+    /// On any drive, a system drive too.
     /// </summary>
     public async Task SetDriveBlockEnumerationAsync(Guid driveId, bool blockEnumeration, IOdinContext odinContext)
     {
