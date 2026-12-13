@@ -125,7 +125,7 @@ public class BlockEnumerationTests : V2Fixture
         Assert.That(await AnonymousQueryAsync(drive), Is.EqualTo(HttpStatusCode.OK), "and listable again");
 
         var webDrop = await frodo.Admin.TrySetBlockEnumeration(WebDropApp.WebDropDrive, false);
-        Assert.That(webDrop.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "a system drive keeps its built-in definition");
+        Assert.That(webDrop.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "an owner can't change it on a system drive");
         Assert.That(await BlocksAsync(frodo, WebDropApp.WebDropDrive), Is.True, "WebDrop's drive, as provisioned");
     }
 

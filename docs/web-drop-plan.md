@@ -5,9 +5,9 @@
 | Piece | State |
 |---|---|
 | **Part 1 — generic file TTL** (`FileMetadata.Ttl`, expiry/reap jobs, peer transit, cache clamp) | **Implemented** — PR #1692 |
-| Part 2 — non-enumerable drives (built as `BlockEnumeration`) | **Implemented** — see *Capability needed* below; WebDrop's built-in drive has it, existing ones included (a system drive's option comes from its definition) |
+| Part 2 — non-enumerable drives (built as `BlockEnumeration`) | **Implemented** — see *Capability needed* below; WebDrop's built-in drive stores it when made; older ones from the v21 -> v22 upgrade |
 | `expire-now` (anonymous destroy button, server side) | **Implemented** on PR #1692 — see *Expire-now* below; works only on a drive that blocks enumeration |
-| Part 2 — `WebDropDrive` system drive + migration | **Implemented** — `PlatformApps.DriveDefinition(WebDropApp.WebDropDrive)` (built-in); no migration: a system drive's `BlockEnumeration` comes from its definition |
+| Part 2 — `WebDropDrive` system drive + migration | **Implemented** — `PlatformApps.DriveDefinition(WebDropApp.WebDropDrive)` (built-in); the v21 -> v22 upgrade stores `BlockEnumeration` on WebDrop drives made before it |
 | Viewer web app | UX prototype only, in odin-js (`packages/apps/web-drop-app`) — no decryption, no drive; see *Viewer UX* |
 | Writer — chat-kmp WebDrop add-on (Home-tile app, no toolbar icon) | **Implemented** on chat-kmp branch `webdrop-app`: multi-file drops, owner-encrypted receipts, Waiting/Opened/Removed list, revoke. Drive bootstraps via extend-permissions `allowAnonymousRead` |
 
