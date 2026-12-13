@@ -62,12 +62,14 @@ namespace Odin.Services.Authorization.Apps
                 AppUtil.AssertValidCorsHeader(request.CorsHostName);
             }
 
-            // An app the owner uninstalled is being installed again (#2138), at the address the tree gives it, as the
-            // provisioner registers it: peers build /apps/{slug} from the tree.
+            // An app the owner uninstalled is being installed again (#2138)
             var reinstalling = PlatformApps.IsPreinstalledOrKnown(request.AppId) && await uninstalledApps.ContainsAsync(request.AppId);
+
+            // A platform app is at the address the tree gives it, installed again or for the first time, as the
+            // provisioner registers it: peers build /apps/{slug} from the tree.  One that names none is still refused (#1901)
             var treeSlug = PlatformApps.All.FirstOrDefault(a => a.AppId == request.AppId)?.AppSlug;
             var appSlug = await AssignSlugAsync(request.AppId,
-                reinstalling && treeSlug is { } slug ? slug : request.AppSlug);
+                request.AppSlug.HasValue && treeSlug is { } slug ? slug : request.AppSlug);
 
             // Registering again would replace the app's keys and cut off its devices (#2039).  Changing what it may do
             // has its own calls, and starting over with new keys is uninstalling it first.

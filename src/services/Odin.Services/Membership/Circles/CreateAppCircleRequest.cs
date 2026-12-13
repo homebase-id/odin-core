@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Odin.Core;
 using Odin.Core.Exceptions;
@@ -84,6 +85,11 @@ public class CreateAppCircleRequest
     /// <summary>The enrolment half of <see cref="AssertKind"/>, for an update that changes it.</summary>
     public static void AssertGrantOn(CircleGrantOn grantOn, bool readsConnections, bool atInstall = false)
     {
+        if (!Enum.IsDefined(grantOn))
+        {
+            throw new OdinClientException($"An app's circle enrols in a way there is none of: {(int)grantOn}", OdinClientErrorCode.ArgumentError);
+        }
+
         if (!atInstall && grantOn is not (CircleGrantOn.None or CircleGrantOn.Connect))
         {
             throw new OdinClientException($"An app's circle enrols by hand or on connect, not {grantOn}", OdinClientErrorCode.ArgumentError);

@@ -131,12 +131,9 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
      (`AppRegistrationService.AssertCirclesExistAsync`, #2001). Authorizing a circle with no members would grant
      nothing, silently. Updating the authorized circles checks only the ones added, so a registration that already
      holds a circle that is gone still saves **(V)**.
-4. The owner approves [047]. The console then:
-   - creates each missing drive with the installing app as owner (`useApp.ts ensureAppOwnedDrives`, odin-js). It never
-     creates a well-known drive for an app that doesn't own it; that grant is left for the server to refuse;
-   - registers the app.
-   - (to build, odin-js) sends the drives in the registration's `OwnDrives` instead, so the app, its drives and its
-     circles are made in one call.
+4. The owner approves [047]. The console then registers the app, with each drive the app owns that isn't there yet
+   in `OwnDrives` (`useApp.ts installApp`, odin-js; a private one with its keys, made there). It never sends a
+   well-known drive for an app that doesn't own it; a grant on one that is missing is left for the server to refuse.
 5. In one transaction, the server makes the request's `OwnDrives`, checks the declared circles **before** saving the
    registration, bounded by what the registration grants (`CircleDefinitionService.AssertDeclaredCirclesAsync`), and
    creates them after it. A refused drive or circle refuses the whole install.

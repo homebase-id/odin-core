@@ -101,7 +101,7 @@ public static class PlatformApps
     // Circles
     //
 
-    /// <summary>Apps an owner could install before they were pre-installed, so their declared circle may sit under another id.</summary>
+    /// <summary>Apps an owner could install before they were pre-installed, whose install's grants an upgrade sets to the tree's.</summary>
     public static bool InstalledBeforePreinstalled(Guid appId) => AppsInstalledBeforePreinstalled.Contains(appId);
 
     private static readonly HashSet<Guid> AppsInstalledBeforePreinstalled = [FilesyncApp.AppId, PhotosApp.AppId];
@@ -117,11 +117,10 @@ public static class PlatformApps
     /// upgrades, looking circles up by id, leave such a circle as the install made it.
     /// </summary>
     /// <remarks>
-    /// The distinction a client needs before offering to edit any of those: a change to a declared
-    /// circle is undone by the next upgrade without saying so (one found by its address, Filesync's or Photos', has its
-    /// grants set to the tree's once, by v21->v22 and when its drive is made again), while an app's runtime circle -- the
-    /// feed app minting one per channel, say -- is owned by an app but named by nobody and stays as
-    /// the owner leaves it.  App ownership alone does not separate the two, which is the mistake
+    /// The distinction a client needs before offering to edit any of those: a change to a declared circle under the tree's
+    /// id may be undone by an upgrade that re-applies it, while one found by its address (an install made it, any app's) is
+    /// left as the install made it, as is an app's runtime circle -- the feed app minting one per channel, say -- owned
+    /// by an app but named by nobody.  App ownership alone does not separate declared from runtime, which is the mistake
     /// this exists to stop a client making.
     /// <para>
     /// Built once: the tree is static, and this is asked per circle on a page that lists them.

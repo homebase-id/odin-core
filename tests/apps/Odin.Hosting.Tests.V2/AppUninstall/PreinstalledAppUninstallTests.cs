@@ -287,15 +287,15 @@ public class PreinstalledAppUninstallTests : V2Fixture
         var (owner, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         Assert.That(await owner.Admin.IsAppRegistered(VaultApp.AppId), Is.False, "arrange: Vault is registered");
 
-        await AssertInstalledAsItsRequestDefinesAsync(owner, zkMasterKey);
+        await AssertInstalledAsItsRequestDefinesAsync(owner, zkMasterKey, askedSlug: "my-vault");
     }
 
     // Installs Vault with a drive named otherwise than the server's definition, and checks the request is what was made
-    private async Task AssertInstalledAsItsRequestDefinesAsync(OwnerSession owner, byte[] zkMasterKey)
+    private async Task AssertInstalledAsItsRequestDefinesAsync(OwnerSession owner, byte[] zkMasterKey, string? askedSlug = null)
     {
         var ownDrives = AppInstalls.OwnDrivesOf(VaultApp.AppId, zkMasterKey);
         ownDrives.Single().Name = "My vault";
-        var install = await InstallAsItsDefinitionSaysAsync(owner, VaultApp.AppId, ownDrives);
+        var install = await InstallAsItsDefinitionSaysAsync(owner, VaultApp.AppId, ownDrives, askedSlug);
         Assert.That(install.StatusCode, Is.EqualTo(HttpStatusCode.OK), install.Error?.Content);
 
         var (scope, ctx) = await MigrationContextAsync(owner);
@@ -305,6 +305,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
 
         var registrations = scope.Resolve<IAppRegistrationService>();
         var registration = await registrations.GetAppRegistration(VaultApp.AppId, ctx);
+        Assert.That(registration!.AppSlug.ToString(), Is.EqualTo("vault"), "not at the address peers build for it");
         Assert.That(registration!.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(VaultApp.VaultDrive),
             "the Vault app wasn't granted its drive");
         var chat = await registrations.GetAppRegistration(ChatApp.AppId, ctx);
@@ -522,14 +523,15 @@ public class PreinstalledAppUninstallTests : V2Fixture
 
     /// <summary>The app's install as its definition says, with <paramref name="ownDrives"/> and its circles.</summary>
     private static Task<Refit.ApiResponse<RedactedAppRegistration>> InstallAsItsDefinitionSaysAsync(OwnerSession owner,
-        Guid appId, List<CreateDriveRequest> ownDrives)
+        Guid appId, List<CreateDriveRequest> ownDrives, string? askedSlug = null)
     {
         // A known app the tree doesn't register (Community) asks for nothing but its drives and circles
         var app = PlatformApps.Find(appId)!;
         var registration = app.Registration;
         return owner.Admin.TryRegisterApp(appId,
             new PermissionSetGrantRequest { PermissionSet = registration?.PermissionSet, Drives = registration?.Drives },
-            circleMemberGrantRequest: registration?.CircleMemberPermissionGrant, appSlug: app.AppSlug,
+            circleMemberGrantRequest: registration?.CircleMemberPermissionGrant,
+            appSlug: askedSlug == null ? app.AppSlug : new Odin.Core.OdinSlug(askedSlug),
             ownDrives: ownDrives, circles: AppInstalls.CirclesOf(appId));
     }
 
