@@ -81,9 +81,9 @@ public static class PlatformApps
     /// <summary>Whether the drive is unarchived and stores the settings its definition gives.</summary>
     public static bool MatchesDefinition(StorageDrive drive, CreateDriveRequest definition) =>
         !drive.IsArchived &&
-        drive.Data.AllowAnonymousReads == definition.AllowAnonymousReads &&
-        drive.Data.AllowSubscriptions == definition.AllowSubscriptions &&
-        drive.Data.BlockEnumeration == definition.BlockEnumeration;
+        drive.AllowAnonymousReads == definition.AllowAnonymousReads &&
+        drive.AllowSubscriptions == definition.AllowSubscriptions &&
+        drive.BlockEnumeration == definition.BlockEnumeration;
 
     //
     // Circles

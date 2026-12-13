@@ -62,7 +62,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         {
             odinContext.Caller.AssertHasMasterKey();
 
-            foreach (var drive in await WebDropDrivesStoredListableAsync(odinContext))
+            foreach (var drive in await WebDropDrivesListableAsync(odinContext))
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -77,10 +77,10 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             }
         }
 
-        private async Task<List<StorageDrive>> WebDropDrivesStoredListableAsync(IOdinContext odinContext)
+        private async Task<List<StorageDrive>> WebDropDrivesListableAsync(IOdinContext odinContext)
         {
             var drives = await driveManager.GetDrivesAsync(WebDropApp.WebDropDrive.Type, PageOptions.All, odinContext);
-            return drives.Results.Where(d => !d.Data.BlockEnumeration).ToList();
+            return drives.Results.Where(d => !d.BlockEnumeration).ToList();
         }
 
         //
@@ -537,7 +537,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             odinContext.Caller.AssertHasMasterKey();
             cancellationToken.ThrowIfCancellationRequested();
 
-            var listable = (await WebDropDrivesStoredListableAsync(odinContext)).Where(d => !d.AllowSubscriptions).ToList();
+            var listable = (await WebDropDrivesListableAsync(odinContext)).Where(d => !d.AllowSubscriptions).ToList();
             if (listable.Count > 0)
             {
                 throw new OdinSystemException(

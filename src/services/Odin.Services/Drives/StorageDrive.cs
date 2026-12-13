@@ -55,11 +55,7 @@ public sealed class StorageDrive(TenantPathManager tenantPathManager, StorageDri
         set => Data.RequirePayloadHashes = value;
     }
 
-    /// <summary>
-    /// Only the owner, the owner's apps and the server may list it. See <see cref="StorageDriveDetails"/>.  Stored, as a
-    /// system drive's too: set from its definition when it is made, and by the v21 -&gt; v22 upgrade on a WebDrop drive
-    /// made before the option existed.
-    /// </summary>
+    /// <summary>Only the owner, the owner's apps and the server may list it. See <see cref="StorageDriveDetails"/>.</summary>
     public bool BlockEnumeration
     {
         get => Data.BlockEnumeration;
