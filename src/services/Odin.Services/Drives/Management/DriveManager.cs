@@ -362,22 +362,12 @@ public class DriveManager : IDriveManager
 
     /// <summary>
     /// Lets only the owner, the owner's apps and the server list the drive, or lets everyone who reads it list it again.
-    /// Not on a system drive, which keeps the value it was made with.
+    /// On a system drive too: a drive has what it stores, so this is how one made without it (an install link that
+    /// didn't ask, an identity before the v21 -&gt; v22 upgrade) gets it, from the owner or the upgrade.
     /// </summary>
-    public Task SetDriveBlockEnumerationAsync(Guid driveId, bool blockEnumeration, IOdinContext odinContext) =>
-        WriteBlockEnumerationAsync(driveId, blockEnumeration, refuseSystemDrive: true, odinContext);
-
-    /// <summary>
-    /// The upgrades' writer of <see cref="StorageDrive.BlockEnumeration"/>: stores it on any drive, a system drive
-    /// included (#2136).  Not for owners: a system drive keeps the value it was made with.
-    /// </summary>
-    public Task StoreBlockEnumerationAsync(Guid driveId, bool blockEnumeration, IOdinContext odinContext) =>
-        WriteBlockEnumerationAsync(driveId, blockEnumeration, refuseSystemDrive: false, odinContext);
-
-    private async Task WriteBlockEnumerationAsync(Guid driveId, bool blockEnumeration, bool refuseSystemDrive,
-        IOdinContext odinContext)
+    public async Task SetDriveBlockEnumerationAsync(Guid driveId, bool blockEnumeration, IOdinContext odinContext)
     {
-        var storageDrive = await DriveToChangeAsync(driveId, refuseSystemDrive, odinContext);
+        var storageDrive = await DriveToChangeAsync(driveId, refuseSystemDrive: false, odinContext);
         AssertListingFits(blockEnumeration, storageDrive.AllowSubscriptions);
 
         if (storageDrive.BlockEnumeration != blockEnumeration)

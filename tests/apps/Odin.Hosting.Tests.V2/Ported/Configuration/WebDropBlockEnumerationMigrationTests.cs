@@ -35,7 +35,7 @@ public class WebDropBlockEnumerationMigrationTests : V2Fixture
         var driveManager = scope.Resolve<DriveManager>();
 
         // As an older identity has it: the option stored off
-        await driveManager.StoreBlockEnumerationAsync(WebDrop.Alias, false, ctx);
+        await driveManager.SetDriveBlockEnumerationAsync(WebDrop.Alias, false, ctx);
         Assert.That(await StoredAsync(driveManager), Is.False, "precondition: stored off, as before the option");
         Assert.That((await driveManager.GetDriveAsync(WebDrop.Alias))!.BlockEnumeration, Is.False,
             "precondition: the drive has what it stores, not what its definition says");

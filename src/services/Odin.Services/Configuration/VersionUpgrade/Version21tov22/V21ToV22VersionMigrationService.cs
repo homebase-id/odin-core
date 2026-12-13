@@ -73,7 +73,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
                 }
 
                 logger.LogInformation("Storing BlockEnumeration on the WebDrop drive {driveId}", drive.Id);
-                await driveManager.StoreBlockEnumerationAsync(drive.Id, true, odinContext);
+                await driveManager.SetDriveBlockEnumerationAsync(drive.Id, true, odinContext);
             }
         }
 
