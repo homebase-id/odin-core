@@ -96,9 +96,9 @@ public static class ChatApp
             Grant(StickerDrive, DrivePermission.ReadWrite),
             Grant(FeedApp.PublicPostsChannelDrive, DrivePermission.ReadWrite),
             Grant(WebDropApp.WebDropDrive, ReadWriteOnly),
-            // Browser-made, so absent at setup when Chat is registered: Chat is granted each when the owner's browser
-            // makes it (Provisioner.EnsureAppOfBrowserMadeDriveAsync), and the login's backfill locks its copy of the
-            // drive's key for Chat
+            // Browser-made, so absent at setup when Chat is registered: Chat is granted each when a password login makes
+            // it (Provisioner.EnsureAppOfBrowserMadeDriveAsync), and the login's backfill locks its copy of the drive's
+            // key for Chat.  Not when an app's install makes it: then Chat's client asks
             Grant(VaultApp.VaultDrive, ReadWriteOnly),
             Grant(EmailApp.EmailDrive, ReadWriteOnly),
             Grant(FilesyncApp.FilesyncDrive, DrivePermission.ReadWrite),

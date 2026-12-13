@@ -242,7 +242,7 @@ namespace Odin.Services.Authorization.Apps
         {
             foreach (var drive in request.OwnDrives ?? [])
             {
-                if (drive?.TargetDrive == null)
+                if (drive?.TargetDrive?.IsValid() != true)
                 {
                     throw new OdinClientException("A drive the app owns needs its target drive", OdinClientErrorCode.ArgumentError);
                 }

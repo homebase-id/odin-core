@@ -119,7 +119,8 @@ public static class PlatformApps
     /// <remarks>
     /// The distinction a client needs before offering to edit any of those: a change to a declared circle under the tree's
     /// id may be undone by an upgrade that re-applies it, while one found by its address (an install made it, any app's) is
-    /// left as the install made it, as is an app's runtime circle -- the feed app minting one per channel, say -- owned
+    /// left as the install made it -- but Filesync's and Photos', whose grants are set to the tree's when the browser makes
+    /// their drive again (<see cref="InstalledBeforePreinstalled"/>) -- as is an app's runtime circle -- the feed app minting one per channel, say -- owned
     /// by an app but named by nobody.  App ownership alone does not separate declared from runtime, which is the mistake
     /// this exists to stop a client making.
     /// <para>
