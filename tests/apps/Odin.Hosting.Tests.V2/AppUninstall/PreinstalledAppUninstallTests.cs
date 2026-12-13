@@ -401,8 +401,8 @@ public class PreinstalledAppUninstallTests : V2Fixture
     }
 
     /// <summary>
-    /// Community isn't provisioned, but owns a drive: installing it again makes it, from its install, as it can't be made
-    /// by hand while the app is uninstalled.
+    /// Community isn't provisioned, but owns a drive and a circle: installing it again makes them, from its install, as
+    /// neither can be made by hand while the app is uninstalled.
     /// </summary>
     [Test]
     public async Task AKnownUnprovisionedAppIsInstalledAgainWithItsDrive()
@@ -416,13 +416,13 @@ public class PreinstalledAppUninstallTests : V2Fixture
         Assert.That(await owner.Admin.Uninstall(app.AppId, deleteOwnedCirclesAndDrives: true), Is.EqualTo(HttpStatusCode.OK));
         await RunPurgeAsync(owner);
 
-        // Not its circle, which grants nothing and so can't be declared by an install (as at its first install)
+        // Its circle grants nothing (it marks who came through Community's own flow), which an install may declare
         var onItsDrive = new DriveGrantRequest
         {
             PermissionedDrive = new PermissionedDrive { Drive = drive.TargetDrive, Permission = DrivePermission.ReadWrite }
         };
         var install = await owner.Admin.TryRegisterApp(app.AppId, new PermissionSetGrantRequest { Drives = [onItsDrive] },
-            ownDrives: AppInstalls.OwnDrivesOf(app.AppId));
+            ownDrives: AppInstalls.OwnDrivesOf(app.AppId), circles: AppInstalls.CirclesOf(app.AppId));
         Assert.That(install.StatusCode, Is.EqualTo(HttpStatusCode.OK), install.Error?.Content);
 
         var (scope, ctx) = await MigrationContextAsync(owner);
@@ -430,6 +430,8 @@ public class PreinstalledAppUninstallTests : V2Fixture
         Assert.That(registration!.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(drive.TargetDrive));
         Assert.That(await scope.Resolve<IDriveManager>().GetDriveAsync(drive.TargetDrive.Alias), Is.Not.Null,
             "its drive doesn't come back with its install");
+        Assert.That(await scope.Resolve<CircleDefinitionService>().GetCircleByAppSlugAsync(app.AppId, CommunityApp.CommunityCircle.Slug),
+            Is.Not.Null, "its circle doesn't come back with its install");
     }
 
     [TestCase("community")]

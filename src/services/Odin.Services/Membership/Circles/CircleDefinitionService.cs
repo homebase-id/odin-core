@@ -597,7 +597,7 @@ namespace Odin.Services.Membership.Circles
                         $"Circle '{circle.Slug}' grants permission keys the app is not registered with: {string.Join(", ", notHeld)}");
                 }
 
-                await AssertValidAsync(circle.Designation, circle.Permissions, circle.DriveGrants?.ToList());
+                await AssertValidAsync(circle.Designation, circle.Permissions, circle.DriveGrants?.ToList(), mayGrantNothing: true);
                 await AssertGrantRulesAsync(new CircleDefinition
                 {
                     Name = circle.Name, DriveGrants = circle.DriveGrants, Permissions = circle.Permissions,
@@ -626,7 +626,7 @@ namespace Odin.Services.Membership.Circles
                 }
 
                 var request = CreateCircleRequest.ForApp(appId, circle);
-                await CreateCircleInternalAsync(request);
+                await CreateCircleInternalAsync(request, mayGrantNothing: true);
                 created.Add(request.Id);
             }
 
@@ -671,8 +671,10 @@ namespace Odin.Services.Membership.Circles
 
         //
 
+        /// <param name="mayGrantNothing">Declared at an app's install: the app's definition may have a circle that only
+        /// marks who belongs, as Community's does.</param>
         private async Task AssertValidAsync(CircleDesignation designation, PermissionSet permissionSet,
-            List<DriveGrantRequest> driveGrantRequests)
+            List<DriveGrantRequest> driveGrantRequests, bool mayGrantNothing = false)
         {
             bool hasDrives = driveGrantRequests?.Any() ?? false;
             bool hasPermissions = permissionSet?.Keys?.Any() ?? false;
@@ -683,7 +685,7 @@ namespace Odin.Services.Membership.Circles
                 return;
             }
 
-            if (!hasPermissions && !hasDrives)
+            if (!hasPermissions && !hasDrives && !mayGrantNothing)
             {
                 throw new OdinClientException("A circle must grant at least one drive or one permission",
                     OdinClientErrorCode.AtLeastOneDriveOrPermissionRequiredForCircle);
@@ -872,7 +874,8 @@ namespace Odin.Services.Membership.Circles
             }
         }
 
-        private async Task<CircleDefinition> CreateCircleInternalAsync(CreateCircleRequest request, bool skipValidation = false)
+        private async Task<CircleDefinition> CreateCircleInternalAsync(CreateCircleRequest request, bool skipValidation = false,
+            bool mayGrantNothing = false)
         {
             // Every circle has an owner. A request that names no app is the owner acting as themselves --
             // a circle they made in the console -- which belongs to the owner-console app.  "The owner's
@@ -881,7 +884,7 @@ namespace Odin.Services.Membership.Circles
 
             if (!skipValidation)
             {
-                await AssertValidAsync(request.Designation, request.Permissions, request.DriveGrants?.ToList());
+                await AssertValidAsync(request.Designation, request.Permissions, request.DriveGrants?.ToList(), mayGrantNothing);
                 await AssertOwningAppExistsAsync(appId);
             }
 
