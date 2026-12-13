@@ -121,8 +121,9 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
      A circle the app makes later by itself keeps to enrolling by hand or on connect;
    - `OwnDrives`: the drives the app owns, as it defines them, a Private or SelectiveShare one with its keys from the
      owner's browser. The server makes those that aren't there before granting them, and refuses one named for another
-     app or one the platform's tree gives another app (`AppRegistrationService.CreateOwnDrivesAsync`). Nothing is filled
-     in from the server's definitions, a pre-installed app's included;
+     app or one the platform's tree gives another app (`AppRegistrationService.CreateOwnDrivesAsync`). The install fills
+     in nothing from the server's definitions, a pre-installed app's included; provisioning, at setup and upgrades,
+     still makes a provisioned app's server-made drives and circles from them;
    - `AuthorizedCircles` + `CircleMemberPermissionGrant`: existing circles whose members may use the identity through
      this app, and what they get. Each must be a circle this identity has: an unknown id, or one of the retired
      Confirmed Connections / Auto Connections circles (deleted by #1809), is refused with 400

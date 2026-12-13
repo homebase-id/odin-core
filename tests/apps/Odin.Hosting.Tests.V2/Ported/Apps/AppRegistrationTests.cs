@@ -67,6 +67,26 @@ public class AppRegistrationTests : V2Fixture
         Assert.That(registration.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(drive));
     }
 
+    /// <summary>
+    /// An install refused after it made its drive leaves nothing behind that refuses the next try: the drive's row goes
+    /// with the transaction, and its empty folder on disk doesn't block making the drive again.
+    /// </summary>
+    [Test]
+    public async Task ARefusedInstallCanBeTriedAgain()
+    {
+        var owner = await LoginAsOwner();
+        var appId = Guid.NewGuid();
+        var drive = TargetDrive.NewTargetDrive();
+
+        var refused = await owner.Admin.TryRegisterApp(appId, GrantOn(drive), authorizedCircles: [Guid.NewGuid()],
+            ownDrives: [OwnDrive(drive, "the app's own")]);
+        Assert.That(refused.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.BadRequest), "an unknown circle was authorized");
+        Assert.That(await DriveAsync(owner, drive), Is.Null, "the refused install left its drive");
+
+        var install = await owner.Admin.TryRegisterApp(appId, GrantOn(drive), ownDrives: [OwnDrive(drive, "the app's own")]);
+        Assert.That(install.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), install.Error?.Content);
+    }
+
     /// <summary>A drive the install names that is already there is left as it is, and granted.</summary>
     [Test]
     public async Task AnInstallLeavesADriveThatIsThereAsItIs()

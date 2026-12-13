@@ -74,8 +74,9 @@ namespace Odin.Services.Authorization.Apps
         /// keys, made in the owner's browser.  Optional.
         /// </summary>
         /// <remarks>
-        /// The request is the app's definition, a pre-installed app's included: the server makes what it says and never
-        /// fills in from a definition of its own, which may be older than the app.
+        /// The request is the app's definition, a pre-installed app's included: the install makes what it says and fills
+        /// in nothing from a definition of the server's, which may be older than the app.  (Provisioning, at an identity's
+        /// setup and its upgrades, still makes a provisioned app's server-made drives and circles from those.)
         /// </remarks>
         public List<CreateDriveRequest> OwnDrives { get; set; }
 

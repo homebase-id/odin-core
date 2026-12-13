@@ -303,9 +303,13 @@ public class PreinstalledAppUninstallTests : V2Fixture
         Assert.That((drive?.Name, drive?.SharingModel, drive?.OwnerOnly),
             Is.EqualTo(("My vault", ownDrives.Single().SharingModel, ownDrives.Single().OwnerOnly)), "not the drive the install asked for");
 
-        var registration = await scope.Resolve<IAppRegistrationService>().GetAppRegistration(VaultApp.AppId, ctx);
+        var registrations = scope.Resolve<IAppRegistrationService>();
+        var registration = await registrations.GetAppRegistration(VaultApp.AppId, ctx);
         Assert.That(registration!.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(VaultApp.VaultDrive),
             "the Vault app wasn't granted its drive");
+        var chat = await registrations.GetAppRegistration(ChatApp.AppId, ctx);
+        Assert.That(chat!.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(VaultApp.VaultDrive),
+            "Chat wasn't given what it declares on the drive the install made");
 
         var circles = scope.Resolve<CircleDefinitionService>();
         var circle = await circles.GetCircleByAppSlugAsync(VaultApp.AppId, VaultApp.VaultCircle.Slug);

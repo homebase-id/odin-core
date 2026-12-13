@@ -93,14 +93,14 @@ namespace Odin.Services.Authorization.Apps
                 }
 
                 // Its own drives before its grants: a grant can't be issued for a drive that isn't there
-                await CreateOwnDrivesAsync(request, odinContext);
+                var madeDrives = await CreateOwnDrivesAsync(request, odinContext);
 
                 var masterKey = odinContext.Caller.GetMasterKey();
                 var keyStoreKey = ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray();
                 var (drives, icrKey) = await GrantInputsAsync(request.PermissionSet, request.Drives, odinContext);
 
-                // Before anything is written: the install screen is shown once, so a declared circle refused after
-                // the save would never be offered again (#1939)
+                // Before the registration is saved: the install screen is shown once, so a declared circle refused
+                // after the save would never be offered again (#1939)
                 var declaredCircles = request.Circles ?? [];
                 await circleDefinitionService.AssertDeclaredCirclesAsync(declaredCircles, request.AppId, drives,
                     request.PermissionSet!);
@@ -140,7 +140,9 @@ namespace Odin.Services.Authorization.Apps
                     tx.Commit();
                 }
 
-                if (reinstalling)
+                // The other provisioned apps' declared grants on drives it now has again, or for the first time (Chat's
+                // on Vault, made by its install): an uninstall took them off, and the drive is new to them
+                if (reinstalling || madeDrives)
                 {
                     await provisioner.Value.RestoreOtherAppsGrantsOnItsDrivesAsync(request.AppId, odinContext);
                 }
@@ -240,8 +242,10 @@ namespace Odin.Services.Authorization.Apps
         /// sets off (<c>Provisioner.EnsureAppOfBrowserMadeDriveAsync</c>): that would register the app from the server's
         /// own definition before this request could.
         /// </remarks>
-        private async Task CreateOwnDrivesAsync(AppRegistrationRequest request, IOdinContext odinContext)
+        /// <returns>Whether it made any.</returns>
+        private async Task<bool> CreateOwnDrivesAsync(AppRegistrationRequest request, IOdinContext odinContext)
         {
+            var made = false;
             foreach (var drive in request.OwnDrives ?? [])
             {
                 if (drive?.TargetDrive == null)
@@ -259,7 +263,10 @@ namespace Odin.Services.Authorization.Apps
                 _ = drive.SharingModel.IsZeroKnowledgeDrive()
                     ? await zeroKnowledgeKeys.Value.CreateZeroKnowledgeDriveAsync(drive, odinContext, completeItsBuiltInApp: false)
                     : await driveManager.CreateDriveAsync(drive, odinContext);
+                made = true;
             }
+
+            return made;
         }
 
         /// <summary>

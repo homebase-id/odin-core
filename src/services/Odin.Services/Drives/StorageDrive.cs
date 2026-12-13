@@ -1,3 +1,4 @@
+using System.Linq;
 using Odin.Core;
 using Odin.Core.Cryptography.Crypto;
 using Odin.Core.Cryptography.Data;
@@ -248,8 +249,10 @@ public sealed class StorageDrive(TenantPathManager tenantPathManager, StorageDri
     {
         string payloadDirectory = GetDrivePayloadPath();
 
-        // Just for sanity, to see if anything fails
-        if (!tenantPathManager.S3PayloadsEnabled && Directory.Exists(payloadDirectory))
+        // Just for sanity, to see if anything fails.  An empty one is what a create rolled back with its transaction
+        // leaves (an app's install that was refused after making its drive), and holds nothing to lose
+        if (!tenantPathManager.S3PayloadsEnabled && Directory.Exists(payloadDirectory) &&
+            Directory.EnumerateFileSystemEntries(payloadDirectory).Any())
         {
             throw new Exception("CreateDirectories() called but drive folder already exists on disk.");
         }
