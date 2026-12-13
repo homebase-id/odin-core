@@ -19,6 +19,7 @@ using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Base;
 using Odin.Services.Configuration.VersionUpgrade.Version12tov13;
+using Odin.Services.Configuration.VersionUpgrade.Version19tov20;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 
@@ -633,6 +634,13 @@ namespace Odin.Services.Membership.Circles
             if (PlatformApps.TreeOwnerOfCircle(id) is { } owner && owner != appId)
             {
                 throw new OdinSecurityException($"App {appId} can't declare circle {id}: it is app {owner}'s");
+            }
+
+            // Reserved too: older registrations may still authorize them (UpdateAuthorizedCirclesAsync), which a new circle
+            // under one would take over.  Moves to the planned Reserved list.
+            if (V19ToV20VersionMigrationService.RetiredSystemCircleIds.Contains(id))
+            {
+                throw new OdinSecurityException($"App {appId} can't declare circle {id}: it is a retired system circle's");
             }
 
             // The tree's id goes with the tree's address, which upgrades find it by

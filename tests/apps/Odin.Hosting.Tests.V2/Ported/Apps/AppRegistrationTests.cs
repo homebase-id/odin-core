@@ -129,6 +129,11 @@ public class AppRegistrationTests : V2Fixture
             ownDrives: [OwnDrive(drive, "the app's own")], circles: [WriteCircle(drive, ChatApp.ChatCircle.Id.Value)]);
         Assert.That(takesChats.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "declared Chat's circle id");
 
+        var takesRetired = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(drive),
+            ownDrives: [OwnDrive(drive, "the app's own")],
+            circles: [WriteCircle(drive, Odin.Services.Configuration.VersionUpgrade.Version19tov20.V19ToV20VersionMigrationService.RetiredSystemCircleIds[0])]);
+        Assert.That(takesRetired.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "declared a retired system circle's id");
+
         var first = WriteCircle(drive, Guid.NewGuid());
         var firstApp = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(drive), ownDrives: [OwnDrive(drive, "the app's own")],
             circles: [first]);
