@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Cryptography;
+using Odin.Core.Exceptions;
 using Odin.Hosting.Tests._Universal.ApiClient.Drive;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
@@ -40,6 +41,31 @@ public class UpdateBatchTests : V2Fixture
         yield return [CallerSpec.App(DriveSpec.Anon(), DrivePermission.Read), HttpStatusCode.Forbidden];
         yield return [CallerSpec.App(DriveSpec.Anon(), DrivePermission.Write), HttpStatusCode.OK];
         yield return [CallerSpec.Owner(DriveSpec.Anon()), HttpStatusCode.OK];
+    }
+
+    /// <summary>
+    /// An update from the owner console naming a drive this identity doesn't have is refused as such (400 InvalidDrive),
+    /// not a 500.  Any other caller hears 403, as for a drive it may not use (UpdateAccessTests).
+    /// </summary>
+    [Test]
+    public async Task AnUpdateOnADriveThisIdentityDoesntHaveIsA400()
+    {
+        var owner = await LoginAsOwner();
+        var instructionSet = new FileUpdateInstructionSetV2
+        {
+            Locale = UpdateLocale.Local,
+            TransferIv = ByteArrayUtil.GetRndByteArray(16),
+            Recipients = null,
+            Manifest = new UploadManifest { PayloadDescriptors = [] }
+        };
+
+        var byUniqueId = await owner.Drives.Writer.UpdateFileByUniqueId(Guid.NewGuid(), Guid.NewGuid(), instructionSet,
+            SampleMetadataData.Create(fileType: 100), []);
+        DriveAsserts.AssertRejected(byUniqueId, OdinClientErrorCode.InvalidDrive);
+
+        var byFileId = await owner.Drives.Writer.UpdateFileByFileId(Guid.NewGuid(), Guid.NewGuid(), instructionSet,
+            SampleMetadataData.Create(fileType: 100), []);
+        DriveAsserts.AssertRejected(byFileId, OdinClientErrorCode.InvalidDrive);
     }
 
     [Test, TestCaseSource(nameof(V2CallerCases))]

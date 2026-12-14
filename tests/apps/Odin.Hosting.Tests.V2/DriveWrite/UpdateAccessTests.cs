@@ -4,7 +4,6 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Cryptography;
-using Odin.Core.Exceptions;
 using Odin.Core.Storage;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests._V2.ApiClient;
@@ -69,10 +68,6 @@ public class UpdateAccessTests : V2Fixture
                     $"{what}: the refusal says no more than for any other drive");
             }
         }
-
-        var owners = await owner.Drives.Writer.UpdateFileByUniqueId(missingDrive, Guid.NewGuid(), LocalUpdate(),
-            SampleMetadataData.Create(fileType: 100), []);
-        DriveAsserts.AssertRejected(owners, OdinClientErrorCode.InvalidDrive);
     }
 
     /// <summary>
