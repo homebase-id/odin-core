@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Cryptography;
+using Odin.Core.Exceptions;
 using Odin.Hosting.Tests._Universal.ApiClient.Drive;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
@@ -58,10 +59,13 @@ public class UpdateBatchTests : V2Fixture
             Manifest = new UploadManifest { PayloadDescriptors = [] }
         };
 
-        var response = await owner.Drives.Writer.UpdateFileByUniqueId(Guid.NewGuid(), Guid.NewGuid(), instructionSet,
+        var byUniqueId = await owner.Drives.Writer.UpdateFileByUniqueId(Guid.NewGuid(), Guid.NewGuid(), instructionSet,
             SampleMetadataData.Create(fileType: 100), []);
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), response.Error?.Content);
-        Assert.That(response.Error?.Content, Does.Contain("invalidDrive"));
+        DriveAsserts.AssertRejected(byUniqueId, OdinClientErrorCode.InvalidDrive);
+
+        var byFileId = await owner.Drives.Writer.UpdateFileByFileId(Guid.NewGuid(), Guid.NewGuid(), instructionSet,
+            SampleMetadataData.Create(fileType: 100), []);
+        DriveAsserts.AssertRejected(byFileId, OdinClientErrorCode.InvalidDrive);
     }
 
     [Test, TestCaseSource(nameof(V2CallerCases))]
