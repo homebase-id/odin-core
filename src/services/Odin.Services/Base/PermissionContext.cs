@@ -249,14 +249,14 @@ namespace Odin.Services.Base
         }
 
         /// <summary>
-        /// <see cref="AssertCanReadDrive(StorageDrive)"/>, with <paramref name="orPermission"/> (Write, Comment) doing as well
-        /// as Read
+        /// <see cref="AssertCanReadDrive(StorageDrive)"/>, with any of <paramref name="orPermissions"/> (Write, Comment) doing
+        /// as well as Read
         /// </summary>
-        public void AssertCanReadOrWriteDrive(StorageDrive drive, DrivePermission orPermission)
+        public void AssertCanReadOrWriteDrive(StorageDrive drive, params DrivePermission[] orPermissions)
         {
             if (!ReadsAsPublic(drive))
             {
-                AssertHasAtLeastOneDrivePermission(drive.Id, DrivePermission.Read, orPermission);
+                AssertHasAtLeastOneDrivePermission(drive.Id, [DrivePermission.Read, .. orPermissions]);
             }
         }
 
