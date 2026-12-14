@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using Autofac;
 using NUnit.Framework;
 using Odin.Core.Exceptions;
-using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.UnifiedV2.Drive.Write;
@@ -19,8 +18,6 @@ using Odin.Services.Configuration.VersionUpgrade.Version22tov23;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Circles;
-using Odin.Services.Peer.Encryption;
-using Odin.Services.Peer.Outgoing.Drive;
 using Odin.Test.Helpers;
 
 namespace Odin.Hosting.Tests.V2.AppDrives;
@@ -49,16 +46,17 @@ public class OwnerCreatesAsAppTests : V2Fixture
 
         // Encrypted, so the key copy on Feed's grant opens the drive
         var feed = await AppSession.ForRegisteredAppAsync(owner, FeedApp.AppId);
-        var post = await UploadEncryptedAsync(feed, channel, groupId: null);
-        var grouped = await UploadEncryptedAsync(feed, channel, groupId: Guid.NewGuid());
+        var post = await UploadEncryptedAsync(feed, channel);
+        var groupId = Guid.NewGuid();
+        await UploadEncryptedAsync(feed, channel, groupId);
 
-        var delete = await feed.Drives.Writer.SoftDeleteFile(channel.Alias, post.FileId);
+        var delete = await feed.Drives.Writer.SoftDeleteFile(channel.Alias, post);
         Assert.That(delete.StatusCode, Is.EqualTo(HttpStatusCode.OK), delete.Error?.Content);
         Assert.That(delete.Content!.LocalFileDeleted, Is.True);
 
         var byGroup = await feed.Drives.Writer.DeleteFilesByGroupIdList(channel.Alias, new DeleteFilesByGroupIdBatchRequestV2
         {
-            Requests = [new DeleteFileByGroupIdRequestV2 { GroupId = grouped.GroupId!.Value }]
+            Requests = [new DeleteFileByGroupIdRequestV2 { GroupId = groupId }]
         });
         Assert.That(byGroup.StatusCode, Is.EqualTo(HttpStatusCode.OK), byGroup.Error?.Content);
         Assert.That(byGroup.Content!.Results.Single().DeleteFileResults.Select(r => r.LocalFileDeleted), Is.EqualTo(new[] { true }));
@@ -124,25 +122,14 @@ public class OwnerCreatesAsAppTests : V2Fixture
             Does.Not.Contain(othersDrive), "another app's drive stays as the owner left it");
 
         // The key copy on the new grant opens the drive
-        await UploadEncryptedAsync(await AppSession.ForRegisteredAppAsync(owner, FeedApp.AppId), channel, groupId: null);
+        await UploadEncryptedAsync(await AppSession.ForRegisteredAppAsync(owner, FeedApp.AppId), channel);
     }
 
-    private static async Task<(Guid FileId, Guid? GroupId)> UploadEncryptedAsync(IV2Caller caller, TargetDrive drive, Guid? groupId)
+    private static async Task<Guid> UploadEncryptedAsync(IV2Caller caller, TargetDrive drive, Guid? groupId = null)
     {
         var metadata = SampleMetadataData.Create(fileType: FileType, acl: AccessControlList.Connected);
         metadata.AppData.Content = "a post";
         metadata.AppData.GroupId = groupId;
-        var (upload, _, _, _) = await caller.Drives.Writer.CreateEncryptedFile(drive.Alias, metadata, new TransitOptions(),
-            keyHeader: KeyHeader.NewRandom16());
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
-        return (upload.Content!.FileId, groupId);
-    }
-
-    private async Task<DrivesRecord> DriveRowAsync(OwnerSession owner, TargetDrive drive)
-    {
-        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
-        var row = await scope.Resolve<TableDrivesCached>().GetDriveDirectAsync(drive.Alias);
-        Assert.That(row, Is.Not.Null, $"no row for drive {drive}");
-        return row!;
+        return (await AppFileUploads.UploadEncryptedAsync(caller, drive, metadata, payloadData: null)).UploadResult.File.FileId;
     }
 }

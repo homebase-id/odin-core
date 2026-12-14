@@ -78,17 +78,19 @@ public class AppDriveService(
     public async Task<StorageDrive> CreateDriveAsOwnerAsync(CreateDriveRequest request, IOdinContext odinContext)
     {
         OdinValidationUtils.AssertNotNull(request, nameof(request));
-        if (request.AppId is not { } appId || request.TargetDrive?.Alias.Value is not { } driveId ||
-            !OwnerActsAsApp(appId, driveId, request.SharingModel))
+        if (request.AppId is { } appId && request.TargetDrive?.Alias.Value is { } driveId &&
+            OwnerActsAsApp(appId, driveId, request.SharingModel))
         {
-            return await driveManager.CreateDriveAsync(request, odinContext);
+            await using var appLock = await LockCreationsAsync(appId);
+            using var keyStoreKey = KeyStoreKey(await appRegistrationService.GetAppRegistrationForKeysAsync(appId),
+                odinContext.Caller.GetMasterKey());
+            if (keyStoreKey != null)
+            {
+                return await CreateAsAppAsync(request, appId, keyStoreKey, odinContext);
+            }
         }
 
-        await using var appLock = await LockCreationsAsync(appId);
-        using var keyStoreKey = await KeyStoreKeyAsync(appId, odinContext);
-        return keyStoreKey == null
-            ? await driveManager.CreateDriveAsync(request, odinContext)
-            : await CreateAsAppAsync(request, appId, keyStoreKey, odinContext);
+        return await driveManager.CreateDriveAsync(request, odinContext);
     }
 
     /// <summary>
@@ -112,7 +114,7 @@ public class AppDriveService(
             return;
         }
 
-        using var keyStoreKey = feed!.AppKeyStore.MasterKeyEncryptedKeyStoreKey.DecryptKeyClone(masterKey);
+        using var keyStoreKey = KeyStoreKey(feed, masterKey)!;
         var storageKeys = new MasterKeyStorageKeySource(masterKey);
         foreach (var channel in channels)
         {
@@ -150,15 +152,12 @@ public class AppDriveService(
     /// platform's tree gives another app, which an install makes as its definition says.
     /// </summary>
     private static bool OwnerActsAsApp(Guid appId, Guid driveId, DriveSharingModel sharingModel) =>
-        !OwnerConsoleApp.IsOwnerConsole(appId) && !sharingModel.IsZeroKnowledgeDrive() && !Reserved.IsSystemDrive(driveId) &&
-        !Reserved.IsDriveIdReservedForAnother(driveId, appId);
+        !OwnerConsoleApp.IsOwnerConsole(appId) && !sharingModel.IsZeroKnowledgeDrive() &&
+        DriveManager.AppMayCreate(driveId, appId, systemDrives: false);
 
-    /// <summary>The registered app's key store key, opened with the master key; null for an app not registered.</summary>
-    private async Task<SensitiveByteArray?> KeyStoreKeyAsync(Guid appId, IOdinContext odinContext)
-    {
-        var locked = (await appRegistrationService.GetAppRegistrationForKeysAsync(appId))?.AppKeyStore?.MasterKeyEncryptedKeyStoreKey;
-        return locked?.DecryptKeyClone(odinContext.Caller.GetMasterKey());
-    }
+    /// <summary>The app's key store key, opened with the master key; null for an app not registered.</summary>
+    private static SensitiveByteArray? KeyStoreKey(AppRegistration? app, SensitiveByteArray masterKey) =>
+        app?.AppKeyStore?.MasterKeyEncryptedKeyStoreKey?.DecryptKeyClone(masterKey);
 
     /// <summary>The drive and the app's grant on it, in one transaction; the caller holds the app's lock.</summary>
     private async Task<StorageDrive> CreateAsAppAsync(CreateDriveRequest request, Guid appId, SensitiveByteArray keyStoreKey,
@@ -236,7 +235,7 @@ public class AppDriveService(
 
             try
             {
-                using var keyStoreKey = app.AppKeyStore.MasterKeyEncryptedKeyStoreKey.DecryptKeyClone(masterKey);
+                using var keyStoreKey = KeyStoreKey(app, masterKey)!;
                 using var storageKey = drive.AppKeyEncryptedStorageKey.DecryptKeyClone(keyStoreKey);
                 if (await driveManager.SetMasterKeyCopyAsync(drive.Id, storageKey, odinContext))
                 {

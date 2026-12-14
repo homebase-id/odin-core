@@ -136,11 +136,18 @@ public class DriveManager : IDriveManager
         }
 
         var alias = request.TargetDrive?.Alias.Value;
-        if (alias != null && ((!systemDrives && Reserved.IsSystemDrive(alias.Value)) || Reserved.IsDriveIdReservedForAnother(alias.Value, appId)))
+        if (alias != null && !AppMayCreate(alias.Value, appId, systemDrives))
         {
             throw new OdinSecurityException($"App {appId} can't create drive {alias}: it is a system drive or another app's");
         }
     }
+
+    /// <summary>
+    /// Whether <paramref name="appId"/> may create the drive <paramref name="driveId"/>: not one the platform's tree gives
+    /// another app, and a system drive only when <paramref name="systemDrives"/> (<see cref="AssertAppMayCreate"/>).
+    /// </summary>
+    internal static bool AppMayCreate(Guid driveId, Guid appId, bool systemDrives) =>
+        (systemDrives || !Reserved.IsSystemDrive(driveId)) && !Reserved.IsDriveIdReservedForAnother(driveId, appId);
 
     /// <param name="appKeyStoreKey">Null for the owner console, whose copy is locked with the master key; otherwise the
     /// app's key store key, and the copy it locks is stored on the drive and returned for the app's grant</param>

@@ -510,14 +510,6 @@ public class AppCreatedDriveTests : V2Fixture
     private static void AssertOk(ApiResponse<HttpContent> response) =>
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
 
-    private async Task<DrivesRecord> DriveRowAsync(OwnerSession owner, TargetDrive drive)
-    {
-        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
-        var row = await scope.Resolve<TableDrivesCached>().GetDriveDirectAsync(drive.Alias);
-        Assert.That(row, Is.Not.Null, $"no row for drive {drive}");
-        return row!;
-    }
-
     private static async Task<Guid> UploadEncryptedAsync(IV2Caller caller, TargetDrive drive, string content)
     {
         var metadata = SampleMetadataData.Create(fileType: FileType, acl: AccessControlList.OwnerOnly);
