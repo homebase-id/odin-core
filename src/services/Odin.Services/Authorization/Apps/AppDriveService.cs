@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core;
+using Odin.Core.Cryptography.Data;
 using Odin.Core.Exceptions;
 using Odin.Core.Storage.Concurrency;
 using Odin.Core.Storage.Database.Identity;
@@ -62,24 +64,134 @@ public class AppDriveService(
         // One app's creations one at a time, and none while it is uninstalled: each adds to the same registration, read
         // and written whole
         await using var appLock = await LockCreationsAsync(appId);
+        return await CreateAsAppAsync(request, appId, keyStoreKey, odinContext);
+    }
 
-        // One transaction: the drive and the app's grant on it
+    /// <summary>
+    /// The owner console creating a drive (drive management).  For a registered app's drive the owner acts as that app:
+    /// the drive is made as the app's own request makes it (<see cref="CreateDriveAsync"/>), on the app's grant with every
+    /// permission, and with the owner's copy of its key too, the master key being there.  Any other drive is made as the
+    /// owner's: the owner console's own, one for an app not registered yet (its registration's request grants it), and a
+    /// system drive, which an install makes as its definition says.  A zero-knowledge drive has its own route
+    /// (<c>ZeroKnowledgeKeyService</c>).
+    /// </summary>
+    public async Task<StorageDrive> CreateDriveAsOwnerAsync(CreateDriveRequest request, IOdinContext odinContext)
+    {
+        OdinValidationUtils.AssertNotNull(request, nameof(request));
+        if (request.AppId is not { } appId || request.TargetDrive?.Alias.Value is not { } driveId ||
+            !OwnerActsAsApp(appId, driveId, request.SharingModel))
+        {
+            return await driveManager.CreateDriveAsync(request, odinContext);
+        }
+
+        await using var appLock = await LockCreationsAsync(appId);
+        using var keyStoreKey = await KeyStoreKeyAsync(appId, odinContext);
+        return keyStoreKey == null
+            ? await driveManager.CreateDriveAsync(request, odinContext)
+            : await CreateAsAppAsync(request, appId, keyStoreKey, odinContext);
+    }
+
+    /// <summary>
+    /// The v22 → v23 upgrade: every drive the owner made for a registered app before the owner acted as the app
+    /// (<see cref="CreateDriveAsOwnerAsync"/>) goes on the app's grant with every permission, as if made now.  A drive
+    /// the app holds any grant on is left as it is.  Returns how many it granted.
+    /// </summary>
+    public async Task<int> GrantAppsTheirOwnDrivesAsync(IOdinContext odinContext, CancellationToken cancellationToken)
+    {
+        var masterKey = odinContext.Caller.GetMasterKey();
+        var granted = 0;
+        foreach (var drives in (await UngrantedOwnDrivesAsync(odinContext)).GroupBy(d => d.AppId))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Read again under the lock: an app's creation adds to the same registration
+            await using var appLock = await LockCreationsAsync(drives.Key);
+            var app = await appRegistrationService.GetAppRegistrationForKeysAsync(drives.Key);
+            if (app?.AppKeyStore?.MasterKeyEncryptedKeyStoreKey == null)
+            {
+                continue;
+            }
+
+            var held = HeldDrives(app);
+            using var keyStoreKey = app.AppKeyStore.MasterKeyEncryptedKeyStoreKey.DecryptKeyClone(masterKey);
+            foreach (var drive in drives.Where(d => !held.Contains(d.Id)))
+            {
+                using var storageKey = drive.MasterKeyEncryptedStorageKey.DecryptKeyClone(masterKey);
+                await appRegistrationService.AddCreatedDriveGrantAsync(drives.Key,
+                    AllOn(drive, new SymmetricKeyEncryptedAes(keyStoreKey, storageKey)));
+                logger.LogInformation("Granted app {appId} its own drive {driveId}", drives.Key, drive.Id);
+                granted++;
+            }
+        }
+
+        if (granted > 0)
+        {
+            await odinContextCache.ResetAsync();
+        }
+
+        return granted;
+    }
+
+    /// <summary>
+    /// The drives <see cref="GrantAppsTheirOwnDrivesAsync"/> grants: each the owner would now make as its registered app
+    /// (<see cref="OwnerActsAsApp"/>) and the app holds no grant on.
+    /// </summary>
+    public async Task<List<StorageDrive>> UngrantedOwnDrivesAsync(IOdinContext odinContext)
+    {
+        var ungranted = new List<StorageDrive>();
+        var byApp = (await driveManager.GetDrivesAsync(PageOptions.All, odinContext)).Results
+            .Where(d => d.MasterKeyEncryptedStorageKey != null && OwnerActsAsApp(d.AppId, d.Id, d.SharingModel))
+            .GroupBy(d => d.AppId);
+        foreach (var drives in byApp)
+        {
+            var app = await appRegistrationService.GetAppRegistrationForKeysAsync(drives.Key);
+            if (app?.AppKeyStore?.MasterKeyEncryptedKeyStoreKey != null)
+            {
+                var held = HeldDrives(app);
+                ungranted.AddRange(drives.Where(d => !held.Contains(d.Id)));
+            }
+        }
+
+        return ungranted;
+    }
+
+    private static HashSet<Guid> HeldDrives(AppRegistration app) =>
+        (app.AppKeyStore.DriveGrants ?? []).Select(g => g.DriveId).ToHashSet();
+
+    /// <summary>
+    /// Whether the owner making <paramref name="driveId"/> for <paramref name="appId"/> acts as the app: not the owner
+    /// console's drive, not zero knowledge (the server makes no key an app could hold), and not a system drive or one the
+    /// platform's tree gives another app, which an install makes as its definition says.
+    /// </summary>
+    private static bool OwnerActsAsApp(Guid appId, Guid driveId, DriveSharingModel sharingModel) =>
+        !OwnerConsoleApp.IsOwnerConsole(appId) && !sharingModel.IsZeroKnowledgeDrive() && !Reserved.IsSystemDrive(driveId) &&
+        !Reserved.IsDriveIdReservedForAnother(driveId, appId);
+
+    /// <summary>The registered app's key store key, opened with the master key; null for an app not registered.</summary>
+    private async Task<SensitiveByteArray?> KeyStoreKeyAsync(Guid appId, IOdinContext odinContext)
+    {
+        var locked = (await appRegistrationService.GetAppRegistrationForKeysAsync(appId))?.AppKeyStore?.MasterKeyEncryptedKeyStoreKey;
+        return locked?.DecryptKeyClone(odinContext.Caller.GetMasterKey());
+    }
+
+    /// <summary>The drive and the app's grant on it, in one transaction; the caller holds the app's lock.</summary>
+    private async Task<StorageDrive> CreateAsAppAsync(CreateDriveRequest request, Guid appId, SensitiveByteArray keyStoreKey,
+        IOdinContext odinContext)
+    {
         await using var tx = await db.BeginStackedTransactionAsync();
         var (drive, appKeyCopy) = await driveManager.CreateDriveLockedByAppAsync(request, appId, keyStoreKey, odinContext);
-        await appRegistrationService.AddCreatedDriveGrantAsync(appId, new DriveGrant
-        {
-            DriveId = drive.Id,
-            KeyStoreKeyEncryptedStorageKey = appKeyCopy,
-            PermissionedDrive = new PermissionedDrive
-            {
-                Drive = drive.TargetDriveInfo,
-                Permission = DrivePermission.All
-            }
-        });
+        await appRegistrationService.AddCreatedDriveGrantAsync(appId, AllOn(drive, appKeyCopy));
         tx.Commit();
 
         return drive;
     }
+
+    private static DriveGrant AllOn(StorageDrive drive, SymmetricKeyEncryptedAes appKeyCopy) => new()
+    {
+        DriveId = drive.Id,
+        KeyStoreKeyEncryptedStorageKey = appKeyCopy,
+        PermissionedDrive = new PermissionedDrive { Drive = drive.TargetDriveInfo, Permission = DrivePermission.All }
+    };
 
 
     /// <summary>

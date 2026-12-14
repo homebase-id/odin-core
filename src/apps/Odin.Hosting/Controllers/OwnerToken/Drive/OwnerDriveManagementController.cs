@@ -26,7 +26,8 @@ namespace Odin.Hosting.Controllers.OwnerToken.Drive
         DriveDeletionService driveDeletionService,
         Defragmenter defragmenter,
         IAppRegistrationService appRegistrationService,
-        ZeroKnowledgeKeyService zeroKnowledgeKeyService
+        ZeroKnowledgeKeyService zeroKnowledgeKeyService,
+        AppDriveService appDriveService
         ) : OdinControllerBase
     {
         [SwaggerOperation(Tags = new[] { ControllerConstants.OwnerDrive })]
@@ -47,7 +48,7 @@ namespace Odin.Hosting.Controllers.OwnerToken.Drive
         {
             var _ = request.SharingModel.IsZeroKnowledgeDrive()
                 ? await zeroKnowledgeKeyService.CreateZeroKnowledgeDriveAsync(request, WebOdinContext)
-                : await driveManager.CreateDriveAsync(request, WebOdinContext);
+                : await appDriveService.CreateDriveAsOwnerAsync(request, WebOdinContext);
             return true;
         }
 

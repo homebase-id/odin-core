@@ -37,7 +37,12 @@ public static class DataUpgradeLevels
 {
     // The level of each step by the data version it brings an identity to.  A step not listed is Required, as every step
     // was before levels
-    private static readonly IReadOnlyDictionary<int, DataUpgradeLevel> Steps = new Dictionary<int, DataUpgradeLevel>();
+    private static readonly IReadOnlyDictionary<int, DataUpgradeLevel> Steps = new Dictionary<int, DataUpgradeLevel>
+    {
+        // Apps on their grants to their own drives: until it runs, an app reaches a drive the owner made for it only
+        // through the owner console's permission page, as before
+        [23] = DataUpgradeLevel.Optional
+    };
 
     /// <summary>Whether a step that isn't optional waits for an identity whose data is at <paramref name="tenantVersion"/>.</summary>
     public static bool MustRun(int tenantVersion) => Waiting(tenantVersion) > DataUpgradeLevel.Optional;

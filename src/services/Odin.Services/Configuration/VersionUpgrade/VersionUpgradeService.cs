@@ -33,6 +33,7 @@ using Odin.Services.Configuration.VersionUpgrade.Version18tov19;
 using Odin.Services.Configuration.VersionUpgrade.Version19tov20;
 using Odin.Services.Configuration.VersionUpgrade.Version20tov21;
 using Odin.Services.Configuration.VersionUpgrade.Version21tov22;
+using Odin.Services.Configuration.VersionUpgrade.Version22tov23;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Apps.Platform;
 
@@ -63,6 +64,7 @@ public class VersionUpgradeService(
     V19ToV20VersionMigrationService v20,
     V20ToV21VersionMigrationService v21,
     V21ToV22VersionMigrationService v22,
+    V22ToV23VersionMigrationService v23,
     IdentityDatabase db,
     OwnerAuthenticationService authService,
     CircleNetworkService circleNetworkService,
@@ -837,6 +839,30 @@ public class VersionUpgradeService(
                 await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
 
                 await v22.ValidateUpgradeAsync(odinContext, cancellationToken);
+
+                currentVersion = (await tenantConfigService.IncrementVersionAsync()).DataVersionNumber;
+
+                versionTx.Commit();
+                logger.LogInformation(LogTag + " Upgrading to v{currentVersion} successful", currentVersion);
+            }
+
+            // do this after each version upgrade
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (currentVersion == 22)
+            {
+                runState.SetRunning(true);
+                logger.LogInformation(LogTag + " Upgrading from v{currentVersion}", currentVersion);
+
+                await RunPhaseInTransactionAsync("v22->v23 grant-apps-their-own-drives",
+                    ct => v23.GrantAppsTheirOwnDrivesAsync(odinContext, ct), cancellationToken);
+
+                await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
+
+                await v23.ValidateUpgradeAsync(odinContext, cancellationToken);
 
                 currentVersion = (await tenantConfigService.IncrementVersionAsync()).DataVersionNumber;
 

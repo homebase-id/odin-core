@@ -519,9 +519,10 @@ public class AppCircleDefinitionTests : V2Fixture
     {
         var owner = await LoginAsOwner();
         var appId = Guid.NewGuid();
-        var app = await CreateAppAndClient(owner, appId);
+        // Made before the app registers: made after, the owner would make it as the app, on the app's grant
         var unreachable = TargetDrive.NewTargetDrive();
         await owner.Admin.CreateDrive(unreachable, "owned, not granted", allowAnonymousReads: false, appId: appId);
+        var app = await CreateAppAndClient(owner, appId);
 
         var response = await app.RefitFor<IConnectionNetworkHttpClientApiV2>().CreateCircle(new CreateAppCircleRequest
         {

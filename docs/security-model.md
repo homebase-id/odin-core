@@ -168,6 +168,13 @@ Later:
     app's `MasterKeyEncryptedKeyStoreKey` → the drive's app copy → `MasterKeyEncryptedStorageKey`. Until then a
     master-key path (`MasterKeyStorageKeySource`) is refused with a clear error rather than reading null, and so is
     moving the drive to another app.
+  - **The owner console creating a drive for a registered app acts as the app** (`drive-management/create`, V1 and V2,
+    `AppDriveService.CreateDriveAsOwnerAsync`) **(V, tested)**: the drive is made as above, on the app's grant with
+    `DrivePermission.All`, and with the master-key copy too, the master key being there; a Feed channel the owner
+    makes is Feed's to post to. Not for the owner console's own drives, an app not registered yet (its registration's
+    request grants it), a system drive (an install makes it as its definition says) or a zero-knowledge one. A drive
+    the owner console made for a registered app before this goes on the app's grant in the optional v22 → v23 upgrade
+    (`AppDriveService.GrantAppsTheirOwnDrivesAsync`), unless the app holds a grant on it already.
   - The owner console's permission update replaces the app's grant as for any drive, so the console has to name the
     drives the app created (`GET /api/v2/apps/{appSlug}/drives` lists them) to keep the app's access.
 - **Managing an app's own drives** (#2248, `/api/v2/app-drive-management/…`) **(V, tested)**: an app may change

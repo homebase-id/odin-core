@@ -98,9 +98,10 @@ public class DriveManager : IDriveManager
     }
 
     /// <summary>
-    /// Creates a drive for the calling app, with no master key (#2248): its key is locked with the app's key store key,
-    /// which the app's own request opens, and the returned copy goes on the app's grant.  The drive has no master-key
-    /// copy until the owner is next present (<c>AppDriveService.EnsureOwnerKeyCopiesAsync</c>).
+    /// Creates a drive for an app, as the app (#2248): its key is locked with the app's key store key, which the app's own
+    /// request opens, and the returned copy goes on the app's grant.  On the app's own request the drive has no master-key
+    /// copy until the owner is next present (<c>AppDriveService.EnsureOwnerKeyCopiesAsync</c>); the owner acting as the app
+    /// makes it at once (<c>AppDriveService.CreateDriveAsOwnerAsync</c>).
     /// </summary>
     /// <remarks>
     /// Never zero knowledge: that drive's only copy is the owner's browser's, which an app can't make.
@@ -239,7 +240,11 @@ public class DriveManager : IDriveManager
         var keys = zeroKnowledge
             ? BrowserMadeKeys(request.ZkKeys)
             : ServerMadeKeys(id, appKeyStoreKey ?? odinContext.Caller.GetMasterKey());
-        var masterKeyCopy = appKeyStoreKey == null ? keys.LockedCopy : null;
+        // The owner acting as the app (AppDriveService.CreateDriveAsOwnerAsync) holds the master key, so the owner's copy is
+        // made now; an app's own request waits for the owner's next session (AppDriveService.EnsureOwnerKeyCopiesAsync)
+        var masterKeyCopy = appKeyStoreKey == null ? keys.LockedCopy
+            : odinContext.Caller.HasMasterKey ? new SymmetricKeyEncryptedAes(odinContext.Caller.GetMasterKey(), keys.StorageKey)
+            : null;
 
         var driveData = new StorageDriveDetails()
         {
