@@ -155,7 +155,7 @@ namespace Odin.Hosting.Controllers.Base.Drive
                         instructionSet.File = new FileIdentifier
                         {
                             FileId = fileId.GetValueOrDefault(),
-                            TargetDrive = theDrive!.TargetDriveInfo,
+                            TargetDrive = theDrive.TargetDriveInfo,
                             DriveId = driveId.GetValueOrDefault()
                         };
                         
@@ -165,7 +165,7 @@ namespace Odin.Hosting.Controllers.Base.Drive
                         instructionSet.File = new FileIdentifier
                         {
                             UniqueId = uniqueId.GetValueOrDefault(),
-                            TargetDrive = theDrive!.TargetDriveInfo,
+                            TargetDrive = theDrive.TargetDriveInfo,
                             DriveId = driveId.GetValueOrDefault()
                         };
                     }
