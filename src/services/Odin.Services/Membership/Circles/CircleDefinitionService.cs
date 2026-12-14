@@ -470,7 +470,7 @@ namespace Odin.Services.Membership.Circles
 
             // By the tree, not only the stored owner, which the owner may move: a system app's circle moved onto another
             // app is still the system app's
-            if (PlatformApps.TreeOwnerOfCircle(circle) is not { } treeOwner)
+            if (Reserved.TreeOwnerOfCircle(circle) is not { } treeOwner)
             {
                 return;
             }
@@ -478,8 +478,8 @@ namespace Odin.Services.Membership.Circles
             // The app holding it: its own declared circle, or an optional app's the owner moved onto it, which the owner
             // may delete too (as by uninstalling the app holding it)
             var mayGo = deletingAppId is { } appId
-                ? circle.AppId == appId && (PlatformApps.IsDeclaredForItsApp(circle) || Reserved.IsOptionalPlatformApp(treeOwner))
-                : PlatformApps.OwnerMayDeleteCircle(circle);
+                ? circle.AppId == appId && (Reserved.IsDeclaredForItsApp(circle) || Reserved.IsOptionalPlatformApp(treeOwner))
+                : Reserved.OwnerMayDeleteCircle(circle);
             if (!mayGo)
             {
                 throw new OdinClientException($"Circle {id} is a built-in circle and cannot be deleted",
@@ -1129,8 +1129,8 @@ namespace Odin.Services.Membership.Circles
             definition.Emoji = record.Emoji;
 
             // Derived from the catalogue, not the row: the tree changes with the build.
-            definition.IsTreeDeclared = PlatformApps.IsTreeDeclaredCircle(definition);
-            definition.OwnerMayDelete = PlatformApps.OwnerMayDeleteCircle(definition);
+            definition.IsTreeDeclared = Reserved.IsTreeDeclaredCircle(definition);
+            definition.OwnerMayDelete = Reserved.OwnerMayDeleteCircle(definition);
 
             return definition;
         }

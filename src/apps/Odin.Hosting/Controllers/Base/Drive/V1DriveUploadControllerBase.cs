@@ -146,7 +146,20 @@ namespace Odin.Hosting.Controllers.Base.Drive
                 else if (WebOdinContext.ApiVersion == 2)
                 {
                     OdinValidationUtils.AssertNotEmptyGuid(driveId.GetValueOrDefault(), "Version 2 requires DriveId to be set");
-                    var theDrive = await driveManager.GetDriveAsync(driveId.GetValueOrDefault(), failIfInvalid: true);
+                    // Before the file is looked up: a caller who may neither read nor change the drive is refused alike
+                    // whether the drive or the file exists.  Only the owner, who holds every drive, hears that one doesn't.
+                    var theDrive = await driveManager.GetDriveAsync(driveId.GetValueOrDefault());
+                    if (theDrive == null)
+                    {
+                        if (WebOdinContext.Caller.HasMasterKey)
+                        {
+                            throw new OdinClientException($"Invalid drive id {driveId}", OdinClientErrorCode.InvalidDrive);
+                        }
+
+                        throw new OdinSecurityException($"Unauthorized access to drive [{driveId}]");
+                    }
+
+                    WebOdinContext.PermissionsContext.AssertCanReadOrWriteDrive(theDrive, DrivePermission.Write, DrivePermission.Comment);
 
                     //we might be coming in via fileId or uniqueid so handle that here for v2
                     //TODO: clean up target drive when we remove v1 from the system

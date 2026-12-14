@@ -11,7 +11,7 @@ namespace Odin.Services.Drives;
 /// </summary>
 /// <remarks>
 /// Nearly everything moved: each drive is declared in the file of the app that owns it (<c>Apps/Platform/</c>), and the
-/// set the owner may not modify is <c>PlatformApps.ProtectedDrives</c>.  What is left is the transient drive's identity,
+/// set the owner may not modify is <c>Reserved.IsSystemDrive</c>.  What is left is the transient drive's identity,
 /// which still has ~96 references, and the channel type.
 /// </remarks>
 public static class SystemDriveConstants

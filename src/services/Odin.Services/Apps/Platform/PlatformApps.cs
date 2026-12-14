@@ -85,54 +85,8 @@ public static class PlatformApps
         drive.AllowSubscriptions == definition.AllowSubscriptions &&
         drive.BlockEnumeration == definition.BlockEnumeration;
 
-    //
-    // Circles
-    //
-
     /// <summary>Apps an owner could install before they were pre-installed, whose install's grants an upgrade sets to the tree's.</summary>
     public static bool InstalledBeforePreinstalled(Guid appId) => AppsInstalledBeforePreinstalled.Contains(appId);
 
     private static readonly HashSet<Guid> AppsInstalledBeforePreinstalled = [FilesyncApp.AppId, PhotosApp.AppId];
-
-    // Every app's, as an install may declare an app's circles without the tree's ids; an app holds one circle per slug
-    private static readonly HashSet<(Guid AppId, OdinSlug Slug)> DeclaredCircleAddresses =
-        All.SelectMany(a => a.Circles.Select(c => (a.AppId, c.Slug))).ToHashSet();
-
-    /// <summary>
-    /// True when the app tree declares this circle: known by its id (an install that declares the tree's id makes such a
-    /// circle), or by its address (app and slug), as an install that declares no id, like Filesync's and Photos' before
-    /// they were pre-installed (#2136).
-    /// </summary>
-    /// <remarks>
-    /// Some earlier version upgrades (v13 -&gt; v14, v17 -&gt; v18) re-applied a declared circle's owner, grant rule and
-    /// designation; nothing does now, so an edit stays -- but Filesync's and Photos' grants, set to the tree's when the
-    /// browser makes their drive again (<see cref="InstalledBeforePreinstalled"/>).  App ownership alone does not tell a
-    /// declared circle from a runtime one (the feed app mints one per channel), and who may delete a declared circle
-    /// depends on it (<c>CircleDefinitionService.AssertDeletableAsync</c>).
-    /// <para>
-    /// Built once: the tree is static, and this is asked per circle on a page that lists them.
-    /// </para>
-    /// </remarks>
-    public static bool IsTreeDeclaredCircle(CircleDefinition circle) => TreeOwnerOfCircle(circle) != null;
-
-    /// <summary>The app whose tree entry declares this circle, whatever app the stored circle now names; null for any other.</summary>
-    public static Guid? TreeOwnerOfCircle(Guid circleId) => TreeCircleOwners.TryGetValue(circleId, out var appId) ? appId : null;
-
-    /// <summary>
-    /// As <see cref="TreeOwnerOfCircle(Guid)"/>, and for a circle an install made under its own id, found by its address
-    /// (<see cref="IsTreeDeclaredCircle"/>), the app the address names.
-    /// </summary>
-    public static Guid? TreeOwnerOfCircle(CircleDefinition circle) =>
-        TreeOwnerOfCircle(circle.Id.Value) ??
-        (circle.AppId is { } appId && circle.Slug.HasValue && DeclaredCircleAddresses.Contains((appId, circle.Slug)) ? appId : null);
-
-    /// <summary>True when the platform declares this circle for the app it now names: that app's own, to change and delete.</summary>
-    public static bool IsDeclaredForItsApp(CircleDefinition circle) => TreeOwnerOfCircle(circle) is { } owner && owner == circle.AppId;
-
-    /// <summary>True when the owner may delete this circle, members aside: any but a system app's declared one, which that app depends on.</summary>
-    public static bool OwnerMayDeleteCircle(CircleDefinition circle) =>
-        TreeOwnerOfCircle(circle) is not { } owner || Reserved.IsOptionalPlatformApp(owner);
-
-    private static readonly Dictionary<Guid, Guid> TreeCircleOwners =
-        All.SelectMany(a => a.Circles.Select(c => (CircleId: c.Id.Value, a.AppId))).ToDictionary(x => x.CircleId, x => x.AppId);
 }

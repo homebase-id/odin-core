@@ -98,11 +98,11 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         {
             odinContext.Caller.AssertHasMasterKey();
 
-            foreach (var drive in await InstalledDrivesNotAsDefinedAsync())
+            foreach (var (drive, definition) in await InstalledDrivesNotAsDefinedAsync())
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 logger.LogInformation("Resetting the drive {driveId} to its built-in definition", drive.Id);
-                await driveManager.ResetToDefinitionAsync(drive.Id, odinContext);
+                await driveManager.ResetToDefinitionAsync(drive.Id, definition, odinContext);
             }
 
             // And the app's and its circles' grants on it, which the install may have made otherwise
@@ -122,16 +122,16 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         // The Filesync and Photos drives this identity has that differ from their built-in definition: the owner's
         // browser makes them as defined on a new identity, so before this version only an install made one.  None of an
         // app the owner uninstalled, whose drive went with it.
-        private async Task<List<StorageDrive>> InstalledDrivesNotAsDefinedAsync()
+        private async Task<List<(StorageDrive Drive, CreateDriveRequest Definition)>> InstalledDrivesNotAsDefinedAsync()
         {
-            var installed = new List<StorageDrive>();
+            var installed = new List<(StorageDrive, CreateDriveRequest)>();
             foreach (var (_, target) in FilesyncAndPhotos)
             {
                 var drive = await DriveAtAsync(target);
-                if (drive != null &&
-                    !PlatformApps.MatchesDefinition(drive, PlatformApps.DefinitionOf(target)))
+                var definition = PlatformApps.DefinitionOf(target)!;
+                if (drive != null && !PlatformApps.MatchesDefinition(drive, definition))
                 {
-                    installed.Add(drive);
+                    installed.Add((drive, definition));
                 }
             }
 
@@ -548,7 +548,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             if (unreset.Count > 0)
             {
                 throw new OdinSystemException(
-                    $"Drive(s) {string.Join(", ", unreset.Select(d => d.Id))} don't match their built-in definition");
+                    $"Drive(s) {string.Join(", ", unreset.Select(d => d.Drive.Id))} don't match their built-in definition");
             }
 
             foreach (var app in await ContactAppsAsync(odinContext))

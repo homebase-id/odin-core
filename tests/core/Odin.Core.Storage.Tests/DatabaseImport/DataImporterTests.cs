@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using NUnit.Framework;
+using Odin.Test.Helpers;
 using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Storage.Database.System;
 
@@ -79,19 +80,9 @@ public class DataImporterTests
 
     private static string ReadDataImporterSource()
     {
-        var solutionRoot = FindSolutionRoot();
+        var solutionRoot = SourceTree.Root();
         var sourcePath = Path.Combine(solutionRoot,
             "src", "core", "Odin.Core.Storage", "DatabaseImport", "DataImporter.cs");
         return File.ReadAllText(sourcePath);
-    }
-
-    private static string FindSolutionRoot()
-    {
-        var dir = TestContext.CurrentContext.TestDirectory;
-        while (dir != null && !File.Exists(Path.Combine(dir, "odin-core.sln")))
-        {
-            dir = Path.GetDirectoryName(dir);
-        }
-        return dir ?? throw new InvalidOperationException("Could not find solution root (odin-core.sln)");
     }
 }

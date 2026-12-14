@@ -601,7 +601,7 @@ public class CircleMembershipService(
         // Each half only when it changes: an unchanged Connect needs no ReadConnections to keep.  A kind the owner gave
         // a circle adopted into the app stays the owner's, and so does another app's declared circle moved onto it; one
         // the platform declares for the app is the app's own, any kind its install could have declared
-        var ownKind = PlatformApps.IsDeclaredForItsApp(existing);
+        var ownKind = Reserved.IsDeclaredForItsApp(existing);
         if (!ownKind && existing.IsTreeDeclared &&
             (existing.Designation != update.Designation || existing.GrantOn != update.GrantOn))
         {

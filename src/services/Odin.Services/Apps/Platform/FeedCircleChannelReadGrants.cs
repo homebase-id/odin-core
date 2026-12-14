@@ -48,7 +48,7 @@ public class FeedCircleChannelReadGrants(
 {
     private static bool IsFeedChannelDrive(StorageDrive drive) =>
         drive.TargetDriveInfo.Type == SystemDriveConstants.ChannelDriveType &&
-        drive.AppId == FeedApp.FeedCircle.AppId &&
+        drive.AppId == FeedApp.AppId &&
         !drive.IsZeroKnowledge &&
         !drive.OwnerOnly;
 
@@ -92,7 +92,7 @@ public class FeedCircleChannelReadGrants(
     /// <summary>The channel drives the Feed circle has no grant on; none when the identity has no Feed circle.</summary>
     public async Task<List<TargetDrive>> UngrantedChannelDrivesAsync(IOdinContext odinContext)
     {
-        var def = await circleDefinitionService.GetCircleAsync(FeedApp.FeedCircle.Id);
+        var def = await circleDefinitionService.GetCircleAsync(FeedApp.FeedCircleId);
         return def == null ? [] : Ungranted(def, await ChannelDrivesAsync(odinContext));
     }
 
@@ -109,7 +109,7 @@ public class FeedCircleChannelReadGrants(
 
         // A drive made before the Feed circle exists, as Public Posts at provisioning, which then makes the circle with
         // its built-in grants.
-        var def = await circleDefinitionService.GetCircleAsync(FeedApp.FeedCircle.Id);
+        var def = await circleDefinitionService.GetCircleAsync(FeedApp.FeedCircleId);
         if (def == null)
         {
             logger.LogDebug("Feed circle not found; no channel drive Read to grant");

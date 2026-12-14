@@ -70,4 +70,26 @@ public class ReservedTests
             Assert.That(Reserved.IsCircleIdReservedForAnother(id, OwnerConsoleApp.AppId), Is.True, $"{id}: the owner's too");
         }
     }
+
+    [Test]
+    public void EveryPlatformAppHasItsSlug_NoOtherAppDoes()
+    {
+        foreach (var app in PlatformApps.All)
+        {
+            Assert.That(Reserved.PlatformAppSlugOf(app.AppId), Is.EqualTo(app.AppSlug), app.Name);
+        }
+
+        Assert.That(Reserved.PlatformAppSlugOf(Guid.NewGuid()), Is.Null);
+    }
+
+    [Test]
+    public void ASystemDrivesSharingModelIsItsDefinitions_NoOtherDriveHasOne()
+    {
+        foreach (var drive in PlatformApps.SeededDrives)
+        {
+            Assert.That(Reserved.SystemDriveSharingModel(drive.TargetDrive.Alias.Value), Is.EqualTo(drive.SharingModel), drive.Name);
+        }
+
+        Assert.That(Reserved.SystemDriveSharingModel(Guid.NewGuid()), Is.Null);
+    }
 }
