@@ -84,8 +84,8 @@ public class AppDriveService(
             OwnerActsAsApp(appId, driveId, request.SharingModel))
         {
             await using var appLock = await LockCreationsAsync(appId);
-            var app = await appRegistrationService.GetAppRegistrationForKeysAsync(appId);
-            using var keyStoreKey = app?.AppKeyStore?.IsRevoked == false ? KeyStoreKey(app, odinContext.Caller.GetMasterKey()) : null;
+            using var keyStoreKey = KeyStoreKeyToActAs(await appRegistrationService.GetAppRegistrationForKeysAsync(appId),
+                odinContext.Caller.GetMasterKey());
             if (keyStoreKey != null)
             {
                 return await CreateAsAppAsync(request, appId, keyStoreKey, odinContext);
@@ -145,10 +145,11 @@ public class AppDriveService(
     }
 
     /// <summary>
-    /// Feed's key store key and the channels Feed holds no grant on, each with its key; nothing when Feed isn't
-    /// registered.  A key that doesn't open with the master key, Feed's or a channel's, is logged and left out, as the
-    /// owner's catch-up leaves one (<see cref="EnsureOwnerKeyCopiesAsync"/>): the step is optional, and one bad row
-    /// mustn't hold back every step after it.
+    /// Feed's key store key and the channels Feed holds no grant on, each with its key; nothing when the owner can't act
+    /// as Feed (<see cref="KeyStoreKeyToActAs"/>).  A channel whose key doesn't open with the master key is logged and left
+    /// out: the step is optional, and one bad row mustn't hold back every step after it.  Unlike the owner's catch-up
+    /// (<see cref="EnsureOwnerKeyCopiesAsync"/>), nothing tries again: a channel left out stays off Feed's grant until the
+    /// owner adds it on the permission page.
     /// </summary>
     private async Task<(SensitiveByteArray? KeyStoreKey, List<(StorageDrive Channel, SensitiveByteArray StorageKey)> Channels)>
         UngrantedFeedChannelsAsync(IOdinContext odinContext)
@@ -165,17 +166,7 @@ public class AppDriveService(
             return (null, []);
         }
 
-        SensitiveByteArray? keyStoreKey;
-        try
-        {
-            keyStoreKey = KeyStoreKey(feed, masterKey);
-        }
-        catch (Exception e)
-        {
-            logger.LogError(e, "Feed's key store key doesn't open with the master key; not granting it its channels");
-            return (null, []);
-        }
-
+        var keyStoreKey = KeyStoreKeyToActAs(feed, masterKey);
         if (keyStoreKey == null)
         {
             return (null, []);
@@ -212,6 +203,29 @@ public class AppDriveService(
     /// </summary>
     private static bool OwnerActsAsApp(Guid appId, Guid driveId, DriveSharingModel sharingModel) =>
         !OwnerConsoleApp.IsOwnerConsole(appId) && !sharingModel.IsZeroKnowledgeDrive() && !Reserved.IsPlatformDrive(driveId);
+
+    /// <summary>
+    /// The app's key store key, for the owner to act as the app: null for an app not registered or revoked, neither of
+    /// which could make a drive itself, and for one whose key doesn't open with the master key (logged).
+    /// </summary>
+    private SensitiveByteArray? KeyStoreKeyToActAs(AppRegistration? app, SensitiveByteArray masterKey)
+    {
+        if (app?.AppKeyStore?.MasterKeyEncryptedKeyStoreKey == null || app.AppKeyStore.IsRevoked)
+        {
+            return null;
+        }
+
+        try
+        {
+            return app.AppKeyStore.MasterKeyEncryptedKeyStoreKey.DecryptKeyClone(masterKey);
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "App {appId}'s key store key doesn't open with the master key; the owner doesn't act as it",
+                app.AppId.Value);
+            return null;
+        }
+    }
 
     /// <summary>The app's key store key, opened with the master key; null for an app not registered.</summary>
     private static SensitiveByteArray? KeyStoreKey(AppRegistration? app, SensitiveByteArray masterKey) =>

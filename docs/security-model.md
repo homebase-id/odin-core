@@ -176,7 +176,9 @@ Later:
     app's definition says) or a zero-knowledge one. A Feed
     channel the owner console made before this goes on Feed's grant in the optional v22 → v23 upgrade
     (`AppDriveService.GrantFeedItsChannelsAsync`), unless Feed holds a grant on it already; one whose grant the owner
-    took off, or moved to Feed, gets it too, which the stored data can't tell apart. Only Feed's channels: another
+    took off, or moved to Feed, gets it too, which the stored data can't tell apart. Not while Feed is revoked; a
+    channel whose key doesn't open, or all of them when Feed's doesn't, is logged and stays off Feed's grant until the
+    owner adds it on the permission page. Only Feed's channels: another
     drive an app owns with no grant on it may be one the owner meant it not to reach (made before the app registered, by
     an install that asked for less, moved to it, or its grant taken off), which the stored data can't tell apart.
   - The owner console's permission update replaces the app's grant as for any drive, so the console has to name the

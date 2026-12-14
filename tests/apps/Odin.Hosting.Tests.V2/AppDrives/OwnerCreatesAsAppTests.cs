@@ -16,6 +16,7 @@ using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.UnifiedV2.Drive.Write;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
+using Odin.Services.Authorization.Apps;
 using Odin.Services.Base;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Configuration.VersionUpgrade.Version22tov23;
@@ -105,6 +106,30 @@ public class OwnerCreatesAsAppTests : V2Fixture
     }
 
     [Test]
+    public async Task ADriveForAnAppWhoseKeyDoesntOpen_IsTheOwnersAsBefore()
+    {
+        var owner = await LoginAsOwner();
+        var app = await AppSession.SetupAsync(owner, new PermissionSetGrantRequest { Drives = [], PermissionSet = new PermissionSet() });
+
+        // A key store key the master key doesn't open: a damaged row
+        await using (var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope())
+        {
+            var registration = (await scope.Resolve<AppRegistrationService>().GetAppRegistrationForKeysAsync(app.AppId))!;
+            registration.AppKeyStore.MasterKeyEncryptedKeyStoreKey =
+                new SymmetricKeyEncryptedAes(ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray());
+            await scope.Resolve<IdentityDatabase>().AppRegistrations.UpdateAsync(AppRegistrationService.ToRecord(registration));
+        }
+
+        ExpectErrorLogEvent($"App {app.AppId}");
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "an app's drive", allowAnonymousReads: false, appId: app.AppId,
+            driveSlug: TestSlug.New(), driveTypeSlug: TestSlug.DriveType);
+
+        Assert.That((await owner.Admin.GetRegisteredApp(app.AppId)).Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive),
+            Does.Not.Contain(drive), "the drive is made, as the owner's");
+    }
+
+    [Test]
     public async Task TheUpgrade_PutsAFeedChannelMadeBeforeOnFeedsGrant_AndNoOtherAppsDrive()
     {
         var owner = await LoginAsOwner();
@@ -170,6 +195,26 @@ public class OwnerCreatesAsAppTests : V2Fixture
             "one damaged channel mustn't hold back the steps after this one");
         Assert.That((await owner.Admin.GetRegisteredApp(FeedApp.AppId)).Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive),
             Does.Not.Contain(channel));
+    }
+
+    [Test]
+    public async Task TheUpgrade_GrantsARevokedFeedNothing()
+    {
+        var owner = await LoginAsOwner();
+        var (scope, ctx) = await MigrationContextAsync(owner);
+        var channel = TargetDrive.NewTargetDrive(SystemDriveConstants.ChannelDriveType);
+        await scope.Resolve<DriveManager>().CreateDriveAsync(new CreateDriveRequest
+        {
+            Name = "custom channel", TargetDrive = channel, Metadata = "", AllowAnonymousReads = true, AppId = FeedApp.AppId,
+            DriveSlug = TestSlug.New(), DriveTypeSlug = FeedApp.ChannelDriveTypeSlug
+        }, ctx);
+        await scope.Resolve<AppRegistrationService>().MarkRevokedAsync(FeedApp.AppId);
+
+        var migration = scope.Resolve<V22ToV23VersionMigrationService>();
+        await migration.GrantFeedItsChannelsAsync(ctx, CancellationToken.None);
+        Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
+        Assert.That((await owner.Admin.GetRegisteredApp(FeedApp.AppId)).Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive),
+            Does.Not.Contain(channel), "lifting the revocation mustn't hand Feed a channel it never had while live");
     }
 
     private static async Task<Guid> UploadEncryptedAsync(IV2Caller caller, TargetDrive drive, Guid? groupId = null)
