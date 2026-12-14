@@ -41,7 +41,7 @@ namespace Odin.Services.Authorization.Apps
             var result = new Dictionary<Guid, string>();
             var taken = new HashSet<string>(StringComparer.Ordinal);
 
-            // Known apps first: their slugs are fixed, so a derived slug must yield to them rather than
+            // Platform apps first: their slugs are fixed, so a derived slug must yield to them rather than
             // the other way round.
             var ordered = apps
                 .OrderByDescending(a => Reserved.IsPlatformApp(a.AppId))

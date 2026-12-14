@@ -25,13 +25,13 @@ public static class Reserved
     /// An app the platform ships, installed here or not: one the owner console may make a circle for before it is
     /// installed (<c>CircleDefinitionService.AssertOwningAppExistsAsync</c>).
     /// </summary>
-    public static bool IsPlatformApp(Guid appId) => AppIds.Contains(appId);
+    public static bool IsPlatformApp(Guid appId) => AppSlugsById.ContainsKey(appId);
 
     /// <summary>A platform app the owner may uninstall and install again: a pre-installed or known one.</summary>
     public static bool IsOptionalPlatformApp(Guid appId) => PreinstalledApps.Contains(appId) || KnownApps.Contains(appId);
 
     /// <summary>A drive the platform makes for its system and pre-installed apps, which the owner may not modify.</summary>
-    public static bool IsSystemDrive(Guid driveId) => SystemDriveIds.Contains(driveId);
+    public static bool IsSystemDrive(Guid driveId) => SystemDriveSharingModels.ContainsKey(driveId);
 
     /// <summary>The platform app <paramref name="slug"/> is reserved for when that isn't <paramref name="appId"/>, else null.</summary>
     public static (Guid AppId, string Name)? AppSlugReservedForAnother(OdinSlug slug, Guid appId) =>
@@ -40,24 +40,6 @@ public static class Reserved
     /// <summary>True when <paramref name="driveId"/> is the drive of a platform app other than <paramref name="appId"/>.</summary>
     public static bool IsDriveIdReservedForAnother(Guid driveId, Guid appId) =>
         DriveOwners.TryGetValue(driveId, out var owner) && owner != appId;
-
-    /// <summary>
-    /// True when <paramref name="circleId"/> is another platform app's circle, or a retired platform circle's, which
-    /// older registrations and upgrades may still name.
-    /// </summary>
-    public static bool IsCircleIdReservedForAnother(Guid circleId, Guid appId) => WhyCircleIdIsReserved(circleId, appId) != null;
-
-    /// <summary>Why <paramref name="circleId"/> is reserved against <paramref name="appId"/>, or null when it isn't.</summary>
-    public static string? WhyCircleIdIsReserved(Guid circleId, Guid appId) =>
-        RetiredCircleIds.Contains(circleId) ? "it was a platform circle's, retired, which older registrations may still name"
-        : TreeOwnerOfCircle(circleId) is { } owner && owner != appId ? $"it is platform app {owner}'s circle"
-        : null;
-
-    /// <summary>The slug the platform gives the circle <paramref name="circleId"/>, or null for one not the platform's.</summary>
-    public static OdinSlug? PlatformCircleSlugOf(Guid circleId) => CircleSlugsById.TryGetValue(circleId, out var slug) ? slug : null;
-
-    /// <summary>A slug one of the platform's circles has, which a slug made for another circle avoids.</summary>
-    public static bool IsPlatformCircleSlug(OdinSlug slug) => CircleSlugs.Contains(slug);
 
     /// <summary>The slug the platform gives the app <paramref name="appId"/>, or null for an app not the platform's.</summary>
     public static OdinSlug? PlatformAppSlugOf(Guid appId) => AppSlugsById.TryGetValue(appId, out var slug) ? slug : null;
@@ -73,9 +55,23 @@ public static class Reserved
     // Circles
     //
 
-    // Every app's, as an install may declare an app's circles without the tree's ids; an app holds one circle per slug
-    private static readonly HashSet<(Guid AppId, OdinSlug Slug)> DeclaredCircleAddresses =
-        PlatformApps.All.SelectMany(a => a.Circles.Select(c => (a.AppId, c.Slug))).ToHashSet();
+    /// <summary>
+    /// True when <paramref name="circleId"/> is another platform app's circle, or a retired platform circle's, which
+    /// older registrations and upgrades may still name.
+    /// </summary>
+    public static bool IsCircleIdReservedForAnother(Guid circleId, Guid appId) => WhyCircleIdIsReserved(circleId, appId) != null;
+
+    /// <summary>Why <paramref name="circleId"/> is reserved against <paramref name="appId"/>, or null when it isn't.</summary>
+    public static string? WhyCircleIdIsReserved(Guid circleId, Guid appId) =>
+        RetiredCircleIds.Contains(circleId) ? "it was a platform circle's, retired, which older registrations may still name"
+        : TreeOwnerOfCircle(circleId) is { } owner && owner != appId ? $"it is platform app {owner}'s circle"
+        : null;
+
+    /// <summary>The slug the platform gives the circle <paramref name="circleId"/>, or null for one not the platform's.</summary>
+    public static OdinSlug? PlatformCircleSlugOf(Guid circleId) => PlatformCircles.TryGetValue(circleId, out var circle) ? circle.Slug : null;
+
+    /// <summary>A slug one of the platform's circles has, which a slug made for another circle avoids.</summary>
+    public static bool IsPlatformCircleSlug(OdinSlug slug) => CircleSlugs.Contains(slug);
 
     /// <summary>
     /// True when the app tree declares this circle: known by its id (an install that declares the tree's id makes such a
@@ -95,7 +91,7 @@ public static class Reserved
     public static bool IsTreeDeclaredCircle(CircleDefinition circle) => TreeOwnerOfCircle(circle) != null;
 
     /// <summary>The app whose tree entry declares this circle, whatever app the stored circle now names; null for any other.</summary>
-    public static Guid? TreeOwnerOfCircle(Guid circleId) => TreeCircleOwners.TryGetValue(circleId, out var appId) ? appId : null;
+    public static Guid? TreeOwnerOfCircle(Guid circleId) => PlatformCircles.TryGetValue(circleId, out var circle) ? circle.AppId : null;
 
     /// <summary>
     /// As <see cref="TreeOwnerOfCircle(Guid)"/>, and for a circle an install made under its own id, found by its address
@@ -111,13 +107,6 @@ public static class Reserved
     /// <summary>True when the owner may delete this circle, members aside: any but a system app's declared one, which that app depends on.</summary>
     public static bool OwnerMayDeleteCircle(CircleDefinition circle) =>
         TreeOwnerOfCircle(circle) is not { } owner || IsOptionalPlatformApp(owner);
-
-    private static readonly Dictionary<Guid, Guid> TreeCircleOwners =
-        PlatformApps.All.SelectMany(a => a.Circles.Select(c => (CircleId: c.Id.Value, a.AppId))).ToDictionary(x => x.CircleId, x => x.AppId);
-
-    private static readonly HashSet<Guid> AppIds = PlatformApps.All.Select(a => a.AppId).ToHashSet();
-
-    private static readonly HashSet<Guid> SystemDriveIds = PlatformApps.ProtectedDrives.Select(d => d.Alias.Value).ToHashSet();
 
     private static readonly Dictionary<Guid, DriveSharingModel> SystemDriveSharingModels =
         PlatformApps.SeededDrives.DistinctBy(d => d.TargetDrive.Alias.Value).ToDictionary(d => d.TargetDrive.Alias.Value, d => d.SharingModel);
@@ -137,7 +126,13 @@ public static class Reserved
     private static readonly HashSet<Guid> RetiredCircleIds =
         [..V19ToV20VersionMigrationService.RetiredSystemCircleIds, ..V20ToV21VersionMigrationService.RetiredCircleIds];
 
-    private static readonly HashSet<OdinSlug> CircleSlugs = PlatformApps.AllCircles.Select(c => c.Slug).ToHashSet();
+    // Each platform circle by id: the app whose tree entry declares it, and its slug
+    private static readonly Dictionary<Guid, (Guid AppId, OdinSlug Slug)> PlatformCircles = PlatformApps.All
+        .SelectMany(a => a.Circles.Select(c => (c.Id.Value, Circle: (a.AppId, c.Slug))))
+        .ToDictionary(x => x.Value, x => x.Circle);
 
-    private static readonly Dictionary<Guid, OdinSlug> CircleSlugsById = PlatformApps.AllCircles.ToDictionary(c => c.Id.Value, c => c.Slug);
+    // Every app's, as an install may declare an app's circles without the tree's ids; an app holds one circle per slug
+    private static readonly HashSet<(Guid AppId, OdinSlug Slug)> DeclaredCircleAddresses = PlatformCircles.Values.ToHashSet();
+
+    private static readonly HashSet<OdinSlug> CircleSlugs = PlatformCircles.Values.Select(c => c.Slug).ToHashSet();
 }

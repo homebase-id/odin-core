@@ -6,35 +6,42 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
 using Odin.Services.Apps.Platform;
-using Odin.Services.Drives.Management;
-using Odin.Services.Membership.Circles;
+using Odin.Core;
+using Odin.Services.Drives;
+using Odin.Test.Helpers;
 
 namespace Odin.Services.Tests.Apps;
 
 /// <summary>
-/// The platform's app definitions are for setup and upgrades only: the app lists, and each app's definition, circles and
-/// drive requests.  Code anywhere else asks <see cref="Reserved"/>, or uses an app's addresses (its id, drives and slugs).
+/// The platform's app definitions are for setup and upgrades only: the app lists, and every member of an app class that
+/// isn't an address (its id, drives, circle ids and slugs).  Code anywhere else asks <see cref="Reserved"/>, or uses the
+/// addresses; that includes runtime code next to the definitions, such as the Feed circle's channel grants.
 /// </summary>
 [TestFixture]
 public class SetupDefinitionsFenceTests
 {
-    private static readonly string[] SetupFolders =
+    private const string Platform = "src/services/Odin.Services/Apps/Platform/";
+
+    // Setup (the definitions, the lists, provisioning and Reserved) and the version upgrades
+    private static readonly string[] Setup =
     [
-        "src/services/Odin.Services/Apps/Platform/",
+        Platform + "Core/", Platform + "Preinstalled/", Platform + "Known/",
+        Platform + "AppDefinition.cs", Platform + "PlatformApps.cs", Platform + "CoreApps.cs", Platform + "PreinstalledApps.cs",
+        Platform + "KnownApps.cs", Platform + "Provisioner.cs", Platform + "Reserved.cs",
         "src/services/Odin.Services/Configuration/VersionUpgrade/"
     ];
 
     [Test]
     public void OnlySetupAndUpgradesReadTheAppDefinitions()
     {
-        var root = SolutionRoot();
+        var root = SourceTree.Root();
         var files = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Select(f => Path.GetRelativePath(root, f).Replace('\\', '/'))
             .Where(f => !f.Contains("/bin/") && !f.Contains("/obj/"))
             .ToList();
         Assert.That(files, Has.Count.GreaterThan(500), "the scan reads the source tree");
 
-        var outside = files.Where(f => !SetupFolders.Any(f.StartsWith)).ToList();
+        var outside = files.Where(f => !Setup.Any(f.StartsWith)).ToList();
         var found = outside
             .SelectMany(f => File.ReadLines(Path.Combine(root, f)).Select((line, i) => (File: f, Line: i + 1, Text: line)))
             .Where(l => ReadsADefinition(l.Text))
@@ -50,13 +57,14 @@ public class SetupDefinitionsFenceTests
     public void TheFenceKnowsTheDefinitions()
     {
         Assert.That(ReadsADefinition("var d = ChatApp.Definition;"), Is.True);
-        Assert.That(ReadsADefinition("var c = RecoveryApp.RecoveryCircle.Id;"), Is.True);
+        Assert.That(ReadsADefinition("var c = FeedApp.FeedCircle.Id;"), Is.True);
         Assert.That(ReadsADefinition("foreach (var app in PlatformApps.All)"), Is.True);
         Assert.That(ReadsADefinition("if (PreinstalledApps.Contains(appId))"), Is.True);
         Assert.That(ReadsADefinition("using static Odin.Services.Apps.Platform.ChatApp;"), Is.True);
 
         Assert.That(ReadsADefinition("var drive = ChatApp.ChatDrive;"), Is.False, "an address");
-        Assert.That(ReadsADefinition("var id = FeedApp.AppId;"), Is.False, "an address");
+        Assert.That(ReadsADefinition("var id = FeedApp.FeedCircleId;"), Is.False, "an address");
+        Assert.That(ReadsADefinition("var slug = RecoveryApp.ShardRecoveryDriveSlug;"), Is.False, "an address");
         Assert.That(ReadsADefinition("    /// as PlatformApps.All says"), Is.False, "a comment");
     }
 
@@ -66,22 +74,17 @@ public class SetupDefinitionsFenceTests
         return !code.StartsWith("//") && !code.StartsWith('*') && Fence.IsMatch(code);
     }
 
-    // The app lists by name, and each app class's members that are definitions rather than addresses
+    // The app lists by name, and every public member of an app class that isn't an address
     private static readonly Regex Fence = BuildFence();
 
     private static Regex BuildFence()
     {
-        Type[] definitionTypes = [typeof(AppDefinition), typeof(CircleDefinition), typeof(CreateDriveRequest)];
-        var platform = typeof(Reserved).Assembly.GetTypes()
-            .Where(t => t is { IsAbstract: true, IsSealed: true } && t.Namespace == typeof(Reserved).Namespace)
-            .ToList();
-
-        var members = platform
-            .Where(t => t.Name.EndsWith("App"))
+        Type[] addresses = [typeof(Guid), typeof(TargetDrive), typeof(OdinSlug)];
+        var members = typeof(Reserved).Assembly.GetTypes()
+            .Where(t => t is { IsAbstract: true, IsSealed: true } && t.Namespace == typeof(Reserved).Namespace && t.Name.EndsWith("App"))
             .SelectMany(t => t.GetMembers(BindingFlags.Public | BindingFlags.Static)
-                .Where(m => MemberType(m) is { } type && definitionTypes.Any(d => d.IsAssignableFrom(type)))
-                .Select(m => $@"\b{t.Name}\.{m.Name}\b"))
-            .ToList();
+                .Where(m => MemberType(m) is { } type && !addresses.Contains(type))
+                .Select(m => $@"\b{t.Name}\.{m.Name}\b"));
 
         List<string> patterns =
         [
@@ -98,15 +101,4 @@ public class SetupDefinitionsFenceTests
         PropertyInfo p => p.PropertyType,
         _ => null
     };
-
-    private static string SolutionRoot()
-    {
-        var dir = TestContext.CurrentContext.TestDirectory;
-        while (dir != null && !File.Exists(Path.Combine(dir, "odin-core.sln")))
-        {
-            dir = Path.GetDirectoryName(dir);
-        }
-
-        return dir ?? throw new InvalidOperationException("Could not find the solution root (odin-core.sln)");
-    }
 }

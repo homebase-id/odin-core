@@ -85,10 +85,6 @@ public static class PlatformApps
         drive.AllowSubscriptions == definition.AllowSubscriptions &&
         drive.BlockEnumeration == definition.BlockEnumeration;
 
-    //
-    // Circles
-    //
-
     /// <summary>Apps an owner could install before they were pre-installed, whose install's grants an upgrade sets to the tree's.</summary>
     public static bool InstalledBeforePreinstalled(Guid appId) => AppsInstalledBeforePreinstalled.Contains(appId);
 
