@@ -146,7 +146,7 @@ namespace Odin.Hosting.Controllers.Base.Drive
                 else if (WebOdinContext.ApiVersion == 2)
                 {
                     OdinValidationUtils.AssertNotEmptyGuid(driveId.GetValueOrDefault(), "Version 2 requires DriveId to be set");
-                    var theDrive = await driveManager.GetDriveAsync(driveId.GetValueOrDefault());
+                    var theDrive = await driveManager.GetDriveAsync(driveId.GetValueOrDefault(), failIfInvalid: true);
 
                     //we might be coming in via fileId or uniqueid so handle that here for v2
                     //TODO: clean up target drive when we remove v1 from the system
@@ -155,7 +155,7 @@ namespace Odin.Hosting.Controllers.Base.Drive
                         instructionSet.File = new FileIdentifier
                         {
                             FileId = fileId.GetValueOrDefault(),
-                            TargetDrive = theDrive!.TargetDriveInfo,
+                            TargetDrive = theDrive.TargetDriveInfo,
                             DriveId = driveId.GetValueOrDefault()
                         };
                         
@@ -165,7 +165,7 @@ namespace Odin.Hosting.Controllers.Base.Drive
                         instructionSet.File = new FileIdentifier
                         {
                             UniqueId = uniqueId.GetValueOrDefault(),
-                            TargetDrive = theDrive!.TargetDriveInfo,
+                            TargetDrive = theDrive.TargetDriveInfo,
                             DriveId = driveId.GetValueOrDefault()
                         };
                     }
