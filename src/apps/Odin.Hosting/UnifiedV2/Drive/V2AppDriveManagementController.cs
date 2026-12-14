@@ -17,7 +17,8 @@ namespace Odin.Hosting.UnifiedV2.Drive;
 
 /// <summary>
 /// An app's own drives, without the owner console (#2248): it creates one, and changes one it owns -- settings,
-/// metadata, attributes, archive, empty and delete; and it gives up its grants on drives it doesn't own (drop-grants).  Request shapes as the owner console's drive management
+/// metadata, attributes, archive, empty and delete; and it gives up its grants on drives it doesn't own
+/// (<see cref="DropGrants"/>).  Request shapes as the owner console's drive management
 /// (<see cref="V2DriveManagementController"/>), which stays the owner console's.
 /// </summary>
 /// <remarks>
@@ -94,7 +95,10 @@ public class V2AppDriveManagementController(
         return Ok();
     }
 
-    /// <summary>The calling app gives up its grants on these drives (aliases); one it owns or holds none on is skipped.</summary>
+    /// <summary>
+    /// The calling app gives up its grants on these drives (aliases).  Skipped: one it holds none on, one it owns, the
+    /// transient drive, and one a circle of its own grants.
+    /// </summary>
     [HttpPost("drop-grants")]
     [SwaggerOperation(Tags = [SwaggerInfo.NewStuff])]
     public async Task<IActionResult> DropGrants([FromBody] DropDriveGrantsRequest request)

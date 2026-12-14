@@ -121,11 +121,14 @@ public class AppCreatedDriveTests : V2Fixture
         async Task<List<Guid>> GrantedAsync() =>
             (await owner.Admin.GetRegisteredApp(app.AppId)).Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive.Alias.Value).ToList();
         Assert.That(await GrantedAsync(), Does.Contain(others.Alias.Value), "arrange");
+        var fileId = await UploadEncryptedAsync(app, others, "on another's drive");
 
         var drop = await api.DropGrants(new DropDriveGrantsRequest { DriveIds = [others.Alias.Value] });
         Assert.That(drop.StatusCode, Is.EqualTo(HttpStatusCode.OK), drop.Error?.Content);
         Assert.That(await GrantedAsync(), Does.Not.Contain(others.Alias.Value), "the grant is still there");
         Assert.That(await GrantedAsync(), Does.Contain(own.Alias.Value), "its own drive went too");
+        var read = await app.Drives.Reader.GetFileHeaderAsync(others.Alias, fileId);
+        Assert.That(read.IsSuccessStatusCode, Is.False, "the app's own token still reads the drive it gave up");
 
         var again = await api.DropGrants(new DropDriveGrantsRequest { DriveIds = [others.Alias.Value] });
         Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.OK), "a grant already gone is skipped");
@@ -139,6 +142,19 @@ public class AppCreatedDriveTests : V2Fixture
 
         var byOwner = await owner.RefitFor<IRefitAppDriveManagement>().DropGrants(new DropDriveGrantsRequest { DriveIds = [own.Alias.Value] });
         Assert.That(byOwner.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "the owner's token is no app");
+    }
+
+    /// <summary>A drive one of the app's own circles grants keeps the app's grant, so the app can still change that circle.</summary>
+    [Test]
+    public async Task AnAppKeepsItsGrantOnADriveItsOwnCircleGrants()
+    {
+        var owner = await LoginAsOwner();
+        var (app, _, drive) = await AppCircles.AppWithItsOwnCircleAsync(owner);
+
+        var drop = await app.RefitFor<IRefitAppDriveManagement>().DropGrants(new DropDriveGrantsRequest { DriveIds = [drive.Alias.Value] });
+        Assert.That(drop.StatusCode, Is.EqualTo(HttpStatusCode.OK), drop.Error?.Content);
+        Assert.That((await owner.Admin.GetRegisteredApp(app.AppId)).Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive.Alias.Value),
+            Does.Contain(drive.Alias.Value), "dropped a drive its own circle grants");
     }
 
     [Test]

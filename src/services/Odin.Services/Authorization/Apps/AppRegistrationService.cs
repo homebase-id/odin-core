@@ -187,28 +187,36 @@ namespace Odin.Services.Authorization.Apps
 
         /// <summary>
         /// <paramref name="appId"/> gives up its own grants on <paramref name="driveIds"/>: only ever removes, so no owner
-        /// step.  Skipped: a drive it owns, the transient drive its peer sends go through, one it holds no grant on.  What
-        /// it hands its circles' members stays as the owner set it.  The caller holds the app's lock
-        /// (<c>AppDriveService.DropGrantsAsync</c>).
+        /// step.  Skipped: one it holds no grant on, a drive it owns, the transient drive its peer sends go through, and
+        /// one a circle of its own grants, which it could no longer change.  What it hands its circles' members stays as
+        /// the owner set it.  The caller holds the app's lock (<c>AppDriveService.DropGrantsAsync</c>).
         /// </summary>
-        public async Task DropOwnDriveGrantsAsync(Guid appId, IReadOnlyCollection<Guid> driveIds)
+        internal async Task DropOwnDriveGrantsAsync(Guid appId, IReadOnlyCollection<Guid> driveIds)
         {
+            var appReg = await GetAppRegistrationInternalAsync(appId) ??
+                         throw new OdinClientException("Invalid AppId", OdinClientErrorCode.AppNotRegistered);
+            var circlesGrant = (await circleDefinitionService.GetCirclesAsync())
+                .Where(c => c.AppId == appId)
+                .SelectMany(c => c.DriveGrants ?? [])
+                .Select(g => g.PermissionedDrive.Drive.Alias.Value)
+                .ToHashSet();
+
             var dropped = new HashSet<Guid>();
-            foreach (var driveId in driveIds)
+            foreach (var driveId in (appReg.AppKeyStore.DriveGrants ?? []).Select(g => g.DriveId).Where(driveIds.Contains))
             {
-                if (!SystemDriveConstants.IsTransientTempDrive(driveId) &&
+                if (!SystemDriveConstants.IsTransientTempDrive(driveId) && !circlesGrant.Contains(driveId) &&
                     !CallingApp.Owns((await driveManager.GetDriveAsync(driveId))?.AppId, appId))
                 {
                     dropped.Add(driveId);
                 }
             }
 
-            var appReg = await GetAppRegistrationInternalAsync(appId) ??
-                         throw new OdinClientException("Invalid AppId", OdinClientErrorCode.AppNotRegistered);
-            if (appReg.AppKeyStore.DriveGrants.RemoveAll(g => dropped.Contains(g.DriveId)) == 0)
+            if (dropped.Count == 0)
             {
                 return;
             }
+
+            appReg.AppKeyStore.DriveGrants!.RemoveAll(g => dropped.Contains(g.DriveId));
 
             await SaveAsync(appReg);
             await AppGrantsChangedAsync(appId);
