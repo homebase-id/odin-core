@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Odin.Hosting.Controllers.Base;
@@ -31,6 +32,7 @@ namespace Odin.Hosting.UnifiedV2.Drive;
 [ApiExplorerSettings(GroupName = "v2")]
 public class V2AppDriveManagementController(
     AppDriveService appDriveService,
+    AppRegistrationService appRegistrationService,
     DriveManager driveManager,
     DriveDeletionService driveDeletionService,
     ZkDriveConversionService driveConversionService) : OdinControllerBase
@@ -93,6 +95,19 @@ public class V2AppDriveManagementController(
         return Ok();
     }
 
+    /// <summary>
+    /// The calling app gives up its grants on these drives (aliases), which it no longer uses.  Only ever removes; never
+    /// a drive the app owns.  A drive it holds no grant on is skipped, so a client may send the same list on every start.
+    /// </summary>
+    [HttpPost("drop-grants")]
+    [SwaggerOperation(Tags = [SwaggerInfo.NewStuff])]
+    public async Task<IActionResult> DropGrants([FromBody] DropDriveGrantsRequest request)
+    {
+        OdinValidationUtils.AssertNotNull(request?.DriveIds, nameof(request.DriveIds));
+        await appRegistrationService.DropOwnDriveGrantsAsync(request.DriveIds, WebOdinContext);
+        return Ok();
+    }
+
     [HttpPost("set-allow-cdn")]
     public async Task<IActionResult> SetDriveAllowCdn([FromBody] UpdateDriveAllowCdnRequest request)
     {
@@ -146,4 +161,10 @@ public class V2AppDriveManagementController(
         OdinValidationUtils.AssertIsValidTargetDriveValue(targetDrive);
         return targetDrive.Alias;
     }
+}
+
+/// <summary>The drives (aliases) an app gives up its grants on.</summary>
+public class DropDriveGrantsRequest
+{
+    public List<Guid> DriveIds { get; set; }
 }

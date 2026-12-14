@@ -185,6 +185,36 @@ namespace Odin.Services.Authorization.Apps
             await AppGrantsChangedAsync(request.AppId);
         }
 
+        /// <summary>
+        /// The calling app gives up its grants on <paramref name="driveIds"/>: drives it no longer reads or writes, as Chat
+        /// those of the apps split off from it.  Only ever removes, on the app's own token, so no owner step: never a drive
+        /// the app owns, nor the transient drive its peer sends go through.  A drive it holds no grant on is skipped.
+        /// </summary>
+        public async Task DropOwnDriveGrantsAsync(IReadOnlyCollection<Guid> driveIds, IOdinContext odinContext)
+        {
+            var appId = CallingApp.Id(odinContext, "Only an app gives up its own drive grants");
+            foreach (var driveId in driveIds)
+            {
+                if (driveId == SystemDriveConstants.TransientTempDrive.Alias.Value ||
+                    (await driveManager.GetDriveAsync(driveId))?.AppId == appId)
+                {
+                    throw new OdinClientException($"Drive {driveId} is the app's own, or the one its peer sends go through",
+                        OdinClientErrorCode.ArgumentError);
+                }
+            }
+
+            var appReg = await GetAppRegistrationInternalAsync(appId) ??
+                         throw new OdinClientException("Invalid AppId", OdinClientErrorCode.AppNotRegistered);
+            var grants = appReg.AppKeyStore.DriveGrants;
+            if (grants.RemoveAll(g => driveIds.Contains(g.DriveId)) == 0)
+            {
+                return;
+            }
+
+            await SaveAsync(appReg);
+            await AppGrantsChangedAsync(appId);
+        }
+
         public async Task UpdateAuthorizedCirclesAsync(UpdateAuthorizedCirclesRequest request, IOdinContext odinContext)
         {
             odinContext.Caller.AssertHasMasterKey();

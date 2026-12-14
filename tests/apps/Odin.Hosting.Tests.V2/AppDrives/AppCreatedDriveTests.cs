@@ -24,6 +24,7 @@ using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
+using Odin.Hosting.UnifiedV2.Drive;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Security.ZeroKnowledge;
@@ -58,6 +59,9 @@ public interface IRefitAppDriveManagement
 
     [Post(Root + "/set-allow-subscriptions")]
     Task<ApiResponse<HttpContent>> SetAllowSubscriptions([Body] UpdateDriveAllowSubscriptionsRequest request);
+
+    [Post(Root + "/drop-grants")]
+    Task<ApiResponse<HttpContent>> DropGrants([Body] DropDriveGrantsRequest request);
 
     [Post(Root + "/set-allow-cdn")]
     Task<ApiResponse<HttpContent>> SetAllowCdn([Body] UpdateDriveAllowCdnRequest request);
@@ -100,6 +104,37 @@ public class AppCreatedDriveTests : V2Fixture
     {
         var registryId = Host.GetTenantScope(PrimaryIdentity).Resolve<TenantContext>().DotYouRegistryId;
         await Host.Server.Services.GetRequiredService<IJobManager>().DeleteJobsByIdentityIdAsync(registryId);
+    }
+
+    [Test]
+    public async Task AnAppGivesUpItsGrantOnADriveItDoesntOwn_NotOnItsOwn()
+    {
+        var owner = await LoginAsOwner();
+        var others = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(others, "another's drive", allowAnonymousReads: false);
+        var app = await AppSession.SetupAsync(owner, others, DrivePermission.ReadWrite);
+        var own = TargetDrive.NewTargetDrive();
+        var create = await app.RefitFor<IRefitAppDriveManagement>().CreateDrive(Request(own, TestSlug.New()));
+        Assert.That(create.StatusCode, Is.EqualTo(HttpStatusCode.OK), create.Error?.Content);
+        async Task<List<Guid>> GrantedAsync() =>
+            (await owner.Admin.GetRegisteredApp(app.AppId)).Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive.Alias.Value).ToList();
+        Assert.That(await GrantedAsync(), Does.Contain(others.Alias.Value), "arrange");
+
+        var api = app.RefitFor<IRefitAppDriveManagement>();
+        var drop = await api.DropGrants(new DropDriveGrantsRequest { DriveIds = [others.Alias.Value] });
+        Assert.That(drop.StatusCode, Is.EqualTo(HttpStatusCode.OK), drop.Error?.Content);
+        Assert.That(await GrantedAsync(), Does.Not.Contain(others.Alias.Value), "the grant is still there");
+        Assert.That(await GrantedAsync(), Does.Contain(own.Alias.Value), "its own drive went too");
+
+        var again = await api.DropGrants(new DropDriveGrantsRequest { DriveIds = [others.Alias.Value] });
+        Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.OK), "a grant already gone is skipped");
+
+        var ownDrop = await api.DropGrants(new DropDriveGrantsRequest { DriveIds = [own.Alias.Value] });
+        Assert.That(ownDrop.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "dropped the app's own drive");
+        Assert.That(await GrantedAsync(), Does.Contain(own.Alias.Value));
+
+        var byOwner = await owner.RefitFor<IRefitAppDriveManagement>().DropGrants(new DropDriveGrantsRequest { DriveIds = [own.Alias.Value] });
+        Assert.That(byOwner.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "the owner's token is no app");
     }
 
     [Test]
