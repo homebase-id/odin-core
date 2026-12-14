@@ -44,8 +44,8 @@ public class UpdateBatchTests : V2Fixture
     }
 
     /// <summary>
-    /// An update naming a drive this identity doesn't have is refused as such (400 InvalidDrive), not a 500: as a client
-    /// updating a comment it sent to another identity's channel on its own server does (chat-kmp #3214).
+    /// An update from the owner console naming a drive this identity doesn't have is refused as such (400 InvalidDrive),
+    /// not a 500.  Any other caller hears 403, as for a drive it may not use (UpdateAccessTests).
     /// </summary>
     [Test]
     public async Task AnUpdateOnADriveThisIdentityDoesntHaveIsA400()
