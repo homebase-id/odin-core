@@ -24,6 +24,7 @@ using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
+using Odin.Hosting.UnifiedV2.Drive;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Security.ZeroKnowledge;
@@ -58,6 +59,9 @@ public interface IRefitAppDriveManagement
 
     [Post(Root + "/set-allow-subscriptions")]
     Task<ApiResponse<HttpContent>> SetAllowSubscriptions([Body] UpdateDriveAllowSubscriptionsRequest request);
+
+    [Post(Root + "/drop-grants")]
+    Task<ApiResponse<HttpContent>> DropGrants([Body] DropDriveGrantsRequest request);
 
     [Post(Root + "/set-allow-cdn")]
     Task<ApiResponse<HttpContent>> SetAllowCdn([Body] UpdateDriveAllowCdnRequest request);
@@ -100,6 +104,57 @@ public class AppCreatedDriveTests : V2Fixture
     {
         var registryId = Host.GetTenantScope(PrimaryIdentity).Resolve<TenantContext>().DotYouRegistryId;
         await Host.Server.Services.GetRequiredService<IJobManager>().DeleteJobsByIdentityIdAsync(registryId);
+    }
+
+    [Test]
+    public async Task AnAppGivesUpItsGrantOnADriveItDoesntOwn_NotOnItsOwn()
+    {
+        var owner = await LoginAsOwner();
+        var others = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(others, "another's drive", allowAnonymousReads: false);
+        // With a transit key, so its grant holds the transient drive its peer sends go through
+        var app = await AppSession.SetupAsync(owner, others, DrivePermission.ReadWrite, [PermissionKeys.UseTransitWrite]);
+        var api = app.RefitFor<IRefitAppDriveManagement>();
+        var own = TargetDrive.NewTargetDrive();
+        var create = await api.CreateDrive(Request(own, TestSlug.New()));
+        Assert.That(create.StatusCode, Is.EqualTo(HttpStatusCode.OK), create.Error?.Content);
+        async Task<List<Guid>> GrantedAsync() =>
+            (await owner.Admin.GetRegisteredApp(app.AppId)).Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive.Alias.Value).ToList();
+        Assert.That(await GrantedAsync(), Does.Contain(others.Alias.Value), "arrange");
+        var fileId = await UploadEncryptedAsync(app, others, "on another's drive");
+
+        var drop = await api.DropGrants(new DropDriveGrantsRequest { DriveIds = [others.Alias.Value] });
+        Assert.That(drop.StatusCode, Is.EqualTo(HttpStatusCode.OK), drop.Error?.Content);
+        Assert.That(await GrantedAsync(), Does.Not.Contain(others.Alias.Value), "the grant is still there");
+        Assert.That(await GrantedAsync(), Does.Contain(own.Alias.Value), "its own drive went too");
+        var read = await app.Drives.Reader.GetFileHeaderAsync(others.Alias, fileId);
+        Assert.That(read.IsSuccessStatusCode, Is.False, "the app's own token still reads the drive it gave up");
+
+        var again = await api.DropGrants(new DropDriveGrantsRequest { DriveIds = [others.Alias.Value] });
+        Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.OK), "a grant already gone is skipped");
+
+        // Its own drive and the transient drive are skipped, not refused: the rest of a list still goes
+        var ownDrop = await api.DropGrants(new DropDriveGrantsRequest
+            { DriveIds = [own.Alias.Value, SystemDriveConstants.TransientTempDrive.Alias.Value] });
+        Assert.That(ownDrop.StatusCode, Is.EqualTo(HttpStatusCode.OK), ownDrop.Error?.Content);
+        Assert.That(await GrantedAsync(), Does.Contain(own.Alias.Value), "dropped the app's own drive");
+        Assert.That(await GrantedAsync(), Does.Contain(SystemDriveConstants.TransientTempDrive.Alias.Value), "dropped the transient drive");
+
+        var byOwner = await owner.RefitFor<IRefitAppDriveManagement>().DropGrants(new DropDriveGrantsRequest { DriveIds = [own.Alias.Value] });
+        Assert.That(byOwner.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "the owner's token is no app");
+    }
+
+    /// <summary>A drive one of the app's own circles grants keeps the app's grant, so the app can still change that circle.</summary>
+    [Test]
+    public async Task AnAppKeepsItsGrantOnADriveItsOwnCircleGrants()
+    {
+        var owner = await LoginAsOwner();
+        var (app, _, drive) = await AppCircles.AppWithItsOwnCircleAsync(owner);
+
+        var drop = await app.RefitFor<IRefitAppDriveManagement>().DropGrants(new DropDriveGrantsRequest { DriveIds = [drive.Alias.Value] });
+        Assert.That(drop.StatusCode, Is.EqualTo(HttpStatusCode.OK), drop.Error?.Content);
+        Assert.That((await owner.Admin.GetRegisteredApp(app.AppId)).Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive.Alias.Value),
+            Does.Contain(drive.Alias.Value), "dropped a drive its own circle grants");
     }
 
     [Test]

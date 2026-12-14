@@ -149,6 +149,9 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
 
 Later:
 - **Extend permissions** (owner console `ExtendAppPermissions`) adds drives at runtime, e.g. one per feed channel.
+- **An app gives up its own drive grants** on its own token, with no owner step (`app-drive-management/drop-grants`,
+  `AppRegistrationService.DropOwnDriveGrantsAsync`): only ever removes, and skips a drive the app owns, the transient
+  drive its peer sends go through and a drive one of its own circles grants. What it hands its circles' members stays as the owner set it **(V, tested)**.
 - **Drives an app creates** (#2248, `POST /api/v2/app-drive-management/create`, `AppDriveService`) **(V, tested)**:
   without the owner console. The drive is the calling app's, with a slug unique within the app; its settings follow
   the owner console's rules; a zero-knowledge model (its only copy is the owner's browser's), a system drive's alias

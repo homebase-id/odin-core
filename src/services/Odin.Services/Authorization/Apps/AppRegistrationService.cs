@@ -185,6 +185,43 @@ namespace Odin.Services.Authorization.Apps
             await AppGrantsChangedAsync(request.AppId);
         }
 
+        /// <summary>
+        /// <paramref name="appId"/> gives up its own grants on <paramref name="driveIds"/>: only ever removes, so no owner
+        /// step.  Skipped: one it holds no grant on, a drive it owns, the transient drive its peer sends go through, and
+        /// one a circle of its own grants, which it could no longer change.  What it hands its circles' members stays as
+        /// the owner set it.  The caller holds the app's lock (<c>AppDriveService.DropGrantsAsync</c>).
+        /// </summary>
+        internal async Task DropOwnDriveGrantsAsync(Guid appId, IReadOnlyCollection<Guid> driveIds)
+        {
+            var appReg = await GetAppRegistrationInternalAsync(appId) ??
+                         throw new OdinClientException("Invalid AppId", OdinClientErrorCode.AppNotRegistered);
+            var circlesGrant = (await circleDefinitionService.GetCirclesAsync())
+                .Where(c => c.AppId == appId)
+                .SelectMany(c => c.DriveGrants ?? [])
+                .Select(g => g.PermissionedDrive.Drive.Alias.Value)
+                .ToHashSet();
+
+            var dropped = new HashSet<Guid>();
+            foreach (var driveId in (appReg.AppKeyStore.DriveGrants ?? []).Select(g => g.DriveId).Where(driveIds.Contains))
+            {
+                if (!SystemDriveConstants.IsTransientTempDrive(driveId) && !circlesGrant.Contains(driveId) &&
+                    !CallingApp.Owns((await driveManager.GetDriveAsync(driveId))?.AppId, appId))
+                {
+                    dropped.Add(driveId);
+                }
+            }
+
+            if (dropped.Count == 0)
+            {
+                return;
+            }
+
+            appReg.AppKeyStore.DriveGrants!.RemoveAll(g => dropped.Contains(g.DriveId));
+
+            await SaveAsync(appReg);
+            await AppGrantsChangedAsync(appId);
+        }
+
         public async Task UpdateAuthorizedCirclesAsync(UpdateAuthorizedCirclesRequest request, IOdinContext odinContext)
         {
             odinContext.Caller.AssertHasMasterKey();

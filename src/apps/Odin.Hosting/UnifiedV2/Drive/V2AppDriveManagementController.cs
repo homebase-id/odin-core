@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Odin.Hosting.Controllers.Base;
@@ -16,7 +17,8 @@ namespace Odin.Hosting.UnifiedV2.Drive;
 
 /// <summary>
 /// An app's own drives, without the owner console (#2248): it creates one, and changes one it owns -- settings,
-/// metadata, attributes, archive, empty and delete.  Request shapes as the owner console's drive management
+/// metadata, attributes, archive, empty and delete; and it gives up its grants on drives it doesn't own
+/// (<see cref="DropGrants"/>).  Request shapes as the owner console's drive management
 /// (<see cref="V2DriveManagementController"/>), which stays the owner console's.
 /// </summary>
 /// <remarks>
@@ -93,6 +95,19 @@ public class V2AppDriveManagementController(
         return Ok();
     }
 
+    /// <summary>
+    /// The calling app gives up its grants on these drives (aliases).  Skipped: one it holds none on, one it owns, the
+    /// transient drive, and one a circle of its own grants.
+    /// </summary>
+    [HttpPost("drop-grants")]
+    [SwaggerOperation(Tags = [SwaggerInfo.NewStuff])]
+    public async Task<IActionResult> DropGrants([FromBody] DropDriveGrantsRequest request)
+    {
+        OdinValidationUtils.AssertNotNull(request?.DriveIds, nameof(request.DriveIds));
+        await appDriveService.DropGrantsAsync(request.DriveIds, WebOdinContext);
+        return Ok();
+    }
+
     [HttpPost("set-allow-cdn")]
     public async Task<IActionResult> SetDriveAllowCdn([FromBody] UpdateDriveAllowCdnRequest request)
     {
@@ -146,4 +161,10 @@ public class V2AppDriveManagementController(
         OdinValidationUtils.AssertIsValidTargetDriveValue(targetDrive);
         return targetDrive.Alias;
     }
+}
+
+/// <summary>The drives (aliases) an app gives up its grants on.</summary>
+public class DropDriveGrantsRequest
+{
+    public List<Guid> DriveIds { get; set; }
 }
