@@ -83,6 +83,17 @@ public class AppDriveService(
 
 
     /// <summary>
+    /// The calling app gives up its grants on <paramref name="driveIds"/> (<see cref="AppRegistrationService.DropOwnDriveGrantsAsync"/>),
+    /// under its lock: a creation adds to the same registration, read and written whole.
+    /// </summary>
+    public async Task DropGrantsAsync(IReadOnlyCollection<Guid> driveIds, IOdinContext odinContext)
+    {
+        var appId = CallingApp.Id(odinContext, "Only an app gives up its own drive grants");
+        await using var appLock = await LockCreationsAsync(appId);
+        await appRegistrationService.DropOwnDriveGrantsAsync(appId, driveIds);
+    }
+
+    /// <summary>
     /// Holds the app's drive creations off while it is uninstalled: a drive made after the uninstall has listed the app's
     /// drives would be left behind with its key locked by a key store key that no longer exists.
     /// </summary>

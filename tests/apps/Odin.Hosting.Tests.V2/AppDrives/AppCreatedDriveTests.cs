@@ -112,7 +112,8 @@ public class AppCreatedDriveTests : V2Fixture
         var owner = await LoginAsOwner();
         var others = TargetDrive.NewTargetDrive();
         await owner.Admin.CreateDrive(others, "another's drive", allowAnonymousReads: false);
-        var app = await AppSession.SetupAsync(owner, others, DrivePermission.ReadWrite);
+        // With a transit key, so its grant holds the transient drive its peer sends go through
+        var app = await AppSession.SetupAsync(owner, others, DrivePermission.ReadWrite, [PermissionKeys.UseTransitWrite]);
         var api = app.RefitFor<IRefitAppDriveManagement>();
         var own = TargetDrive.NewTargetDrive();
         var create = await api.CreateDrive(Request(own, TestSlug.New()));
@@ -129,9 +130,12 @@ public class AppCreatedDriveTests : V2Fixture
         var again = await api.DropGrants(new DropDriveGrantsRequest { DriveIds = [others.Alias.Value] });
         Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.OK), "a grant already gone is skipped");
 
-        var ownDrop = await api.DropGrants(new DropDriveGrantsRequest { DriveIds = [own.Alias.Value] });
-        Assert.That(ownDrop.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "dropped the app's own drive");
-        Assert.That(await GrantedAsync(), Does.Contain(own.Alias.Value));
+        // Its own drive and the transient drive are skipped, not refused: the rest of a list still goes
+        var ownDrop = await api.DropGrants(new DropDriveGrantsRequest
+            { DriveIds = [own.Alias.Value, SystemDriveConstants.TransientTempDrive.Alias.Value] });
+        Assert.That(ownDrop.StatusCode, Is.EqualTo(HttpStatusCode.OK), ownDrop.Error?.Content);
+        Assert.That(await GrantedAsync(), Does.Contain(own.Alias.Value), "dropped the app's own drive");
+        Assert.That(await GrantedAsync(), Does.Contain(SystemDriveConstants.TransientTempDrive.Alias.Value), "dropped the transient drive");
 
         var byOwner = await owner.RefitFor<IRefitAppDriveManagement>().DropGrants(new DropDriveGrantsRequest { DriveIds = [own.Alias.Value] });
         Assert.That(byOwner.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "the owner's token is no app");
