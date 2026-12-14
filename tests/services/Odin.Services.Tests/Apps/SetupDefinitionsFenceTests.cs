@@ -15,7 +15,9 @@ namespace Odin.Services.Tests.Apps;
 /// <summary>
 /// The platform's app definitions are for setup and upgrades only: the app lists, and every member of an app class that
 /// isn't an address (its id, drives, circle ids and slugs).  Code anywhere else asks <see cref="Reserved"/>, or uses the
-/// addresses; that includes runtime code next to the definitions, such as the Feed circle's channel grants.
+/// addresses; that includes runtime code next to the definitions, such as the Feed circle's channel grants.  Provisioning
+/// counts as setup even where it runs at a login: it makes what the definitions declare (the browser-made drives, an
+/// installed app's grants).
 /// </summary>
 [TestFixture]
 public class SetupDefinitionsFenceTests
@@ -61,11 +63,14 @@ public class SetupDefinitionsFenceTests
         Assert.That(ReadsADefinition("foreach (var app in PlatformApps.All)"), Is.True);
         Assert.That(ReadsADefinition("if (PreinstalledApps.Contains(appId))"), Is.True);
         Assert.That(ReadsADefinition("using static Odin.Services.Apps.Platform.ChatApp;"), Is.True);
+        Assert.That(ReadsADefinition("using F = Odin.Services.Apps.Platform.FeedApp;"), Is.True);
 
         Assert.That(ReadsADefinition("var drive = ChatApp.ChatDrive;"), Is.False, "an address");
         Assert.That(ReadsADefinition("var id = FeedApp.FeedCircleId;"), Is.False, "an address");
         Assert.That(ReadsADefinition("var slug = RecoveryApp.ShardRecoveryDriveSlug;"), Is.False, "an address");
         Assert.That(ReadsADefinition("    /// as PlatformApps.All says"), Is.False, "a comment");
+        Assert.That(ReadsADefinition("using static Odin.Services.Apps.Platform.Reserved;"), Is.False, "what code asks instead");
+        Assert.That(ReadsADefinition("if (OwnerConsoleApp.IsOwnerConsole(appId))"), Is.False, "a question, not a definition");
     }
 
     private static bool ReadsADefinition(string line)
@@ -79,7 +84,7 @@ public class SetupDefinitionsFenceTests
 
     private static Regex BuildFence()
     {
-        Type[] addresses = [typeof(Guid), typeof(TargetDrive), typeof(OdinSlug)];
+        Type[] addresses = [typeof(Guid), typeof(TargetDrive), typeof(OdinSlug), typeof(bool), typeof(void)];
         var members = typeof(Reserved).Assembly.GetTypes()
             .Where(t => t is { IsAbstract: true, IsSealed: true } && t.Namespace == typeof(Reserved).Namespace && t.Name.EndsWith("App"))
             .SelectMany(t => t.GetMembers(BindingFlags.Public | BindingFlags.Static)
@@ -89,7 +94,8 @@ public class SetupDefinitionsFenceTests
         List<string> patterns =
         [
             @"\b(PlatformApps|CoreApps|PreinstalledApps|KnownApps)\b",
-            $@"using static {Regex.Escape(typeof(Reserved).Namespace!)}\.",
+            $@"using static {Regex.Escape(typeof(Reserved).Namespace!)}\.(?!{nameof(Reserved)};)",
+            $@"using \w+ = {Regex.Escape(typeof(Reserved).Namespace!)}\.\w+App;",
             ..members
         ];
         return new Regex(string.Join("|", patterns), RegexOptions.Compiled);
@@ -99,6 +105,7 @@ public class SetupDefinitionsFenceTests
     {
         FieldInfo f => f.FieldType,
         PropertyInfo p => p.PropertyType,
+        MethodInfo m when !m.IsSpecialName => m.ReturnType,
         _ => null
     };
 }

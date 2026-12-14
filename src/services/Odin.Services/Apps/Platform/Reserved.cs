@@ -113,8 +113,26 @@ public static class Reserved
 
     // Throws while the type is made when the tree names an app twice, or gives one no valid slug: past this, a slug is
     // written to rows other identities resolve against
-    private static readonly Dictionary<Guid, OdinSlug> AppSlugsById = PlatformApps.All.ToDictionary(a => a.AppId,
-        a => a.AppSlug.HasValue ? a.AppSlug : throw new OdinSystemException($"App tree entry '{a.Name}' has no valid slug"));
+    private static readonly Dictionary<Guid, OdinSlug> AppSlugsById = BuildAppSlugs();
+
+    private static Dictionary<Guid, OdinSlug> BuildAppSlugs()
+    {
+        var slugs = new Dictionary<Guid, OdinSlug>();
+        foreach (var app in PlatformApps.All)
+        {
+            if (!app.AppSlug.HasValue)
+            {
+                throw new OdinSystemException($"App tree entry '{app.Name}' has no valid slug");
+            }
+
+            if (!slugs.TryAdd(app.AppId, app.AppSlug))
+            {
+                throw new OdinSystemException($"App tree names {app.AppId} twice: '{slugs[app.AppId]}' and '{app.AppSlug}'");
+            }
+        }
+
+        return slugs;
+    }
 
     private static readonly Dictionary<OdinSlug, (Guid AppId, string Name)> AppsBySlug =
         PlatformApps.All.ToDictionary(a => a.AppSlug, a => (a.AppId, a.Name));

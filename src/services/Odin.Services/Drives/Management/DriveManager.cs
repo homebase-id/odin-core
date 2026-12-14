@@ -382,6 +382,11 @@ public class DriveManager : IDriveManager
     /// </summary>
     public async Task ResetToDefinitionAsync(Guid driveId, CreateDriveRequest definition, IOdinContext odinContext)
     {
+        if (definition.TargetDrive.Alias.Value != driveId || !Reserved.IsSystemDrive(driveId))
+        {
+            throw new OdinSystemException($"Drive {driveId} is reset only to its own built-in definition");
+        }
+
         var storageDrive = await DriveToChangeAsync(driveId, refuseSystemDrive: false, odinContext);
 
         // Anyone reads it before or after: its anonymous reads, or its archiving, changes every app's grants
