@@ -95,10 +95,7 @@ public class V2AppDriveManagementController(
         return Ok();
     }
 
-    /// <summary>
-    /// The calling app gives up its grants on these drives (aliases), which it no longer uses.  Only ever removes; never
-    /// a drive the app owns.  A drive it holds no grant on is skipped, so a client may send the same list on every start.
-    /// </summary>
+    /// <summary>The calling app gives up its grants on these drives (aliases); one it holds none on is skipped.</summary>
     [HttpPost("drop-grants")]
     [SwaggerOperation(Tags = [SwaggerInfo.NewStuff])]
     public async Task<IActionResult> DropGrants([FromBody] DropDriveGrantsRequest request)

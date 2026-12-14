@@ -186,9 +186,8 @@ namespace Odin.Services.Authorization.Apps
         }
 
         /// <summary>
-        /// The calling app gives up its grants on <paramref name="driveIds"/>: drives it no longer reads or writes, as Chat
-        /// those of the apps split off from it.  Only ever removes, on the app's own token, so no owner step: never a drive
-        /// the app owns, nor the transient drive its peer sends go through.  A drive it holds no grant on is skipped.
+        /// The calling app gives up its grants on <paramref name="driveIds"/>, its circle members' included: only ever
+        /// removes, so no owner step.  Never a drive it owns, nor the transient drive its peer sends go through.
         /// </summary>
         public async Task DropOwnDriveGrantsAsync(IReadOnlyCollection<Guid> driveIds, IOdinContext odinContext)
         {
@@ -196,7 +195,7 @@ namespace Odin.Services.Authorization.Apps
             foreach (var driveId in driveIds)
             {
                 if (driveId == SystemDriveConstants.TransientTempDrive.Alias.Value ||
-                    (await driveManager.GetDriveAsync(driveId))?.AppId == appId)
+                    CallingApp.Owns((await driveManager.GetDriveAsync(driveId))?.AppId, appId))
                 {
                     throw new OdinClientException($"Drive {driveId} is the app's own, or the one its peer sends go through",
                         OdinClientErrorCode.ArgumentError);
@@ -205,8 +204,7 @@ namespace Odin.Services.Authorization.Apps
 
             var appReg = await GetAppRegistrationInternalAsync(appId) ??
                          throw new OdinClientException("Invalid AppId", OdinClientErrorCode.AppNotRegistered);
-            var grants = appReg.AppKeyStore.DriveGrants;
-            if (grants.RemoveAll(g => driveIds.Contains(g.DriveId)) == 0)
+            if (!RemoveDriveGrants(appReg, driveIds.Contains))
             {
                 return;
             }
@@ -895,19 +893,22 @@ namespace Odin.Services.Authorization.Apps
         public Task RemoveDriveFromAllAppsAsync(Guid driveId, IOdinContext odinContext)
         {
             odinContext.Caller.AssertCallerIsOwner();
-            return UpdateAllAppsAsync(appReg =>
+            return UpdateAllAppsAsync(appReg => RemoveDriveGrants(appReg, id => id == driveId));
+        }
+
+        // The app's grants on these drives, and its circle members': whether any went.  Bookkeeping; no key is needed
+        private static bool RemoveDriveGrants(AppRegistration appReg, Func<Guid, bool> drop)
+        {
+            var removed = appReg.AppKeyStore?.DriveGrants?.RemoveAll(g => drop(g.DriveId)) > 0;
+
+            var circleDrives = appReg.CircleMemberPermissionGrant?.Drives?.ToList();
+            if (circleDrives?.RemoveAll(g => drop(g.PermissionedDrive.Drive.Alias)) > 0)
             {
-                var removed = appReg.AppKeyStore?.DriveGrants?.RemoveAll(g => g.DriveId == driveId) > 0;
+                appReg.CircleMemberPermissionGrant!.Drives = circleDrives;
+                removed = true;
+            }
 
-                var circleDrives = appReg.CircleMemberPermissionGrant?.Drives?.ToList();
-                if (circleDrives?.RemoveAll(g => g.PermissionedDrive.Drive.Alias == driveId) > 0)
-                {
-                    appReg.CircleMemberPermissionGrant!.Drives = circleDrives;
-                    removed = true;
-                }
-
-                return removed;
-            });
+            return removed;
         }
 
         /// <summary>Applies <paramref name="update"/> to every registration, saving each one it changed.  Its callers check who may.</summary>

@@ -85,9 +85,7 @@ public sealed partial class OwnerAdmin
     /// <summary>Whether a registered app is revoked.</summary>
     public async Task<bool> IsAppRevoked(Guid appId)
     {
-        var response = await _owner.RefitFor<IRefitOwnerAppRegistration>().GetRegisteredApp(new GetAppRequest { AppId = appId });
-        EnsureSuccess(response, nameof(IsAppRevoked));
-        return response.Content!.IsRevoked;
+        return (await GetRegisteredApp(appId)).IsRevoked;
     }
 
     /// <summary>

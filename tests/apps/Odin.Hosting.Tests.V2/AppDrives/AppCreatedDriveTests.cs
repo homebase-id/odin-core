@@ -113,14 +113,14 @@ public class AppCreatedDriveTests : V2Fixture
         var others = TargetDrive.NewTargetDrive();
         await owner.Admin.CreateDrive(others, "another's drive", allowAnonymousReads: false);
         var app = await AppSession.SetupAsync(owner, others, DrivePermission.ReadWrite);
+        var api = app.RefitFor<IRefitAppDriveManagement>();
         var own = TargetDrive.NewTargetDrive();
-        var create = await app.RefitFor<IRefitAppDriveManagement>().CreateDrive(Request(own, TestSlug.New()));
+        var create = await api.CreateDrive(Request(own, TestSlug.New()));
         Assert.That(create.StatusCode, Is.EqualTo(HttpStatusCode.OK), create.Error?.Content);
         async Task<List<Guid>> GrantedAsync() =>
             (await owner.Admin.GetRegisteredApp(app.AppId)).Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive.Alias.Value).ToList();
         Assert.That(await GrantedAsync(), Does.Contain(others.Alias.Value), "arrange");
 
-        var api = app.RefitFor<IRefitAppDriveManagement>();
         var drop = await api.DropGrants(new DropDriveGrantsRequest { DriveIds = [others.Alias.Value] });
         Assert.That(drop.StatusCode, Is.EqualTo(HttpStatusCode.OK), drop.Error?.Content);
         Assert.That(await GrantedAsync(), Does.Not.Contain(others.Alias.Value), "the grant is still there");
