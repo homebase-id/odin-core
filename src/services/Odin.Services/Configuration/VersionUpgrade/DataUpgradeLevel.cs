@@ -39,8 +39,8 @@ public static class DataUpgradeLevels
     // was before levels
     private static readonly IReadOnlyDictionary<int, DataUpgradeLevel> Steps = new Dictionary<int, DataUpgradeLevel>
     {
-        // Apps on their grants to their own drives: until it runs, an app reaches a drive the owner made for it only
-        // through the owner console's permission page, as before
+        // Feed on its grant to the channels the owner console made: until it runs, Feed's own token reaches one only
+        // once the owner adds it on the console's permission page, as before
         [23] = DataUpgradeLevel.Optional
     };
 

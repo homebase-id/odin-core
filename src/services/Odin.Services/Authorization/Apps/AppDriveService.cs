@@ -92,72 +92,58 @@ public class AppDriveService(
     }
 
     /// <summary>
-    /// The v22 → v23 upgrade: every drive the owner made for a registered app before the owner acted as the app
-    /// (<see cref="CreateDriveAsOwnerAsync"/>) goes on the app's grant with every permission, as if made now.  A drive
-    /// the app holds any grant on is left as it is.  Returns how many it granted.
+    /// The v22 → v23 upgrade: each Feed channel the owner console made before the owner acted as the app
+    /// (<see cref="CreateDriveAsOwnerAsync"/>) goes on Feed's grant with every permission, as if made now.  Only Feed's
+    /// channels: Feed is registered when the identity is set up, so the owner console made every one of them for it.  Any
+    /// other drive an app owns and holds no grant on may be one the owner meant it not to reach (made before the app
+    /// registered, by an install that asked for less, moved to it, or its grant taken off).  A channel Feed holds any
+    /// grant on is left as it is.
     /// </summary>
-    public async Task<int> GrantAppsTheirOwnDrivesAsync(IOdinContext odinContext, CancellationToken cancellationToken)
+    public async Task GrantFeedItsChannelsAsync(IOdinContext odinContext, CancellationToken cancellationToken)
     {
         var masterKey = odinContext.Caller.GetMasterKey();
-        var granted = 0;
-        foreach (var drives in (await UngrantedOwnDrivesAsync(odinContext)).GroupBy(d => d.AppId))
+
+        // Under Feed's lock: a creation adds to the same registration
+        await using var appLock = await LockCreationsAsync(FeedApp.AppId);
+        var feed = await appRegistrationService.GetAppRegistrationForKeysAsync(FeedApp.AppId);
+        var channels = await UngrantedFeedChannelsAsync(feed, odinContext);
+        if (channels.Count == 0)
+        {
+            return;
+        }
+
+        using var keyStoreKey = feed!.AppKeyStore.MasterKeyEncryptedKeyStoreKey.DecryptKeyClone(masterKey);
+        var storageKeys = new MasterKeyStorageKeySource(masterKey);
+        foreach (var channel in channels)
         {
             cancellationToken.ThrowIfCancellationRequested();
-
-            // Read again under the lock: an app's creation adds to the same registration
-            await using var appLock = await LockCreationsAsync(drives.Key);
-            var app = await appRegistrationService.GetAppRegistrationForKeysAsync(drives.Key);
-            if (app?.AppKeyStore?.MasterKeyEncryptedKeyStoreKey == null)
-            {
-                continue;
-            }
-
-            var held = HeldDrives(app);
-            using var keyStoreKey = app.AppKeyStore.MasterKeyEncryptedKeyStoreKey.DecryptKeyClone(masterKey);
-            foreach (var drive in drives.Where(d => !held.Contains(d.Id)))
-            {
-                using var storageKey = drive.MasterKeyEncryptedStorageKey.DecryptKeyClone(masterKey);
-                await appRegistrationService.AddCreatedDriveGrantAsync(drives.Key,
-                    AllOn(drive, new SymmetricKeyEncryptedAes(keyStoreKey, storageKey)));
-                logger.LogInformation("Granted app {appId} its own drive {driveId}", drives.Key, drive.Id);
-                granted++;
-            }
+            using var storageKey = storageKeys.GetStorageKey(channel);
+            await appRegistrationService.AddCreatedDriveGrantAsync(FeedApp.AppId,
+                AllOn(channel, new SymmetricKeyEncryptedAes(keyStoreKey, storageKey)));
+            logger.LogInformation("Granted Feed its channel drive {driveId}", channel.Id);
         }
 
-        if (granted > 0)
-        {
-            await odinContextCache.ResetAsync();
-        }
-
-        return granted;
+        await odinContextCache.ResetAsync();
     }
 
-    /// <summary>
-    /// The drives <see cref="GrantAppsTheirOwnDrivesAsync"/> grants: each the owner would now make as its registered app
-    /// (<see cref="OwnerActsAsApp"/>) and the app holds no grant on.
-    /// </summary>
-    public async Task<List<StorageDrive>> UngrantedOwnDrivesAsync(IOdinContext odinContext)
+    /// <summary>The channels <see cref="GrantFeedItsChannelsAsync"/> grants; none when Feed isn't registered.</summary>
+    public async Task<List<StorageDrive>> UngrantedFeedChannelsAsync(IOdinContext odinContext) =>
+        await UngrantedFeedChannelsAsync(await appRegistrationService.GetAppRegistrationForKeysAsync(FeedApp.AppId), odinContext);
+
+    private async Task<List<StorageDrive>> UngrantedFeedChannelsAsync(AppRegistration? feed, IOdinContext odinContext)
     {
-        var ungranted = new List<StorageDrive>();
-        var byApp = (await driveManager.GetDrivesAsync(PageOptions.All, odinContext)).Results
-            .Where(d => d.MasterKeyEncryptedStorageKey != null && OwnerActsAsApp(d.AppId, d.Id, d.SharingModel))
-            .GroupBy(d => d.AppId);
-        foreach (var drives in byApp)
+        if (feed?.AppKeyStore?.MasterKeyEncryptedKeyStoreKey == null)
         {
-            var app = await appRegistrationService.GetAppRegistrationForKeysAsync(drives.Key);
-            if (app?.AppKeyStore?.MasterKeyEncryptedKeyStoreKey != null)
-            {
-                var held = HeldDrives(app);
-                ungranted.AddRange(drives.Where(d => !held.Contains(d.Id)));
-            }
+            return [];
         }
 
-        return ungranted;
+        var held = (feed.AppKeyStore.DriveGrants ?? []).Select(g => g.DriveId).ToHashSet();
+        var channels = await driveManager.GetDrivesAsync(SystemDriveConstants.ChannelDriveType, PageOptions.All, odinContext);
+        return channels.Results
+            .Where(d => d.AppId == FeedApp.AppId && d.MasterKeyEncryptedStorageKey != null && !held.Contains(d.Id) &&
+                        OwnerActsAsApp(d.AppId, d.Id, d.SharingModel))
+            .ToList();
     }
-
-    private static HashSet<Guid> HeldDrives(AppRegistration app) =>
-        (app.AppKeyStore.DriveGrants ?? []).Select(g => g.DriveId).ToHashSet();
-
     /// <summary>
     /// Whether the owner making <paramref name="driveId"/> for <paramref name="appId"/> acts as the app: not the owner
     /// console's drive, not zero knowledge (the server makes no key an app could hold), and not a system drive or one the

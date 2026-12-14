@@ -13,8 +13,11 @@ using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.UnifiedV2.Drive.Write;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
+using Odin.Services.Base;
+using Odin.Services.Authorization.Permissions;
 using Odin.Services.Configuration.VersionUpgrade.Version22tov23;
 using Odin.Services.Drives;
+using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Outgoing.Drive;
@@ -24,8 +27,8 @@ namespace Odin.Hosting.Tests.V2.AppDrives;
 
 /// <summary>
 /// The owner console creating a drive for a registered app acts as the app: the drive is on the app's grant with every
-/// permission, as when the app creates it itself (<see cref="AppCreatedDriveTests"/>).  A drive made before that gets the
-/// grant from the v22 → v23 upgrade.
+/// permission, as when the app creates it itself (<see cref="AppCreatedDriveTests"/>).  A Feed channel made before that
+/// gets Feed's grant from the v22 → v23 upgrade.
 /// </summary>
 [TestFixture]
 public class OwnerCreatesAsAppTests : V2Fixture
@@ -85,39 +88,43 @@ public class OwnerCreatesAsAppTests : V2Fixture
     }
 
     [Test]
-    public async Task TheUpgrade_PutsAnAppsOwnDriveOnItsGrant_AndLeavesOneItHoldsAGrantOn()
+    public async Task TheUpgrade_PutsAFeedChannelMadeBeforeOnFeedsGrant_AndNoOtherAppsDrive()
     {
         var owner = await LoginAsOwner();
-        var appId = Guid.NewGuid();
-        var ungranted = TargetDrive.NewTargetDrive();
-        var readOnly = TargetDrive.NewTargetDrive();
-        foreach (var drive in new[] { ungranted, readOnly })
-        {
-            await owner.Admin.CreateDrive(drive, "an app's drive", allowAnonymousReads: false, appId: appId,
-                driveSlug: TestSlug.New(), driveTypeSlug: TestSlug.DriveType);
-        }
-
-        // Made before the app registered, as a drive the owner console made for an app before v23 is: the app owns
-        // both, and its registration grants only Read on one
-        var app = await AppSession.SetupAsync(owner, readOnly, DrivePermission.Read, knownAppId: appId);
-
         var (scope, ctx) = await MigrationContextAsync(owner);
+
+        // As the owner console made a channel before v23: the drive alone, with no grant for Feed
+        var channel = TargetDrive.NewTargetDrive(SystemDriveConstants.ChannelDriveType);
+        await scope.Resolve<DriveManager>().CreateDriveAsync(new CreateDriveRequest
+        {
+            Name = "custom channel", TargetDrive = channel, Metadata = "", AllowAnonymousReads = true, AppId = FeedApp.AppId,
+            DriveSlug = TestSlug.New(), DriveTypeSlug = FeedApp.ChannelDriveTypeSlug
+        }, ctx);
+
+        // Another app's drive it holds no grant on: made before it registered, which may be the owner's choice
+        var appId = Guid.NewGuid();
+        var othersDrive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(othersDrive, "an app's drive", allowAnonymousReads: false, appId: appId,
+            driveSlug: TestSlug.New(), driveTypeSlug: TestSlug.DriveType);
+        await AppSession.SetupAsync(owner, new PermissionSetGrantRequest { Drives = [], PermissionSet = new PermissionSet() },
+            knownAppId: appId);
+
         var migration = scope.Resolve<V22ToV23VersionMigrationService>();
         Assert.ThrowsAsync<OdinSystemException>(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None),
-            "validation must not pass while an app owns a drive it holds no grant on");
+            "validation must not pass while Feed holds no grant on one of its channels");
 
-        await migration.GrantAppsTheirOwnDrivesAsync(ctx, CancellationToken.None);
-        await migration.GrantAppsTheirOwnDrivesAsync(ctx, CancellationToken.None);
+        await migration.GrantFeedItsChannelsAsync(ctx, CancellationToken.None);
+        await migration.GrantFeedItsChannelsAsync(ctx, CancellationToken.None);
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
 
-        var grants = (await owner.Admin.GetRegisteredApp(appId)).Grant.DriveGrants;
-        Assert.That(grants.Where(g => g.PermissionedDrive.Drive == ungranted).Select(g => g.PermissionedDrive.Permission),
-            Is.EqualTo(new[] { DrivePermission.All }), "the drive it held no grant on, once");
-        Assert.That(grants.Where(g => g.PermissionedDrive.Drive == readOnly).Select(g => g.PermissionedDrive.Permission),
-            Is.EqualTo(new[] { DrivePermission.Read }), "the drive its registration grants stays as granted");
+        var feedGrants = (await owner.Admin.GetRegisteredApp(FeedApp.AppId)).Grant.DriveGrants;
+        Assert.That(feedGrants.Where(g => g.PermissionedDrive.Drive == channel).Select(g => g.PermissionedDrive.Permission),
+            Is.EqualTo(new[] { DrivePermission.All }), "Feed's grant on the channel, once");
+        Assert.That((await owner.Admin.GetRegisteredApp(appId)).Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive),
+            Does.Not.Contain(othersDrive), "another app's drive stays as the owner left it");
 
         // The key copy on the new grant opens the drive
-        await UploadEncryptedAsync(app, ungranted, groupId: null);
+        await UploadEncryptedAsync(await AppSession.ForRegisteredAppAsync(owner, FeedApp.AppId), channel, groupId: null);
     }
 
     private static async Task<(Guid FileId, Guid? GroupId)> UploadEncryptedAsync(IV2Caller caller, TargetDrive drive, Guid? groupId)

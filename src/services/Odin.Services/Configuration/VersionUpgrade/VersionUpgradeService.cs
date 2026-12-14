@@ -857,8 +857,8 @@ public class VersionUpgradeService(
                 runState.SetRunning(true);
                 logger.LogInformation(LogTag + " Upgrading from v{currentVersion}", currentVersion);
 
-                await RunPhaseInTransactionAsync("v22->v23 grant-apps-their-own-drives",
-                    ct => v23.GrantAppsTheirOwnDrivesAsync(odinContext, ct), cancellationToken);
+                await RunPhaseInTransactionAsync("v22->v23 grant-feed-its-channels",
+                    ct => v23.GrantFeedItsChannelsAsync(odinContext, ct), cancellationToken);
 
                 await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
 
