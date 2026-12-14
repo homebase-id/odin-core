@@ -30,8 +30,8 @@ public class UpgradeLevelHeaderTests : V2Fixture
         var current = await app.Auth.VerifyToken();
         Assert.That(current.Headers.Contains(OdinHeaderNames.UpgradeLevel), Is.False, "up to date");
 
-        var stepBehind = Odin.Services.Version.DataVersionNumber - 1;
-        Assume.That(DataUpgradeLevels.MustRun(stepBehind), "the release's newest step must run for the headers to be sent");
+        // Behind the newest step that must run: one that waits only for optional steps sends nothing (below)
+        var stepBehind = Enumerable.Range(0, Odin.Services.Version.DataVersionNumber).Last(DataUpgradeLevels.MustRun);
         await config.ForceVersionNumberAsync(stepBehind);
         try
         {
@@ -40,6 +40,31 @@ public class UpgradeLevelHeaderTests : V2Fixture
                 Is.EqualTo(bool.TrueString));
             Assert.That(behind.Headers.TryGetValues(OdinHeaderNames.UpgradeLevel, out var level) ? level.Single() : null,
                 Is.EqualTo(DataUpgradeLevels.Waiting(stepBehind).ToString().ToLowerInvariant()));
+        }
+        finally
+        {
+            await config.ForceVersionNumberAsync(Odin.Services.Version.DataVersionNumber);
+        }
+    }
+
+    /// <summary>An identity behind by optional steps alone counts as up to date: no client is told.</summary>
+    [Test]
+    public async Task AnAppHearsNothingWhileOnlyOptionalStepsWait()
+    {
+        var optionalOnly = Enumerable.Range(0, Odin.Services.Version.DataVersionNumber)
+            .Where(v => DataUpgradeLevels.Waiting(v) == DataUpgradeLevel.Optional).ToList();
+        Assume.That(optionalOnly, Is.Not.Empty, "the release's newest steps are optional");
+
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var app = await AppSession.SetupAsync(owner, new PermissionSetGrantRequest { Drives = [], PermissionSet = new PermissionSet() });
+        var config = Host.GetTenantScope(owner.Identity.DomainName).Resolve<TenantConfigService>();
+
+        await config.ForceVersionNumberAsync(optionalOnly.First());
+        try
+        {
+            var behind = await app.Auth.VerifyToken();
+            Assert.That(behind.Headers.Contains(OdinHeaderNames.RequiresUpgrade), Is.False);
+            Assert.That(behind.Headers.Contains(OdinHeaderNames.UpgradeLevel), Is.False);
         }
         finally
         {

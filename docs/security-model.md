@@ -174,7 +174,8 @@ Later:
     makes is Feed's to post to. Not for the owner console's own drives, an app not registered yet (its registration's
     request grants it), a system drive (an install makes it as its definition says) or a zero-knowledge one. A Feed
     channel the owner console made before this goes on Feed's grant in the optional v22 → v23 upgrade
-    (`AppDriveService.GrantFeedItsChannelsAsync`), unless Feed holds a grant on it already. Only Feed's channels: another
+    (`AppDriveService.GrantFeedItsChannelsAsync`), unless Feed holds a grant on it already; one whose grant the owner
+    took off, or moved to Feed, gets it too, which the stored data can't tell apart. Only Feed's channels: another
     drive an app owns with no grant on it may be one the owner meant it not to reach (made before the app registered, by
     an install that asked for less, moved to it, or its grant taken off), which the stored data can't tell apart.
   - The owner console's permission update replaces the app's grant as for any drive, so the console has to name the

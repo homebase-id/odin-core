@@ -857,7 +857,8 @@ public class VersionUpgradeService(
                 runState.SetRunning(true);
                 logger.LogInformation(LogTag + " Upgrading from v{currentVersion}", currentVersion);
 
-                await RunPhaseInTransactionAsync("v22->v23 grant-feed-its-channels",
+                // Its own transaction, under Feed's creation lock
+                await RunPhaseAsync("v22->v23 grant-feed-its-channels",
                     ct => v23.GrantFeedItsChannelsAsync(odinContext, ct), cancellationToken);
 
                 await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);

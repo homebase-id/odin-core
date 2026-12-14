@@ -1178,7 +1178,7 @@ namespace Odin.Services.Authorization.Apps
         }
 
         /// <summary>Drops the cached app contexts and tells the sockets carrying <paramref name="appId"/> (null: any app)</summary>
-        private async Task AppGrantsChangedAsync(Guid? appId = null)
+        internal async Task AppGrantsChangedAsync(Guid? appId = null)
         {
             await cache.ResetAsync();
 

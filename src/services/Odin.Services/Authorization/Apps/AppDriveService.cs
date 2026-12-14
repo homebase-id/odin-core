@@ -78,7 +78,7 @@ public class AppDriveService(
     public async Task<StorageDrive> CreateDriveAsOwnerAsync(CreateDriveRequest request, IOdinContext odinContext)
     {
         OdinValidationUtils.AssertNotNull(request, nameof(request));
-        if (request.AppId is { } appId && request.TargetDrive?.Alias.Value is { } driveId &&
+        if (request.AppId is { } appId && request.TargetDrive?.Alias?.Value is { } driveId &&
             OwnerActsAsApp(appId, driveId, request.SharingModel))
         {
             await using var appLock = await LockCreationsAsync(appId);
@@ -105,8 +105,10 @@ public class AppDriveService(
     {
         var masterKey = odinContext.Caller.GetMasterKey();
 
-        // Under Feed's lock: a creation adds to the same registration
+        // Under Feed's lock: a creation adds to the same registration.  The lock before the transaction, as a creation
+        // takes them, or the two could wait on each other
         await using var appLock = await LockCreationsAsync(FeedApp.AppId);
+        await using var tx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
         var feed = await appRegistrationService.GetAppRegistrationForKeysAsync(FeedApp.AppId);
         var channels = await UngrantedFeedChannelsAsync(feed, odinContext);
         if (channels.Count == 0)
@@ -125,7 +127,9 @@ public class AppDriveService(
             logger.LogInformation("Granted Feed its channel drive {driveId}", channel.Id);
         }
 
-        await odinContextCache.ResetAsync();
+        // No new drive resets the cached contexts here, and Feed's sockets read their grants again
+        await appRegistrationService.AppGrantsChangedAsync(FeedApp.AppId);
+        tx.Commit();
     }
 
     /// <summary>The channels <see cref="GrantFeedItsChannelsAsync"/> grants; none when Feed isn't registered.</summary>
