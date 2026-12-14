@@ -380,16 +380,14 @@ public class DriveManager : IDriveManager
     /// The upgrades' reset of a drive the owner made before it became a system drive (Filesync, Photos: #2136), whose
     /// settings an owner can no longer change, but block listing: unarchives it and stores the settings its built-in definition gives.
     /// </summary>
-    public async Task ResetToDefinitionAsync(Guid driveId, IOdinContext odinContext)
+    public async Task ResetToDefinitionAsync(Guid driveId, CreateDriveRequest definition, IOdinContext odinContext)
     {
-        var storageDrive = await DriveToChangeAsync(driveId, refuseSystemDrive: false, odinContext);
-        var definition = PlatformApps.DefinitionOf(storageDrive.TargetDriveInfo) ??
-                         throw new OdinSystemException($"Drive {driveId} has no built-in definition");
-
-        if (PlatformApps.MatchesDefinition(storageDrive, definition))
+        if (definition.TargetDrive.Alias.Value != driveId || !Reserved.IsSystemDrive(driveId))
         {
-            return;
+            throw new OdinSystemException($"Drive {driveId} is reset only to its own built-in definition");
         }
+
+        var storageDrive = await DriveToChangeAsync(driveId, refuseSystemDrive: false, odinContext);
 
         // Anyone reads it before or after: its anonymous reads, or its archiving, changes every app's grants
         var everyApp = storageDrive.AllowAnonymousReads != definition.AllowAnonymousReads ||

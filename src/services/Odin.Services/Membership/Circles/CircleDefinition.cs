@@ -60,7 +60,7 @@ namespace Odin.Services.Membership.Circles
         /// True when the platform declares this circle for one of its apps.
         /// </summary>
         /// <remarks>
-        /// Derived at read time from <see cref="Apps.Platform.PlatformApps.IsTreeDeclaredCircle"/>, never
+        /// Derived at read time from <see cref="Apps.Platform.Reserved.IsTreeDeclaredCircle"/>, never
         /// stored -- <c>CircleDefinitionService.ToRecord</c> clears it along with the promoted columns,
         /// for a related reason: the tree changes with the build, not with the row, so a copy at rest
         /// could disagree with the catalogue it came from.
@@ -76,7 +76,7 @@ namespace Odin.Services.Membership.Circles
 
         /// <summary>
         /// True when the owner (the owner console) may delete this circle, members aside
-        /// (<see cref="Apps.Platform.PlatformApps.OwnerMayDeleteCircle"/>); not what an app may do.  Derived, never stored.
+        /// (<see cref="Apps.Platform.Reserved.OwnerMayDeleteCircle"/>); not what an app may do.  Derived, never stored.
         /// </summary>
         public bool OwnerMayDelete { get; set; }
 

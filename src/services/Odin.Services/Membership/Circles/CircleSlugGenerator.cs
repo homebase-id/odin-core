@@ -1,6 +1,5 @@
 #nullable enable
 using System.Collections.Generic;
-using System.Linq;
 using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Services.Apps.Platform;
@@ -27,12 +26,6 @@ public static class CircleSlugGenerator
 {
     private const string FallbackSlug = "circle";
     private const int MaxSuffix = 9999;
-
-    /// <summary>
-    /// The fixed slug of a built-in circle, or null for any other circle.
-    /// </summary>
-    public static string? FixedSlugFor(System.Guid circleId) =>
-        PlatformApps.AllCircles.FirstOrDefault(c => c.Id.Value == circleId) is { } circle ? circle.Slug.Value : null;
 
     /// <summary>
     /// A slug made from <paramref name="name"/> that is not in <paramref name="taken"/>, the slugs the
