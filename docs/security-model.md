@@ -169,10 +169,11 @@ Later:
     master-key path (`MasterKeyStorageKeySource`) is refused with a clear error rather than reading null, and so is
     moving the drive to another app.
   - **The owner console creating a drive for a registered app acts as the app** (`drive-management/create`, V1 and V2,
-    `AppDriveService.CreateDriveAsOwnerAsync`) **(V, tested)**: the drive is made as above, on the app's grant with
+    `AppDriveService.CreateDriveAsOwnerAsync`) **(V, tested on V2)**: the drive is made as above, on the app's grant with
     `DrivePermission.All`, and with the master-key copy too, the master key being there; a Feed channel the owner
     makes is Feed's to post to. Not for the owner console's own drives, an app not registered yet (its registration's
-    request grants it), a system drive (an install makes it as its definition says) or a zero-knowledge one. A Feed
+    request grants it) or revoked, a drive the platform's tree gives an app (an install makes and grants it as the
+    app's definition says) or a zero-knowledge one. A Feed
     channel the owner console made before this goes on Feed's grant in the optional v22 → v23 upgrade
     (`AppDriveService.GrantFeedItsChannelsAsync`), unless Feed holds a grant on it already; one whose grant the owner
     took off, or moved to Feed, gets it too, which the stored data can't tell apart. Only Feed's channels: another

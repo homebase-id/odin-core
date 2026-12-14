@@ -90,6 +90,21 @@ public class OwnerCreatesAsAppTests : V2Fixture
     }
 
     [Test]
+    public async Task ADriveForARevokedApp_IsTheOwnersAsBefore()
+    {
+        var owner = await LoginAsOwner();
+        var app = await AppSession.SetupAsync(owner, new PermissionSetGrantRequest { Drives = [], PermissionSet = new PermissionSet() });
+        await owner.Admin.RevokeApp(app.AppId);
+
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "a revoked app's drive", allowAnonymousReads: false, appId: app.AppId,
+            driveSlug: TestSlug.New(), driveTypeSlug: TestSlug.DriveType);
+
+        Assert.That((await owner.Admin.GetRegisteredApp(app.AppId)).Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive),
+            Does.Not.Contain(drive), "a revoked app couldn't make the drive itself, so the owner doesn't act as it");
+    }
+
+    [Test]
     public async Task TheUpgrade_PutsAFeedChannelMadeBeforeOnFeedsGrant_AndNoOtherAppsDrive()
     {
         var owner = await LoginAsOwner();

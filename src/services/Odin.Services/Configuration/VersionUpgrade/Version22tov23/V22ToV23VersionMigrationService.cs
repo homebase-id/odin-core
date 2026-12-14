@@ -21,7 +21,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version22tov23
             odinContext.Caller.AssertHasMasterKey();
             cancellationToken.ThrowIfCancellationRequested();
 
-            var ungranted = await appDriveService.UngrantedFeedChannelsAsync(odinContext);
+            var ungranted = await appDriveService.FeedChannelsToGrantAsync(odinContext);
             if (ungranted.Count > 0)
             {
                 throw new OdinSystemException(

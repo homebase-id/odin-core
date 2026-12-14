@@ -41,6 +41,9 @@ public static class Reserved
     public static bool IsDriveIdReservedForAnother(Guid driveId, Guid appId) =>
         DriveOwners.TryGetValue(driveId, out var owner) && owner != appId;
 
+    /// <summary>Whether the platform's tree gives <paramref name="driveId"/> to an app: a system drive or another app's definition drive.</summary>
+    public static bool IsPlatformDrive(Guid driveId) => DriveOwners.ContainsKey(driveId);
+
     /// <summary>The slug the platform gives the app <paramref name="appId"/>, or null for an app not the platform's.</summary>
     public static OdinSlug? PlatformAppSlugOf(Guid appId) => AppSlugsById.TryGetValue(appId, out var slug) ? slug : null;
 
