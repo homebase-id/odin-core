@@ -135,7 +135,7 @@ public class DriveManager : IDriveManager
             throw new OdinSecurityException($"App {appId} can't create a drive for app {request.AppId}");
         }
 
-        var alias = request.TargetDrive?.Alias.Value;
+        var alias = request.TargetDrive?.Alias?.Value;
         if (alias != null && !AppMayCreate(alias.Value, appId, systemDrives))
         {
             throw new OdinSecurityException($"App {appId} can't create drive {alias}: it is a system drive or another app's");

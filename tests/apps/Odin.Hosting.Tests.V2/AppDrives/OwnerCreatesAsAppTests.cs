@@ -6,6 +6,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autofac;
 using NUnit.Framework;
+using Odin.Core;
+using Odin.Core.Cryptography.Data;
+using Odin.Core.Serialization;
+using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Exceptions;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.V2.Api;
@@ -123,6 +127,34 @@ public class OwnerCreatesAsAppTests : V2Fixture
 
         // The key copy on the new grant opens the drive
         await UploadEncryptedAsync(await AppSession.ForRegisteredAppAsync(owner, FeedApp.AppId), channel);
+    }
+
+    [Test]
+    public async Task TheUpgrade_LeavesAChannelWhoseKeyDoesntOpen_AndDoesntStopOnIt()
+    {
+        var owner = await LoginAsOwner();
+        var (scope, ctx) = await MigrationContextAsync(owner);
+        var channel = TargetDrive.NewTargetDrive(SystemDriveConstants.ChannelDriveType);
+        await scope.Resolve<DriveManager>().CreateDriveAsync(new CreateDriveRequest
+        {
+            Name = "custom channel", TargetDrive = channel, Metadata = "", AllowAnonymousReads = true, AppId = FeedApp.AppId,
+            DriveSlug = TestSlug.New(), DriveTypeSlug = FeedApp.ChannelDriveTypeSlug
+        }, ctx);
+
+        // A master-key copy the master key doesn't open: a damaged row
+        var db = scope.Resolve<IdentityDatabase>();
+        var record = await db.DrivesCached.GetAsync(channel.Alias);
+        record!.MasterKeyEncryptedStorageKeyJson = OdinSystemSerializer.Serialize(
+            new SymmetricKeyEncryptedAes(ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray()));
+        await db.DrivesCached.UpsertAsync(record);
+        ExpectErrorLogEvent("Feed channel drive", count: 2); // the grant and the validation each meet it
+
+        var migration = scope.Resolve<V22ToV23VersionMigrationService>();
+        await migration.GrantFeedItsChannelsAsync(ctx, CancellationToken.None);
+        Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None),
+            "one damaged channel mustn't hold back the steps after this one");
+        Assert.That((await owner.Admin.GetRegisteredApp(FeedApp.AppId)).Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive),
+            Does.Not.Contain(channel));
     }
 
     private static async Task<Guid> UploadEncryptedAsync(IV2Caller caller, TargetDrive drive, Guid? groupId = null)

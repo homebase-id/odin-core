@@ -694,9 +694,10 @@ namespace Odin.Services.Authorization.Apps
         internal Task<AppRegistration?> GetAppRegistrationForKeysAsync(Guid appId) => GetAppRegistrationInternalAsync(appId);
 
         /// <summary>
-        /// Puts a drive the app just created on its own grant (#2248), the drive's key locked by the app's key store key.
-        /// Called in the creation's transaction; the new drive's notification resets the cached contexts once it commits
-        /// (OwnerAuthenticationService).
+        /// Puts a drive of the app's on its own grant (#2248), the drive's key locked by the app's key store key.  Called in
+        /// the creation's transaction, whose new drive's notification resets the cached contexts once it commits
+        /// (OwnerAuthenticationService); a caller with no new drive calls <see cref="AppGrantsChangedAsync"/> itself (the
+        /// v22 → v23 upgrade).
         /// </summary>
         internal async Task AddCreatedDriveGrantAsync(Guid appId, DriveGrant grant)
         {

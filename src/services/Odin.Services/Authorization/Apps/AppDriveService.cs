@@ -22,8 +22,10 @@ namespace Odin.Services.Authorization.Apps;
 #nullable enable
 
 /// <summary>
-/// Drives an app creates after install, without the owner console (#2248).  The master key is needed for one thing only,
-/// the owner's copy of the drive's key, so the drive is written without it and the owner's next session makes it.
+/// Drives an app creates after install, without the owner console (#2248), and those the owner console creates acting as
+/// a registered app (<see cref="CreateDriveAsOwnerAsync"/>).  The master key is needed for one thing only, the owner's
+/// copy of the drive's key: on the app's own request the drive is written without it and the owner's next session makes
+/// it; the owner acting as the app makes it at once.
 /// </summary>
 /// <remarks>
 /// The keys: the server makes the drive's key and locks it with the app's key store key, which the app's own request
@@ -117,14 +119,19 @@ public class AppDriveService(
         }
 
         using var keyStoreKey = KeyStoreKey(feed, masterKey)!;
-        var storageKeys = new MasterKeyStorageKeySource(masterKey);
-        foreach (var channel in channels)
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            using var storageKey = storageKeys.GetStorageKey(channel);
-            await appRegistrationService.AddCreatedDriveGrantAsync(FeedApp.AppId,
-                AllOn(channel, new SymmetricKeyEncryptedAes(keyStoreKey, storageKey)));
-            logger.LogInformation("Granted Feed its channel drive {driveId}", channel.Id);
+            foreach (var (channel, storageKey) in channels)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await appRegistrationService.AddCreatedDriveGrantAsync(FeedApp.AppId,
+                    AllOn(channel, new SymmetricKeyEncryptedAes(keyStoreKey, storageKey)));
+                logger.LogInformation("Granted Feed its channel drive {driveId}", channel.Id);
+            }
+        }
+        finally
+        {
+            channels.ForEach(c => c.StorageKey.Wipe());
         }
 
         // No new drive resets the cached contexts here, and Feed's sockets read their grants again
@@ -132,11 +139,21 @@ public class AppDriveService(
         tx.Commit();
     }
 
-    /// <summary>The channels <see cref="GrantFeedItsChannelsAsync"/> grants; none when Feed isn't registered.</summary>
-    public async Task<List<StorageDrive>> UngrantedFeedChannelsAsync(IOdinContext odinContext) =>
-        await UngrantedFeedChannelsAsync(await appRegistrationService.GetAppRegistrationForKeysAsync(FeedApp.AppId), odinContext);
+    /// <summary>
+    /// The channels <see cref="GrantFeedItsChannelsAsync"/> grants; none when Feed isn't registered.  A channel whose key
+    /// doesn't open with the master key is logged and left out, as the owner's catch-up leaves one
+    /// (<see cref="EnsureOwnerKeyCopiesAsync"/>): the step is optional, and one bad row mustn't hold back every step after it.
+    /// </summary>
+    public async Task<List<StorageDrive>> UngrantedFeedChannelsAsync(IOdinContext odinContext)
+    {
+        var channels = await UngrantedFeedChannelsAsync(await appRegistrationService.GetAppRegistrationForKeysAsync(FeedApp.AppId),
+            odinContext);
+        channels.ForEach(c => c.StorageKey.Wipe());
+        return channels.Select(c => c.Channel).ToList();
+    }
 
-    private async Task<List<StorageDrive>> UngrantedFeedChannelsAsync(AppRegistration? feed, IOdinContext odinContext)
+    private async Task<List<(StorageDrive Channel, SensitiveByteArray StorageKey)>> UngrantedFeedChannelsAsync(
+        AppRegistration? feed, IOdinContext odinContext)
     {
         if (feed?.AppKeyStore?.MasterKeyEncryptedKeyStoreKey == null)
         {
@@ -145,11 +162,25 @@ public class AppDriveService(
 
         var held = (feed.AppKeyStore.DriveGrants ?? []).Select(g => g.DriveId).ToHashSet();
         var channels = await driveManager.GetDrivesAsync(SystemDriveConstants.ChannelDriveType, PageOptions.All, odinContext);
-        return channels.Results
-            .Where(d => d.AppId == FeedApp.AppId && d.MasterKeyEncryptedStorageKey != null && !held.Contains(d.Id) &&
-                        OwnerActsAsApp(d.AppId, d.Id, d.SharingModel))
-            .ToList();
+        var storageKeys = new MasterKeyStorageKeySource(odinContext.Caller.GetMasterKey());
+        var ungranted = new List<(StorageDrive, SensitiveByteArray)>();
+        foreach (var channel in channels.Results.Where(d => d.AppId == FeedApp.AppId && d.MasterKeyEncryptedStorageKey != null &&
+                                                            !held.Contains(d.Id) && OwnerActsAsApp(d.AppId, d.Id, d.SharingModel)))
+        {
+            try
+            {
+                ungranted.Add((channel, storageKeys.GetStorageKey(channel)));
+            }
+            catch (Exception e)
+            {
+                logger.LogError(e, "Feed channel drive {driveId}'s key doesn't open with the master key; not granting it to Feed",
+                    channel.Id);
+            }
+        }
+
+        return ungranted;
     }
+
     /// <summary>
     /// Whether the owner making <paramref name="driveId"/> for <paramref name="appId"/> acts as the app: not the owner
     /// console's drive, not zero knowledge (the server makes no key an app could hold), and not a system drive or one the
