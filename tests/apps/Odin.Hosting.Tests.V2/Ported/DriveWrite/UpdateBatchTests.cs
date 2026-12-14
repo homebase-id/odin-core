@@ -42,6 +42,45 @@ public class UpdateBatchTests : V2Fixture
         yield return [CallerSpec.Owner(DriveSpec.Anon()), HttpStatusCode.OK];
     }
 
+    /// <summary>
+    /// A caller with no grant on a drive is refused alike whether the drive, and the file it names, exist: nothing is looked
+    /// up for it first, so it can't tell them apart.
+    /// </summary>
+    [Test]
+    public async Task ACallerWithNoGrantOnTheDriveIsRefusedAlike()
+    {
+        var owner = await LoginAsOwner();
+        var theirs = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(theirs, "not the app's", allowAnonymousReads: false);
+        var metadata = SampleMetadataData.Create(fileType: 100);
+        metadata.AppData.UniqueId = Guid.NewGuid();
+        var upload = await owner.Drives.Writer.UploadNewMetadata(theirs.Alias, metadata);
+        Assert.That(upload.IsSuccessStatusCode, Is.True, upload.Error?.Content);
+
+        var granted = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(granted, "the app's", allowAnonymousReads: false);
+        var app = await AppSession.SetupAsync(owner, granted, DrivePermission.ReadWrite);
+        var instructionSet = new FileUpdateInstructionSetV2
+        {
+            Locale = UpdateLocale.Local,
+            TransferIv = ByteArrayUtil.GetRndByteArray(16),
+            Recipients = null,
+            Manifest = new UploadManifest { PayloadDescriptors = [] }
+        };
+
+        foreach (var (driveId, uniqueId, what) in new[]
+                 {
+                     (theirs.Alias.Value, metadata.AppData.UniqueId.Value, "a file that exists"),
+                     (theirs.Alias.Value, Guid.NewGuid(), "a file that doesn't"),
+                     (Guid.NewGuid(), Guid.NewGuid(), "a drive that doesn't")
+                 })
+        {
+            var response = await app.Drives.Writer.UpdateFileByUniqueId(driveId, uniqueId, instructionSet,
+                SampleMetadataData.Create(fileType: 100), []);
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), $"{what}: {response.Error?.Content}");
+        }
+    }
+
     [Test, TestCaseSource(nameof(V2CallerCases))]
     public async Task CanUpdateBatch_ByFileId_WithoutPayloads(CallerSpec spec, HttpStatusCode expected)
     {

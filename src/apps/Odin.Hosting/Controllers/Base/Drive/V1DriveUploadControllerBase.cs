@@ -146,6 +146,10 @@ namespace Odin.Hosting.Controllers.Base.Drive
                 else if (WebOdinContext.ApiVersion == 2)
                 {
                     OdinValidationUtils.AssertNotEmptyGuid(driveId.GetValueOrDefault(), "Version 2 requires DriveId to be set");
+                    // A caller with no grant on the drive is refused before anything is looked up on it, so it can't tell a
+                    // missing drive or file from one it may not touch
+                    WebOdinContext.PermissionsContext.AssertHasAtLeastOneDrivePermission(driveId.GetValueOrDefault(),
+                        DrivePermission.Read, DrivePermission.Write, DrivePermission.React, DrivePermission.Comment);
                     var theDrive = await driveManager.GetDriveAsync(driveId.GetValueOrDefault());
 
                     //we might be coming in via fileId or uniqueid so handle that here for v2
