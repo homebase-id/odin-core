@@ -42,6 +42,28 @@ public class UpdateBatchTests : V2Fixture
         yield return [CallerSpec.Owner(DriveSpec.Anon()), HttpStatusCode.OK];
     }
 
+    /// <summary>
+    /// An update naming a drive this identity doesn't have is refused as such (400 InvalidDrive), not a 500: as a client
+    /// updating a comment it sent to another identity's channel on its own server does (chat-kmp #3214).
+    /// </summary>
+    [Test]
+    public async Task AnUpdateOnADriveThisIdentityDoesntHaveIsA400()
+    {
+        var owner = await LoginAsOwner();
+        var instructionSet = new FileUpdateInstructionSetV2
+        {
+            Locale = UpdateLocale.Local,
+            TransferIv = ByteArrayUtil.GetRndByteArray(16),
+            Recipients = null,
+            Manifest = new UploadManifest { PayloadDescriptors = [] }
+        };
+
+        var response = await owner.Drives.Writer.UpdateFileByUniqueId(Guid.NewGuid(), Guid.NewGuid(), instructionSet,
+            SampleMetadataData.Create(fileType: 100), []);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), response.Error?.Content);
+        Assert.That(response.Error?.Content, Does.Contain("invalidDrive"));
+    }
+
     [Test, TestCaseSource(nameof(V2CallerCases))]
     public async Task CanUpdateBatch_ByFileId_WithoutPayloads(CallerSpec spec, HttpStatusCode expected)
     {
