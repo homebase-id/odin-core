@@ -338,7 +338,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version17tov18
             }
 
             // Its app was uninstalled, and the circle with it (#2138): nothing is missing
-            if (PlatformApps.TreeOwnerOfCircle(circleId) is { } appId && await uninstalledApps.ContainsAsync(appId))
+            if (Reserved.TreeOwnerOfCircle(circleId) is { } appId && await uninstalledApps.ContainsAsync(appId))
             {
                 return false;
             }

@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Odin.Core;
+using Odin.Core.Exceptions;
+using Odin.Services.Drives;
+using Odin.Services.Membership.Circles;
 using Odin.Services.Configuration.VersionUpgrade.Version19tov20;
 using Odin.Services.Configuration.VersionUpgrade.Version20tov21;
 
@@ -47,7 +50,7 @@ public static class Reserved
     /// <summary>Why <paramref name="circleId"/> is reserved against <paramref name="appId"/>, or null when it isn't.</summary>
     public static string? WhyCircleIdIsReserved(Guid circleId, Guid appId) =>
         RetiredCircleIds.Contains(circleId) ? "it was a platform circle's, retired, which older registrations may still name"
-        : PlatformApps.TreeOwnerOfCircle(circleId) is { } owner && owner != appId ? $"it is platform app {owner}'s circle"
+        : TreeOwnerOfCircle(circleId) is { } owner && owner != appId ? $"it is platform app {owner}'s circle"
         : null;
 
     /// <summary>The slug the platform gives the circle <paramref name="circleId"/>, or null for one not the platform's.</summary>
@@ -56,9 +59,73 @@ public static class Reserved
     /// <summary>A slug one of the platform's circles has, which a slug made for another circle avoids.</summary>
     public static bool IsPlatformCircleSlug(OdinSlug slug) => CircleSlugs.Contains(slug);
 
+    /// <summary>The slug the platform gives the app <paramref name="appId"/>, or null for an app not the platform's.</summary>
+    public static OdinSlug? PlatformAppSlugOf(Guid appId) => AppSlugsById.TryGetValue(appId, out var slug) ? slug : null;
+
+    /// <summary>
+    /// The sharing model a system drive's definition gives it, or null for any other drive.  A zero-knowledge one is made by
+    /// the owner's browser at a password login; any other at setup, and the server keeps its key.
+    /// </summary>
+    public static DriveSharingModel? SystemDriveSharingModel(Guid driveId) =>
+        SystemDriveSharingModels.TryGetValue(driveId, out var model) ? model : null;
+
+    //
+    // Circles
+    //
+
+    // Every app's, as an install may declare an app's circles without the tree's ids; an app holds one circle per slug
+    private static readonly HashSet<(Guid AppId, OdinSlug Slug)> DeclaredCircleAddresses =
+        PlatformApps.All.SelectMany(a => a.Circles.Select(c => (a.AppId, c.Slug))).ToHashSet();
+
+    /// <summary>
+    /// True when the app tree declares this circle: known by its id (an install that declares the tree's id makes such a
+    /// circle), or by its address (app and slug), as an install that declares no id, like Filesync's and Photos' before
+    /// they were pre-installed (#2136).
+    /// </summary>
+    /// <remarks>
+    /// Some earlier version upgrades (v13 -&gt; v14, v17 -&gt; v18) re-applied a declared circle's owner, grant rule and
+    /// designation; nothing does now, so an edit stays -- but Filesync's and Photos' grants, set to the tree's when the
+    /// browser makes their drive again (<see cref="PlatformApps.InstalledBeforePreinstalled"/>).  App ownership alone does not tell a
+    /// declared circle from a runtime one (the feed app mints one per channel), and who may delete a declared circle
+    /// depends on it (<c>CircleDefinitionService.AssertDeletableAsync</c>).
+    /// <para>
+    /// Built once: the tree is static, and this is asked per circle on a page that lists them.
+    /// </para>
+    /// </remarks>
+    public static bool IsTreeDeclaredCircle(CircleDefinition circle) => TreeOwnerOfCircle(circle) != null;
+
+    /// <summary>The app whose tree entry declares this circle, whatever app the stored circle now names; null for any other.</summary>
+    public static Guid? TreeOwnerOfCircle(Guid circleId) => TreeCircleOwners.TryGetValue(circleId, out var appId) ? appId : null;
+
+    /// <summary>
+    /// As <see cref="TreeOwnerOfCircle(Guid)"/>, and for a circle an install made under its own id, found by its address
+    /// (<see cref="IsTreeDeclaredCircle"/>), the app the address names.
+    /// </summary>
+    public static Guid? TreeOwnerOfCircle(CircleDefinition circle) =>
+        TreeOwnerOfCircle(circle.Id.Value) ??
+        (circle.AppId is { } appId && circle.Slug.HasValue && DeclaredCircleAddresses.Contains((appId, circle.Slug)) ? appId : null);
+
+    /// <summary>True when the platform declares this circle for the app it now names: that app's own, to change and delete.</summary>
+    public static bool IsDeclaredForItsApp(CircleDefinition circle) => TreeOwnerOfCircle(circle) is { } owner && owner == circle.AppId;
+
+    /// <summary>True when the owner may delete this circle, members aside: any but a system app's declared one, which that app depends on.</summary>
+    public static bool OwnerMayDeleteCircle(CircleDefinition circle) =>
+        TreeOwnerOfCircle(circle) is not { } owner || IsOptionalPlatformApp(owner);
+
+    private static readonly Dictionary<Guid, Guid> TreeCircleOwners =
+        PlatformApps.All.SelectMany(a => a.Circles.Select(c => (CircleId: c.Id.Value, a.AppId))).ToDictionary(x => x.CircleId, x => x.AppId);
+
     private static readonly HashSet<Guid> AppIds = PlatformApps.All.Select(a => a.AppId).ToHashSet();
 
     private static readonly HashSet<Guid> SystemDriveIds = PlatformApps.ProtectedDrives.Select(d => d.Alias.Value).ToHashSet();
+
+    private static readonly Dictionary<Guid, DriveSharingModel> SystemDriveSharingModels =
+        PlatformApps.SeededDrives.DistinctBy(d => d.TargetDrive.Alias.Value).ToDictionary(d => d.TargetDrive.Alias.Value, d => d.SharingModel);
+
+    // Throws while the type is made when the tree names an app twice, or gives one no valid slug: past this, a slug is
+    // written to rows other identities resolve against
+    private static readonly Dictionary<Guid, OdinSlug> AppSlugsById = PlatformApps.All.ToDictionary(a => a.AppId,
+        a => a.AppSlug.HasValue ? a.AppSlug : throw new OdinSystemException($"App tree entry '{a.Name}' has no valid slug"));
 
     private static readonly Dictionary<OdinSlug, (Guid AppId, string Name)> AppsBySlug =
         PlatformApps.All.ToDictionary(a => a.AppSlug, a => (a.AppId, a.Name));

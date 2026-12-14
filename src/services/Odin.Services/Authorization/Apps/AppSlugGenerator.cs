@@ -30,50 +30,6 @@ namespace Odin.Services.Authorization.Apps
         private static readonly Regex NonSlugRun = new("[^a-z0-9]+", RegexOptions.Compiled);
 
         /// <summary>
-        /// Slugs for the apps the tree names.  These are the addresses the drive-addressing work assumes
-        /// (<c>/apps/chat/drives/messages</c>), so they are assigned rather than derived.
-        /// </summary>
-        /// <remarks>
-        /// Read from <see cref="PlatformApps.All"/> rather than restated here.  The tree is what
-        /// provisioning registers and what the v13-&gt;v14 stamp enforces, so a second list could only
-        /// ever disagree with it -- and disagreeing means coining an address that a later upgrade
-        /// rewrites, after other identities may already resolve against it.  An app the tree names but
-        /// this did not was the whole bug: "Homebase - Recovery" was slugged <c>homebase-recov</c> off
-        /// its display name while the tree said <c>recovery</c>.
-        /// </remarks>
-        private static readonly IReadOnlyDictionary<Guid, string> KnownAppSlugs = BuildKnownAppSlugs();
-
-        /// <summary>
-        /// The tree indexed by app id, rejected up front if it cannot serve as an address book.
-        /// </summary>
-        /// <remarks>
-        /// A duplicate id or a malformed slug is a mistake in the tree itself, and it is worth naming
-        /// here rather than letting it reach a registration: past this point the slug is written to a
-        /// row that other identities resolve against.
-        /// </remarks>
-        private static Dictionary<Guid, string> BuildKnownAppSlugs()
-        {
-            var result = new Dictionary<Guid, string>();
-
-            foreach (var app in PlatformApps.All)
-            {
-                if (!app.AppSlug.HasValue)
-                {
-                    throw new OdinSystemException(
-                        $"App tree entry '{app.Name}' has '{app.AppSlug}', which is not a valid slug");
-                }
-
-                if (!result.TryAdd(app.AppId, app.AppSlug))
-                {
-                    throw new OdinSystemException(
-                        $"App tree names {app.AppId} twice: '{result[app.AppId]}' and '{app.AppSlug}'");
-                }
-            }
-
-            return result;
-        }
-
-        /// <summary>
         /// Resolves a slug for every app in one pass, so a collision is found before anything is written.
         /// </summary>
         /// <exception cref="OdinSystemException">
@@ -88,7 +44,7 @@ namespace Odin.Services.Authorization.Apps
             // Known apps first: their slugs are fixed, so a derived slug must yield to them rather than
             // the other way round.
             var ordered = apps
-                .OrderByDescending(a => KnownAppSlugs.ContainsKey(a.AppId))
+                .OrderByDescending(a => Reserved.IsPlatformApp(a.AppId))
                 .ThenBy(a => a.AppId)
                 .ToList();
 
@@ -123,7 +79,9 @@ namespace Odin.Services.Authorization.Apps
 
         private static string Resolve(Guid appId, string? name, ISet<string> taken)
         {
-            if (KnownAppSlugs.TryGetValue(appId, out var known))
+            // A platform app's slug is assigned, not derived: the drive addressing assumes it (/apps/chat/drives/messages),
+            // and a second list could only disagree with the tree's (Recovery was once slugged homebase-recov off its name)
+            if (Reserved.PlatformAppSlugOf(appId)?.Value is { } known)
             {
                 if (taken.Contains(known))
                 {

@@ -264,7 +264,7 @@ public class ZkDriveConversionService(
             throw new OdinClientException($"Drive {driveId} is already zero knowledge", OdinClientErrorCode.DriveCannotBeConverted);
         }
 
-        if (PlatformApps.DrivesMadeAtSetup.Any(d => d.TargetDrive.Alias.Value == driveId))
+        if (Reserved.SystemDriveSharingModel(driveId) is { } model && !model.IsZeroKnowledgeDrive())
         {
             throw new OdinClientException($"Drive {driveId} is a system drive, which the server uses with its own key",
                 OdinClientErrorCode.DriveCannotBeConverted);
@@ -302,8 +302,7 @@ public class ZkDriveConversionService(
             }
         }
 
-        var builtIn = PlatformApps.BrowserMadeDrives.FirstOrDefault(d => d.TargetDrive.Alias.Value == driveId);
-        if (builtIn == null)
+        if (Reserved.SystemDriveSharingModel(driveId) is not { } defined || !defined.IsZeroKnowledgeDrive())
         {
             throw new OdinClientException(ticket == null
                     ? $"Drive {driveId} converts only when its own app asks (a conversion ticket)"
@@ -311,9 +310,9 @@ public class ZkDriveConversionService(
                 OdinClientErrorCode.DriveCannotBeConverted);
         }
 
-        if (sharingModel != null && sharingModel != builtIn.SharingModel)
+        if (sharingModel != null && sharingModel != defined)
         {
-            throw new OdinClientException($"Drive {driveId} is {builtIn.SharingModel} by its definition, not {sharingModel}",
+            throw new OdinClientException($"Drive {driveId} is {defined} by its definition, not {sharingModel}",
                 OdinClientErrorCode.DriveCannotBeConverted);
         }
     }

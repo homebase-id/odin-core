@@ -310,7 +310,7 @@ public class PreinstalledAppUninstallTests : V2Fixture
         var circles = scope.Resolve<CircleDefinitionService>();
         var circle = await circles.GetCircleByAppSlugAsync(VaultApp.AppId, VaultApp.VaultCircle.Slug);
         Assert.That(circle?.Id.Value, Is.EqualTo(VaultApp.VaultCircle.Id.Value), "not under the id the install declared");
-        Assert.That(PlatformApps.IsTreeDeclaredCircle(circle!), Is.True, "the app's declared circle isn't known as the tree's");
+        Assert.That(Reserved.IsTreeDeclaredCircle(circle!), Is.True, "the app's declared circle isn't known as the tree's");
         Assert.That((await scope.Resolve<Provisioner>().GetMissingZeroKnowledgeDrivesAsync()).Select(d => d.AppId),
             Does.Not.Contain(VaultApp.AppId), "the owner's browser is asked for the Vault drive");
     }
