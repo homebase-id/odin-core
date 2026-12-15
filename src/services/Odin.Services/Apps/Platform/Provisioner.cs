@@ -210,8 +210,8 @@ public class Provisioner(
 
     /// <summary>
     /// The aliases of the drives a provisioned registration can't be granted yet: those of an app the owner uninstalled,
-    /// and the browser-made ones not made yet (Chat's grants on <see cref="PlatformApps.BrowserMadeDrives"/>, at setup).  Issuing a grant for
-    /// a drive that isn't there throws; the browser's making one gives every provisioned app its declared grant on it
+    /// and the browser-made ones not made yet (<see cref="PlatformApps.BrowserMadeDrives"/>, at setup).  Issuing a grant for
+    /// a drive that isn't there throws; the browser's making one gives its app its declared grants on it
     /// (<see cref="EnsureAppOfBrowserMadeDriveAsync"/>).
     /// </summary>
     private static HashSet<Guid> AbsentDrives(IReadOnlySet<Guid> uninstalled, List<CreateDriveRequest> absentBrowserMade) =>
@@ -367,13 +367,11 @@ public class Provisioner(
         await EnsureAppAsync(app, AbsentDrives(uninstalled, await AbsentBrowserMadeDrivesAsync()), odinContext);
         await ReconcileInstalledGrantsAsync(app.AppId, odinContext);
 
-        // Registered before its drives were made, by an upgrade that left them out: its own declared grants on them now,
-        // and any other provisioned app's (Chat's).  On all of them, not just this one: making an earlier one returned above
+        // Registered before its drives were made, by an upgrade that left them out: its own declared grants on them now.  On
+        // all of them, not just this one: making an earlier one returned above.  No other app's definition grants a
+        // browser-made drive
         var made = app.Drives.Where(d => d.SharingModel.IsZeroKnowledgeDrive()).Select(d => d.TargetDrive).ToList();
-        foreach (var appId in PlatformApps.ProvisionedAppIds)
-        {
-            await RestoreDeclaredGrantsAsync(appId, made, odinContext);
-        }
+        await RestoreDeclaredGrantsAsync(app.AppId, made, odinContext);
     }
 
     /// <summary>

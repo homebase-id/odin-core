@@ -36,7 +36,8 @@
 - [x] **Downgrade `ContactDrive` `ReadWrite` → `Read`?** Done in v21 → v22 (#1614) for Feed and Mail: the
   app definitions in `Apps/Platform/` (Feed) and the migration (Feed, and Mail, which nothing registers any more) give them
   `Read` on the ContactDrive, so their tokens can no longer write it directly. Chat is the exception, decided for it:
-  it holds `Read` and `Write` on the ContactDrive, and the migration keeps what it holds and adds what it lacks. Keys
+  an older identity's Chat holds `Read` and `Write` on the ContactDrive, and the migration keeps what it holds and adds
+  what it lacks. A new identity's Chat isn't given the ContactDrive: the Contacts app keeps the contacts. Keys
   were not touched: Feed holds `ManageContacts` only where v9 gave it, and the Contacts app still holds `ReadWrite`.
 - [ ] **Storage-key dependency for app writes.** `ContactService` encrypts content at rest with the
   drive storage key. `OdinContextUpgrades.UpgradeToByPassAclCheck` grants the *write permission* but
