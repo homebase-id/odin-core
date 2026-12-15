@@ -512,29 +512,43 @@ public class Provisioner(
             logger.LogInformation("Giving {app} the permission keys its definition lists: {keys}", app.Name,
                 string.Join(", ", missing));
 
-            // UpdateAppPermissionsAsync replaces the whole grant, so its drives go back in as they are
-            await appRegistrationService.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
+            // UpdateAppPermissionsAsync replaces the whole grant, so its drives go back in as they are.  One app whose
+            // grant can't be made again (a drive with no master-key copy, say) mustn't hold back the others, nor the
+            // upgrade steps after this one: it keeps the keys it has, and the owner can add them on the permission page
+            try
             {
-                AppId = appId,
-                PermissionSet = new PermissionSet(HeldKeys(app).Concat(missing)),
-                Drives = app.Grant.DriveGrants.Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive })
-                    .ToList()
-            }, odinContext);
+                await appRegistrationService.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
+                {
+                    AppId = appId,
+                    PermissionSet = new PermissionSet(HeldKeys(app).Concat(missing)),
+                    Drives = app.Grant.DriveGrants.Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive })
+                        .ToList()
+                }, odinContext);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                logger.LogError(e, "Not giving {app} its definition's keys: its grant couldn't be made again", app.Name);
+            }
         }
     }
 
     /// <summary>
     /// The provisioned apps <see cref="AddDefinitionKeysAsync"/> would give keys, and the keys.  Not a revoked one:
-    /// rewriting its grant would lift the revocation.
+    /// rewriting its grant would lift the revocation.  Nor one without its drives (<see cref="AppsWithoutTheirDrivesAsync"/>),
+    /// as for every step that touches an app's grants.
     /// </summary>
     public async Task<List<(RedactedAppRegistration App, List<int> Missing)>> AppsMissingDefinitionKeysAsync(
-        IOdinContext odinContext) =>
-        PlatformApps.Provisioned
+        IOdinContext odinContext)
+    {
+        var withoutDrives = await AppsWithoutTheirDrivesAsync();
+        return PlatformApps.Provisioned
+            .Where(definition => !withoutDrives.Contains(definition.AppId))
             .Join((await appRegistrationService.GetRegisteredAppsAsync(odinContext)).Where(app => !app.IsRevoked),
                 definition => definition.AppId, app => app.AppId.Value,
                 (definition, app) => (App: app, Missing: definition.Permissions.Keys.Except(HeldKeys(app)).ToList()))
             .Where(a => a.Missing.Count > 0)
             .ToList();
+    }
 
     private static IEnumerable<int> HeldKeys(RedactedAppRegistration app) => app.Grant.PermissionSet?.Keys ?? [];
 }

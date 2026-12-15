@@ -5,7 +5,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Autofac;
 using NUnit.Framework;
-using Odin.Core.Exceptions;
+using Odin.Core;
+using Odin.Core.Cryptography.Data;
+using Odin.Core.Serialization;
+using Odin.Core.Storage.Database.Identity;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
@@ -41,13 +44,15 @@ public class DefinitionKeysUpgradeTests : V2Fixture
             chat!.Grant.PermissionSet.Keys.Except(Gained).Append(ownersKey), ctx);
         var drivesBefore = DrivesOf(await registrations.GetAppRegistration(ChatApp.AppId, ctx));
 
-        var migration = scope.Resolve<V23ToV24VersionMigrationService>();
-        Assert.ThrowsAsync<OdinSystemException>(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None),
-            "validation must not pass while Chat lacks keys its definition lists");
+        var provisioner = scope.Resolve<Provisioner>();
+        var behind = await provisioner.AppsMissingDefinitionKeysAsync(ctx);
+        Assert.That(behind.Select(a => a.App.Name), Is.EqualTo(new[] { chat.Name }), "Chat is the one app behind");
+        Assert.That(behind.Single().Missing, Is.EquivalentTo(Gained), "by the two keys");
 
+        var migration = scope.Resolve<V23ToV24VersionMigrationService>();
         await migration.AddDefinitionKeysAsync(ctx, CancellationToken.None);
         await migration.AddDefinitionKeysAsync(ctx, CancellationToken.None);
-        Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
+        Assert.That(await provisioner.AppsMissingDefinitionKeysAsync(ctx), Is.Empty);
 
         var after = await registrations.GetAppRegistration(ChatApp.AppId, ctx);
         Assert.That(after!.Grant.PermissionSet.Keys,
@@ -78,17 +83,47 @@ public class DefinitionKeysUpgradeTests : V2Fixture
         var owner = await LoginAsOwner();
         var (scope, ctx) = await MigrationContextAsync(owner);
         var registrations = scope.Resolve<AppRegistrationService>();
+        var gained = MomentsApp.Definition.Permissions.Keys.Take(2).ToList();
+        var moments = await registrations.GetAppRegistration(MomentsApp.AppId, ctx);
+        await SetKeysAsync(registrations, moments!, moments!.Grant.PermissionSet.Keys.Except(gained), ctx);
+        await registrations.RevokeAppAsync(MomentsApp.AppId, ctx);
+
+        await scope.Resolve<V23ToV24VersionMigrationService>().AddDefinitionKeysAsync(ctx, CancellationToken.None);
+
+        var after = await registrations.GetAppRegistration(MomentsApp.AppId, ctx);
+        Assert.That(after!.IsRevoked, Is.True, "rewriting the grant mustn't lift the revocation");
+        Assert.That(after.Grant.PermissionSet.Keys.Intersect(gained), Is.Empty, "a revoked app gets none of the keys");
+    }
+
+    [Test]
+    public async Task AnAppWhoseGrantCantBeMadeAgain_KeepsItsKeys_AndTheOthersStillGetTheirs()
+    {
+        var owner = await LoginAsOwner();
+        var (scope, ctx) = await MigrationContextAsync(owner);
+        var registrations = scope.Resolve<AppRegistrationService>();
         var chat = await registrations.GetAppRegistration(ChatApp.AppId, ctx);
         await SetKeysAsync(registrations, chat!, chat!.Grant.PermissionSet.Keys.Except(Gained), ctx);
-        await registrations.MarkRevokedAsync(ChatApp.AppId);
+        var momentsGained = MomentsApp.Definition.Permissions.Keys.Take(1).ToList();
+        var moments = await registrations.GetAppRegistration(MomentsApp.AppId, ctx);
+        await SetKeysAsync(registrations, moments!, moments!.Grant.PermissionSet.Keys.Except(momentsGained), ctx);
+
+        // A master-key copy of the Chat drive's key the master key doesn't open: a damaged row
+        var db = scope.Resolve<IdentityDatabase>();
+        var record = await db.DrivesCached.GetAsync(ChatApp.ChatDrive.Alias);
+        record!.MasterKeyEncryptedStorageKeyJson = OdinSystemSerializer.Serialize(
+            new SymmetricKeyEncryptedAes(ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray()));
+        await db.DrivesCached.UpsertAsync(record);
+        ExpectErrorLogEvent("Not giving", count: 1);
 
         var migration = scope.Resolve<V23ToV24VersionMigrationService>();
         await migration.AddDefinitionKeysAsync(ctx, CancellationToken.None);
-        Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None));
+        Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None),
+            "one damaged drive mustn't hold back the steps after this one");
 
-        var after = await registrations.GetAppRegistration(ChatApp.AppId, ctx);
-        Assert.That(after!.IsRevoked, Is.True, "rewriting the grant mustn't lift the revocation");
-        Assert.That(after.Grant.PermissionSet.Keys, Is.Not.SupersetOf(Gained), "a revoked app gets no keys");
+        Assert.That((await registrations.GetAppRegistration(ChatApp.AppId, ctx))!.Grant.PermissionSet.Keys,
+            Is.EquivalentTo(chat.Grant.PermissionSet.Keys.Except(Gained)), "Chat keeps the keys it had");
+        Assert.That((await registrations.GetAppRegistration(MomentsApp.AppId, ctx))!.Grant.PermissionSet.Keys,
+            Is.SupersetOf(momentsGained), "the app after it still gets its keys");
     }
 
     private static Task SetKeysAsync(AppRegistrationService registrations, RedactedAppRegistration app,

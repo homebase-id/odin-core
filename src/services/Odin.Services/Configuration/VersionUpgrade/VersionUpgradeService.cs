@@ -873,6 +873,12 @@ public class VersionUpgradeService(
                 logger.LogInformation(LogTag + " Upgrading to v{currentVersion} successful", currentVersion);
             }
 
+            // do this after each version upgrade
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             if (currentVersion == 23)
             {
                 runState.SetRunning(true);
