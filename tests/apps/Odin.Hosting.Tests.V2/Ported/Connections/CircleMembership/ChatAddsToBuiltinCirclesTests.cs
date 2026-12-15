@@ -48,17 +48,17 @@ public class ChatAddsToBuiltinCirclesTests : V2Fixture
     }
 
     [TestCase("Friends", false, TestName = "ChatAddsAReviewedContact_ToFriends")]
-    [TestCase("Emergency Location Access", false, TestName = "ChatAddsAReviewedContact_ToEmergencyLocationAccess")]
-    [TestCase("Emergency Location Access", true, TestName = "ChatAddsAReviewedContact_ToEmergencyLocationAccess_OnAnOlderIdentity")]
-    public async Task ChatAddsAReviewedContact(string circleName, bool olderIdentity)
+    [TestCase("Emergency Location Access", false, TestName = "ChatAddsAReviewedContact_ToEmergencyLocationAccess_OnAPrivateDrive")]
+    [TestCase("Emergency Location Access", true, TestName = "ChatAddsAReviewedContact_ToEmergencyLocationAccess_OnAServerShareDrive")]
+    public async Task ChatAddsAReviewedContact(string circleName, bool serverShareLocationDrive)
     {
         var circle = PlatformApps.AllCircles.Single(c => c.Name == circleName);
         Assert.That(circle.AppId, Is.Not.EqualTo(ChatApp.AppId), "precondition: Chat must not own the circle");
 
-        // A new identity: the owner's first password login, where the browser makes the built-in private drives,
-        // Location's among them, and Emergency Location Access comes with it.  An older one: its Server Share drive
+        // Location's drive private, made by the browser at the owner's first password login with Emergency Location
+        // Access, or Server Share, as the oldest identities have it.  Either way Chat holds what an older identity's does
         var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
-        if (olderIdentity)
+        if (serverShareLocationDrive)
         {
             await GiveTheDrivesAnOlderIdentityHasAsync(frodo, LocationApp.AppId);
         }
@@ -80,6 +80,24 @@ public class ChatAddsToBuiltinCirclesTests : V2Fixture
         Assert.That(add.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"Chat could not add to {circleName}: {add.StatusCode}");
         Assert.That(await IsInCircleAsync(frodo, sam.Identity, circle), Is.True,
             $"Sam should be in {circleName}, as a grant or a deposit awaiting the owner");
+    }
+
+    [Test]
+    public async Task ANewIdentitysChat_CantAddAReviewedContactToFriends()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        await PeerFlow.ConnectAsync(frodo, sam);
+        var review = await new V2ConnectionNetworkClient(frodo.Identity, frodo.Factory).MarkReviewedAsync(sam.Identity);
+        Assert.That(review.IsSuccessStatusCode, Is.True, $"arrange: review failed: {review.StatusCode}");
+
+        var chat = await AppSession.ForRegisteredAppAsync(frodo, ChatApp.AppId);
+        var friends = PlatformApps.AllCircles.Single(c => c.Name == "Friends");
+        var add = await new V2ConnectionNetworkClient(chat.Identity, chat.Factory).GrantCircleAsync(friends.Id.Value, sam.Identity);
+
+        Assert.That(add.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden),
+            $"Friends grants the Profile drive, which a new identity's Chat doesn't hold: {add.StatusCode}");
+        Assert.That(await IsInCircleAsync(frodo, sam.Identity, friends), Is.False);
     }
 
     private async Task<bool> IsInCircleAsync(OwnerSession owner, OdinId member, CircleDefinition circle)

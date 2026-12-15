@@ -16,7 +16,7 @@ namespace Odin.Services.Authorization.Permissions
         /// Not offered to new third-party apps (#1809): owning a circle is what lets an app change its
         /// members.  Still honoured as the way into circles an app does not own
         /// (<c>CircleNetworkService.GetCircleCallerMayChangeMembersOfAsync</c>), and still in Chat's defaults,
-        /// because Chat adds people to Friends and Emergency Location Access.  51 is never reused.
+        /// for an older identity's Chat adding people to Friends and Emergency Location Access.  51 is never reused.
         /// </summary>
         public const int ManageCircleMembership = 51;
 

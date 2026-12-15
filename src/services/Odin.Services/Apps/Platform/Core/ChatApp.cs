@@ -99,8 +99,8 @@ public static class ChatApp
             PermissionKeys.SendIntroductions,
             PermissionKeys.UseTransitRead,
             PermissionKeys.UseTransitWrite,
-            // ManageContacts, ManageProfile and ManageCircleMembership act only where an older identity's Chat still holds
-            // the Contact, Profile and Location drives; kept until a decision removes them
+            // Contact writes and profile edits need the Contact and Profile drives too, which only an older identity's
+            // Chat still holds; ManageContacts also lets it block, disconnect and withdraw requests on any identity
             PermissionKeys.ManageContacts,
             PermissionKeys.ManageProfile,
             // Lets the Chat app list circles' members. Adding to a circle it owns needs no key (#1809).

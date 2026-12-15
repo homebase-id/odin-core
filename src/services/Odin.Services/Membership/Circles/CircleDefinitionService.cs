@@ -497,7 +497,7 @@ namespace Odin.Services.Membership.Circles
         /// circle the app could never fill is refused here rather than at its first member.  Owning a drive does not
         /// give an app access to it; its registration does.
         /// <para>
-        /// Read on another app's drive passes on only what the app can already see: a profile circle Chat makes,
+        /// Read on another app's drive passes on only what the app can already see: a profile circle an older identity's Chat makes,
         /// granting the Contacts app's ProfileDrive, as Family, Friends and Work do.  Write or React there would let
         /// the app's contacts change another app's data, so that stays the owner's to grant.
         /// </para>

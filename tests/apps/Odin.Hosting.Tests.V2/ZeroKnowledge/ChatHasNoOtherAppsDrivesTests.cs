@@ -47,6 +47,30 @@ public class ChatHasNoOtherAppsDrivesTests : V2Fixture
             "nor once the browser has made its drives");
     }
 
+    /// <summary>
+    /// An older identity's Chat holds grants on browser-made drives it doesn't own, and the login's backfill locks its copy
+    /// of each drive's key, as for the drive's own app.
+    /// </summary>
+    [Test]
+    public async Task AnOlderIdentitysChat_GetsItsCopyOfEachBrowserMadeDrivesKey_FromTheBackfill()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+        var browserMade = PlatformApps.BrowserMadeDrives.Select(d => d.TargetDrive).ToList();
+        await SetAppDriveGrantsAsync(frodo, ChatApp.AppId, browserMade.Select(d => (d, DrivePermission.ReadWrite)).ToArray());
+
+        var aliases = browserMade.Select(d => d.Alias.Value).ToHashSet();
+        var chatKeys = (await ZkAppSteps.GetAppKeysAsync(frodo)).Single(a => a.AppId == ChatApp.AppId);
+        Assert.That(chatKeys.Drives.Where(d => aliases.Contains(d.DriveId)).Select(d => (d.IsZeroKnowledge, d.HasAppCopy)),
+            Is.EqualTo(Enumerable.Repeat((true, false), aliases.Count)), "listed for the backfill, with no copy yet");
+
+        await ZkAppSteps.BackfillAsync(frodo, ChatApp.AppId, zkMasterKey);
+
+        chatKeys = (await ZkAppSteps.GetAppKeysAsync(frodo)).Single(a => a.AppId == ChatApp.AppId);
+        Assert.That(chatKeys.Drives.Where(d => aliases.Contains(d.DriveId)).Select(d => d.HasAppCopy),
+            Is.EqualTo(Enumerable.Repeat(true, aliases.Count)), "the backfill locked a copy of each for Chat");
+    }
+
     private static (TargetDrive Drive, DrivePermission Permission)[] Grants(RedactedAppRegistration app) =>
         app.Grant.DriveGrants.Select(g => (g.PermissionedDrive.Drive, g.PermissionedDrive.Permission)).ToArray();
 }
