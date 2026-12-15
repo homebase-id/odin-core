@@ -99,16 +99,14 @@ public static class ChatApp
             PermissionKeys.SendIntroductions,
             PermissionKeys.UseTransitRead,
             PermissionKeys.UseTransitWrite,
-            // Writes to the ContactDrive funnel through the Contact API (/api/v2/contacts), which
-            // requires ManageContacts. Granted by default so the Chat app can manage contacts.
+            // ManageContacts, ManageProfile and ManageCircleMembership act only where an older identity's Chat still holds
+            // the Contact, Profile and Location drives; kept until a decision removes them
             PermissionKeys.ManageContacts,
-            // The Profile attribute API, which also needs the Profile drive's storage key: Chat has it only where it
-            // still holds a grant on that drive
             PermissionKeys.ManageProfile,
             // Lets the Chat app list circles' members. Adding to a circle it owns needs no key (#1809).
             PermissionKeys.ReadCircleMembership,
-            // Kept for Chat alone: it adds people to circles it does not own -- Friends (Contacts) and
-            // Emergency Location Access (Location) -- which ownership alone would refuse.
+            // Adds people to circles it does not own -- Friends (Contacts) and Emergency Location Access (Location) --
+            // which ownership alone would refuse
             PermissionKeys.ManageCircleMembership,
             // Posting, following and the static files the public posts publish, as the Feed app does
             PermissionKeys.ManageFeed,

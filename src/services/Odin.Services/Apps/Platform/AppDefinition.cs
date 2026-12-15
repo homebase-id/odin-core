@@ -80,9 +80,6 @@ public sealed record AppDefinition(
 
     internal const DrivePermission WriteReact = DrivePermission.Write | DrivePermission.React;
 
-    /// <summary>Read and Write, without the React and Comment <see cref="DrivePermission.ReadWrite"/> carries.</summary>
-    internal const DrivePermission ReadWriteOnly = DrivePermission.Read | DrivePermission.Write;
-
     internal const DrivePermission ReadReactComment = DrivePermission.Read | DrivePermission.React | DrivePermission.Comment;
 
     internal static PermissionedDrive Grant(TargetDrive drive, DrivePermission permission) =>

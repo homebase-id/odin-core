@@ -28,8 +28,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections;
 /// directly and wipe the per-app data <see cref="ContactService"/> keeps; they write through the contact API
 /// (#1614).  A new identity is registered that way, and v21 → v22 rewrites an older identity's grants.  Chat is
 /// the exception: an older identity's Chat holds Read and Write, and v21 → v22 leaves its grant on the drive as it
-/// is, adding what it lacks.  A new identity's Chat isn't given the drive, so the Chat tests give it as an older
-/// identity has it.  Feed is given no ManageContacts here: that key also manages connections, so it is a decision of its own.
+/// is, adding what it lacks.  Feed is given no ManageContacts here: that key also manages connections, so it is a decision of its own.
 /// </summary>
 [TestFixture]
 public class ContactDriveReadOnlyAppsTests : V2Fixture
@@ -46,7 +45,7 @@ public class ContactDriveReadOnlyAppsTests : V2Fixture
         var owner = await LoginAsOwner(Identities.Frodo);
         if (name == "chat")
         {
-            await GiveChatTheContactDriveAsync(owner);
+            await SetAppDriveGrantsAsync(owner, ChatApp.AppId, (ContactDrive, DrivePermission.Read | DrivePermission.Write));
         }
 
         var app = await AppSession.ForRegisteredAppAsync(owner, name == "chat" ? ChatApp.AppId : FeedApp.AppId);
@@ -60,7 +59,7 @@ public class ContactDriveReadOnlyAppsTests : V2Fixture
     public async Task Chat_StillSavesAContact_ThroughTheContactApi()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        await GiveChatTheContactDriveAsync(owner);
+        await SetAppDriveGrantsAsync(owner, ChatApp.AppId, (ContactDrive, DrivePermission.Read | DrivePermission.Write));
         var app = await AppSession.ForRegisteredAppAsync(owner, ChatApp.AppId);
 
         var create = await new V2ContactsClient(app.Identity, app.Factory).CreateAsync(new CreateContactRequest
@@ -78,8 +77,7 @@ public class ContactDriveReadOnlyAppsTests : V2Fixture
         var apps = scope.Resolve<AppRegistrationService>();
 
         // A v21 identity: Chat and Feed write the drive, and an old Mail registration, revoked, holds Write alone.
-        await GiveChatTheContactDriveAsync(owner);
-        await RewindAsync(apps, ChatApp.AppId, ctx);
+        await SetAppDriveGrantsAsync(apps, ctx, ChatApp.AppId, (ContactDrive, DrivePermission.ReadWrite));
         await RewindAsync(apps, FeedApp.AppId, ctx);
         await owner.Admin.RegisterApp(MailAppId, new PermissionSetGrantRequest
         {
@@ -153,10 +151,6 @@ public class ContactDriveReadOnlyAppsTests : V2Fixture
                 .ToList()
         }, ctx);
     }
-
-    /// <summary>Chat's grant on the ContactDrive as an older identity has it: Read and Write.</summary>
-    private Task GiveChatTheContactDriveAsync(OwnerSession owner) =>
-        AddAppDriveGrantsAsync(owner, ChatApp.AppId, (ContactDrive, DrivePermission.Read | DrivePermission.Write));
 
     private static DrivePermission ContactPermission(RedactedAppRegistration app) =>
         app.Grant.DriveGrants.Single(g => g.PermissionedDrive.Drive == ContactDrive).PermissionedDrive.Permission;

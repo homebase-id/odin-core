@@ -30,8 +30,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Circles;
 /// </summary>
 /// <remarks>
 /// Chat does not own the ProfileDrive but an older identity's Chat reads it, storage key included, so it may grant
-/// Read there (<c>CircleDefinitionService.AssertAppMayGrantDrivesAsync</c>) and nothing more.  A new identity's Chat
-/// isn't given the drive, so the test gives it as an older identity has it.  Chat's add is a
+/// Read there (<c>CircleDefinitionService.AssertAppMayGrantDrivesAsync</c>) and nothing more.  Chat's add is a
 /// deposit -- it cannot reach the connection's Peer Key -- which converts when Sam's server next authenticates to
 /// Frodo's, before Sam's permissions are built; the peer query is that call.
 /// </remarks>
@@ -51,7 +50,7 @@ public class ChatProfileCircleTests : V2Fixture
         var review = await new V2ConnectionNetworkClient(frodo.Identity, frodo.Factory).MarkReviewedAsync(sam.Identity);
         Assert.That(review.IsSuccessStatusCode, Is.True, $"arrange: review failed: {review.StatusCode}");
 
-        await AddAppDriveGrantsAsync(frodo, ChatApp.AppId, (ProfileDrive, DrivePermission.Read));
+        await SetAppDriveGrantsAsync(frodo, ChatApp.AppId, (ProfileDrive, DrivePermission.Read));
         var chat = await AppSession.ForRegisteredAppAsync(frodo, ChatApp.AppId);
         var network = chat.RefitFor<IConnectionNetworkHttpClientApiV2>();
 

@@ -18,12 +18,12 @@ namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 /// Each of those apps acts on its own token.
 /// </summary>
 [TestFixture]
-public class ChatGrantsOnBrowserMadeDrivesTests : V2Fixture
+public class ChatHasNoOtherAppsDrivesTests : V2Fixture
 {
     private static readonly TargetDrive[] OtherAppsDrives =
     [
-        ContactsApp.ContactDrive, ContactsApp.ProfileDrive, WebDropApp.WebDropDrive, VaultApp.VaultDrive, EmailApp.EmailDrive,
-        FilesyncApp.FilesyncDrive, PhotosApp.PhotosDrive, LocationApp.LocationDrive
+        ContactsApp.ContactDrive, ContactsApp.ProfileDrive, WebDropApp.WebDropDrive,
+        ..PlatformApps.BrowserMadeDrives.Select(d => d.TargetDrive)
     ];
 
     [Test]
@@ -31,7 +31,7 @@ public class ChatGrantsOnBrowserMadeDrivesTests : V2Fixture
     {
         var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
 
-        var before = await ChatAsync(frodo);
+        var before = await frodo.Admin.GetRegisteredApp(ChatApp.AppId);
         Assert.That(Grants(before).Select(g => g.Drive), Has.None.AnyOf(OtherAppsDrives), "none at setup");
         Assert.That(Grants(before), Does.Contain((FeedApp.PublicPostsChannelDrive, DrivePermission.ReadWrite)),
             "Feed's drives are still Chat's to post with");
@@ -43,12 +43,9 @@ public class ChatGrantsOnBrowserMadeDrivesTests : V2Fixture
 
         await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
 
-        Assert.That(Grants(await ChatAsync(frodo)).Select(g => g.Drive), Has.None.AnyOf(OtherAppsDrives),
+        Assert.That(Grants(await frodo.Admin.GetRegisteredApp(ChatApp.AppId)).Select(g => g.Drive), Has.None.AnyOf(OtherAppsDrives),
             "nor once the browser has made its drives");
     }
-
-    private static async Task<RedactedAppRegistration> ChatAsync(OwnerSession owner) =>
-        (await owner.RefitFor<IRefitOwnerAppRegistration>().GetRegisteredApp(new GetAppRequest { AppId = ChatApp.AppId })).Content!;
 
     private static (TargetDrive Drive, DrivePermission Permission)[] Grants(RedactedAppRegistration app) =>
         app.Grant.DriveGrants.Select(g => (g.PermissionedDrive.Drive, g.PermissionedDrive.Permission)).ToArray();

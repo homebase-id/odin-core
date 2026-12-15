@@ -406,14 +406,14 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
 
         /// <summary>
         /// Chat writes contacts, posts, follows, and works with the owner's Vault, Email, WebDrop, Filesync and Photos; and
-        /// the members of the Photos circle react and comment, as Filesync's do.  A new identity is given these by its app
-        /// definitions; an existing one gets them here, added to what it holds and never taking anything away.
+        /// the members of the Photos circle react and comment, as Filesync's do.  A new identity was given these by its app
+        /// definitions then; an existing one gets them here, added to what it holds and never taking anything away.  Chat's
+        /// definition has since stopped granting the other apps' drives, and Chat's client drops what this gives it.
         /// </summary>
         /// <remarks>
         /// <para>
-        /// Chat gets its grants only on the drives this identity has: a drive its browser makes later (Vault, Email,
-        /// Filesync, Photos on a newer identity) gives Chat its grant then, and the login's backfill locks Chat's copy of a
-        /// zero-knowledge drive's key.  None on a drive whose app the owner uninstalled.  Its grant is rebuilt with the same
+        /// Chat gets its grants only on the drives this identity has; a drive its browser makes later gave Chat its grant
+        /// then, while Chat's definition still declared one.  None on a drive whose app the owner uninstalled.  Its grant is rebuilt with the same
         /// key store key, so its devices and its copies of zero-knowledge keys stay as they are; a revoked Chat is revoked
         /// again after.  No other app is re-registered.
         /// </para>

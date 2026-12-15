@@ -17,7 +17,6 @@ using Odin.Hosting.Tests.V2.Hosting;
 using Odin.Services.Authentication.Owner;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
-using Odin.Services.Authorization.Permissions;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Base;
 using Odin.Core.Cryptography.Crypto;
@@ -631,21 +630,29 @@ public abstract class V2Fixture
             .SelectMany(a => a.Circles).ToList();
 
     /// <summary>
-    /// Adds drive grants to a registered app's own, keeping what it holds: an older identity's Chat, say, which kept the
-    /// Contact, Profile and mini apps' drives a new identity's Chat isn't given.
+    /// Gives a registered app these drive grants, replacing any it holds on those drives and keeping the rest: for a test
+    /// on an older identity, whose Chat still holds the Contact, Profile and mini apps' drives a new identity's Chat isn't
+    /// given.  The transient drive is left for the grant to add back, as it does for an app that uses transit.
     /// </summary>
-    protected async Task AddAppDriveGrantsAsync(OwnerSession owner, Guid appId,
+    protected async Task SetAppDriveGrantsAsync(OwnerSession owner, Guid appId,
         params (TargetDrive Drive, DrivePermission Permission)[] grants)
     {
         var (scope, odinContext) = await MigrationContextAsync(owner);
-        var registrations = scope.Resolve<AppRegistrationService>();
+        await SetAppDriveGrantsAsync(scope.Resolve<AppRegistrationService>(), odinContext, appId, grants);
+    }
+
+    /// <summary>As the overload above, in a scope and owner context the test already holds.</summary>
+    protected static async Task SetAppDriveGrantsAsync(AppRegistrationService registrations, IOdinContext odinContext,
+        Guid appId, params (TargetDrive Drive, DrivePermission Permission)[] grants)
+    {
         var app = await registrations.GetAppRegistration(appId, odinContext);
         Assert.That(app, Is.Not.Null, $"arrange: app {appId} is not registered");
+        var replaced = grants.Select(g => g.Drive).Append(SystemDriveConstants.TransientTempDrive).ToHashSet();
         await registrations.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
         {
             AppId = appId,
             PermissionSet = app!.Grant.PermissionSet,
-            Drives = app.Grant.DriveGrants.Select(g => g.PermissionedDrive)
+            Drives = app.Grant.DriveGrants.Select(g => g.PermissionedDrive).Where(d => !replaced.Contains(d.Drive))
                 .Concat(grants.Select(g => new PermissionedDrive { Drive = g.Drive, Permission = g.Permission }))
                 .Select(d => new DriveGrantRequest { PermissionedDrive = d })
                 .ToList()

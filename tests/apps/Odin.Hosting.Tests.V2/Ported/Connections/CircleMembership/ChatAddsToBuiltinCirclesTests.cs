@@ -28,8 +28,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections.CircleMembership;
 /// Chat owns neither -- Friends is the Contacts app's, Emergency Location Access the Location app's -- so
 /// ownership alone would refuse it.  It gets in through <see cref="PermissionKeys.ManageCircleMembership"/>,
 /// which stays in Chat's default registration, and it can supply what both circles grant because an older
-/// identity's Chat still reads the ProfileDrive and the LocationDrive.  A new identity's Chat is given neither
-/// drive, so each test gives them to it as an older identity has them.
+/// identity's Chat still reads the ProfileDrive and the LocationDrive (<c>V2Fixture.SetAppDriveGrantsAsync</c>).
 /// </remarks>
 [TestFixture]
 public class ChatAddsToBuiltinCirclesTests : V2Fixture
@@ -68,8 +67,7 @@ public class ChatAddsToBuiltinCirclesTests : V2Fixture
             await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
         }
 
-        // Chat's grants on the drives the circles grant, which an older identity has had since v9
-        await AddAppDriveGrantsAsync(frodo, ChatApp.AppId, (ContactsApp.ProfileDrive, DrivePermission.Read),
+        await SetAppDriveGrantsAsync(frodo, ChatApp.AppId, (ContactsApp.ProfileDrive, DrivePermission.Read),
             (LocationApp.LocationDrive, DrivePermission.ReadWrite));
         var sam = await LoginAsOwner(Identities.Sam);
         await PeerFlow.ConnectAsync(frodo, sam);
