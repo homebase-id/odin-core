@@ -101,21 +101,31 @@ public class DefinitionUpgradeTests : V2Fixture
         Assert.That(grant.TemporalReadWindowSeconds, Is.EqualTo(3600), "the owner's window");
     }
 
-    [Test]
-    public async Task TheUpgrade_GivesNoNewGrantOnAZeroKnowledgeDrive()
+    [TestCase(false, TestName = "TheUpgrade_GivesNoNewGrantOnAZeroKnowledgeDrive")]
+    [TestCase(true, TestName = "TheUpgrade_AddsNoReadToAGrantOnAZeroKnowledgeDrive")]
+    public async Task TheUpgrade_LeavesReadOnAZeroKnowledgeDriveToTheOwnersBrowser(bool holdsWrite)
     {
         var (owner, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         await ZkOwnerSteps.CreateMissingDrivesAsync(owner, zkMasterKey);
         var (scope, ctx) = await MigrationContextAsync(owner);
         var registrations = scope.Resolve<AppRegistrationService>();
 
-        // Vault's own grant on its private drive taken off: an app gets one only from the owner's browser
-        await SetDriveAsync(registrations, VaultApp.AppId, VaultApp.VaultDrive, null, ctx);
+        // Vault's own grant on its private drive taken off, or cut to Write: Read there comes only from the owner's browser
+        await SetDriveAsync(registrations, VaultApp.AppId, VaultApp.VaultDrive, holdsWrite ? DrivePermission.Write : null, ctx);
 
         await scope.Resolve<V23ToV24VersionMigrationService>().GrantWhatDefinitionsDeclareAsync(ctx, CancellationToken.None);
 
-        Assert.That(DrivesOf(await registrations.GetAppRegistration(VaultApp.AppId, ctx)).Select(d => d.Item1),
-            Does.Not.Contain(VaultApp.VaultDrive));
+        var vault = DrivesOf(await registrations.GetAppRegistration(VaultApp.AppId, ctx)).Where(d => d.Item1 == VaultApp.VaultDrive)
+            .Select(d => d.Item2).ToList();
+        if (holdsWrite)
+        {
+            Assert.That((vault.Single() & (DrivePermission.Read | DrivePermission.ConditionalTemporalRead), vault.Single().HasFlag(DrivePermission.Write)),
+                Is.EqualTo((DrivePermission.None, true)), $"Read added on a zero-knowledge drive: {vault.Single()}");
+        }
+        else
+        {
+            Assert.That(vault, Is.Empty, "a new grant on a zero-knowledge drive");
+        }
     }
 
     [Test]

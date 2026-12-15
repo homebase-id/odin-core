@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core;
 using Odin.Core.Exceptions;
-using Odin.Core.Storage.Exceptions;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
@@ -616,9 +615,9 @@ public class Provisioner(
         return null;
     }
 
-    // Nothing for a revoked app: rewriting its grant would lift the revocation.  No new grant on a zero-knowledge drive: an
-    // app gets one when the owner's browser makes the drive, or asks for it, and its key only from the owner's browser;
-    // widening one it holds needs neither
+    // Nothing for a revoked app: rewriting its grant would lift the revocation.  On a zero-knowledge drive no new grant and
+    // no added Read: an app gets those when the owner's browser makes the drive, or asks for them, and the key only from the
+    // owner's browser; the rest of a widening needs neither
     private static DefinitionGap Gap(AppDefinition definition, RedactedAppRegistration app, IReadOnlySet<Guid> absentDrives,
         IReadOnlySet<Guid> zeroKnowledgeDrives)
     {
@@ -627,23 +626,31 @@ public class Provisioner(
             return new DefinitionGap(app, [], []);
         }
 
-        var held = app.Grant.DriveGrants.GroupBy(g => g.PermissionedDrive.Drive).ToDictionary(g => g.Key, g => g.ToList());
-        var drives = definition.Grants
-            .Where(d => !absentDrives.Contains(d.Drive.Alias.Value))
-            .Where(d => held.ContainsKey(d.Drive) || !zeroKnowledgeDrives.Contains(d.Drive.Alias.Value))
-            .Select(d => (Declared: d, Held: held.GetValueOrDefault(d.Drive) ?? []))
-            .Select(d => (d.Declared, d.Held, Widened: d.Held
-                .Aggregate(DrivePermission.None, (p, g) => p | g.PermissionedDrive.Permission).WidenedTo(d.Declared.Permission)))
-            .Where(d => d.Widened != null)
-            .Select(d => new PermissionedDrive
+        var held = app.Grant.DriveGrants.GroupBy(g => g.PermissionedDrive.Drive)
+            .ToDictionary(g => g.Key, g => g.Select(d => d.PermissionedDrive).ToList());
+        var drives = new List<PermissionedDrive>();
+        foreach (var declared in definition.Grants.Where(d => !absentDrives.Contains(d.Drive.Alias.Value)))
+        {
+            var heldOnDrive = held.GetValueOrDefault(declared.Drive) ?? [];
+            var heldPermission = heldOnDrive.Aggregate(DrivePermission.None, (p, d) => p | d.Permission);
+            var wanted = declared.Permission;
+            if (zeroKnowledgeDrives.Contains(declared.Drive.Alias.Value))
             {
-                Drive = d.Declared.Drive,
-                Permission = d.Widened!.Value,
-                // The window the owner set on what it holds, or else the declared one
-                TemporalReadWindowSeconds = d.Held.Select(g => g.PermissionedDrive.TemporalReadWindowSeconds).Min() ??
-                                            d.Declared.TemporalReadWindowSeconds
-            })
-            .ToList();
+                wanted = heldOnDrive.Count == 0 ? DrivePermission.None
+                    : wanted & ~DrivePermission.Read & ~DrivePermission.ConditionalTemporalRead | heldPermission;
+            }
+
+            if (heldPermission.WidenedTo(wanted) is { } widened)
+            {
+                drives.Add(new PermissionedDrive
+                {
+                    Drive = declared.Drive,
+                    Permission = widened,
+                    TemporalReadWindowSeconds = TemporalRead.WindowKept(heldOnDrive, declared.TemporalReadWindowSeconds)
+                });
+            }
+        }
+
         return new DefinitionGap(app, definition.Permissions.Keys.Except(HeldKeys(app)).ToList(), drives);
     }
 
