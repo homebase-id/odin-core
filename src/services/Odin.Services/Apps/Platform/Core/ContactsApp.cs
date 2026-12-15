@@ -67,7 +67,7 @@ public static class ContactsApp
             PermissionKeys.ReadConnections,
             PermissionKeys.UseTransitRead,
             PermissionKeys.ReadConnectionRequests,
-            // For itself and for other apps, such as Chat introducing a group's members
+            // Introductions are made on Contacts' token: Chat asks the Contacts app to introduce a group's members
             PermissionKeys.SendIntroductions,
             // No ManageCircleMembership: each app changes the members of its own circles
             PermissionKeys.ReadCircleMembership))
