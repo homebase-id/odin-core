@@ -129,20 +129,22 @@ public class DefinitionUpgradeTests : V2Fixture
     }
 
     [Test]
-    public async Task TheUpgrade_GivesNoGrantOnADriveThatIsntThere()
+    public async Task TheUpgrade_GivesNoGrantOnAnotherAppsDrive()
     {
         var owner = await LoginAsOwner();
         var (scope, ctx) = await MigrationContextAsync(owner);
         var registrations = scope.Resolve<AppRegistrationService>();
 
-        // Chat declares the Moments drive; with Moments uninstalled, its drive counts as absent
+        // Chat declares the Moments app's drive, and Feed the Contacts app's: given up by the app itself, or never given
         await SetDriveAsync(registrations, ChatApp.AppId, MomentsApp.MomentsDrive, null, ctx);
-        await scope.Resolve<UninstalledApps>().AddAsync(MomentsApp.AppId);
+        await SetDriveAsync(registrations, FeedApp.AppId, ContactsApp.ContactDrive, null, ctx);
 
         await scope.Resolve<V23ToV24VersionMigrationService>().GrantWhatDefinitionsDeclareAsync(ctx, CancellationToken.None);
 
         Assert.That(DrivesOf(await registrations.GetAppRegistration(ChatApp.AppId, ctx)).Select(d => d.Item1),
             Does.Not.Contain(MomentsApp.MomentsDrive));
+        Assert.That(DrivesOf(await registrations.GetAppRegistration(FeedApp.AppId, ctx)).Select(d => d.Item1),
+            Does.Not.Contain(ContactsApp.ContactDrive));
     }
 
     [Test]

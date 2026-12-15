@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core;
 using Odin.Core.Exceptions;
+using Odin.Services.Apps;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
@@ -508,8 +509,7 @@ public class Provisioner(
                 continue;
             }
 
-            var gap = Gap(PlatformApps.Provisioned.Single(d => d.AppId == appId), app,
-                AbsentDrives(uninstalled, await AbsentBrowserMadeDrivesAsync()), await DeclaredZeroKnowledgeDrivesAsync());
+            var gap = Gap(PlatformApps.Provisioned.Single(d => d.AppId == appId), app, await DeclaredDrivesAsync());
             if (gap.IsEmpty)
             {
                 continue;
@@ -570,13 +570,12 @@ public class Provisioner(
         var uninstalled = await uninstalledApps.GetAsync();
         var absentBrowserMade = await AbsentBrowserMadeDrivesAsync();
         var withoutDrives = AppsWaitingFor(absentBrowserMade).Union(uninstalled).ToHashSet();
-        var absent = AbsentDrives(uninstalled, absentBrowserMade);
-        var zeroKnowledge = await DeclaredZeroKnowledgeDrivesAsync();
+        var drives = await DeclaredDrivesAsync();
         return PlatformApps.Provisioned
             .Where(definition => !withoutDrives.Contains(definition.AppId))
             .Join(await appRegistrationService.GetRegisteredAppsAsync(odinContext),
                 definition => definition.AppId, app => app.AppId.Value,
-                (definition, app) => Gap(definition, app, absent, zeroKnowledge))
+                (definition, app) => Gap(definition, app, drives))
             .Where(gap => !gap.IsEmpty)
             .ToList();
     }
@@ -584,19 +583,20 @@ public class Provisioner(
     private async Task<HashSet<Guid>> AbsentDrivesAsync() =>
         AbsentDrives(await uninstalledApps.GetAsync(), await AbsentBrowserMadeDrivesAsync());
 
-    // The zero-knowledge drives the definitions grant, as stored (an owner may have made one private)
-    private async Task<HashSet<Guid>> DeclaredZeroKnowledgeDrivesAsync()
+    // The drives the definitions grant that are there, as stored: whose app owns each, and whether it is zero knowledge
+    // (an owner may have moved one, or made it private)
+    private async Task<Dictionary<Guid, StorageDrive>> DeclaredDrivesAsync()
     {
-        var zeroKnowledge = new HashSet<Guid>();
+        var drives = new Dictionary<Guid, StorageDrive>();
         foreach (var alias in PlatformApps.Provisioned.SelectMany(a => a.Grants).Select(g => g.Drive.Alias.Value).Distinct())
         {
-            if ((await driveManager.GetDriveAsync(alias))?.IsZeroKnowledge == true)
+            if (await driveManager.GetDriveAsync(alias) is { } drive)
             {
-                zeroKnowledge.Add(alias);
+                drives[alias] = drive;
             }
         }
 
-        return zeroKnowledge;
+        return drives;
     }
 
     // The first drive whose grant would be made from the master key and has no master-key copy: rebuilding the grant
@@ -615,11 +615,13 @@ public class Provisioner(
         return null;
     }
 
-    // Nothing for a revoked app: rewriting its grant would lift the revocation.  On a zero-knowledge drive no new grant and
-    // no added Read: an app gets those when the owner's browser makes the drive, or asks for them, and the key only from the
-    // owner's browser; the rest of a widening needs neither
-    private static DefinitionGap Gap(AppDefinition definition, RedactedAppRegistration app, IReadOnlySet<Guid> absentDrives,
-        IReadOnlySet<Guid> zeroKnowledgeDrives)
+    // Nothing for a revoked app: rewriting its grant would lift the revocation.  Only on drives the app owns, as
+    // restore-grants: another app's drive it may have given up itself (drop-grants), or never been given (a reinstalled
+    // app's drives go to other apps only as their clients ask).  On a zero-knowledge drive no new grant and no added Read:
+    // an app gets those when the owner's browser makes the drive, or asks for them, and the key only from the owner's
+    // browser; the rest of a widening needs neither
+    private static DefinitionGap Gap(AppDefinition definition, RedactedAppRegistration app,
+        IReadOnlyDictionary<Guid, StorageDrive> declaredDrives)
     {
         if (app.IsRevoked)
         {
@@ -629,12 +631,17 @@ public class Provisioner(
         var held = app.Grant.DriveGrants.GroupBy(g => g.PermissionedDrive.Drive)
             .ToDictionary(g => g.Key, g => g.Select(d => d.PermissionedDrive).ToList());
         var drives = new List<PermissionedDrive>();
-        foreach (var declared in definition.Grants.Where(d => !absentDrives.Contains(d.Drive.Alias.Value)))
+        foreach (var declared in definition.Grants)
         {
+            if (!declaredDrives.TryGetValue(declared.Drive.Alias.Value, out var drive) || !CallingApp.Owns(drive.AppId, app.AppId))
+            {
+                continue;
+            }
+
             var heldOnDrive = held.GetValueOrDefault(declared.Drive) ?? [];
             var heldPermission = heldOnDrive.Aggregate(DrivePermission.None, (p, d) => p | d.Permission);
             var wanted = declared.Permission;
-            if (zeroKnowledgeDrives.Contains(declared.Drive.Alias.Value))
+            if (drive.IsZeroKnowledge)
             {
                 wanted = heldOnDrive.Count == 0 ? DrivePermission.None
                     : wanted & ~DrivePermission.Read & ~DrivePermission.ConditionalTemporalRead | heldPermission;

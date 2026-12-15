@@ -152,13 +152,15 @@ Later:
 - **A pre-installed or core app's registration** is made from its definition once, when it is first registered
   (`Provisioner`). What its definition gains later reaches an identity registered before through the optional v23 → v24
   upgrade (`Provisioner.GrantWhatDefinitionsDeclareAsync`) **(V)**:
-  - It adds each key the definition lists and the registration lacks, and each declared drive grant the registration
-    holds less of (widened to what it holds and what is declared) or none of, with the drive's key. That includes what
-    the owner took off on the console's permission page. A transit key also brings the transient drive grant and the
+  - It adds each key the definition lists and the registration lacks, and each declared grant on a drive the app owns
+    that the registration holds less of (widened to what it holds and what is declared) or none of, with the drive's key.
+    That includes what the owner took off on the console's permission page. Never on another app's drive, which the app
+    may have given up itself (drop-grants) or never been given (a reinstalled app's drives go to other apps only as
+    their clients ask). A transit key also brings the transient drive grant and the
     ICR key, as at install. Its circles, its other keys and its other drive grants stay as they are. Tested.
-  - No grant on a drive that isn't there (an uninstalled app's, or a browser-made one not made yet), and no new grant on a
+  - No grant on a drive that isn't there (a browser-made one not made yet), and no new grant or added Read on a
     zero-knowledge drive: an app gets one when the owner's browser makes the drive, or asks for it, and its key only from
-    the owner's browser. Widening one it holds is fine. A widened grant keeps the temporal-read window the owner set.
+    the owner's browser; the rest of a widening is fine. A widened grant keeps the temporal-read window it had.
     Tested.
   - It skips a revoked app and an app without its drives (uninstalled, or waiting for the browser to make them). Neither
     gets them later, when it is allowed again or its drives are made: the owner adds them on the permission page.
