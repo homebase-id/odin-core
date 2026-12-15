@@ -30,7 +30,8 @@ public class V2DriveManagementController(
     DriveManager driveManager,
     DriveDeletionService driveDeletionService,
     IAppRegistrationService appRegistrationService,
-    ZeroKnowledgeKeyService zeroKnowledgeKeyService) : OdinControllerBase
+    ZeroKnowledgeKeyService zeroKnowledgeKeyService,
+    AppDriveService appDriveService) : OdinControllerBase
 {
     [HttpPost]
     public async Task<PagedResult<OwnerClientDriveData>> GetDrives([FromBody] GetDrivesRequest request)
@@ -54,7 +55,7 @@ public class V2DriveManagementController(
     {
         var _ = request.SharingModel.IsZeroKnowledgeDrive()
             ? await zeroKnowledgeKeyService.CreateZeroKnowledgeDriveAsync(request, WebOdinContext)
-            : await driveManager.CreateDriveAsync(request, WebOdinContext);
+            : await appDriveService.CreateDriveAsOwnerAsync(request, WebOdinContext);
         return true;
     }
 

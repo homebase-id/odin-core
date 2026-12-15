@@ -589,6 +589,15 @@ public abstract class V2Fixture
             ? System.IO.Directory.GetFiles(directory, pattern, System.IO.SearchOption.AllDirectories)
             : [];
 
+    /// <summary>The drive's row as stored, read past the cache.</summary>
+    protected async Task<DrivesRecord> DriveRowAsync(OwnerSession owner, TargetDrive drive)
+    {
+        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
+        var row = await scope.Resolve<TableDrivesCached>().GetDriveDirectAsync(drive.Alias);
+        Assert.That(row, Is.Not.Null, $"no row for drive {drive}");
+        return row!;
+    }
+
     /// <summary>
     /// An owner <see cref="IOdinContext"/> and the tenant scope it came from — what a test needs to call
     /// a service (a version-upgrade pass, say) directly rather than over HTTP.

@@ -37,7 +37,12 @@ public static class DataUpgradeLevels
 {
     // The level of each step by the data version it brings an identity to.  A step not listed is Required, as every step
     // was before levels
-    private static readonly IReadOnlyDictionary<int, DataUpgradeLevel> Steps = new Dictionary<int, DataUpgradeLevel>();
+    private static readonly IReadOnlyDictionary<int, DataUpgradeLevel> Steps = new Dictionary<int, DataUpgradeLevel>
+    {
+        // Feed on its grant to the channels the owner console made: until it runs, Feed's own token reaches one only
+        // once the owner adds it on the console's permission page, as before
+        [23] = DataUpgradeLevel.Optional
+    };
 
     /// <summary>Whether a step that isn't optional waits for an identity whose data is at <paramref name="tenantVersion"/>.</summary>
     public static bool MustRun(int tenantVersion) => Waiting(tenantVersion) > DataUpgradeLevel.Optional;

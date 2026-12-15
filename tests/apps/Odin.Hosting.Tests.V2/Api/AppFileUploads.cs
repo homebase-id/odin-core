@@ -80,7 +80,7 @@ public static class AppFileUploads
         var uploaded = await TryUploadEncryptedAsync(caller, targetDrive, fileMetadata, payloadData, thumbnailSizes,
             payloadIv, overwriteFileId, keyHeader);
 
-        Assert.That(uploaded.Response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(uploaded.Response.StatusCode, Is.EqualTo(HttpStatusCode.OK), uploaded.Response.Error?.Content);
         Assert.That(uploaded.Response.Content, Is.Not.Null);
 
         var uploadResult = uploaded.UploadResult;
