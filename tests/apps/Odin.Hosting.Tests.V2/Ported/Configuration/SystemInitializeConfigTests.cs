@@ -207,6 +207,16 @@ public class SystemInitializeConfigTests : V2Fixture
         Assert.That(chatAppReg.CircleMemberPermissionSetGrantRequest.Drives.Select(d => (d.PermissionedDrive.Drive, d.PermissionedDrive.Permission)),
             Is.EquivalentTo(new[] { (ChatApp.ChatDrive, DrivePermission.Write | DrivePermission.React) }),
             "Chat's circle members get the Chat drive alone");
+
+        var contactsAppRegResponse = await owner.RefitFor<IRefitOwnerAppRegistration>()
+            .GetRegisteredApp(new GetAppRequest { AppId = ContactsApp.AppId });
+        Assert.That(contactsAppRegResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(contactsAppRegResponse.Content!.Grant.PermissionSet.Keys, Is.EquivalentTo(new[]
+        {
+            PermissionKeys.ManageContacts, PermissionKeys.ManageProfile, PermissionKeys.ReadConnections,
+            PermissionKeys.UseTransitRead, PermissionKeys.ReadConnectionRequests, PermissionKeys.SendIntroductions,
+            PermissionKeys.ReadCircleMembership
+        }), "Contacts keeps the identity's people and circles");
     }
 
     [Test]
