@@ -453,7 +453,7 @@ public static class ZkDriveFiles
     /// peer writing as their change arrives; never a local caller, nor whoever drains an inbox.
     /// </summary>
     private static OdinId? WriterIn(IOdinContext odinContext, InternalDriveFileId file) =>
-        SendersOwnFile.SenderOf(odinContext, file) ?? (PeerDirectWrites.IsPeerToken(odinContext) ? odinContext.Caller?.OdinId : null);
+        SendersOwnFile.SenderOf(odinContext, file) ?? (PeerAuthContexts.IsPeerServer(odinContext) ? odinContext.Caller?.OdinId : null);
 
     private static void ThrowCannotBeSent() =>
         throw new OdinClientException("A zero-knowledge drive's file can't be sent", OdinClientErrorCode.ZkDriveFileCannotBeSent);

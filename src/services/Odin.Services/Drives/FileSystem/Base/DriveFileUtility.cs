@@ -130,7 +130,7 @@ public static class DriveFileUtility
                                     header.ServerMetadata.FileSystemType == FileSystemType.Standard
                 ? Deposits.IsDeposit(header)
                 : null,
-            FileMetadata = RedactFileMetadata(header.FileMetadata, AnswersVersionUpdated(odinContext)),
+            FileMetadata = RedactFileMetadata(header.FileMetadata, odinContext),
             Priority = priority,
             FileByteCount = header.ServerMetadata.FileByteCount,
         };
@@ -209,19 +209,21 @@ public static class DriveFileUtility
     public static UnixTimeUtc? VersionUpdatedIfAnswered(FileMetadata fileMetadata, IOdinContext odinContext) =>
         AnswersVersionUpdated(odinContext) ? VersionUpdatedOf(fileMetadata) : null;
 
-    private static ClientFileMetadata RedactFileMetadata(FileMetadata fileMetadata, bool withVersionUpdated)
+    private static ClientFileMetadata RedactFileMetadata(FileMetadata fileMetadata, IOdinContext odinContext)
     {
         var clientFile = new ClientFileMetadata
         {
             Created = fileMetadata.Created,
             Updated = fileMetadata.Updated,
-            VersionUpdated = withVersionUpdated ? VersionUpdatedOf(fileMetadata) : null,
+            VersionUpdated = VersionUpdatedIfAnswered(fileMetadata, odinContext),
 
             TransitCreated = fileMetadata.TransitCreated,
             TransitUpdated = fileMetadata.TransitUpdated,
 
             AppData = fileMetadata.AppData,
-            LocalAppData = fileMetadata.LocalAppData,
+            // LocalAppMetadata never leaves the identity: another identity's server, querying or syncing its feed, or its app
+            // gets none (#2187)
+            LocalAppData = PeerAuthContexts.IsAnotherIdentity(odinContext) ? null : fileMetadata.LocalAppData,
 
             GlobalTransitId = fileMetadata.GlobalTransitId,
             IsEncrypted = fileMetadata.IsEncrypted,

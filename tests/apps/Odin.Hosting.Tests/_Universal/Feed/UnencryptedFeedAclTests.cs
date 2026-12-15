@@ -119,7 +119,7 @@ public class UnencryptedFeedAclTests
         return upload.Content.GlobalTransitIdFileIdentifier;
     }
 
-    private static async Task Connect(OwnerApiClientRedux owner, OwnerApiClientRedux reader, Guid circleId)
+    internal static async Task Connect(OwnerApiClientRedux owner, OwnerApiClientRedux reader, Guid circleId)
     {
         var send = await reader.Connections.SendConnectionRequest(owner.OdinId);
         Assert.That(send.IsSuccessStatusCode, Is.True);
@@ -131,7 +131,7 @@ public class UnencryptedFeedAclTests
         Assert.That(review.IsSuccessStatusCode, Is.True);
     }
 
-    private static PermissionSetGrantRequest ReadGrant(TargetDrive drive)
+    internal static PermissionSetGrantRequest ReadGrant(TargetDrive drive)
     {
         return new PermissionSetGrantRequest
         {
