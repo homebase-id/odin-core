@@ -15,20 +15,21 @@ using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.Permissions;
+using Odin.Services.Drives;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
 
 namespace Odin.Hosting.Tests.V2.Ported.Connections.CircleMembership;
 
 /// <summary>
-/// The Chat app, as provisioned, can add a reviewed contact to Friends and to Emergency Location Access.
+/// An older identity's Chat can add a reviewed contact to Friends and to Emergency Location Access.
 /// </summary>
 /// <remarks>
 /// Chat owns neither -- Friends is the Contacts app's, Emergency Location Access the Location app's -- so
 /// ownership alone would refuse it.  It gets in through <see cref="PermissionKeys.ManageCircleMembership"/>,
-/// which stays in Chat's default registration for exactly this, and it can supply the drive keys both circles
-/// need because its registration reads the ProfileDrive and the LocationDrive.  The session is the Chat
-/// registration provisioning made, not a re-registration, so these pin the shipped defaults.
+/// which stays in Chat's default registration, and it can supply what both circles grant because an older
+/// identity's Chat still reads the ProfileDrive and the LocationDrive.  A new identity's Chat is given neither
+/// drive, so each test gives them to it as an older identity has them.
 /// </remarks>
 [TestFixture]
 public class ChatAddsToBuiltinCirclesTests : V2Fixture
@@ -60,15 +61,16 @@ public class ChatAddsToBuiltinCirclesTests : V2Fixture
         var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         if (olderIdentity)
         {
-            // With Chat's grant on it, which an older identity has had since v9
             await GiveTheDrivesAnOlderIdentityHasAsync(frodo, LocationApp.AppId);
-            var (scope, odinContext) = await MigrationContextAsync(frodo);
-            await scope.Resolve<Provisioner>().RestoreDeclaredGrantsAsync(ChatApp.AppId, [LocationApp.LocationDrive], odinContext);
         }
         else
         {
             await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
         }
+
+        // Chat's grants on the drives the circles grant, which an older identity has had since v9
+        await AddAppDriveGrantsAsync(frodo, ChatApp.AppId, (ContactsApp.ProfileDrive, DrivePermission.Read),
+            (LocationApp.LocationDrive, DrivePermission.ReadWrite));
         var sam = await LoginAsOwner(Identities.Sam);
         await PeerFlow.ConnectAsync(frodo, sam);
         var review = await new V2ConnectionNetworkClient(frodo.Identity, frodo.Factory).MarkReviewedAsync(sam.Identity);

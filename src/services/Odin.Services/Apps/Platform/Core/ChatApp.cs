@@ -86,24 +86,11 @@ public static class ChatApp
             Grant(FeedApp.FeedDrive, DrivePermission.ReadWrite),
             Grant(ChatDrive, DrivePermission.ReadWrite),
             Grant(ListsDrive, DrivePermission.ReadWrite),
-            // Read and Write, decided for Chat alone: Feed and Mail hold Read only (#1614).  Its contact writes still
-            // go through ContactService (ManageContacts), which keeps the per-app data a direct drive write would wipe
-            Grant(ContactsApp.ContactDrive, ReadWriteOnly),
-            // Read, which carries the drive's storage key: profile edits go through the Profile attribute API
-            // (ManageProfile), which needs that key and adds the Write itself
-            Grant(ContactsApp.ProfileDrive, DrivePermission.Read),
             Grant(MomentsApp.MomentsDrive, DrivePermission.ReadWrite),
             Grant(StickerDrive, DrivePermission.ReadWrite),
-            Grant(FeedApp.PublicPostsChannelDrive, DrivePermission.ReadWrite),
-            Grant(WebDropApp.WebDropDrive, ReadWriteOnly),
-            // Browser-made, so absent at setup when Chat is registered: Chat is granted each when a password login makes
-            // it (Provisioner.EnsureAppOfBrowserMadeDriveAsync), and the login's backfill locks its copy of the drive's
-            // key for Chat.  Not when an app's install makes it: then Chat's client asks
-            Grant(VaultApp.VaultDrive, ReadWriteOnly),
-            Grant(EmailApp.EmailDrive, ReadWriteOnly),
-            Grant(FilesyncApp.FilesyncDrive, DrivePermission.ReadWrite),
-            Grant(LocationApp.LocationDrive, DrivePermission.ReadWrite),
-            Grant(PhotosApp.PhotosDrive, DrivePermission.ReadWrite)
+            Grant(FeedApp.PublicPostsChannelDrive, DrivePermission.ReadWrite)
+            // Not the mini apps' drives (Contacts' Contact and Profile, Location, Vault, Email, WebDrop, Filesync, Photos):
+            // each has its own app, which acts on its own token
         ],
         Permissions: new PermissionSet(
             PermissionKeys.ReadConnections,
@@ -115,8 +102,8 @@ public static class ChatApp
             // Writes to the ContactDrive funnel through the Contact API (/api/v2/contacts), which
             // requires ManageContacts. Granted by default so the Chat app can manage contacts.
             PermissionKeys.ManageContacts,
-            // Writes to the ProfileDrive funnel through the Profile attribute API, which requires
-            // ManageProfile: Chat holds Read only on the drive, so this is its only way to edit profile attributes.
+            // The Profile attribute API, which also needs the Profile drive's storage key: Chat has it only where it
+            // still holds a grant on that drive
             PermissionKeys.ManageProfile,
             // Lets the Chat app list circles' members. Adding to a circle it owns needs no key (#1809).
             PermissionKeys.ReadCircleMembership,

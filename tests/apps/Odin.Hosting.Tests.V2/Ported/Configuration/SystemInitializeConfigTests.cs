@@ -194,12 +194,9 @@ public class SystemInitializeConfigTests : V2Fixture
         AssertChatAppReadWrite(ChatApp.ListsDrive);
         AssertChatAppReadWrite(ChatApp.StickerDrive);
 
-        var contactGrant = chatAppReg!.Grant.DriveGrants.Single(dg => dg.PermissionedDrive.Drive == ContactsApp.ContactDrive);
-        Assert.That(contactGrant.PermissionedDrive.Permission, Is.EqualTo(DrivePermission.Read | DrivePermission.Write));
-        var profileGrant = chatAppReg.Grant.DriveGrants.Single(dg => dg.PermissionedDrive.Drive == ContactsApp.ProfileDrive);
-        Assert.That(profileGrant.PermissionedDrive.Permission, Is.EqualTo(DrivePermission.Read),
-            "Chat edits the profile through the Profile attribute API (ManageProfile)");
-        Assert.That(profileGrant.HasStorageKey, Is.True, "Chat's Read on the Profile drive carries its storage key");
+        Assert.That(chatAppReg!.Grant.DriveGrants.Select(dg => dg.PermissionedDrive.Drive),
+            Has.None.EqualTo(ContactsApp.ContactDrive).And.None.EqualTo(ContactsApp.ProfileDrive),
+            "the Contacts app keeps the Contact and Profile drives; Chat's definition grants neither");
         Assert.That(chatAppReg.Grant.PermissionSet.Keys, Is.SupersetOf(new[]
         {
             PermissionKeys.ManageContacts, PermissionKeys.ManageProfile, PermissionKeys.ManageCircleMembership

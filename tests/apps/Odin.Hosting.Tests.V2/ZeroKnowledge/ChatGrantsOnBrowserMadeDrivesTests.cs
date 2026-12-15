@@ -13,37 +13,28 @@ using Odin.Services.Drives;
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
 /// <summary>
-/// Chat is registered at identity creation, before the owner's browser makes the browser-made drives: it is
-/// registered without its grants on those, is granted each when the browser makes it, and the login's backfill then
-/// locks its copy of each drive's key, as for the drive's own app.
+/// A new identity's Chat isn't given the other apps' drives: not the Contact and Profile drives, nor the mini apps'
+/// (Location, Vault, Email, WebDrop, Filesync, Photos), whether setup makes them or the owner's browser does later.
+/// Each of those apps acts on its own token.
 /// </summary>
 [TestFixture]
 public class ChatGrantsOnBrowserMadeDrivesTests : V2Fixture
 {
-    private static readonly (TargetDrive Drive, DrivePermission Permission)[] OnBrowserMadeDrives =
+    private static readonly TargetDrive[] OtherAppsDrives =
     [
-        (VaultApp.VaultDrive, DrivePermission.Read | DrivePermission.Write),
-        (EmailApp.EmailDrive, DrivePermission.Read | DrivePermission.Write),
-        (FilesyncApp.FilesyncDrive, DrivePermission.ReadWrite),
-        (PhotosApp.PhotosDrive, DrivePermission.ReadWrite),
-        (LocationApp.LocationDrive, DrivePermission.ReadWrite)
-    ];
-
-    private static readonly (TargetDrive Drive, DrivePermission Permission)[] OnServerMadeDrives =
-    [
-        (FeedApp.PublicPostsChannelDrive, DrivePermission.ReadWrite),
-        (WebDropApp.WebDropDrive, DrivePermission.Read | DrivePermission.Write)
+        ContactsApp.ContactDrive, ContactsApp.ProfileDrive, WebDropApp.WebDropDrive, VaultApp.VaultDrive, EmailApp.EmailDrive,
+        FilesyncApp.FilesyncDrive, PhotosApp.PhotosDrive, LocationApp.LocationDrive
     ];
 
     [Test]
-    public async Task ChatIsGrantedEachBrowserMadeDriveWhenItIsMade_AndTheBackfillGivesItTheKeys()
+    public async Task ChatIsNotGrantedTheOtherAppsDrives_NorWhenTheBrowserMakesThem()
     {
         var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
 
         var before = await ChatAsync(frodo);
-        Assert.That(Grants(before), Is.SupersetOf(OnServerMadeDrives), "granted the drives setup makes");
-        Assert.That(Grants(before).Select(g => g.Drive), Has.None.AnyOf(OnBrowserMadeDrives.Select(d => d.Drive).ToArray()),
-            "not the browser-made ones, which aren't there yet");
+        Assert.That(Grants(before).Select(g => g.Drive), Has.None.AnyOf(OtherAppsDrives), "none at setup");
+        Assert.That(Grants(before), Does.Contain((FeedApp.PublicPostsChannelDrive, DrivePermission.ReadWrite)),
+            "Feed's drives are still Chat's to post with");
         Assert.That(before.Grant.PermissionSet.Keys, Is.SupersetOf(new[]
         {
             PermissionKeys.ManageFeed, PermissionKeys.PublishStaticContent, PermissionKeys.ReadWhoIFollow,
@@ -52,19 +43,8 @@ public class ChatGrantsOnBrowserMadeDrivesTests : V2Fixture
 
         await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
 
-        var after = await ChatAsync(frodo);
-        Assert.That(Grants(after), Is.SupersetOf(OnBrowserMadeDrives.Concat(OnServerMadeDrives)), "granted each once it is made");
-
-        var chatKeys = (await ZkAppSteps.GetAppKeysAsync(frodo)).Single(a => a.AppId == ChatApp.AppId);
-        var browserMade = OnBrowserMadeDrives.Select(d => d.Drive.Alias.Value).ToHashSet();
-        Assert.That(chatKeys.Drives.Where(d => browserMade.Contains(d.DriveId)).Select(d => (d.IsZeroKnowledge, d.HasAppCopy)),
-            Is.EqualTo(Enumerable.Repeat((true, false), browserMade.Count)), "listed for the backfill, with no copy yet");
-
-        await ZkAppSteps.BackfillAsync(frodo, ChatApp.AppId, zkMasterKey);
-
-        chatKeys = (await ZkAppSteps.GetAppKeysAsync(frodo)).Single(a => a.AppId == ChatApp.AppId);
-        Assert.That(chatKeys.Drives.Where(d => browserMade.Contains(d.DriveId)).Select(d => d.HasAppCopy),
-            Is.EqualTo(Enumerable.Repeat(true, browserMade.Count)), "the backfill locked a copy of each for Chat");
+        Assert.That(Grants(await ChatAsync(frodo)).Select(g => g.Drive), Has.None.AnyOf(OtherAppsDrives),
+            "nor once the browser has made its drives");
     }
 
     private static async Task<RedactedAppRegistration> ChatAsync(OwnerSession owner) =>
