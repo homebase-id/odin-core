@@ -44,6 +44,7 @@ public class ChatsCirclesToContactsTests : V2Fixture
     [TestCase("drive", TestName = "ACircleGrantingADriveContactsDoesntHold_StaysChats")]
     [TestCase("slug", TestName = "ACircleWhoseSlugContactsHasAlready_StaysChats")]
     [TestCase("revoked", TestName = "NothingMoves_WhileContactsIsRevoked")]
+    [TestCase("uninstalled", TestName = "NothingMoves_WhileContactsIsBeingUninstalled")]
     [TestCase("key", TestName = "ACircleGrantingAKeyContactsDoesntHold_StaysChats")]
     [TestCase("individual", TestName = "AOnePersonCircle_StaysChats")]
     [TestCase("sharekey", TestName = "ACircleWithAShareKey_StaysChats")]
@@ -63,6 +64,11 @@ public class ChatsCirclesToContactsTests : V2Fixture
         if (why == "revoked")
         {
             await scope.Resolve<AppRegistrationService>().MarkRevokedAsync(ContactsApp.AppId);
+        }
+
+        if (why == "uninstalled")
+        {
+            await scope.Resolve<UninstalledApps>().AddAsync(ContactsApp.AppId);
         }
 
         if (why == "sharekey")

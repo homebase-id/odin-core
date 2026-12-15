@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -38,9 +39,10 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
         /// Contacts, which keeps the identity's people and general circles, through the owner's reassign: its members and
         /// queued enrollments go with it.  Only a circle Contacts can grant as it is: every key and drive grant it hands
         /// out Contacts holds already (the reassign's own test, so Contacts' grant is never rebuilt), a drive's key with a
-        /// Read.  Not a Private Share circle (one-person, or with a share key), whose key only Chat's zero-knowledge key opens.  Nothing while Contacts isn't registered, is revoked or is being uninstalled.  A circle that can't
-        /// move (a drive Contacts doesn't hold, its slug taken in Contacts) stays Chat's, logged; the reassign logs each one
-        /// that moves.
+        /// Read.  Not a Private Share circle (one-person, or with a share key), whose key only Chat's zero-knowledge key
+        /// opens.  Nothing while Contacts isn't registered, is revoked or is being uninstalled.  A circle that can't move (a
+        /// drive Contacts doesn't hold, its slug taken in Contacts) stays Chat's, logged; the reassign logs each one that
+        /// moves.
         /// </summary>
         public async Task MoveChatsCirclesToContactsAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {
@@ -50,19 +52,19 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
                 return;
             }
 
-            foreach (var circle in await ChatsCirclesForContactsAsync())
+            foreach (var listed in await ChatsCirclesForContactsAsync())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!HoldsWhatItGrants(contacts, circle))
+
+                // Read again just before the move: Chat's client may have changed it, or given it a share key, since
+                if (await circleDefinitionService.GetCircleAsync(listed.Id) is not { } circle || !await MovableAsync(circle))
                 {
-                    logger.LogWarning("Chat's circle {circle} stays Chat's: it grants what Contacts doesn't hold", circle.Name);
                     continue;
                 }
 
-                if (circle.Designation == CircleDesignation.Individual ||
-                    (await db.CircleCached.GetAsync(circle.Id))?.appKeyLockedShareKey != null)
+                if (!HoldsWhatItGrants(contacts, circle))
                 {
-                    logger.LogInformation("Chat's circle {circle} stays Chat's: its share key opens only with Chat's key", circle.Name);
+                    logger.LogWarning("Chat's circle {circle} stays Chat's: it grants what Contacts doesn't hold", circle.Name);
                     continue;
                 }
 
@@ -103,10 +105,26 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
             }
         }
 
-        internal async Task<List<CircleDefinition>> ChatsCirclesForContactsAsync() =>
-            (await circleDefinitionService.GetCirclesAsync())
-            .Where(c => c.AppId == ChatApp.AppId && !Reserved.IsTreeDeclaredCircle(c))
-            .ToList();
+        internal async Task<List<CircleDefinition>> ChatsCirclesForContactsAsync()
+        {
+            var circles = new List<CircleDefinition>();
+            foreach (var circle in await circleDefinitionService.GetCirclesAsync())
+            {
+                if (await MovableAsync(circle))
+                {
+                    circles.Add(circle);
+                }
+            }
+
+            return circles;
+        }
+
+        // Chat's, the platform's for no app, and not Private Share (one-person, or with a share key), whose key only Chat's
+        // zero-knowledge key opens
+        private async Task<bool> MovableAsync(CircleDefinition circle) =>
+            circle.AppId == ChatApp.AppId && !Reserved.IsTreeDeclaredCircle(circle) &&
+            circle.Designation != CircleDesignation.Individual &&
+            (await db.CircleCached.GetAsync(circle.Id))?.appKeyLockedShareKey == null;
 
         private async Task<RedactedAppRegistration?> ContactsTakingCirclesAsync(IOdinContext odinContext) =>
             await appRegistrationService.GetAppRegistration(ContactsApp.AppId, odinContext) is { IsRevoked: false } contacts &&
@@ -117,9 +135,9 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
         // As CircleNetworkService.GrantAppTheCirclesDrivesAsync judges it (the last grant on a drive, every wanted bit), so
         // a circle that passes here makes the reassign leave Contacts' grant alone
         private static bool HoldsWhatItGrants(RedactedAppRegistration app, CircleDefinition circle) =>
-            (circle.Permissions?.Keys ?? []).All(app.Grant.PermissionSet.Keys.Contains) &&
+            (circle.Permissions?.Keys ?? []).All((app.Grant?.PermissionSet?.Keys ?? []).Contains) &&
             (circle.DriveGrants ?? []).All(wanted =>
-                app.Grant.DriveGrants.LastOrDefault(g => g.PermissionedDrive.Drive == wanted.PermissionedDrive.Drive) is { } held &&
+                (app.Grant?.DriveGrants ?? []).LastOrDefault(g => g.PermissionedDrive.Drive == wanted.PermissionedDrive.Drive) is { } held &&
                 (held.PermissionedDrive.Permission & wanted.PermissionedDrive.Permission) == wanted.PermissionedDrive.Permission &&
                 (held.HasStorageKey || held.IsZeroKnowledge || !StorageDrive.PermissionNeedsKey(wanted.PermissionedDrive.Permission)));
     }

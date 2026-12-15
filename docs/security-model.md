@@ -176,8 +176,9 @@ Later:
     circle Contacts can grant as it is, every key and drive grant it hands out held already (a drive's key with a Read),
     so Contacts' own grant doesn't change; not a Private Share circle (one-person, or with a share key), whose key only
     Chat's zero-knowledge key opens; the platform's circles stay where they are; and nothing moves while Contacts isn't
-    registered, is revoked or is being uninstalled. A circle that can't move stays Chat's, logged. Tested for each of
-    these; the members and queued enrollments moving are the reassign's own, tested with it.
+    registered, is revoked or is being uninstalled. A circle that can't move stays Chat's, logged. Tested for a move, a
+    drive or key Contacts lacks, a slug clash, a one-person and a share-keyed circle, and a revoked or uninstalling
+    Contacts; the members and queued enrollments moving are the reassign's own, tested with it.
   - An app never adds keys to itself: changing a registration needs the owner's master key.
 - **A pre-installed or core app restores its own drive grants** on its own token, with no owner step
   (`app-drive-management/restore-grants`, `AppRegistrationService.RestoreOwnDriveGrantsAsync`): on each drive it owns,
