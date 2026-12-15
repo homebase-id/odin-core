@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core;
@@ -40,7 +42,8 @@ public class Provisioner(
     AppRegistrationService appRegistrationService,
     UninstalledApps uninstalledApps,
     CircleNetworkService circleNetworkService,
-    DrivePurgeRegistry drivePurges)
+    DrivePurgeRegistry drivePurges,
+    AppDriveService appDriveService)
 {
     /// <summary>The apps whose drives an identity is given: the core and pre-installed ones.</summary>
     public static bool IsProvisioned(Guid appId) => PlatformApps.ProvisionedAppIds.Contains(appId);
@@ -203,8 +206,7 @@ public class Provisioner(
     /// uninstalled app's or a browser-made one still to come.  For a migration re-applying one.
     /// </summary>
     public async Task<AppRegistrationRequest> WithoutAbsentDrivesAsync(AppRegistrationRequest request) =>
-        WithoutDrives(request, AbsentDrives(await uninstalledApps.GetAsync(), await AbsentBrowserMadeDrivesAsync()),
-            request.AppSlug);
+        WithoutDrives(request, await AbsentDrivesAsync(), request.AppSlug);
 
     /// <summary>
     /// The aliases of the drives a provisioned registration can't be granted yet: those of an app the owner uninstalled,
@@ -472,4 +474,188 @@ public class Provisioner(
         logger.LogDebug("Registering provisioned app {app} as {slug}", app.Name, app.AppSlug);
         await appRegistrationService.RegisterAppAsync(WithoutDrives(request, absent, app.AppSlug), odinContext);
     }
+
+    /// <summary>
+    /// Gives each provisioned app that is registered and not revoked what its definition declares and its registration
+    /// lacks: the permission keys, and its grants on the drives it owns, widened to what is declared or added where missing.  Nothing is
+    /// taken away, and its circles stay as they are.
+    /// </summary>
+    /// <remarks>
+    /// A registration is made from the definition once (<see cref="EnsureAppAsync"/>), so what a definition gains later
+    /// reaches only new identities without this.
+    /// </remarks>
+    public async Task GrantWhatDefinitionsDeclareAsync(IOdinContext odinContext, CancellationToken cancellationToken)
+    {
+        odinContext.Caller.AssertHasMasterKey();
+        var behind = await AppsBehindTheirDefinitionsAsync(odinContext);
+        if (behind.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var appId in behind.Select(a => a.App.AppId.Value))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // A creation adds to the same registration, read and written whole, so it is read again under the lock
+            await using var appLock = await appDriveService.LockCreationsAsync(appId);
+            var uninstalled = await uninstalledApps.GetAsync();
+            var app = await appRegistrationService.GetAppRegistration(appId, odinContext);
+            if (uninstalled.Contains(appId) || app == null) // being uninstalled since the list was made
+            {
+                continue;
+            }
+
+            var gap = Gap(PlatformApps.Provisioned.Single(d => d.AppId == appId), app, await DeclaredDrivesAsync());
+            if (gap.IsEmpty)
+            {
+                continue;
+            }
+
+            // The grant is made again from the master key, which needs the master-key copy of every drive an app made,
+            // those it made before the lock included
+            await appDriveService.EnsureOwnerKeyCopiesAsync(odinContext);
+
+            // UpdateAppPermissionsAsync replaces the whole grant, so the drives not widened go back in as they are.  One
+            // app whose grant can't be made again (a drive whose master-key copy is missing, doesn't open or is damaged,
+            // or a grant on a drive that is gone) mustn't hold back the others, nor the upgrade steps after this one: it
+            // keeps what it has, and the owner can add the rest on the permission page.  Anything else, a database or
+            // cache error say, fails the step, which runs again
+            var widened = gap.Drives.Select(d => d.Drive).ToHashSet();
+            var drives = app.Grant.DriveGrants.Select(g => g.PermissionedDrive).Where(d => !widened.Contains(d.Drive))
+                .Concat(gap.Drives).ToList();
+            if (await DriveWithoutMasterKeyCopyAsync(drives) is { } uncopied)
+            {
+                logger.LogError("Not giving {app} what its definition declares: drive {drive} has no master-key copy of its key",
+                    app.Name, uncopied);
+                continue;
+            }
+
+            try
+            {
+                await appRegistrationService.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
+                {
+                    AppId = appId,
+                    PermissionSet = new PermissionSet(HeldKeys(app).Concat(gap.Keys)),
+                    Drives = drives.Select(d => new DriveGrantRequest { PermissionedDrive = d }).ToList()
+                }, odinContext);
+                logger.LogInformation("Gave {app} what its definition declares: keys {keys}; drives {drives}", app.Name,
+                    string.Join(", ", gap.Keys), string.Join(", ", gap.Drives.Select(d => $"{d.Drive.Alias}:{d.Permission}")));
+            }
+            catch (Exception e) when (e is OdinSecurityException or CryptographicException or
+                                          OdinClientException { ErrorCode: OdinClientErrorCode.InvalidDrive })
+            {
+                logger.LogError(e, "Not giving {app} what its definition declares: its grant couldn't be made again", app.Name);
+            }
+        }
+    }
+
+    /// <summary>What a provisioned app's registration lacks of its definition: keys, and drive grants to widen or add.</summary>
+    public sealed record DefinitionGap(RedactedAppRegistration App, List<int> Keys, List<PermissionedDrive> Drives)
+    {
+        public bool IsEmpty => Keys.Count == 0 && Drives.Count == 0;
+    }
+
+    /// <summary>
+    /// The provisioned apps <see cref="GrantWhatDefinitionsDeclareAsync"/> would give something, and what.  Not a revoked
+    /// one: rewriting its grant would lift the revocation.  Nor one without its drives (<see cref="AppsWithoutTheirDrivesAsync"/>),
+    /// as for every step that touches an app's grants.  Drive grants only on drives the app owns that are there.
+    /// </summary>
+    public async Task<List<DefinitionGap>> AppsBehindTheirDefinitionsAsync(IOdinContext odinContext)
+    {
+        var uninstalled = await uninstalledApps.GetAsync();
+        var absentBrowserMade = await AbsentBrowserMadeDrivesAsync();
+        var withoutDrives = AppsWaitingFor(absentBrowserMade).Union(uninstalled).ToHashSet();
+        var drives = await DeclaredDrivesAsync();
+        return PlatformApps.Provisioned
+            .Where(definition => !withoutDrives.Contains(definition.AppId))
+            .Join(await appRegistrationService.GetRegisteredAppsAsync(odinContext),
+                definition => definition.AppId, app => app.AppId.Value,
+                (definition, app) => Gap(definition, app, drives))
+            .Where(gap => !gap.IsEmpty)
+            .ToList();
+    }
+
+    private async Task<HashSet<Guid>> AbsentDrivesAsync() =>
+        AbsentDrives(await uninstalledApps.GetAsync(), await AbsentBrowserMadeDrivesAsync());
+
+    // The drives the definitions grant that are there, as stored: whose app owns each, and whether it is zero knowledge
+    // (an owner may have moved one, or made it private)
+    private async Task<Dictionary<Guid, StorageDrive>> DeclaredDrivesAsync()
+    {
+        var drives = new Dictionary<Guid, StorageDrive>();
+        foreach (var alias in PlatformApps.Provisioned.SelectMany(a => a.Grants).Select(g => g.Drive.Alias.Value).Distinct())
+        {
+            if (await driveManager.GetDriveAsync(alias) is { } drive)
+            {
+                drives[alias] = drive;
+            }
+        }
+
+        return drives;
+    }
+
+    // The first drive whose grant would be made from the master key and has no master-key copy: rebuilding the grant
+    // would throw for it
+    private async Task<Guid?> DriveWithoutMasterKeyCopyAsync(IEnumerable<PermissionedDrive> drives)
+    {
+        foreach (var d in drives)
+        {
+            var drive = await driveManager.GetDriveAsync(d.Drive.Alias);
+            if (drive != null && drive.GrantCarriesStorageKey(d.Permission) && drive.MasterKeyEncryptedStorageKey == null)
+            {
+                return drive.Id;
+            }
+        }
+
+        return null;
+    }
+
+    // Nothing for a revoked app: rewriting its grant would lift the revocation.  Only on drives the app owns, as
+    // restore-grants: another app's drive it may have given up itself (drop-grants), or never been given (a reinstalled
+    // app's drives go to other apps only as their clients ask).  On a zero-knowledge drive no new grant and no added Read:
+    // an app gets those when the owner's browser makes the drive, or asks for them, and the key only from the owner's
+    // browser; the rest of a widening needs neither
+    private static DefinitionGap Gap(AppDefinition definition, RedactedAppRegistration app,
+        IReadOnlyDictionary<Guid, StorageDrive> declaredDrives)
+    {
+        if (app.IsRevoked)
+        {
+            return new DefinitionGap(app, [], []);
+        }
+
+        var held = app.Grant.DriveGrants.GroupBy(g => g.PermissionedDrive.Drive)
+            .ToDictionary(g => g.Key, g => g.Select(d => d.PermissionedDrive).ToList());
+        var drives = new List<PermissionedDrive>();
+        foreach (var declared in definition.Grants)
+        {
+            if (!declaredDrives.TryGetValue(declared.Drive.Alias.Value, out var drive) || !CallingApp.Owns(drive.AppId, app.AppId))
+            {
+                continue;
+            }
+
+            var heldOnDrive = held.GetValueOrDefault(declared.Drive) ?? [];
+            var heldPermission = heldOnDrive.Aggregate(DrivePermission.None, (p, d) => p | d.Permission);
+            var wanted = declared.Permission;
+            if (drive.IsZeroKnowledge)
+            {
+                wanted = heldOnDrive.Count == 0 ? DrivePermission.None
+                    : wanted & ~DrivePermission.Read & ~DrivePermission.ConditionalTemporalRead | heldPermission;
+            }
+
+            if (heldPermission.WidenedTo(wanted) is { } widened)
+            {
+                drives.Add(new PermissionedDrive
+                {
+                    Drive = declared.Drive,
+                    Permission = widened,
+                    TemporalReadWindowSeconds = TemporalRead.WindowKept(heldOnDrive, declared.TemporalReadWindowSeconds)
+                });
+            }
+        }
+
+        return new DefinitionGap(app, definition.Permissions.Keys.Except(HeldKeys(app)).ToList(), drives);
+    }
+
+    private static IEnumerable<int> HeldKeys(RedactedAppRegistration app) => app.Grant.PermissionSet?.Keys ?? [];
 }
