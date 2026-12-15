@@ -157,7 +157,9 @@ Later:
     That includes what the owner took off on the console's permission page. Never on another app's drive, which the app
     may have given up itself (drop-grants) or never been given (a reinstalled app's drives go to other apps only as
     their clients ask). A transit key also brings the transient drive grant and the
-    ICR key, as at install. Its circles, its other keys and its other drive grants stay as they are. Tested.
+    ICR key, as at install. Its circles and its other keys stay as they are; its other drive grants keep their
+    permissions, made again from the master key as the console's permission update makes them. Pre-installed apps are
+    included as well as core ones, the request-wins rule for installs notwithstanding. Tested.
   - No grant on a drive that isn't there (a browser-made one not made yet), and no new grant or added Read on a
     zero-knowledge drive: an app gets one when the owner's browser makes the drive, or asks for it, and its key only from
     the owner's browser; the rest of a widening is fine. A widened grant keeps the temporal-read window it had.

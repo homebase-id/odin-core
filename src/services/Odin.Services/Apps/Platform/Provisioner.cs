@@ -518,9 +518,6 @@ public class Provisioner(
             // those it made before the lock included
             await appDriveService.EnsureOwnerKeyCopiesAsync(odinContext);
 
-            logger.LogInformation("Giving {app} what its definition declares: keys {keys}; drives {drives}", app.Name,
-                string.Join(", ", gap.Keys), string.Join(", ", gap.Drives.Select(d => $"{d.Drive.Alias}:{d.Permission}")));
-
             // UpdateAppPermissionsAsync replaces the whole grant, so the drives not widened go back in as they are.  One
             // app whose grant can't be made again (a drive whose master-key copy is missing, doesn't open or is damaged,
             // or a grant on a drive that is gone) mustn't hold back the others, nor the upgrade steps after this one: it
@@ -544,6 +541,8 @@ public class Provisioner(
                     PermissionSet = new PermissionSet(HeldKeys(app).Concat(gap.Keys)),
                     Drives = drives.Select(d => new DriveGrantRequest { PermissionedDrive = d }).ToList()
                 }, odinContext);
+                logger.LogInformation("Gave {app} what its definition declares: keys {keys}; drives {drives}", app.Name,
+                    string.Join(", ", gap.Keys), string.Join(", ", gap.Drives.Select(d => $"{d.Drive.Alias}:{d.Permission}")));
             }
             catch (Exception e) when (e is OdinSecurityException or CryptographicException or
                                           OdinClientException { ErrorCode: OdinClientErrorCode.InvalidDrive })
