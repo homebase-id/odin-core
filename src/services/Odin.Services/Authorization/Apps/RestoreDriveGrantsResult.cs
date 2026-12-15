@@ -10,8 +10,8 @@ public class RestoreDriveGrantsResult
     public List<PermissionedDrive> Widened { get; init; } = [];
 
     /// <summary>
-    /// Each one the app can't widen itself, with the permission it would have: Read where its grant carries no key of the
-    /// drive's.  The owner grants these, on the console's permission page.
+    /// Each one the app can't widen itself, with the permission it would have: one adding Read where its grant carries no
+    /// key of the drive's, or on a zero-knowledge drive.  The owner grants these, on the console's permission page.
     /// </summary>
     public List<PermissionedDrive> NeedTheOwner { get; init; } = [];
 }

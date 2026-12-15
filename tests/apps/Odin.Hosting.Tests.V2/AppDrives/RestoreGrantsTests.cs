@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Autofac;
 using NUnit.Framework;
 using Odin.Hosting.Tests.V2.Api;
+using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
@@ -86,6 +87,51 @@ public class RestoreGrantsTests : V2Fixture
     }
 
     [Test]
+    public async Task AGrantItHoldsNoneOf_NeedingAKey_IsLeftForTheOwner()
+    {
+        var owner = await LoginAsOwner();
+        await SetGrantAsync(owner, FeedApp.AppId, FeedApp.FeedDrive, null);
+        var feed = await AppSession.ForRegisteredAppAsync(owner, FeedApp.AppId);
+
+        var restore = await feed.RefitFor<IRefitAppDriveManagement>().RestoreGrants();
+        Assert.That(restore.Content!.NeedTheOwner.Select(d => (d.Drive, d.Permission)), Does.Contain((FeedApp.FeedDrive, Declared)));
+        Assert.That((await owner.Admin.GetRegisteredApp(FeedApp.AppId)).Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive),
+            Does.Not.Contain(FeedApp.FeedDrive));
+    }
+
+    [Test]
+    public async Task AWidenedGrant_KeepsTheTemporalReadWindowTheOwnerSet()
+    {
+        var owner = await LoginAsOwner();
+        await SetGrantAsync(owner, FeedApp.AppId, FeedApp.FeedDrive, DrivePermission.ConditionalTemporalRead, temporalReadWindowSeconds: 3600);
+        var feed = await AppSession.ForRegisteredAppAsync(owner, FeedApp.AppId);
+
+        var restore = await feed.RefitFor<IRefitAppDriveManagement>().RestoreGrants();
+        Assert.That(restore.Content!.Widened.Select(d => d.Drive), Does.Contain(FeedApp.FeedDrive), restore.Error?.Content);
+        var grant = (await owner.Admin.GetRegisteredApp(FeedApp.AppId)).Grant.DriveGrants
+            .Single(g => g.PermissionedDrive.Drive == FeedApp.FeedDrive).PermissionedDrive;
+        Assert.That((grant.Permission.Includes(Declared), grant.TemporalReadWindowSeconds), Is.EqualTo((true, 3600L)));
+    }
+
+    [Test]
+    public async Task ReadOnAZeroKnowledgeDrive_IsLeftForTheOwner()
+    {
+        var (owner, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        await ZkOwnerSteps.CreateMissingDrivesAsync(owner, zkMasterKey);
+
+        // Vault's grant on its private drive cut to Write: Read's key copy only the owner's browser seals
+        await SetGrantAsync(owner, VaultApp.AppId, VaultApp.VaultDrive, DrivePermission.Write);
+        var vault = await AppSession.ForRegisteredAppAsync(owner, VaultApp.AppId);
+
+        var restore = await vault.RefitFor<IRefitAppDriveManagement>().RestoreGrants();
+        Assert.That(restore.StatusCode, Is.EqualTo(HttpStatusCode.OK), restore.Error?.Content);
+        Assert.That(restore.Content!.NeedTheOwner.Select(d => d.Drive), Does.Contain(VaultApp.VaultDrive));
+        Assert.That((await owner.Admin.GetRegisteredApp(VaultApp.AppId)).Grant.DriveGrants
+                .Single(g => g.PermissionedDrive.Drive == VaultApp.VaultDrive).PermissionedDrive.Permission,
+            Is.EqualTo(DrivePermission.Write), "the app gave itself Read on a zero-knowledge drive");
+    }
+
+    [Test]
     public async Task AnAppWithNoDefinition_GetsNothing_AndTheOwnersTokenIsRefused()
     {
         var owner = await LoginAsOwner();
@@ -105,7 +151,8 @@ public class RestoreGrantsTests : V2Fixture
     }
 
     /// <summary>Sets an app's grant on one drive, or takes it away (null), keeping the rest.</summary>
-    private async Task SetGrantAsync(OwnerSession owner, Guid appId, TargetDrive drive, DrivePermission? permission)
+    private async Task SetGrantAsync(OwnerSession owner, Guid appId, TargetDrive drive, DrivePermission? permission,
+        long? temporalReadWindowSeconds = null)
     {
         var (scope, ctx) = await MigrationContextAsync(owner);
         var registrations = scope.Resolve<AppRegistrationService>();
@@ -116,7 +163,9 @@ public class RestoreGrantsTests : V2Fixture
             PermissionSet = app.Grant.PermissionSet,
             Drives = app.Grant.DriveGrants.Select(g => g.PermissionedDrive)
                 .Where(d => d.Drive != drive && d.Drive != SystemDriveConstants.TransientTempDrive)
-                .Concat(permission is { } p ? [new PermissionedDrive { Drive = drive, Permission = p }] : [])
+                .Concat(permission is { } p
+                    ? [new PermissionedDrive { Drive = drive, Permission = p, TemporalReadWindowSeconds = temporalReadWindowSeconds }]
+                    : [])
                 .Select(d => new DriveGrantRequest { PermissionedDrive = d }).ToList()
         }, ctx);
     }
