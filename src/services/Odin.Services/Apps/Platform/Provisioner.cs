@@ -207,8 +207,7 @@ public class Provisioner(
     /// uninstalled app's or a browser-made one still to come.  For a migration re-applying one.
     /// </summary>
     public async Task<AppRegistrationRequest> WithoutAbsentDrivesAsync(AppRegistrationRequest request) =>
-        WithoutDrives(request, AbsentDrives(await uninstalledApps.GetAsync(), await AbsentBrowserMadeDrivesAsync()),
-            request.AppSlug);
+        WithoutDrives(request, await AbsentDrivesAsync(), request.AppSlug);
 
     /// <summary>
     /// The aliases of the drives a provisioned registration can't be granted yet: those of an app the owner uninstalled,
@@ -503,14 +502,16 @@ public class Provisioner(
 
             // A creation adds to the same registration, read and written whole, so it is read again under the lock
             await using var appLock = await appDriveService.LockCreationsAsync(appId);
-            if (await uninstalledApps.ContainsAsync(appId))
+            var uninstalled = await uninstalledApps.GetAsync();
+            var app = await appRegistrationService.GetAppRegistration(appId, odinContext);
+            if (uninstalled.Contains(appId) || app == null) // being uninstalled since the list was made
             {
-                continue; // being uninstalled since the list was made
+                continue;
             }
 
-            var app = await appRegistrationService.GetAppRegistration(appId, odinContext);
-            var gap = Gap(PlatformApps.Provisioned.Single(d => d.AppId == appId), app, await AbsentDrivesAsync());
-            if (app == null || gap.IsEmpty)
+            var gap = Gap(PlatformApps.Provisioned.Single(d => d.AppId == appId), app,
+                AbsentDrives(uninstalled, await AbsentBrowserMadeDrivesAsync()));
+            if (gap.IsEmpty)
             {
                 continue;
             }
@@ -549,10 +550,7 @@ public class Provisioner(
         }
     }
 
-    /// <summary>
-    /// What a provisioned app's registration lacks of its definition: the keys, and each declared drive grant it holds
-    /// less than, widened (what it holds and what is declared), or holds none on.
-    /// </summary>
+    /// <summary>What a provisioned app's registration lacks of its definition: keys, and drive grants to widen or add.</summary>
     public sealed record DefinitionGap(RedactedAppRegistration App, List<int> Keys, List<PermissionedDrive> Drives)
     {
         public bool IsEmpty => Keys.Count == 0 && Drives.Count == 0;
@@ -565,8 +563,10 @@ public class Provisioner(
     /// </summary>
     public async Task<List<DefinitionGap>> AppsBehindTheirDefinitionsAsync(IOdinContext odinContext)
     {
-        var withoutDrives = await AppsWithoutTheirDrivesAsync();
-        var absent = await AbsentDrivesAsync();
+        var uninstalled = await uninstalledApps.GetAsync();
+        var absentBrowserMade = await AbsentBrowserMadeDrivesAsync();
+        var withoutDrives = AppsWaitingFor(absentBrowserMade).Union(uninstalled).ToHashSet();
+        var absent = AbsentDrives(uninstalled, absentBrowserMade);
         return PlatformApps.Provisioned
             .Where(definition => !withoutDrives.Contains(definition.AppId))
             .Join(await appRegistrationService.GetRegisteredAppsAsync(odinContext),
@@ -580,19 +580,20 @@ public class Provisioner(
         AbsentDrives(await uninstalledApps.GetAsync(), await AbsentBrowserMadeDrivesAsync());
 
     // Nothing for a revoked app: rewriting its grant would lift the revocation
-    private static DefinitionGap Gap(AppDefinition definition, RedactedAppRegistration? app, IReadOnlySet<Guid> absentDrives)
+    private static DefinitionGap Gap(AppDefinition definition, RedactedAppRegistration app, IReadOnlySet<Guid> absentDrives)
     {
-        if (app is not { IsRevoked: false })
+        if (app.IsRevoked)
         {
-            return new DefinitionGap(app!, [], []);
+            return new DefinitionGap(app, [], []);
         }
 
         var held = app.Grant.DriveGrants.GroupBy(g => g.PermissionedDrive.Drive)
             .ToDictionary(g => g.Key, g => g.Aggregate(DrivePermission.None, (p, d) => p | d.PermissionedDrive.Permission));
         var drives = definition.Grants
             .Where(d => !absentDrives.Contains(d.Drive.Alias.Value))
-            .Where(d => !held.TryGetValue(d.Drive, out var h) || !h.Includes(d.Permission))
-            .Select(d => new PermissionedDrive { Drive = d.Drive, Permission = held.GetValueOrDefault(d.Drive) | d.Permission })
+            .Select(d => (d.Drive, Widened: held.GetValueOrDefault(d.Drive).WidenedTo(d.Permission)))
+            .Where(d => d.Widened != null)
+            .Select(d => new PermissionedDrive { Drive = d.Drive, Permission = d.Widened!.Value })
             .ToList();
         return new DefinitionGap(app, definition.Permissions.Keys.Except(HeldKeys(app)).ToList(), drives);
     }

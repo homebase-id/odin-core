@@ -77,10 +77,8 @@ public class DefinitionUpgradeTests : V2Fixture
         var migration = scope.Resolve<V23ToV24VersionMigrationService>();
         await migration.GrantWhatDefinitionsDeclareAsync(ctx, CancellationToken.None);
 
-        var feed = await registrations.GetAppRegistration(FeedApp.AppId, ctx);
-        var grant = feed!.Grant.DriveGrants.Single(g => g.PermissionedDrive.Drive == FeedApp.FeedDrive);
-        Assert.That((grant.PermissionedDrive.Permission, grant.HasStorageKey), Is.EqualTo((declared, true)),
-            "the declared permission, with the drive's key");
+        Assert.That(DrivesOf(await registrations.GetAppRegistration(FeedApp.AppId, ctx)).Single(d => d.Item1 == FeedApp.FeedDrive),
+            Is.EqualTo((FeedApp.FeedDrive, declared, true)), "the declared permission, with the drive's key");
         Assert.That(await scope.Resolve<Provisioner>().AppsBehindTheirDefinitionsAsync(ctx), Is.Empty);
     }
 
