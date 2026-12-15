@@ -56,5 +56,12 @@ namespace Odin.Services.Drives
         /// </summary>
         public static bool Includes(this DrivePermission held, DrivePermission asked) =>
             (held.HasFlag(DrivePermission.Read) ? held | DrivePermission.ConditionalTemporalRead : held).HasFlag(asked);
+
+        /// <summary>
+        /// What a grant widens to so that it includes <paramref name="declared"/>, only ever widening: what it holds and
+        /// what is declared.  Null when it already includes it.
+        /// </summary>
+        public static DrivePermission? WidenedTo(this DrivePermission held, DrivePermission declared) =>
+            held.Includes(declared) ? null : held | declared;
     }
 }

@@ -252,9 +252,9 @@ public class AppDriveService(
 
 
     /// <summary>
-    /// The calling app widens its grants on the drives it owns to what its definition declares
-    /// (<see cref="AppRegistrationService.RestoreOwnDriveGrantsAsync"/>), under its lock.  Only a pre-installed or core app
-    /// has a definition; any other app gets nothing.
+    /// <see cref="AppRegistrationService.RestoreOwnDriveGrantsAsync"/> for the calling app and its definition (a
+    /// pre-installed or core app's; any other app gets nothing).  Clients call it at every start, so the lock is taken
+    /// only when there is something to widen, and what to widen is read again under it.
     /// </summary>
     public async Task<RestoreDriveGrantsResult> RestoreGrantsAsync(IOdinContext odinContext)
     {
@@ -265,8 +265,14 @@ public class AppDriveService(
             return new RestoreDriveGrantsResult();
         }
 
+        var preview = await appRegistrationService.RestoreOwnDriveGrantsAsync(appId, definition.Grants, writes: false);
+        if (preview.Widened.Count == 0)
+        {
+            return preview;
+        }
+
         await using var appLock = await LockCreationsAsync(appId);
-        return await appRegistrationService.RestoreOwnDriveGrantsAsync(appId, definition.Grants.ToList());
+        return await appRegistrationService.RestoreOwnDriveGrantsAsync(appId, definition.Grants, writes: true);
     }
 
     /// <summary>

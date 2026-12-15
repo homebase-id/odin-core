@@ -12,6 +12,7 @@ using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Drives;
+using Odin.Test.Helpers;
 
 namespace Odin.Hosting.Tests.V2.AppDrives;
 
@@ -91,19 +92,17 @@ public class RestoreGrantsTests : V2Fixture
         var appId = Guid.NewGuid();
         var drive = TargetDrive.NewTargetDrive();
         await owner.Admin.CreateDrive(drive, "its drive", allowAnonymousReads: false, appId: appId,
-            driveSlug: Odin.Test.Helpers.TestSlug.New(), driveTypeSlug: Odin.Test.Helpers.TestSlug.DriveType);
+            driveSlug: TestSlug.New(), driveTypeSlug: TestSlug.DriveType);
         var app = await AppSession.SetupAsync(owner,
             new PermissionSetGrantRequest { Drives = [], PermissionSet = new PermissionSet() }, knownAppId: appId);
 
         var restore = await app.RefitFor<IRefitAppDriveManagement>().RestoreGrants();
         Assert.That(restore.StatusCode, Is.EqualTo(HttpStatusCode.OK), restore.Error?.Content);
-        Assert.That((restore.Content!.Widened, restore.Content.NeedTheOwner), Is.EqualTo((Empty, Empty)));
+        Assert.That(restore.Content!.Widened.Concat(restore.Content.NeedTheOwner), Is.Empty);
 
         var byOwner = await owner.RefitFor<IRefitAppDriveManagement>().RestoreGrants();
         Assert.That(byOwner.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "the owner's token is no app");
     }
-
-    private static readonly System.Collections.Generic.List<PermissionedDrive> Empty = [];
 
     /// <summary>Sets an app's grant on one drive, or takes it away (null), keeping the rest.</summary>
     private async Task SetGrantAsync(OwnerSession owner, Guid appId, TargetDrive drive, DrivePermission? permission)

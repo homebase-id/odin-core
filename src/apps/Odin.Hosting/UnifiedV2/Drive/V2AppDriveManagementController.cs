@@ -109,9 +109,8 @@ public class V2AppDriveManagementController(
     }
 
     /// <summary>
-    /// The calling app widens its grants on the drives it owns to what its definition declares (a pre-installed or core
-    /// app; any other gets nothing), and says what it widened and what only the owner can grant.  Only ever widens, never
-    /// on another app's drive, never a permission key.
+    /// The calling app widens its grants on the drives it owns to what its definition declares, and says what it widened
+    /// and what only the owner can grant (<see cref="AppRegistrationService.RestoreOwnDriveGrantsAsync"/>).
     /// </summary>
     [HttpPost("restore-grants")]
     [SwaggerOperation(Tags = [SwaggerInfo.NewStuff])]

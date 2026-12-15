@@ -190,10 +190,11 @@ namespace Odin.Services.Authorization.Apps
         /// permission it holds and the declared one, or the declared one where it holds none.  Only ever widens, and never
         /// on another app's drive, so no owner step.  A widening that needs the drive's key, Read where its grant carries
         /// none, is left for the owner (<see cref="RestoreDriveGrantsResult.NeedTheOwner"/>).  The caller holds the app's
-        /// lock (<c>AppDriveService.RestoreGrantsAsync</c>).
+        /// lock (<c>AppDriveService.RestoreGrantsAsync</c>) when it <paramref name="writes"/>; without, it only says what it
+        /// would do.
         /// </summary>
         internal async Task<RestoreDriveGrantsResult> RestoreOwnDriveGrantsAsync(Guid appId,
-            IReadOnlyCollection<PermissionedDrive> declared)
+            IReadOnlyCollection<PermissionedDrive> declared, bool writes)
         {
             var appReg = await GetAppRegistrationInternalAsync(appId) ??
                          throw new OdinClientException("Invalid AppId", OdinClientErrorCode.AppNotRegistered);
@@ -209,14 +210,14 @@ namespace Odin.Services.Authorization.Apps
                 }
 
                 var held = grants.Where(g => g.DriveId == drive.Id).ToList();
-                var heldPermission = held.Aggregate(DrivePermission.None, (p, g) => p | g.PermissionedDrive.Permission);
-                if (heldPermission.Includes(want.Permission))
+                if (held.Aggregate(DrivePermission.None, (p, g) => p | g.PermissionedDrive.Permission).WidenedTo(want.Permission)
+                    is not { } permission)
                 {
                     continue;
                 }
 
                 // The permission changes, the key copy stays: the app can open no key it doesn't already hold
-                var widened = new PermissionedDrive { Drive = drive.TargetDriveInfo, Permission = heldPermission | want.Permission };
+                var widened = new PermissionedDrive { Drive = drive.TargetDriveInfo, Permission = permission };
                 var key = held.Select(g => g.KeyStoreKeyEncryptedStorageKey).FirstOrDefault(k => k != null);
                 if (key == null && drive.GrantCarriesStorageKey(widened.Permission))
                 {
@@ -229,7 +230,7 @@ namespace Odin.Services.Authorization.Apps
                 result.Widened.Add(widened);
             }
 
-            if (result.Widened.Count > 0)
+            if (writes && result.Widened.Count > 0)
             {
                 await SaveAsync(appReg);
                 await AppGrantsChangedAsync(appId);
