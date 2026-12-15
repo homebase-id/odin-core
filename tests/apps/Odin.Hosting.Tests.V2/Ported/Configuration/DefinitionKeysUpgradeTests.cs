@@ -96,8 +96,9 @@ public class DefinitionKeysUpgradeTests : V2Fixture
         Assert.That(after.Grant.PermissionSet.Keys.Intersect(gained), Is.Empty, "a revoked app gets none of the keys");
     }
 
-    [Test]
-    public async Task AnAppWhoseGrantCantBeMadeAgain_KeepsItsKeys_AndTheOthersStillGetTheirs()
+    [TestCase(false, TestName = "AnAppWithADriveKeyThatDoesntOpen_KeepsItsKeys_AndTheOthersStillGetTheirs")]
+    [TestCase(true, TestName = "AnAppWithADamagedDriveKey_KeepsItsKeys_AndTheOthersStillGetTheirs")]
+    public async Task AnAppWhoseGrantCantBeMadeAgain_KeepsItsKeys_AndTheOthersStillGetTheirs(bool damagedCiphertext)
     {
         var owner = await LoginAsOwner();
         var (scope, ctx) = await MigrationContextAsync(owner);
@@ -108,11 +109,21 @@ public class DefinitionKeysUpgradeTests : V2Fixture
         var moments = await registrations.GetAppRegistration(MomentsApp.AppId, ctx);
         await SetKeysAsync(registrations, moments!, moments!.Grant.PermissionSet.Keys.Except(momentsGained), ctx);
 
-        // A master-key copy of the Chat drive's key the master key doesn't open: a damaged row
+        // The master-key copy of the Chat drive's key: locked with another key (its hash doesn't match), or with the
+        // master key but its ciphertext damaged (the hash matches, the padding doesn't)
         var db = scope.Resolve<IdentityDatabase>();
         var record = await db.DrivesCached.GetAsync(ChatApp.ChatDrive.Alias);
-        record!.MasterKeyEncryptedStorageKeyJson = OdinSystemSerializer.Serialize(
-            new SymmetricKeyEncryptedAes(ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray()));
+        var copy = OdinSystemSerializer.Deserialize<SymmetricKeyEncryptedAes>(record!.MasterKeyEncryptedStorageKeyJson)!;
+        if (damagedCiphertext)
+        {
+            copy.KeyEncrypted[15] ^= 1; // the first block's last byte flips the padding's last byte
+        }
+        else
+        {
+            copy = new SymmetricKeyEncryptedAes(ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray());
+        }
+
+        record.MasterKeyEncryptedStorageKeyJson = OdinSystemSerializer.Serialize(copy);
         await db.DrivesCached.UpsertAsync(record);
         ExpectErrorLogEvent("Not giving", count: 1);
 

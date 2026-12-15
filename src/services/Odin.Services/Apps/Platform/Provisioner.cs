@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -506,15 +507,16 @@ public class Provisioner(
                 continue; // being uninstalled since the list was made
             }
 
-            // The grant is made again from the master key, which needs the master-key copy of every drive an app made,
-            // those it made before the lock included
-            await appDriveService.EnsureOwnerKeyCopiesAsync(odinContext);
             var app = await appRegistrationService.GetAppRegistration(appId, odinContext);
             var missing = MissingKeys(PlatformApps.Provisioned.Single(d => d.AppId == appId), app);
             if (app == null || missing.Count == 0)
             {
                 continue;
             }
+
+            // The grant is made again from the master key, which needs the master-key copy of every drive an app made,
+            // those it made before the lock included
+            await appDriveService.EnsureOwnerKeyCopiesAsync(odinContext);
 
             logger.LogInformation("Giving {app} the permission keys its definition lists: {keys}", app.Name,
                 string.Join(", ", missing));
@@ -534,7 +536,8 @@ public class Provisioner(
                         .ToList()
                 }, odinContext);
             }
-            catch (Exception e) when (e is OdinSecurityException or OdinSystemException and not OdinDatabaseException or
+            catch (Exception e) when (e is OdinSecurityException or CryptographicException or
+                                          OdinSystemException and not OdinDatabaseException or
                                           OdinClientException { ErrorCode: OdinClientErrorCode.InvalidDrive })
             {
                 logger.LogError(e, "Not giving {app} its definition's keys: its grant couldn't be made again", app.Name);

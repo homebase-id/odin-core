@@ -151,14 +151,16 @@ Later:
 - **Extend permissions** (owner console `ExtendAppPermissions`) adds drives at runtime, e.g. one per feed channel.
 - **A pre-installed or core app's registration** is made from its definition once, when it is first registered
   (`Provisioner`). Keys its definition gains later reach an identity registered before through the optional v23 → v24
-  upgrade (`Provisioner.AddDefinitionKeysAsync`) **(V, tested)**:
+  upgrade (`Provisioner.AddDefinitionKeysAsync`) **(V)**:
   - It adds each key the definition lists and the registration lacks, including one the owner took off on the
     console's permission page. A transit key also brings the transient drive grant and the ICR key, as at install.
     Its drives, circles and other keys stay as they are.
-  - It skips a revoked app, which doesn't get the keys when it is allowed again, and an app without its drives
-    (uninstalled, or waiting for the browser to make them).
-  - An app whose grant can't be made again (a drive with no master-key copy) is logged and keeps its keys, and the
-    steps after this one still run.
+  - It skips a revoked app and an app without its drives (uninstalled, or waiting for the browser to make them). Neither
+    gets the keys later, when it is allowed again or its drives are made: the owner adds them on the permission page.
+    Tested for a revoked and an uninstalled app.
+  - An app whose grant can't be made again (a drive key that is missing, doesn't open or is damaged, or a grant on a
+    drive that is gone) is logged and keeps its keys, and the steps after this one still run. Tested for a key that
+    doesn't open, a damaged one and a gone drive.
   - An app never adds keys to itself: changing a registration needs the owner's master key.
 - **An app gives up its own drive grants** on its own token, with no owner step (`app-drive-management/drop-grants`,
   `AppRegistrationService.DropOwnDriveGrantsAsync`): only ever removes, and skips a drive the app owns, the transient
