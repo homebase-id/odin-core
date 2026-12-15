@@ -22,6 +22,13 @@ public static class Reserved
     public static bool IsSystemApp(Guid appId) => CoreApps.Contains(appId);
 
     /// <summary>
+    /// The drive grants a pre-installed or core app's definition declares, for it to restore on the drives it owns
+    /// (<c>AppDriveService.RestoreGrantsAsync</c>); none for any other app.
+    /// </summary>
+    public static IReadOnlyList<Authorization.ExchangeGrants.PermissionedDrive> DeclaredGrants(Guid appId) =>
+        PlatformApps.Provisioned.SingleOrDefault(a => a.AppId == appId)?.Grants ?? [];
+
+    /// <summary>
     /// An app the platform ships, installed here or not: one the owner console may make a circle for before it is
     /// installed (<c>CircleDefinitionService.AssertOwningAppExistsAsync</c>).
     /// </summary>

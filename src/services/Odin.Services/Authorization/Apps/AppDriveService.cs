@@ -252,6 +252,30 @@ public class AppDriveService(
 
 
     /// <summary>
+    /// <see cref="AppRegistrationService.RestoreOwnDriveGrantsAsync"/> for the calling app and its definition (a
+    /// pre-installed or core app's; any other app gets nothing).  Clients call it at every start, so the lock is taken
+    /// only when there is something to widen, and what to widen is read again under it.
+    /// </summary>
+    public async Task<RestoreDriveGrantsResult> RestoreGrantsAsync(IOdinContext odinContext)
+    {
+        var appId = CallingApp.Id(odinContext, "Only an app restores its own drive grants");
+        var declared = Reserved.DeclaredGrants(appId);
+        if (declared.Count == 0)
+        {
+            return new RestoreDriveGrantsResult();
+        }
+
+        var preview = await appRegistrationService.RestoreOwnDriveGrantsAsync(appId, declared, writes: false);
+        if (preview.Widened.Count == 0)
+        {
+            return preview;
+        }
+
+        await using var appLock = await LockCreationsAsync(appId);
+        return await appRegistrationService.RestoreOwnDriveGrantsAsync(appId, declared, writes: true);
+    }
+
+    /// <summary>
     /// The calling app gives up its grants on <paramref name="driveIds"/> (<see cref="AppRegistrationService.DropOwnDriveGrantsAsync"/>),
     /// under its lock: a creation adds to the same registration, read and written whole.
     /// </summary>

@@ -17,8 +17,8 @@ namespace Odin.Hosting.UnifiedV2.Drive;
 
 /// <summary>
 /// An app's own drives, without the owner console (#2248): it creates one, and changes one it owns -- settings,
-/// metadata, attributes, archive, empty and delete; and it gives up its grants on drives it doesn't own
-/// (<see cref="DropGrants"/>).  Request shapes as the owner console's drive management
+/// metadata, attributes, archive, empty and delete; it gives up its grants on drives it doesn't own
+/// (<see cref="DropGrants"/>); and it widens its grants on drives it owns to its definition (<see cref="RestoreGrants"/>).  Request shapes as the owner console's drive management
 /// (<see cref="V2DriveManagementController"/>), which stays the owner console's.
 /// </summary>
 /// <remarks>
@@ -106,6 +106,17 @@ public class V2AppDriveManagementController(
         OdinValidationUtils.AssertNotNull(request?.DriveIds, nameof(request.DriveIds));
         await appDriveService.DropGrantsAsync(request.DriveIds, WebOdinContext);
         return Ok();
+    }
+
+    /// <summary>
+    /// The calling app widens its grants on the drives it owns to what its definition declares, and says what it widened
+    /// and what only the owner can grant (<see cref="AppRegistrationService.RestoreOwnDriveGrantsAsync"/>).
+    /// </summary>
+    [HttpPost("restore-grants")]
+    [SwaggerOperation(Tags = [SwaggerInfo.NewStuff])]
+    public async Task<RestoreDriveGrantsResult> RestoreGrants()
+    {
+        return await appDriveService.RestoreGrantsAsync(WebOdinContext);
     }
 
     [HttpPost("set-allow-cdn")]

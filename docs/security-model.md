@@ -171,6 +171,14 @@ Later:
     drive that is gone) is logged and keeps what it has, and the steps after this one still run. Tested for a key that
     doesn't open, a damaged one and a gone drive.
   - An app never adds keys to itself: changing a registration needs the owner's master key.
+- **A pre-installed or core app restores its own drive grants** on its own token, with no owner step
+  (`app-drive-management/restore-grants`, `AppRegistrationService.RestoreOwnDriveGrantsAsync`): on each drive it owns,
+  its grant widens to what its definition declares, or is added where it holds none. Only ever widens, never on another
+  app's drive, never a permission key, and an app with no definition gets nothing. The grant keeps the key copy it has,
+  since the app can open no other: a widening that needs the drive's key (Read where its grant carries none) is left,
+  and named in the answer for the owner to grant on the permission page; so is one adding Read on a zero-knowledge
+  drive, whose key only the owner's browser seals. A widened grant keeps the temporal-read window it had. It undoes a
+  narrowing the owner made on the app's own drive **(V, tested)**.
 - **An app gives up its own drive grants** on its own token, with no owner step (`app-drive-management/drop-grants`,
   `AppRegistrationService.DropOwnDriveGrantsAsync`): only ever removes, and skips a drive the app owns, the transient
   drive its peer sends go through and a drive one of its own circles grants. What it hands its circles' members stays as the owner set it **(V, tested)**.
@@ -202,7 +210,9 @@ Later:
     channel whose key doesn't open, or all of them when Feed's doesn't, is logged and stays off Feed's grant until the
     owner adds it on the permission page. Only Feed's channels: another
     drive an app owns with no grant on it may be one the owner meant it not to reach (made before the app registered, by
-    an install that asked for less, moved to it, or its grant taken off), which the stored data can't tell apart.
+    an install that asked for less, moved to it, or its grant taken off), which the stored data can't tell apart. A
+    pre-installed or core app's drives that its definition grants it are the exception: it restores those itself
+    ("A pre-installed or core app restores its own drive grants", above).
   - The owner console's permission update replaces the app's grant as for any drive, so the console has to name the
     drives the app created (`GET /api/v2/apps/{appSlug}/drives` lists them) to keep the app's access.
 - **Managing an app's own drives** (#2248, `/api/v2/app-drive-management/…`) **(V, tested)**: an app may change
