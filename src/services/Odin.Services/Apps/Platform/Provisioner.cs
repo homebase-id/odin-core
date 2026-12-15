@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core;
 using Odin.Core.Exceptions;
+using Odin.Core.Storage.Exceptions;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
@@ -497,14 +498,15 @@ public class Provisioner(
         // The grant is made again from the master key, which needs the master-key copy of every drive an app made
         await appDriveService.EnsureOwnerKeyCopiesAsync(odinContext);
 
-        foreach (var appId in behind.Select(a => a.App.AppId))
+        foreach (var appId in behind.Select(a => a.App.AppId.Value))
         {
             cancellationToken.ThrowIfCancellationRequested();
 
             // A creation adds to the same registration, read and written whole, so it is read again under the lock
             await using var appLock = await appDriveService.LockCreationsAsync(appId);
-            if ((await AppsMissingDefinitionKeysAsync(odinContext)).SingleOrDefault(a => a.App.AppId == appId) is not
-                ({ } app, { } missing))
+            var app = await appRegistrationService.GetAppRegistration(appId, odinContext);
+            var missing = MissingKeys(PlatformApps.Provisioned.Single(d => d.AppId == appId), app);
+            if (app == null || missing.Count == 0)
             {
                 continue;
             }
@@ -513,8 +515,9 @@ public class Provisioner(
                 string.Join(", ", missing));
 
             // UpdateAppPermissionsAsync replaces the whole grant, so its drives go back in as they are.  One app whose
-            // grant can't be made again (a drive with no master-key copy, say) mustn't hold back the others, nor the
-            // upgrade steps after this one: it keeps the keys it has, and the owner can add them on the permission page
+            // grant can't be made again (a drive whose master-key copy is missing or doesn't open) mustn't hold back the
+            // others, nor the upgrade steps after this one: it keeps the keys it has, and the owner can add them on the
+            // permission page.  Anything else, a database error say, fails the step, which runs again
             try
             {
                 await appRegistrationService.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
@@ -525,7 +528,7 @@ public class Provisioner(
                         .ToList()
                 }, odinContext);
             }
-            catch (Exception e) when (e is not OperationCanceledException)
+            catch (Exception e) when (e is OdinSecurityException or OdinSystemException and not OdinDatabaseException)
             {
                 logger.LogError(e, "Not giving {app} its definition's keys: its grant couldn't be made again", app.Name);
             }
@@ -543,12 +546,16 @@ public class Provisioner(
         var withoutDrives = await AppsWithoutTheirDrivesAsync();
         return PlatformApps.Provisioned
             .Where(definition => !withoutDrives.Contains(definition.AppId))
-            .Join((await appRegistrationService.GetRegisteredAppsAsync(odinContext)).Where(app => !app.IsRevoked),
+            .Join(await appRegistrationService.GetRegisteredAppsAsync(odinContext),
                 definition => definition.AppId, app => app.AppId.Value,
-                (definition, app) => (App: app, Missing: definition.Permissions.Keys.Except(HeldKeys(app)).ToList()))
+                (definition, app) => (App: app, Missing: MissingKeys(definition, app)))
             .Where(a => a.Missing.Count > 0)
             .ToList();
     }
+
+    // None for a revoked app: rewriting its grant would lift the revocation
+    private static List<int> MissingKeys(AppDefinition definition, RedactedAppRegistration? app) =>
+        app is { IsRevoked: false } ? definition.Permissions.Keys.Except(HeldKeys(app)).ToList() : [];
 
     private static IEnumerable<int> HeldKeys(RedactedAppRegistration app) => app.Grant.PermissionSet?.Keys ?? [];
 }

@@ -126,13 +126,57 @@ public class DefinitionKeysUpgradeTests : V2Fixture
             Is.SupersetOf(momentsGained), "the app after it still gets its keys");
     }
 
+    [Test]
+    public async Task AGainedTransitKey_BringsTheTransientDriveAndTheIcrKey()
+    {
+        var owner = await LoginAsOwner();
+        var (scope, ctx) = await MigrationContextAsync(owner);
+        var registrations = scope.Resolve<AppRegistrationService>();
+        int[] transit = [PermissionKeys.UseTransitRead, PermissionKeys.UseTransitWrite];
+        var moments = await registrations.GetAppRegistration(MomentsApp.AppId, ctx);
+        await SetKeysAsync(registrations, moments!, moments!.Grant.PermissionSet.Keys.Except(transit), ctx);
+        var before = await registrations.GetAppRegistration(MomentsApp.AppId, ctx);
+        Assert.That(before!.Grant.HasIcrKey, Is.False, "precondition: without a transit key, no ICR key");
+        Assert.That(DrivesOf(before).Select(d => d.Item1), Does.Not.Contain(SystemDriveConstants.TransientTempDrive),
+            "precondition: nor the transient drive");
+
+        await scope.Resolve<V23ToV24VersionMigrationService>().AddDefinitionKeysAsync(ctx, CancellationToken.None);
+
+        var after = await registrations.GetAppRegistration(MomentsApp.AppId, ctx);
+        Assert.That(after!.Grant.PermissionSet.Keys, Is.SupersetOf(transit));
+        Assert.That(after.Grant.HasIcrKey, Is.True, "a transit key brings the ICR key, as at install");
+        Assert.That(DrivesOf(after).Select(d => d.Item1), Does.Contain(SystemDriveConstants.TransientTempDrive),
+            "and the transient drive");
+    }
+
+    [Test]
+    public async Task TheUpgrade_GivesAnUninstalledAppNothing()
+    {
+        var owner = await LoginAsOwner();
+        var (scope, ctx) = await MigrationContextAsync(owner);
+        var registrations = scope.Resolve<AppRegistrationService>();
+        var gained = MomentsApp.Definition.Permissions.Keys.Take(2).ToList();
+        var moments = await registrations.GetAppRegistration(MomentsApp.AppId, ctx);
+        await SetKeysAsync(registrations, moments!, moments!.Grant.PermissionSet.Keys.Except(gained), ctx);
+
+        // An uninstall that failed after marking the app uninstalled leaves it registered
+        await scope.Resolve<UninstalledApps>().AddAsync(MomentsApp.AppId);
+
+        await scope.Resolve<V23ToV24VersionMigrationService>().AddDefinitionKeysAsync(ctx, CancellationToken.None);
+
+        Assert.That((await registrations.GetAppRegistration(MomentsApp.AppId, ctx))!.Grant.PermissionSet.Keys.Intersect(gained),
+            Is.Empty, "an app the owner is uninstalling gets none of the keys");
+    }
+
     private static Task SetKeysAsync(AppRegistrationService registrations, RedactedAppRegistration app,
         IEnumerable<int> keys, IOdinContext ctx) =>
         registrations.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
         {
             AppId = app.AppId,
             PermissionSet = new PermissionSet(keys),
-            Drives = app.Grant.DriveGrants.Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive }).ToList()
+            // Not the transient drive: the grant adds it back for an app that uses transit
+            Drives = app.Grant.DriveGrants.Where(g => g.PermissionedDrive.Drive != SystemDriveConstants.TransientTempDrive)
+                .Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive }).ToList()
         }, ctx);
 
     private static List<(TargetDrive, DrivePermission, bool)> DrivesOf(RedactedAppRegistration? app) =>
