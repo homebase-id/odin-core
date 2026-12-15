@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core;
@@ -40,7 +41,8 @@ public class Provisioner(
     AppRegistrationService appRegistrationService,
     UninstalledApps uninstalledApps,
     CircleNetworkService circleNetworkService,
-    DrivePurgeRegistry drivePurges)
+    DrivePurgeRegistry drivePurges,
+    AppDriveService appDriveService)
 {
     /// <summary>The apps whose drives an identity is given: the core and pre-installed ones.</summary>
     public static bool IsProvisioned(Guid appId) => PlatformApps.ProvisionedAppIds.Contains(appId);
@@ -474,4 +476,65 @@ public class Provisioner(
         logger.LogDebug("Registering provisioned app {app} as {slug}", app.Name, app.AppSlug);
         await appRegistrationService.RegisterAppAsync(WithoutDrives(request, absent, app.AppSlug), odinContext);
     }
+
+    /// <summary>
+    /// Gives each provisioned app that is registered and not revoked the permission keys its definition lists and its
+    /// registration lacks.  Nothing is taken away, and its drives and circles stay as they are.
+    /// </summary>
+    /// <remarks>
+    /// A registration is made from the definition once (<see cref="EnsureAppAsync"/>), so a key a definition gains later
+    /// reaches only new identities without this.
+    /// </remarks>
+    public async Task AddDefinitionKeysAsync(IOdinContext odinContext, CancellationToken cancellationToken)
+    {
+        odinContext.Caller.AssertHasMasterKey();
+        var behind = await AppsMissingDefinitionKeysAsync(odinContext);
+        if (behind.Count == 0)
+        {
+            return;
+        }
+
+        // The grant is made again from the master key, which needs the master-key copy of every drive an app made
+        await appDriveService.EnsureOwnerKeyCopiesAsync(odinContext);
+
+        foreach (var appId in behind.Select(a => a.App.AppId))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // A creation adds to the same registration, read and written whole, so it is read again under the lock
+            await using var appLock = await appDriveService.LockCreationsAsync(appId);
+            if ((await AppsMissingDefinitionKeysAsync(odinContext)).SingleOrDefault(a => a.App.AppId == appId) is not
+                ({ } app, { } missing))
+            {
+                continue;
+            }
+
+            logger.LogInformation("Giving {app} the permission keys its definition lists: {keys}", app.Name,
+                string.Join(", ", missing));
+
+            // UpdateAppPermissionsAsync replaces the whole grant, so its drives go back in as they are
+            await appRegistrationService.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
+            {
+                AppId = appId,
+                PermissionSet = new PermissionSet(HeldKeys(app).Concat(missing)),
+                Drives = app.Grant.DriveGrants.Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive })
+                    .ToList()
+            }, odinContext);
+        }
+    }
+
+    /// <summary>
+    /// The provisioned apps <see cref="AddDefinitionKeysAsync"/> would give keys, and the keys.  Not a revoked one:
+    /// rewriting its grant would lift the revocation.
+    /// </summary>
+    public async Task<List<(RedactedAppRegistration App, List<int> Missing)>> AppsMissingDefinitionKeysAsync(
+        IOdinContext odinContext) =>
+        PlatformApps.Provisioned
+            .Join((await appRegistrationService.GetRegisteredAppsAsync(odinContext)).Where(app => !app.IsRevoked),
+                definition => definition.AppId, app => app.AppId.Value,
+                (definition, app) => (App: app, Missing: definition.Permissions.Keys.Except(HeldKeys(app)).ToList()))
+            .Where(a => a.Missing.Count > 0)
+            .ToList();
+
+    private static IEnumerable<int> HeldKeys(RedactedAppRegistration app) => app.Grant.PermissionSet?.Keys ?? [];
 }

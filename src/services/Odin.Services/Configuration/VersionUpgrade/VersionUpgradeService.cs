@@ -290,25 +290,6 @@ public class VersionUpgradeService(
                 logger.LogInformation(LogTag + " Upgrading to v{currentVersion} successful", currentVersion);
             }
 
-            if (currentVersion == 23)
-            {
-                runState.SetRunning(true);
-                logger.LogInformation(LogTag + " Upgrading from v{currentVersion}", currentVersion);
-
-                // Under each app's creation lock, which is taken before any transaction
-                await RunPhaseAsync("v23->v24 add-definition-keys",
-                    ct => v24.AddDefinitionKeysAsync(odinContext, ct), cancellationToken);
-
-                await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
-
-                await v24.ValidateUpgradeAsync(odinContext, cancellationToken);
-
-                currentVersion = (await tenantConfigService.IncrementVersionAsync()).DataVersionNumber;
-
-                versionTx.Commit();
-                logger.LogInformation(LogTag + " Upgrading to v{currentVersion} successful", currentVersion);
-            }
-
             // do this after each version upgrade
             if (cancellationToken.IsCancellationRequested)
             {
@@ -885,6 +866,25 @@ public class VersionUpgradeService(
                 await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
 
                 await v23.ValidateUpgradeAsync(odinContext, cancellationToken);
+
+                currentVersion = (await tenantConfigService.IncrementVersionAsync()).DataVersionNumber;
+
+                versionTx.Commit();
+                logger.LogInformation(LogTag + " Upgrading to v{currentVersion} successful", currentVersion);
+            }
+
+            if (currentVersion == 23)
+            {
+                runState.SetRunning(true);
+                logger.LogInformation(LogTag + " Upgrading from v{currentVersion}", currentVersion);
+
+                // Under each app's creation lock, which is taken before any transaction
+                await RunPhaseAsync("v23->v24 add-definition-keys",
+                    ct => v24.AddDefinitionKeysAsync(odinContext, ct), cancellationToken);
+
+                await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
+
+                await v24.ValidateUpgradeAsync(odinContext, cancellationToken);
 
                 currentVersion = (await tenantConfigService.IncrementVersionAsync()).DataVersionNumber;
 

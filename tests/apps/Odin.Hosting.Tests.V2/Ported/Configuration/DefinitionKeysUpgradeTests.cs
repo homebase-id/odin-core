@@ -1,4 +1,5 @@
 #nullable enable
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,7 +11,9 @@ using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
+using Odin.Services.Configuration;
 using Odin.Services.Configuration.VersionUpgrade.Version23tov24;
+using Odin.Services.Drives;
 
 namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 
@@ -54,6 +57,22 @@ public class DefinitionKeysUpgradeTests : V2Fixture
     }
 
     [Test]
+    public async Task AnIdentityTwoVersionsBehind_RunsTheStepInTheSameUpgrade()
+    {
+        var owner = await LoginAsOwner();
+        var (scope, ctx) = await MigrationContextAsync(owner);
+        var registrations = scope.Resolve<AppRegistrationService>();
+        var chat = await registrations.GetAppRegistration(ChatApp.AppId, ctx);
+        await SetKeysAsync(registrations, chat!, chat!.Grant.PermissionSet.Keys.Except(Gained), ctx);
+        await scope.Resolve<TenantConfigService>().ForceVersionNumberAsync(22);
+
+        await RunUpgradeAsync(owner);
+
+        Assert.That((await registrations.GetAppRegistration(ChatApp.AppId, ctx))!.Grant.PermissionSet.Keys, Is.SupersetOf(Gained),
+            "one run takes the identity through v23 and then this step");
+    }
+
+    [Test]
     public async Task TheUpgrade_GivesARevokedAppNothing()
     {
         var owner = await LoginAsOwner();
@@ -73,7 +92,7 @@ public class DefinitionKeysUpgradeTests : V2Fixture
     }
 
     private static Task SetKeysAsync(AppRegistrationService registrations, RedactedAppRegistration app,
-        System.Collections.Generic.IEnumerable<int> keys, IOdinContext ctx) =>
+        IEnumerable<int> keys, IOdinContext ctx) =>
         registrations.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
         {
             AppId = app.AppId,
@@ -81,8 +100,6 @@ public class DefinitionKeysUpgradeTests : V2Fixture
             Drives = app.Grant.DriveGrants.Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive }).ToList()
         }, ctx);
 
-    private static object[] DrivesOf(RedactedAppRegistration? app) =>
-        app!.Grant.DriveGrants
-            .Select(g => (object)(g.PermissionedDrive.Drive, g.PermissionedDrive.Permission, g.HasStorageKey))
-            .ToArray();
+    private static List<(TargetDrive, DrivePermission, bool)> DrivesOf(RedactedAppRegistration? app) =>
+        app!.Grant.DriveGrants.Select(g => (g.PermissionedDrive.Drive, g.PermissionedDrive.Permission, g.HasStorageKey)).ToList();
 }
