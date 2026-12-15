@@ -41,7 +41,10 @@ public static class DataUpgradeLevels
     {
         // Feed on its grant to the channels the owner console made: until it runs, Feed's own token reaches one only
         // once the owner adds it on the console's permission page, as before
-        [23] = DataUpgradeLevel.Optional
+        [23] = DataUpgradeLevel.Optional,
+        // The pre-installed and core apps get the permission keys their definition gained: until it runs, an app whose
+        // definition gained a key reaches what that key opens only once the owner adds it on the console's permission page
+        [24] = DataUpgradeLevel.Optional
     };
 
     /// <summary>Whether a step that isn't optional waits for an identity whose data is at <paramref name="tenantVersion"/>.</summary>

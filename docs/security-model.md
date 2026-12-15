@@ -149,6 +149,11 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
 
 Later:
 - **Extend permissions** (owner console `ExtendAppPermissions`) adds drives at runtime, e.g. one per feed channel.
+- **A pre-installed or core app's registration** is made from its definition once, when it is first registered
+  (`Provisioner`). Keys its definition gains later reach an identity registered before through the optional v23 → v24
+  upgrade, which adds the missing ones and leaves the app's drives, circles and other keys as they are, and skips a
+  revoked app (`V23ToV24VersionMigrationService`) **(V, tested)**. An app never adds keys to itself: changing a
+  registration needs the owner's master key.
 - **An app gives up its own drive grants** on its own token, with no owner step (`app-drive-management/drop-grants`,
   `AppRegistrationService.DropOwnDriveGrantsAsync`): only ever removes, and skips a drive the app owns, the transient
   drive its peer sends go through and a drive one of its own circles grants. What it hands its circles' members stays as the owner set it **(V, tested)**.

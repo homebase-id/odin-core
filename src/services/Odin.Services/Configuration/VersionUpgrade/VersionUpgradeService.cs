@@ -34,6 +34,7 @@ using Odin.Services.Configuration.VersionUpgrade.Version19tov20;
 using Odin.Services.Configuration.VersionUpgrade.Version20tov21;
 using Odin.Services.Configuration.VersionUpgrade.Version21tov22;
 using Odin.Services.Configuration.VersionUpgrade.Version22tov23;
+using Odin.Services.Configuration.VersionUpgrade.Version23tov24;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Apps.Platform;
 
@@ -65,6 +66,7 @@ public class VersionUpgradeService(
     V20ToV21VersionMigrationService v21,
     V21ToV22VersionMigrationService v22,
     V22ToV23VersionMigrationService v23,
+    V23ToV24VersionMigrationService v24,
     IdentityDatabase db,
     OwnerAuthenticationService authService,
     CircleNetworkService circleNetworkService,
@@ -285,6 +287,25 @@ public class VersionUpgradeService(
                 currentVersion = (await tenantConfigService.IncrementVersionAsync()).DataVersionNumber;
 
                 tx.Commit();
+                logger.LogInformation(LogTag + " Upgrading to v{currentVersion} successful", currentVersion);
+            }
+
+            if (currentVersion == 23)
+            {
+                runState.SetRunning(true);
+                logger.LogInformation(LogTag + " Upgrading from v{currentVersion}", currentVersion);
+
+                // Under each app's creation lock, which is taken before any transaction
+                await RunPhaseAsync("v23->v24 add-definition-keys",
+                    ct => v24.AddDefinitionKeysAsync(odinContext, ct), cancellationToken);
+
+                await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
+
+                await v24.ValidateUpgradeAsync(odinContext, cancellationToken);
+
+                currentVersion = (await tenantConfigService.IncrementVersionAsync()).DataVersionNumber;
+
+                versionTx.Commit();
                 logger.LogInformation(LogTag + " Upgrading to v{currentVersion} successful", currentVersion);
             }
 
