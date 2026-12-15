@@ -62,7 +62,7 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
         var apps = scope.Resolve<AppRegistrationService>();
         await AsBeforeV22Async(scope, ctx);
         // Something of Chat's own, which the phase keeps: a stronger grant on WebDrop than it adds
-        await SetChatGrantAsync(apps, ctx, WebDropApp.WebDropDrive, DrivePermission.ReadWrite);
+        await SetAppDriveGrantsAsync(apps, ctx, ChatApp.AppId, (WebDropApp.WebDropDrive, DrivePermission.ReadWrite));
         if (chatRevoked)
         {
             await apps.MarkRevokedAsync(ChatApp.AppId);
@@ -168,7 +168,7 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
         var (scope, ctx) = await MigrationContextAsync(frodo);
         var apps = scope.Resolve<AppRegistrationService>();
         await AsBeforeV22Async(scope, ctx);
-        await SetChatGrantAsync(apps, ctx, ContactsApp.ContactDrive, DrivePermission.ReadWrite);
+        await SetAppDriveGrantsAsync(apps, ctx, ChatApp.AppId, (ContactsApp.ContactDrive, DrivePermission.ReadWrite));
 
         var migration = scope.Resolve<V21ToV22VersionMigrationService>();
         await migration.LockContactDriveToReadAsync(ctx, CancellationToken.None);
@@ -251,21 +251,6 @@ public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
             photos.DriveGrants = [Grant(PhotosApp.PhotosDrive, DrivePermission.Read)];
             await scope.Resolve<CircleNetworkService>().UpdateCircleDefinitionAsync(photos, ctx);
         }
-    }
-
-    private static async Task SetChatGrantAsync(AppRegistrationService apps, IOdinContext ctx, TargetDrive drive,
-        DrivePermission permission)
-    {
-        var chat = (await apps.GetAppRegistration(ChatApp.AppId, ctx))!;
-        await apps.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
-        {
-            AppId = chat.AppId,
-            PermissionSet = chat.Grant.PermissionSet,
-            Drives = chat.Grant.DriveGrants
-                .Where(g => g.PermissionedDrive.Drive != SystemDriveConstants.TransientTempDrive && g.PermissionedDrive.Drive != drive)
-                .Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive })
-                .Append(Grant(drive, permission)).ToList()
-        }, ctx);
     }
 
     private static DrivePermission GrantOn(RedactedAppRegistration app, TargetDrive drive) =>

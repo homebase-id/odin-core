@@ -47,7 +47,7 @@ Body (`CreateAppCircleRequest`):
     access out of the app's own, so a circle the app couldn't fill is refused up front.
   - **On a drive the app owns:** any permission it holds.
   - **On a drive the app doesn't own:** **Read only**, and only if the app holds that drive's storage key.
-    Example: Chat making a profile circle that grants Read on the Contacts app's ProfileDrive, the way
+    Example: an older identity's Chat, which reads the Contacts app's ProfileDrive, making a profile circle that grants Read on it, the way
     Family, Friends and Work do. Write or React on another app's drive is refused.
   - `permissions.keys` may include **only keys the app itself holds**.
   - The circle must grant at least one drive or one key. Otherwise `400`,
@@ -76,7 +76,8 @@ Body (`CreateAppCircleRequest`):
 - **Owning the circle is enough.** An app adds and removes members of its own circles without
   `ManageCircleMembership`.
 - Circles the app doesn't own need `ManageCircleMembership`. Once PR #1839 ships, new third-party registrations
-  aren't offered it; Chat keeps it by default, because it adds people to Friends and Emergency Location Access.
+  aren't offered it; Chat keeps it by default: an older identity's Chat, which still holds the Profile and Location drives, adds people to
+  Friends and Emergency Location Access.
 - Membership changes apply on the member's very next call, not when their cached permissions expire.
 - `circles/add-many` only offers circles whose tier is `Review` or `Connect`. App-created circles are tier `None`,
   so add members to them one at a time with `circles/add`.

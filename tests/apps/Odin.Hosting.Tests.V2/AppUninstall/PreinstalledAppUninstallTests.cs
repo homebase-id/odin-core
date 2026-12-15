@@ -303,9 +303,8 @@ public class PreinstalledAppUninstallTests : V2Fixture
         Assert.That(registration!.AppSlug.ToString(), Is.EqualTo(askedSlug ?? "vault"), "not at the slug the install asked for");
         Assert.That(registration!.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(VaultApp.VaultDrive),
             "the Vault app wasn't granted its drive");
-        var chat = await registrations.GetAppRegistration(ChatApp.AppId, ctx);
-        Assert.That(chat!.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Not.Contain(VaultApp.VaultDrive),
-            "the install gave Chat a grant on the drive it made");
+        // Whether an install gives Chat its declared grant on the app's drive: Chat declares none on Vault now, so
+        // AReinstallKeepsWhatTheInstallAskedForAtItsSlugAndChatIsGivenNothing checks it on Moments
 
         var circles = scope.Resolve<CircleDefinitionService>();
         var circle = await circles.GetCircleByAppSlugAsync(VaultApp.AppId, VaultApp.VaultCircle.Slug);
