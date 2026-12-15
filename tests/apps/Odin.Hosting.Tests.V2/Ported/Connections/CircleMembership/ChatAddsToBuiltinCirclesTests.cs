@@ -97,9 +97,10 @@ public class ChatAddsToBuiltinCirclesTests : V2Fixture
         var friends = PlatformApps.AllCircles.Single(c => c.Name == "Friends");
         var add = await new V2ConnectionNetworkClient(chat.Identity, chat.Factory).GrantCircleAsync(friends.Id.Value, sam.Identity);
 
-        Assert.That((add.StatusCode, TestUtils.ParseProblemDetails(add.Error!)),
-            Is.EqualTo((HttpStatusCode.Forbidden, OdinClientErrorCode.CannotSourceDriveStorageKeyForGrant)),
+        Assert.That(add.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden),
             $"Friends grants the Profile drive, which a new identity's Chat doesn't hold: {add.Error?.Content}");
+        Assert.That(TestUtils.ParseProblemDetails(add.Error!), Is.EqualTo(OdinClientErrorCode.CannotSourceDriveStorageKeyForGrant),
+            add.Error?.Content);
         Assert.That(await IsInCircleAsync(frodo, sam.Identity, friends), Is.False);
     }
 
