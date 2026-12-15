@@ -108,6 +108,18 @@ public class V2AppDriveManagementController(
         return Ok();
     }
 
+    /// <summary>
+    /// The calling app widens its grants on the drives it owns to what its definition declares (a pre-installed or core
+    /// app; any other gets nothing), and says what it widened and what only the owner can grant.  Only ever widens, never
+    /// on another app's drive, never a permission key.
+    /// </summary>
+    [HttpPost("restore-grants")]
+    [SwaggerOperation(Tags = [SwaggerInfo.NewStuff])]
+    public async Task<RestoreDriveGrantsResult> RestoreGrants()
+    {
+        return await appDriveService.RestoreGrantsAsync(WebOdinContext);
+    }
+
     [HttpPost("set-allow-cdn")]
     public async Task<IActionResult> SetDriveAllowCdn([FromBody] UpdateDriveAllowCdnRequest request)
     {

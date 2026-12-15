@@ -252,6 +252,24 @@ public class AppDriveService(
 
 
     /// <summary>
+    /// The calling app widens its grants on the drives it owns to what its definition declares
+    /// (<see cref="AppRegistrationService.RestoreOwnDriveGrantsAsync"/>), under its lock.  Only a pre-installed or core app
+    /// has a definition; any other app gets nothing.
+    /// </summary>
+    public async Task<RestoreDriveGrantsResult> RestoreGrantsAsync(IOdinContext odinContext)
+    {
+        var appId = CallingApp.Id(odinContext, "Only an app restores its own drive grants");
+        var definition = PlatformApps.Provisioned.SingleOrDefault(a => a.AppId == appId);
+        if (definition == null)
+        {
+            return new RestoreDriveGrantsResult();
+        }
+
+        await using var appLock = await LockCreationsAsync(appId);
+        return await appRegistrationService.RestoreOwnDriveGrantsAsync(appId, definition.Grants.ToList());
+    }
+
+    /// <summary>
     /// The calling app gives up its grants on <paramref name="driveIds"/> (<see cref="AppRegistrationService.DropOwnDriveGrantsAsync"/>),
     /// under its lock: a creation adds to the same registration, read and written whole.
     /// </summary>

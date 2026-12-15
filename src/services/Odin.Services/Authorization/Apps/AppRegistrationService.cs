@@ -186,6 +186,59 @@ namespace Odin.Services.Authorization.Apps
         }
 
         /// <summary>
+        /// <paramref name="appId"/> widens its own grants on drives it owns to what <paramref name="declared"/> lists: the
+        /// permission it holds and the declared one, or the declared one where it holds none.  Only ever widens, and never
+        /// on another app's drive, so no owner step.  A widening that needs the drive's key, Read where its grant carries
+        /// none, is left for the owner (<see cref="RestoreDriveGrantsResult.NeedTheOwner"/>).  The caller holds the app's
+        /// lock (<c>AppDriveService.RestoreGrantsAsync</c>).
+        /// </summary>
+        internal async Task<RestoreDriveGrantsResult> RestoreOwnDriveGrantsAsync(Guid appId,
+            IReadOnlyCollection<PermissionedDrive> declared)
+        {
+            var appReg = await GetAppRegistrationInternalAsync(appId) ??
+                         throw new OdinClientException("Invalid AppId", OdinClientErrorCode.AppNotRegistered);
+            var grants = appReg.AppKeyStore.DriveGrants ??= [];
+            var result = new RestoreDriveGrantsResult();
+
+            foreach (var want in declared)
+            {
+                var drive = await driveManager.GetDriveAsync(want.Drive.Alias);
+                if (drive == null || !CallingApp.Owns(drive.AppId, appId))
+                {
+                    continue;
+                }
+
+                var held = grants.Where(g => g.DriveId == drive.Id).ToList();
+                var heldPermission = held.Aggregate(DrivePermission.None, (p, g) => p | g.PermissionedDrive.Permission);
+                if (heldPermission.Includes(want.Permission))
+                {
+                    continue;
+                }
+
+                // The permission changes, the key copy stays: the app can open no key it doesn't already hold
+                var widened = new PermissionedDrive { Drive = drive.TargetDriveInfo, Permission = heldPermission | want.Permission };
+                var key = held.Select(g => g.KeyStoreKeyEncryptedStorageKey).FirstOrDefault(k => k != null);
+                if (key == null && drive.GrantCarriesStorageKey(widened.Permission))
+                {
+                    result.NeedTheOwner.Add(widened);
+                    continue;
+                }
+
+                grants.RemoveAll(g => g.DriveId == drive.Id);
+                grants.Add(new DriveGrant { DriveId = drive.Id, KeyStoreKeyEncryptedStorageKey = key, PermissionedDrive = widened });
+                result.Widened.Add(widened);
+            }
+
+            if (result.Widened.Count > 0)
+            {
+                await SaveAsync(appReg);
+                await AppGrantsChangedAsync(appId);
+            }
+
+            return result;
+        }
+
+        /// <summary>
         /// <paramref name="appId"/> gives up its own grants on <paramref name="driveIds"/>: only ever removes, so no owner
         /// step.  Skipped: one it holds no grant on, a drive it owns, the transient drive its peer sends go through, and
         /// one a circle of its own grants, which it could no longer change.  What it hands its circles' members stays as

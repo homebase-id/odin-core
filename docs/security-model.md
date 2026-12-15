@@ -149,6 +149,13 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
 
 Later:
 - **Extend permissions** (owner console `ExtendAppPermissions`) adds drives at runtime, e.g. one per feed channel.
+- **A pre-installed or core app restores its own drive grants** on its own token, with no owner step
+  (`app-drive-management/restore-grants`, `AppRegistrationService.RestoreOwnDriveGrantsAsync`): on each drive it owns,
+  its grant widens to what its definition declares, or is added where it holds none. Only ever widens, never on another
+  app's drive, never a permission key, and an app with no definition gets nothing. The grant keeps the key copy it has,
+  since the app can open no other: a widening that needs the drive's key (Read where its grant carries none) is left,
+  and named in the answer for the owner to grant on the permission page. It undoes a narrowing the owner made on the
+  app's own drive **(V, tested)**.
 - **An app gives up its own drive grants** on its own token, with no owner step (`app-drive-management/drop-grants`,
   `AppRegistrationService.DropOwnDriveGrantsAsync`): only ever removes, and skips a drive the app owns, the transient
   drive its peer sends go through and a drive one of its own circles grants. What it hands its circles' members stays as the owner set it **(V, tested)**.
