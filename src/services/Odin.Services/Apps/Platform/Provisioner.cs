@@ -660,44 +660,4 @@ public class Provisioner(
     }
 
     private static IEnumerable<int> HeldKeys(RedactedAppRegistration app) => app.Grant.PermissionSet?.Keys ?? [];
-
-    /// <summary>
-    /// Moves each circle Chat owns but its definition doesn't declare (the custom circles Chat's client made) to Contacts,
-    /// which keeps the identity's people and general circles: its members and queued enrollments go with it
-    /// (<see cref="CircleNetworkService.ReassignCircleOwningAppAsync"/>).  Chat's own circles stay.  Nothing while
-    /// Contacts isn't registered, is revoked or is being uninstalled.  A circle that can't move (its slug is taken in
-    /// Contacts, say) stays Chat's, logged.
-    /// </summary>
-    public async Task MoveChatsCirclesToContactsAsync(IOdinContext odinContext, CancellationToken cancellationToken)
-    {
-        odinContext.Caller.AssertHasMasterKey();
-        if (!await ContactsTakesCirclesAsync(odinContext))
-        {
-            return;
-        }
-
-        foreach (var circle in await ChatsCirclesForContactsAsync())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                await circleNetworkService.ReassignCircleOwningAppAsync(circle.Id, ContactsApp.AppId, odinContext);
-                logger.LogInformation("Moved Chat's circle {circle} to Contacts", circle.Name);
-            }
-            catch (Exception e) when (e is OdinClientException or OdinSecurityException or CryptographicException)
-            {
-                logger.LogWarning(e, "Chat's circle {circle} stays Chat's: it couldn't move to Contacts", circle.Name);
-            }
-        }
-    }
-
-    /// <summary>The circles <see cref="MoveChatsCirclesToContactsAsync"/> would move.</summary>
-    public async Task<List<CircleDefinition>> ChatsCirclesForContactsAsync() =>
-        (await circleDefinitionService.GetCirclesAsync())
-        .Where(c => c.AppId == ChatApp.AppId && ChatApp.Definition.Circles.All(declared => declared.Id != c.Id))
-        .ToList();
-
-    private async Task<bool> ContactsTakesCirclesAsync(IOdinContext odinContext) =>
-        await appRegistrationService.GetAppRegistration(ContactsApp.AppId, odinContext) is { IsRevoked: false } &&
-        !await uninstalledApps.ContainsAsync(ContactsApp.AppId);
 }

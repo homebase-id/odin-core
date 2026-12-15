@@ -172,7 +172,7 @@ Later:
     doesn't open, a damaged one and a gone drive.
   - The same step moves the circles Chat's client made (those Chat owns and its definition doesn't declare) to
     Contacts, which keeps the identity's people and general circles: their members and queued enrollments go with
-    them (`Provisioner.MoveChatsCirclesToContactsAsync`, through the owner's reassign). Chat's own circle stays, and
+    them (`V23ToV24VersionMigrationService.MoveChatsCirclesToContactsAsync`, through the owner's reassign). The circles the platform declares for Chat stay, and
     nothing moves while Contacts isn't registered, is revoked or is being uninstalled. A circle that can't move (its
     slug taken in Contacts) stays Chat's, logged. Tested.
   - An app never adds keys to itself: changing a registration needs the owner's master key.

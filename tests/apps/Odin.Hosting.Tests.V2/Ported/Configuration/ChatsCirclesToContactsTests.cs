@@ -32,12 +32,12 @@ public class ChatsCirclesToContactsTests : V2Fixture
         var (scope, ctx) = await MigrationContextAsync(owner);
         var migration = scope.Resolve<V23ToV24VersionMigrationService>();
         await migration.MoveChatsCirclesToContactsAsync(ctx, CancellationToken.None);
-        await migration.MoveChatsCirclesToContactsAsync(ctx, CancellationToken.None);
+        await migration.MoveChatsCirclesToContactsAsync(ctx, CancellationToken.None); // a second run finds nothing to move
 
         Assert.That((await owner.Admin.GetCircleDefinition(made)).AppId, Is.EqualTo(ContactsApp.AppId), "Neighbours is Contacts' now");
         Assert.That((await owner.Admin.GetCircleDefinition(ChatApp.ChatCircle.Id.Value)).AppId, Is.EqualTo(ChatApp.AppId),
             "Chat's own circle stays Chat's");
-        Assert.That(await scope.Resolve<Provisioner>().ChatsCirclesForContactsAsync(), Is.Empty);
+        Assert.That(await migration.ChatsCirclesForContactsAsync(), Is.Empty);
     }
 
     [Test]
