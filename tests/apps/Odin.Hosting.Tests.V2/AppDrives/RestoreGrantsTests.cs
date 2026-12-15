@@ -47,6 +47,7 @@ public class RestoreGrantsTests : V2Fixture
             "widened, with the key the grant had");
 
         var again = await feed.RefitFor<IRefitAppDriveManagement>().RestoreGrants();
+        Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.OK), again.Error?.Content);
         Assert.That(again.Content!.Widened, Is.Empty, "nothing left to widen");
     }
 
@@ -94,6 +95,7 @@ public class RestoreGrantsTests : V2Fixture
         var feed = await AppSession.ForRegisteredAppAsync(owner, FeedApp.AppId);
 
         var restore = await feed.RefitFor<IRefitAppDriveManagement>().RestoreGrants();
+        Assert.That(restore.StatusCode, Is.EqualTo(HttpStatusCode.OK), restore.Error?.Content);
         Assert.That(restore.Content!.NeedTheOwner.Select(d => (d.Drive, d.Permission)), Does.Contain((FeedApp.FeedDrive, Declared)));
         Assert.That((await owner.Admin.GetRegisteredApp(FeedApp.AppId)).Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive),
             Does.Not.Contain(FeedApp.FeedDrive));
@@ -107,7 +109,8 @@ public class RestoreGrantsTests : V2Fixture
         var feed = await AppSession.ForRegisteredAppAsync(owner, FeedApp.AppId);
 
         var restore = await feed.RefitFor<IRefitAppDriveManagement>().RestoreGrants();
-        Assert.That(restore.Content!.Widened.Select(d => d.Drive), Does.Contain(FeedApp.FeedDrive), restore.Error?.Content);
+        Assert.That(restore.StatusCode, Is.EqualTo(HttpStatusCode.OK), restore.Error?.Content);
+        Assert.That(restore.Content!.Widened.Select(d => d.Drive), Does.Contain(FeedApp.FeedDrive));
         var grant = (await owner.Admin.GetRegisteredApp(FeedApp.AppId)).Grant.DriveGrants
             .Single(g => g.PermissionedDrive.Drive == FeedApp.FeedDrive).PermissionedDrive;
         Assert.That((grant.Permission.Includes(Declared), grant.TemporalReadWindowSeconds), Is.EqualTo((true, 3600L)));

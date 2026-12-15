@@ -223,8 +223,8 @@ namespace Odin.Services.Authorization.Apps
                 {
                     Drive = drive.TargetDriveInfo,
                     Permission = permission,
-                    TemporalReadWindowSeconds = held.Select(g => g.PermissionedDrive.TemporalReadWindowSeconds).Min() ??
-                                                want.TemporalReadWindowSeconds
+                    TemporalReadWindowSeconds = TemporalRead.WindowKept(held.Select(g => g.PermissionedDrive).ToList(),
+                        want.TemporalReadWindowSeconds)
                 };
                 var key = held.Select(g => g.KeyStoreKeyEncryptedStorageKey).FirstOrDefault(k => k != null);
                 if (StorageDrive.PermissionNeedsKey(permission & ~heldPermission) && (drive.IsZeroKnowledge || key == null))

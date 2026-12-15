@@ -190,7 +190,7 @@ Later:
     drive an app owns with no grant on it may be one the owner meant it not to reach (made before the app registered, by
     an install that asked for less, moved to it, or its grant taken off), which the stored data can't tell apart. A
     pre-installed or core app's drives that its definition grants it are the exception: it restores those itself
-    (restore-grants, below), Michael's decision.
+    ("A pre-installed or core app restores its own drive grants", above).
   - The owner console's permission update replaces the app's grant as for any drive, so the console has to name the
     drives the app created (`GET /api/v2/apps/{appSlug}/drives` lists them) to keep the app's access.
 - **Managing an app's own drives** (#2248, `/api/v2/app-drive-management/…`) **(V, tested)**: an app may change
