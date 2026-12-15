@@ -12,6 +12,7 @@ using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Base;
 using Odin.Services.Drives;
+using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
 
@@ -29,6 +30,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
         AppRegistrationService appRegistrationService,
         UninstalledApps uninstalledApps,
         IdentityDatabase db,
+        IDriveManager driveManager,
         ILogger<V23ToV24VersionMigrationService> logger)
     {
         public Task GrantWhatDefinitionsDeclareAsync(IOdinContext odinContext, CancellationToken cancellationToken) =>
@@ -62,9 +64,9 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
                     continue;
                 }
 
-                if (!HoldsWhatItGrants(contacts, circle))
+                if (!await HoldsWhatItGrantsAsync(contacts, circle))
                 {
-                    logger.LogWarning("Chat's circle {circle} stays Chat's: it grants what Contacts doesn't hold", circle.Name);
+                    logger.LogWarning("Chat's circle {circleId} stays Chat's: it grants what Contacts doesn't hold", circle.Id);
                     continue;
                 }
 
@@ -74,7 +76,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
                 }
                 catch (Exception e) when (e is OdinClientException or OdinSecurityException or CryptographicException)
                 {
-                    logger.LogWarning(e, "Chat's circle {circle} stays Chat's: it couldn't move to Contacts", circle.Name);
+                    logger.LogWarning(e, "Chat's circle {circleId} stays Chat's: it couldn't move to Contacts", circle.Id);
                 }
             }
         }
@@ -99,9 +101,9 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
             if (left.Count > 0)
             {
                 logger.LogWarning(await ContactsTakingCirclesAsync(odinContext) == null
-                        ? "Chat's circle(s) {circles} stay Chat's: Contacts isn't registered, is revoked or is being uninstalled"
-                        : "Chat's circle(s) {circles} stay Chat's: logged above",
-                    string.Join(", ", left.Select(c => c.Name)));
+                        ? "Chat's circle(s) {circleIds} stay Chat's: Contacts isn't registered, is revoked or is being uninstalled"
+                        : "Chat's circle(s) {circleIds} stay Chat's: logged above",
+                    string.Join(", ", left.Select(c => c.Id)));
             }
         }
 
@@ -133,12 +135,31 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
                 : null;
 
         // As CircleNetworkService.GrantAppTheCirclesDrivesAsync judges it (the last grant on a drive, every wanted bit), so
-        // a circle that passes here makes the reassign leave Contacts' grant alone
-        private static bool HoldsWhatItGrants(RedactedAppRegistration app, CircleDefinition circle) =>
-            (circle.Permissions?.Keys ?? []).All((app.Grant?.PermissionSet?.Keys ?? []).Contains) &&
-            (circle.DriveGrants ?? []).All(wanted =>
-                (app.Grant?.DriveGrants ?? []).LastOrDefault(g => g.PermissionedDrive.Drive == wanted.PermissionedDrive.Drive) is { } held &&
-                (held.PermissionedDrive.Permission & wanted.PermissionedDrive.Permission) == wanted.PermissionedDrive.Permission &&
-                (held.HasStorageKey || held.IsZeroKnowledge || !StorageDrive.PermissionNeedsKey(wanted.PermissionedDrive.Permission)));
+        // a circle that passes here makes the reassign leave Contacts' grant alone.
+        // A drive's key with a grant that carries one, by the drive's own rule (none on a zero-knowledge drive)
+        private async Task<bool> HoldsWhatItGrantsAsync(RedactedAppRegistration app, CircleDefinition circle)
+        {
+            if (!(circle.Permissions?.Keys ?? []).All((app.Grant?.PermissionSet?.Keys ?? []).Contains))
+            {
+                return false;
+            }
+
+            foreach (var wanted in (circle.DriveGrants ?? []).Select(g => g.PermissionedDrive))
+            {
+                var held = (app.Grant?.DriveGrants ?? []).LastOrDefault(g => g.PermissionedDrive.Drive == wanted.Drive);
+                if (held == null || (held.PermissionedDrive.Permission & wanted.Permission) != wanted.Permission)
+                {
+                    return false;
+                }
+
+                if (!held.HasStorageKey &&
+                    (await driveManager.GetDriveAsync(wanted.Drive.Alias))?.GrantCarriesStorageKey(wanted.Permission) != false)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
     }
 }

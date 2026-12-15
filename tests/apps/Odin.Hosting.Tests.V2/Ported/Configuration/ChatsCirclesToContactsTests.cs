@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Autofac;
@@ -11,6 +12,7 @@ using Odin.Services.Authorization.Apps;
 using Odin.Core.Storage.Database.Identity;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
+using Odin.Services.Configuration;
 using Odin.Services.Configuration.VersionUpgrade.Version23tov24;
 using Odin.Services.Drives;
 using Odin.Services.Membership.Circles;
@@ -30,15 +32,30 @@ public class ChatsCirclesToContactsTests : V2Fixture
         var owner = await LoginAsOwner();
         var (scope, ctx) = await MigrationContextAsync(owner);
         var made = await ChatMadeACircleAsync(scope, "Neighbours", ContactsApp.ProfileDrive, DrivePermission.Read);
+        var contactsBefore = await GrantOfAsync(owner, ContactsApp.AppId);
 
         var migration = scope.Resolve<V23ToV24VersionMigrationService>();
         await migration.MoveChatsCirclesToContactsAsync(ctx, CancellationToken.None);
         await migration.MoveChatsCirclesToContactsAsync(ctx, CancellationToken.None); // a second run finds nothing to move
 
+        Assert.That(await GrantOfAsync(owner, ContactsApp.AppId), Is.EqualTo(contactsBefore), "Contacts' own grant unchanged");
         Assert.That((await owner.Admin.GetCircleDefinition(made)).AppId, Is.EqualTo(ContactsApp.AppId), "Neighbours is Contacts' now");
         Assert.That((await owner.Admin.GetCircleDefinition(ChatApp.ChatCircle.Id.Value)).AppId, Is.EqualTo(ChatApp.AppId),
             "Chat's own circle stays Chat's");
         Assert.That(await migration.ChatsCirclesForContactsAsync(), Is.Empty);
+    }
+
+    [Test]
+    public async Task AnIdentityAtV23_MovesTheCircleInTheUpgrade()
+    {
+        var owner = await LoginAsOwner();
+        var (scope, _) = await MigrationContextAsync(owner);
+        var made = await ChatMadeACircleAsync(scope, "Neighbours", ContactsApp.ProfileDrive, DrivePermission.Read);
+        await scope.Resolve<TenantConfigService>().ForceVersionNumberAsync(23);
+
+        await RunUpgradeAsync(owner);
+
+        Assert.That((await owner.Admin.GetCircleDefinition(made)).AppId, Is.EqualTo(ContactsApp.AppId));
     }
 
     [TestCase("drive", TestName = "ACircleGrantingADriveContactsDoesntHold_StaysChats")]
@@ -83,6 +100,13 @@ public class ChatsCirclesToContactsTests : V2Fixture
             "a circle that can't move mustn't hold back the steps after this one");
 
         Assert.That((await owner.Admin.GetCircleDefinition(made)).AppId, Is.EqualTo(ChatApp.AppId));
+    }
+
+    private static async Task<string> GrantOfAsync(OwnerSession owner, Guid appId)
+    {
+        var grant = (await owner.Admin.GetRegisteredApp(appId)).Grant;
+        return string.Join("; ", grant.PermissionSet.Keys.Order()) + " | " + string.Join("; ", grant.DriveGrants
+            .Select(g => $"{g.PermissionedDrive.Drive.Alias}:{g.PermissionedDrive.Permission}:{g.HasStorageKey}").Order());
     }
 
     // As Chat's client made one on an older identity, whose Chat held the Profile drive
