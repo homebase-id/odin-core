@@ -13,7 +13,7 @@ using Odin.Services.Drives;
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
 /// <summary>
-/// A new identity's Chat isn't given the other apps' drives: not the Contact and Profile drives, nor the mini apps'
+/// A new identity's Chat isn't given the other apps' drives: not Feed's, the Contact and Profile drives, nor the mini apps'
 /// (Location, Vault, Email, WebDrop, Filesync, Photos), whether setup makes them or the owner's browser does later.
 /// Each of those apps acts on its own token.
 /// </summary>
@@ -22,7 +22,7 @@ public class ChatHasNoOtherAppsDrivesTests : V2Fixture
 {
     private static readonly TargetDrive[] OtherAppsDrives =
     [
-        ContactsApp.ContactDrive, ContactsApp.ProfileDrive, WebDropApp.WebDropDrive,
+        FeedApp.FeedDrive, FeedApp.PublicPostsChannelDrive, ContactsApp.ContactDrive, ContactsApp.ProfileDrive, WebDropApp.WebDropDrive,
         ..PlatformApps.BrowserMadeDrives.Select(d => d.TargetDrive)
     ];
 
@@ -33,8 +33,6 @@ public class ChatHasNoOtherAppsDrivesTests : V2Fixture
 
         var before = await frodo.Admin.GetRegisteredApp(ChatApp.AppId);
         Assert.That(Grants(before).Select(g => g.Drive), Has.None.AnyOf(OtherAppsDrives), "none at setup");
-        Assert.That(Grants(before), Does.Contain((FeedApp.PublicPostsChannelDrive, DrivePermission.ReadWrite)),
-            "Feed's drives are still Chat's to post with");
         Assert.That(before.Grant.PermissionSet.Keys, Is.SupersetOf(new[]
         {
             PermissionKeys.ManageFeed, PermissionKeys.PublishStaticContent, PermissionKeys.ReadWhoIFollow,

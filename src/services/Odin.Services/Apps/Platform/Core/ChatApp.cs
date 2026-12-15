@@ -83,14 +83,12 @@ public static class ChatApp
         Circles: [ChatCircle],
         Grants:
         [
-            Grant(FeedApp.FeedDrive, DrivePermission.ReadWrite),
             Grant(ChatDrive, DrivePermission.ReadWrite),
             Grant(ListsDrive, DrivePermission.ReadWrite),
             Grant(MomentsApp.MomentsDrive, DrivePermission.ReadWrite),
-            Grant(StickerDrive, DrivePermission.ReadWrite),
-            Grant(FeedApp.PublicPostsChannelDrive, DrivePermission.ReadWrite)
-            // Not the mini apps' drives (Contacts' Contact and Profile, Location, Vault, Email, WebDrop, Filesync, Photos):
-            // each has its own app, which acts on its own token
+            Grant(StickerDrive, DrivePermission.ReadWrite)
+            // Not the other apps' drives (Feed's, Contacts' Contact and Profile, Location, Vault, Email, WebDrop, Filesync,
+            // Photos): each has its own app, which acts on its own token
         ],
         Permissions: new PermissionSet(
             PermissionKeys.ReadConnections,
@@ -108,7 +106,8 @@ public static class ChatApp
             // An older identity's Chat adds people to circles it does not own -- Friends (Contacts) and Emergency
             // Location Access (Location) -- which ownership alone would refuse
             PermissionKeys.ManageCircleMembership,
-            // Posting, following and the static files the public posts publish, as the Feed app does
+            // Posting, following and the static files the public posts publish, as the Feed app does: the posts' drives
+            // only where an older identity's Chat still holds them
             PermissionKeys.ManageFeed,
             PermissionKeys.PublishStaticContent,
             PermissionKeys.ReadWhoIFollow,
