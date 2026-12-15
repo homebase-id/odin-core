@@ -60,21 +60,16 @@ public static class ContactsApp
         ],
         Circles: [FriendsCircle],
         Grants: [Grant(ContactDrive, DrivePermission.ReadWrite), Grant(ProfileDrive, DrivePermission.ReadWrite)],
-        // The identity's people, connection requests and general circles are Contacts' to keep; other apps go through it
         Permissions: new PermissionSet(
-            // The Contact API (/api/v2/contacts), sync included
             PermissionKeys.ManageContacts,
-            // The Profile attribute API
             PermissionKeys.ManageProfile,
             // Sync asks whether the contact is connected, and then reads their profile over peer
             PermissionKeys.ReadConnections,
             PermissionKeys.UseTransitRead,
-            // Connection requests, sent and received: accepting, declining and disconnecting take ManageContacts
             PermissionKeys.ReadConnectionRequests,
-            // Introducing contacts to each other, for itself and for other apps such as Chat's group members
+            // For itself and for other apps, such as Chat introducing a group's members
             PermissionKeys.SendIntroductions,
-            // Every circle and its members, other apps' included.  It changes only its own circles' members: each app
-            // keeps its own circles
+            // No ManageCircleMembership: each app changes the members of its own circles
             PermissionKeys.ReadCircleMembership))
     {
         RegisteredName = "Homebase - Contacts"
