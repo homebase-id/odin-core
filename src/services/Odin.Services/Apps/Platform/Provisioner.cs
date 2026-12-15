@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core;
 using Odin.Core.Exceptions;
-using Odin.Services.Apps;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
@@ -480,7 +479,7 @@ public class Provisioner(
 
     /// <summary>
     /// Gives each provisioned app that is registered and not revoked what its definition declares and its registration
-    /// lacks: the permission keys, and the drive grants, widened to what is declared or added where missing.  Nothing is
+    /// lacks: the permission keys, and its grants on the drives it owns, widened to what is declared or added where missing.  Nothing is
     /// taken away, and its circles stay as they are.
     /// </summary>
     /// <remarks>
@@ -563,7 +562,7 @@ public class Provisioner(
     /// <summary>
     /// The provisioned apps <see cref="GrantWhatDefinitionsDeclareAsync"/> would give something, and what.  Not a revoked
     /// one: rewriting its grant would lift the revocation.  Nor one without its drives (<see cref="AppsWithoutTheirDrivesAsync"/>),
-    /// as for every step that touches an app's grants.  No grant on a drive that isn't there.
+    /// as for every step that touches an app's grants.  Drive grants only on drives the app owns that are there.
     /// </summary>
     public async Task<List<DefinitionGap>> AppsBehindTheirDefinitionsAsync(IOdinContext odinContext)
     {
