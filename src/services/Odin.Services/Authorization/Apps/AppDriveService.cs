@@ -259,20 +259,20 @@ public class AppDriveService(
     public async Task<RestoreDriveGrantsResult> RestoreGrantsAsync(IOdinContext odinContext)
     {
         var appId = CallingApp.Id(odinContext, "Only an app restores its own drive grants");
-        var definition = PlatformApps.Provisioned.SingleOrDefault(a => a.AppId == appId);
-        if (definition == null)
+        var declared = Reserved.DeclaredGrants(appId);
+        if (declared.Count == 0)
         {
             return new RestoreDriveGrantsResult();
         }
 
-        var preview = await appRegistrationService.RestoreOwnDriveGrantsAsync(appId, definition.Grants, writes: false);
+        var preview = await appRegistrationService.RestoreOwnDriveGrantsAsync(appId, declared, writes: false);
         if (preview.Widened.Count == 0)
         {
             return preview;
         }
 
         await using var appLock = await LockCreationsAsync(appId);
-        return await appRegistrationService.RestoreOwnDriveGrantsAsync(appId, definition.Grants, writes: true);
+        return await appRegistrationService.RestoreOwnDriveGrantsAsync(appId, declared, writes: true);
     }
 
     /// <summary>
