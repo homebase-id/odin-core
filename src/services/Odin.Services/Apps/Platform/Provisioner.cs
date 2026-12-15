@@ -495,15 +495,20 @@ public class Provisioner(
             return;
         }
 
-        // The grant is made again from the master key, which needs the master-key copy of every drive an app made
-        await appDriveService.EnsureOwnerKeyCopiesAsync(odinContext);
-
         foreach (var appId in behind.Select(a => a.App.AppId.Value))
         {
             cancellationToken.ThrowIfCancellationRequested();
 
             // A creation adds to the same registration, read and written whole, so it is read again under the lock
             await using var appLock = await appDriveService.LockCreationsAsync(appId);
+            if (await uninstalledApps.ContainsAsync(appId))
+            {
+                continue; // being uninstalled since the list was made
+            }
+
+            // The grant is made again from the master key, which needs the master-key copy of every drive an app made,
+            // those it made before the lock included
+            await appDriveService.EnsureOwnerKeyCopiesAsync(odinContext);
             var app = await appRegistrationService.GetAppRegistration(appId, odinContext);
             var missing = MissingKeys(PlatformApps.Provisioned.Single(d => d.AppId == appId), app);
             if (app == null || missing.Count == 0)
@@ -515,7 +520,8 @@ public class Provisioner(
                 string.Join(", ", missing));
 
             // UpdateAppPermissionsAsync replaces the whole grant, so its drives go back in as they are.  One app whose
-            // grant can't be made again (a drive whose master-key copy is missing or doesn't open) mustn't hold back the
+            // grant can't be made again (a drive whose master-key copy is missing or doesn't open, or a grant on a drive
+            // that is gone) mustn't hold back the
             // others, nor the upgrade steps after this one: it keeps the keys it has, and the owner can add them on the
             // permission page.  Anything else, a database error say, fails the step, which runs again
             try
@@ -528,7 +534,8 @@ public class Provisioner(
                         .ToList()
                 }, odinContext);
             }
-            catch (Exception e) when (e is OdinSecurityException or OdinSystemException and not OdinDatabaseException)
+            catch (Exception e) when (e is OdinSecurityException or OdinSystemException and not OdinDatabaseException or
+                                          OdinClientException { ErrorCode: OdinClientErrorCode.InvalidDrive })
             {
                 logger.LogError(e, "Not giving {app} its definition's keys: its grant couldn't be made again", app.Name);
             }

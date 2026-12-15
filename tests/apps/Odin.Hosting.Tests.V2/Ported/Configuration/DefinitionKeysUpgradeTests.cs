@@ -17,6 +17,7 @@ using Odin.Services.Base;
 using Odin.Services.Configuration;
 using Odin.Services.Configuration.VersionUpgrade.Version23tov24;
 using Odin.Services.Drives;
+using Odin.Test.Helpers;
 
 namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 
@@ -31,7 +32,7 @@ public class DefinitionKeysUpgradeTests : V2Fixture
     private static readonly int[] Gained = [PermissionKeys.ManageContacts, PermissionKeys.SendIntroductions];
 
     [Test]
-    public async Task TheUpgrade_GivesABuiltInAppTheKeysItsDefinitionGained_AndKeepsItsDrivesAndOtherKeys()
+    public async Task TheUpgrade_GivesAPreinstalledOrCoreAppTheKeysItsDefinitionGained_AndKeepsItsDrivesAndOtherKeys()
     {
         var owner = await LoginAsOwner();
         var (scope, ctx) = await MigrationContextAsync(owner);
@@ -124,6 +125,40 @@ public class DefinitionKeysUpgradeTests : V2Fixture
             Is.EquivalentTo(chat.Grant.PermissionSet.Keys.Except(Gained)), "Chat keeps the keys it had");
         Assert.That((await registrations.GetAppRegistration(MomentsApp.AppId, ctx))!.Grant.PermissionSet.Keys,
             Is.SupersetOf(momentsGained), "the app after it still gets its keys");
+    }
+
+    [Test]
+    public async Task AnAppWithAGrantOnADriveThatIsGone_KeepsItsKeys_AndTheOthersStillGetTheirs()
+    {
+        var owner = await LoginAsOwner();
+        var (scope, ctx) = await MigrationContextAsync(owner);
+        var registrations = scope.Resolve<AppRegistrationService>();
+        var chat = await registrations.GetAppRegistration(ChatApp.AppId, ctx);
+        await SetKeysAsync(registrations, chat!, chat!.Grant.PermissionSet.Keys.Except(Gained), ctx);
+
+        // Moments lacks a key and holds a grant on a drive whose row is gone
+        var gone = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(gone, "gone", allowAnonymousReads: false, driveSlug: TestSlug.New(),
+            driveTypeSlug: TestSlug.DriveType);
+        var momentsGained = MomentsApp.Definition.Permissions.Keys.Take(1).ToList();
+        var moments = await registrations.GetAppRegistration(MomentsApp.AppId, ctx);
+        await registrations.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
+        {
+            AppId = MomentsApp.AppId,
+            PermissionSet = new PermissionSet(moments!.Grant.PermissionSet.Keys.Except(momentsGained)),
+            Drives = moments.Grant.DriveGrants.Select(g => g.PermissionedDrive)
+                .Append(new PermissionedDrive { Drive = gone, Permission = DrivePermission.Read })
+                .Select(d => new DriveGrantRequest { PermissionedDrive = d }).ToList()
+        }, ctx);
+        await scope.Resolve<IdentityDatabase>().DrivesCached.DeleteAsync(gone.Alias);
+        ExpectErrorLogEvent("Not giving", count: 1);
+
+        await scope.Resolve<V23ToV24VersionMigrationService>().AddDefinitionKeysAsync(ctx, CancellationToken.None);
+
+        Assert.That((await registrations.GetAppRegistration(MomentsApp.AppId, ctx))!.Grant.PermissionSet.Keys.Intersect(momentsGained),
+            Is.Empty, "Moments keeps the keys it had");
+        Assert.That((await registrations.GetAppRegistration(ChatApp.AppId, ctx))!.Grant.PermissionSet.Keys, Is.SupersetOf(Gained),
+            "the other app still gets its keys");
     }
 
     [Test]
