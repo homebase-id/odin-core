@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core.Exceptions;
+using Odin.Core.Storage.Database.Identity;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Base;
@@ -26,6 +27,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
         CircleNetworkService circleNetworkService,
         AppRegistrationService appRegistrationService,
         UninstalledApps uninstalledApps,
+        IdentityDatabase db,
         ILogger<V23ToV24VersionMigrationService> logger)
     {
         public Task GrantWhatDefinitionsDeclareAsync(IOdinContext odinContext, CancellationToken cancellationToken) =>
@@ -34,8 +36,9 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
         /// <summary>
         /// Moves each circle Chat owns that the platform declares for no app (the custom circles Chat's client made) to
         /// Contacts, which keeps the identity's people and general circles, through the owner's reassign: its members and
-        /// queued enrollments go with it.  Only a circle whose drive grants Contacts holds already, so Contacts' own grant
-        /// doesn't widen.  Nothing while Contacts isn't registered, is revoked or is being uninstalled.  A circle that can't
+        /// queued enrollments go with it.  Only a circle Contacts can grant as it is: every key and drive grant it hands
+        /// out Contacts holds already (the reassign's own test, so Contacts' grant is never rebuilt), a drive's key with a
+        /// Read.  Not a Private Share circle (one-person, or with a share key), whose key only Chat's zero-knowledge key opens.  Nothing while Contacts isn't registered, is revoked or is being uninstalled.  A circle that can't
         /// move (a drive Contacts doesn't hold, its slug taken in Contacts) stays Chat's, logged; the reassign logs each one
         /// that moves.
         /// </summary>
@@ -52,7 +55,14 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!HoldsWhatItGrants(contacts, circle))
                 {
-                    logger.LogWarning("Chat's circle {circle} stays Chat's: it grants drives Contacts doesn't hold", circle.Name);
+                    logger.LogWarning("Chat's circle {circle} stays Chat's: it grants what Contacts doesn't hold", circle.Name);
+                    continue;
+                }
+
+                if (circle.Designation == CircleDesignation.Individual ||
+                    (await db.CircleCached.GetAsync(circle.Id))?.appKeyLockedShareKey != null)
+                {
+                    logger.LogInformation("Chat's circle {circle} stays Chat's: its share key opens only with Chat's key", circle.Name);
                     continue;
                 }
 
@@ -104,10 +114,13 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
                 ? contacts
                 : null;
 
+        // As CircleNetworkService.GrantAppTheCirclesDrivesAsync judges it (the last grant on a drive, every wanted bit), so
+        // a circle that passes here makes the reassign leave Contacts' grant alone
         private static bool HoldsWhatItGrants(RedactedAppRegistration app, CircleDefinition circle) =>
-            (circle.DriveGrants ?? []).All(wanted => app.Grant.DriveGrants
-                .Where(g => g.PermissionedDrive.Drive == wanted.PermissionedDrive.Drive)
-                .Aggregate(DrivePermission.None, (p, g) => p | g.PermissionedDrive.Permission)
-                .Includes(wanted.PermissionedDrive.Permission));
+            (circle.Permissions?.Keys ?? []).All(app.Grant.PermissionSet.Keys.Contains) &&
+            (circle.DriveGrants ?? []).All(wanted =>
+                app.Grant.DriveGrants.LastOrDefault(g => g.PermissionedDrive.Drive == wanted.PermissionedDrive.Drive) is { } held &&
+                (held.PermissionedDrive.Permission & wanted.PermissionedDrive.Permission) == wanted.PermissionedDrive.Permission &&
+                (held.HasStorageKey || held.IsZeroKnowledge || !StorageDrive.PermissionNeedsKey(wanted.PermissionedDrive.Permission)));
     }
 }

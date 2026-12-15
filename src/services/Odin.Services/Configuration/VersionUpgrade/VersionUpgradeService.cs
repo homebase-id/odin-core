@@ -888,7 +888,7 @@ public class VersionUpgradeService(
                 await RunPhaseAsync("v23->v24 grant-what-definitions-declare",
                     ct => v24.GrantWhatDefinitionsDeclareAsync(odinContext, ct), cancellationToken);
 
-                // After the grants: a moved circle's drives go on Contacts' grant
+                // After the grants: a circle moves only onto what Contacts holds, which the grants may have just given it
                 await RunPhaseAsync("v23->v24 move-chats-circles-to-contacts",
                     ct => v24.MoveChatsCirclesToContactsAsync(odinContext, ct), cancellationToken);
 

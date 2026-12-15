@@ -8,7 +8,9 @@ using Odin.Core;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
+using Odin.Core.Storage.Database.Identity;
 using Odin.Services.Authorization.ExchangeGrants;
+using Odin.Services.Authorization.Permissions;
 using Odin.Services.Configuration.VersionUpgrade.Version23tov24;
 using Odin.Services.Drives;
 using Odin.Services.Membership.Circles;
@@ -42,6 +44,9 @@ public class ChatsCirclesToContactsTests : V2Fixture
     [TestCase("drive", TestName = "ACircleGrantingADriveContactsDoesntHold_StaysChats")]
     [TestCase("slug", TestName = "ACircleWhoseSlugContactsHasAlready_StaysChats")]
     [TestCase("revoked", TestName = "NothingMoves_WhileContactsIsRevoked")]
+    [TestCase("key", TestName = "ACircleGrantingAKeyContactsDoesntHold_StaysChats")]
+    [TestCase("individual", TestName = "AOnePersonCircle_StaysChats")]
+    [TestCase("sharekey", TestName = "ACircleWithAShareKey_StaysChats")]
     public async Task ACircleThatCantMove_StaysChats(string why)
     {
         var owner = await LoginAsOwner();
@@ -51,10 +56,19 @@ public class ChatsCirclesToContactsTests : V2Fixture
             ? await ChatMadeACircleAsync(scope, "Chatters", ChatApp.ChatDrive, DrivePermission.Write | DrivePermission.React)
             // Contacts' Friends circle has this slug
             : await ChatMadeACircleAsync(scope, "My friends", ContactsApp.ProfileDrive, DrivePermission.Read,
-                why == "slug" ? ContactsApp.FriendsCircle.Slug : null);
+                why == "slug" ? ContactsApp.FriendsCircle.Slug : null,
+                // A key Chat holds and Contacts doesn't
+                why == "key" ? new PermissionSet(PermissionKeys.ReadWhoIFollow) : null,
+                why == "individual" ? CircleDesignation.Individual : CircleDesignation.Personal);
         if (why == "revoked")
         {
             await scope.Resolve<AppRegistrationService>().MarkRevokedAsync(ContactsApp.AppId);
+        }
+
+        if (why == "sharekey")
+        {
+            // Locked with Chat's zero-knowledge app key, which only Chat's devices hold
+            await scope.Resolve<IdentityDatabase>().CircleCached.SetShareKeyAsync(made, new byte[64]);
         }
 
         var migration = scope.Resolve<V23ToV24VersionMigrationService>();
@@ -67,7 +81,8 @@ public class ChatsCirclesToContactsTests : V2Fixture
 
     // As Chat's client made one on an older identity, whose Chat held the Profile drive
     private static async Task<Guid> ChatMadeACircleAsync(ILifetimeScope scope, string name, TargetDrive drive,
-        DrivePermission permission, OdinSlug? slug = null)
+        DrivePermission permission, OdinSlug? slug = null, PermissionSet? keys = null,
+        CircleDesignation designation = CircleDesignation.Personal)
     {
         var circle = await scope.Resolve<CircleDefinitionService>().CreateAsync(CreateCircleRequest.ForApp(ChatApp.AppId,
             new CreateAppCircleRequest
@@ -75,7 +90,12 @@ public class ChatsCirclesToContactsTests : V2Fixture
                 Name = name,
                 Description = "made by Chat's client",
                 Slug = slug ?? default,
-                DriveGrants = [new DriveGrantRequest { PermissionedDrive = new PermissionedDrive { Drive = drive, Permission = permission } }]
+                Permissions = keys ?? new PermissionSet(),
+                Designation = designation,
+                // A one-person circle grants nothing: its member's other circles do
+                DriveGrants = designation == CircleDesignation.Individual
+                    ? []
+                    : [new DriveGrantRequest { PermissionedDrive = new PermissionedDrive { Drive = drive, Permission = permission } }]
             }));
         return circle.Id;
     }
