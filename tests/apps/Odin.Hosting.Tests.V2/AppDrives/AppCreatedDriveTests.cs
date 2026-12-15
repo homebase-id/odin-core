@@ -63,6 +63,9 @@ public interface IRefitAppDriveManagement
     [Post(Root + "/drop-grants")]
     Task<ApiResponse<HttpContent>> DropGrants([Body] DropDriveGrantsRequest request);
 
+    [Post(Root + "/restore-grants")]
+    Task<ApiResponse<RestoreDriveGrantsResult>> RestoreGrants();
+
     [Post(Root + "/set-allow-cdn")]
     Task<ApiResponse<HttpContent>> SetAllowCdn([Body] UpdateDriveAllowCdnRequest request);
 
