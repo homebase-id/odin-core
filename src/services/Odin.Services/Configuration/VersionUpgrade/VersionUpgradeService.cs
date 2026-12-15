@@ -885,8 +885,8 @@ public class VersionUpgradeService(
                 logger.LogInformation(LogTag + " Upgrading from v{currentVersion}", currentVersion);
 
                 // Under each app's creation lock, which is taken before any transaction
-                await RunPhaseAsync("v23->v24 add-definition-keys",
-                    ct => v24.AddDefinitionKeysAsync(odinContext, ct), cancellationToken);
+                await RunPhaseAsync("v23->v24 grant-what-definitions-declare",
+                    ct => v24.GrantWhatDefinitionsDeclareAsync(odinContext, ct), cancellationToken);
 
                 await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
 

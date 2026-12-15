@@ -22,11 +22,11 @@ using Odin.Test.Helpers;
 namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 
 /// <summary>
-/// v23 → v24: a pre-installed or core app gets the permission keys its definition gained since it was registered, and
+/// v23 → v24: a pre-installed or core app gets the permission keys and drive grants its definition gained since it was registered, and
 /// keeps everything else it holds.
 /// </summary>
 [TestFixture]
-public class DefinitionKeysUpgradeTests : V2Fixture
+public class DefinitionUpgradeTests : V2Fixture
 {
     // Two keys Chat's definition lists, which an identity registered before they were added lacks
     private static readonly int[] Gained = [PermissionKeys.ManageContacts, PermissionKeys.SendIntroductions];
@@ -46,20 +46,59 @@ public class DefinitionKeysUpgradeTests : V2Fixture
         var drivesBefore = DrivesOf(await registrations.GetAppRegistration(ChatApp.AppId, ctx));
 
         var provisioner = scope.Resolve<Provisioner>();
-        var behind = await provisioner.AppsMissingDefinitionKeysAsync(ctx);
+        var behind = await provisioner.AppsBehindTheirDefinitionsAsync(ctx);
         Assert.That(behind.Select(a => a.App.Name), Is.EqualTo(new[] { chat.Name }), "Chat is the one app behind");
-        Assert.That(behind.Single().Missing, Is.EquivalentTo(Gained), "by the two keys");
+        Assert.That(behind.Single().Keys, Is.EquivalentTo(Gained), "by the two keys");
 
         var migration = scope.Resolve<V23ToV24VersionMigrationService>();
-        await migration.AddDefinitionKeysAsync(ctx, CancellationToken.None);
-        await migration.AddDefinitionKeysAsync(ctx, CancellationToken.None);
-        Assert.That(await provisioner.AppsMissingDefinitionKeysAsync(ctx), Is.Empty);
+        await migration.GrantWhatDefinitionsDeclareAsync(ctx, CancellationToken.None);
+        await migration.GrantWhatDefinitionsDeclareAsync(ctx, CancellationToken.None);
+        Assert.That(await provisioner.AppsBehindTheirDefinitionsAsync(ctx), Is.Empty);
 
         var after = await registrations.GetAppRegistration(ChatApp.AppId, ctx);
         Assert.That(after!.Grant.PermissionSet.Keys,
             Is.EquivalentTo(ChatApp.Definition.Permissions.Keys.Append(ownersKey)),
             "the gained keys added once, and the owner's own key kept");
         Assert.That(DrivesOf(after), Is.EquivalentTo(drivesBefore), "Chat's drives, their permissions and keys as they were");
+    }
+
+    [TestCase(false, TestName = "TheUpgrade_WidensADeclaredDriveGrantTheAppHoldsLessOf")]
+    [TestCase(true, TestName = "TheUpgrade_AddsADeclaredDriveGrantTheAppHoldsNoneOf")]
+    public async Task TheUpgrade_GivesTheDeclaredDriveGrants(bool removed)
+    {
+        var owner = await LoginAsOwner();
+        var (scope, ctx) = await MigrationContextAsync(owner);
+        var registrations = scope.Resolve<AppRegistrationService>();
+
+        // Feed's grant on its own drive as an older identity has it: Read and Write, not the ReadWrite it declares; or none
+        var declared = FeedApp.Definition.Grants.Single(g => g.Drive == FeedApp.FeedDrive).Permission;
+        await SetDriveAsync(registrations, FeedApp.AppId, FeedApp.FeedDrive, removed ? null : DrivePermission.Read | DrivePermission.Write, ctx);
+
+        var migration = scope.Resolve<V23ToV24VersionMigrationService>();
+        await migration.GrantWhatDefinitionsDeclareAsync(ctx, CancellationToken.None);
+
+        var feed = await registrations.GetAppRegistration(FeedApp.AppId, ctx);
+        var grant = feed!.Grant.DriveGrants.Single(g => g.PermissionedDrive.Drive == FeedApp.FeedDrive);
+        Assert.That((grant.PermissionedDrive.Permission, grant.HasStorageKey), Is.EqualTo((declared, true)),
+            "the declared permission, with the drive's key");
+        Assert.That(await scope.Resolve<Provisioner>().AppsBehindTheirDefinitionsAsync(ctx), Is.Empty);
+    }
+
+    [Test]
+    public async Task TheUpgrade_GivesNoGrantOnADriveThatIsntThere()
+    {
+        var owner = await LoginAsOwner();
+        var (scope, ctx) = await MigrationContextAsync(owner);
+        var registrations = scope.Resolve<AppRegistrationService>();
+
+        // Chat declares the Moments drive; with Moments uninstalled, its drive counts as absent
+        await SetDriveAsync(registrations, ChatApp.AppId, MomentsApp.MomentsDrive, null, ctx);
+        await scope.Resolve<UninstalledApps>().AddAsync(MomentsApp.AppId);
+
+        await scope.Resolve<V23ToV24VersionMigrationService>().GrantWhatDefinitionsDeclareAsync(ctx, CancellationToken.None);
+
+        Assert.That(DrivesOf(await registrations.GetAppRegistration(ChatApp.AppId, ctx)).Select(d => d.Item1),
+            Does.Not.Contain(MomentsApp.MomentsDrive));
     }
 
     [Test]
@@ -89,7 +128,7 @@ public class DefinitionKeysUpgradeTests : V2Fixture
         await SetKeysAsync(registrations, moments!, moments!.Grant.PermissionSet.Keys.Except(gained), ctx);
         await registrations.RevokeAppAsync(MomentsApp.AppId, ctx);
 
-        await scope.Resolve<V23ToV24VersionMigrationService>().AddDefinitionKeysAsync(ctx, CancellationToken.None);
+        await scope.Resolve<V23ToV24VersionMigrationService>().GrantWhatDefinitionsDeclareAsync(ctx, CancellationToken.None);
 
         var after = await registrations.GetAppRegistration(MomentsApp.AppId, ctx);
         Assert.That(after!.IsRevoked, Is.True, "rewriting the grant mustn't lift the revocation");
@@ -128,7 +167,7 @@ public class DefinitionKeysUpgradeTests : V2Fixture
         ExpectErrorLogEvent("Not giving", count: 1);
 
         var migration = scope.Resolve<V23ToV24VersionMigrationService>();
-        await migration.AddDefinitionKeysAsync(ctx, CancellationToken.None);
+        await migration.GrantWhatDefinitionsDeclareAsync(ctx, CancellationToken.None);
         Assert.DoesNotThrowAsync(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None),
             "one damaged drive mustn't hold back the steps after this one");
 
@@ -164,7 +203,7 @@ public class DefinitionKeysUpgradeTests : V2Fixture
         await scope.Resolve<IdentityDatabase>().DrivesCached.DeleteAsync(gone.Alias);
         ExpectErrorLogEvent("Not giving", count: 1);
 
-        await scope.Resolve<V23ToV24VersionMigrationService>().AddDefinitionKeysAsync(ctx, CancellationToken.None);
+        await scope.Resolve<V23ToV24VersionMigrationService>().GrantWhatDefinitionsDeclareAsync(ctx, CancellationToken.None);
 
         Assert.That((await registrations.GetAppRegistration(MomentsApp.AppId, ctx))!.Grant.PermissionSet.Keys.Intersect(momentsGained),
             Is.Empty, "Moments keeps the keys it had");
@@ -186,7 +225,7 @@ public class DefinitionKeysUpgradeTests : V2Fixture
         Assert.That(DrivesOf(before).Select(d => d.Item1), Does.Not.Contain(SystemDriveConstants.TransientTempDrive),
             "precondition: nor the transient drive");
 
-        await scope.Resolve<V23ToV24VersionMigrationService>().AddDefinitionKeysAsync(ctx, CancellationToken.None);
+        await scope.Resolve<V23ToV24VersionMigrationService>().GrantWhatDefinitionsDeclareAsync(ctx, CancellationToken.None);
 
         var after = await registrations.GetAppRegistration(MomentsApp.AppId, ctx);
         Assert.That(after!.Grant.PermissionSet.Keys, Is.SupersetOf(transit));
@@ -208,10 +247,26 @@ public class DefinitionKeysUpgradeTests : V2Fixture
         // An uninstall that failed after marking the app uninstalled leaves it registered
         await scope.Resolve<UninstalledApps>().AddAsync(MomentsApp.AppId);
 
-        await scope.Resolve<V23ToV24VersionMigrationService>().AddDefinitionKeysAsync(ctx, CancellationToken.None);
+        await scope.Resolve<V23ToV24VersionMigrationService>().GrantWhatDefinitionsDeclareAsync(ctx, CancellationToken.None);
 
         Assert.That((await registrations.GetAppRegistration(MomentsApp.AppId, ctx))!.Grant.PermissionSet.Keys.Intersect(gained),
             Is.Empty, "an app the owner is uninstalling gets none of the keys");
+    }
+
+    /// <summary>Sets an app's grant on one drive, or takes it away (null), keeping the rest.</summary>
+    private static async Task SetDriveAsync(AppRegistrationService registrations, System.Guid appId, TargetDrive drive,
+        DrivePermission? permission, IOdinContext ctx)
+    {
+        var app = (await registrations.GetAppRegistration(appId, ctx))!;
+        await registrations.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
+        {
+            AppId = appId,
+            PermissionSet = app.Grant.PermissionSet,
+            Drives = app.Grant.DriveGrants.Select(g => g.PermissionedDrive)
+                .Where(d => d.Drive != drive && d.Drive != SystemDriveConstants.TransientTempDrive)
+                .Concat(permission is { } p ? [new PermissionedDrive { Drive = drive, Permission = p }] : [])
+                .Select(d => new DriveGrantRequest { PermissionedDrive = d }).ToList()
+        }, ctx);
     }
 
     private static Task SetKeysAsync(AppRegistrationService registrations, RedactedAppRegistration app,
