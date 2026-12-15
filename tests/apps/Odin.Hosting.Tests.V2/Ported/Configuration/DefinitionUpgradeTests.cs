@@ -9,6 +9,7 @@ using Odin.Core;
 using Odin.Core.Cryptography.Data;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Database.Identity;
+using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
@@ -80,6 +81,41 @@ public class DefinitionUpgradeTests : V2Fixture
         Assert.That(DrivesOf(await registrations.GetAppRegistration(FeedApp.AppId, ctx)).Single(d => d.Item1 == FeedApp.FeedDrive),
             Is.EqualTo((FeedApp.FeedDrive, declared, true)), "the declared permission, with the drive's key");
         Assert.That(await scope.Resolve<Provisioner>().AppsBehindTheirDefinitionsAsync(ctx), Is.Empty);
+    }
+
+    [Test]
+    public async Task AWidenedGrant_KeepsTheTemporalReadWindowTheOwnerSet()
+    {
+        var owner = await LoginAsOwner();
+        var (scope, ctx) = await MigrationContextAsync(owner);
+        var registrations = scope.Resolve<AppRegistrationService>();
+        await SetDriveAsync(registrations, FeedApp.AppId, FeedApp.FeedDrive, DrivePermission.ConditionalTemporalRead, ctx,
+            temporalReadWindowSeconds: 3600);
+
+        await scope.Resolve<V23ToV24VersionMigrationService>().GrantWhatDefinitionsDeclareAsync(ctx, CancellationToken.None);
+
+        var grant = (await registrations.GetAppRegistration(FeedApp.AppId, ctx))!.Grant.DriveGrants
+            .Single(g => g.PermissionedDrive.Drive == FeedApp.FeedDrive).PermissionedDrive;
+        Assert.That(grant.Permission.Includes(FeedApp.Definition.Grants.Single(g => g.Drive == FeedApp.FeedDrive).Permission),
+            Is.True, $"not widened: {grant.Permission}");
+        Assert.That(grant.TemporalReadWindowSeconds, Is.EqualTo(3600), "the owner's window");
+    }
+
+    [Test]
+    public async Task TheUpgrade_GivesNoNewGrantOnAZeroKnowledgeDrive()
+    {
+        var (owner, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        await ZkOwnerSteps.CreateMissingDrivesAsync(owner, zkMasterKey);
+        var (scope, ctx) = await MigrationContextAsync(owner);
+        var registrations = scope.Resolve<AppRegistrationService>();
+
+        // Vault's own grant on its private drive taken off: an app gets one only from the owner's browser
+        await SetDriveAsync(registrations, VaultApp.AppId, VaultApp.VaultDrive, null, ctx);
+
+        await scope.Resolve<V23ToV24VersionMigrationService>().GrantWhatDefinitionsDeclareAsync(ctx, CancellationToken.None);
+
+        Assert.That(DrivesOf(await registrations.GetAppRegistration(VaultApp.AppId, ctx)).Select(d => d.Item1),
+            Does.Not.Contain(VaultApp.VaultDrive));
     }
 
     [Test]
@@ -253,7 +289,7 @@ public class DefinitionUpgradeTests : V2Fixture
 
     /// <summary>Sets an app's grant on one drive, or takes it away (null), keeping the rest.</summary>
     private static async Task SetDriveAsync(AppRegistrationService registrations, System.Guid appId, TargetDrive drive,
-        DrivePermission? permission, IOdinContext ctx)
+        DrivePermission? permission, IOdinContext ctx, long? temporalReadWindowSeconds = null)
     {
         var app = (await registrations.GetAppRegistration(appId, ctx))!;
         await registrations.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
@@ -262,7 +298,9 @@ public class DefinitionUpgradeTests : V2Fixture
             PermissionSet = app.Grant.PermissionSet,
             Drives = app.Grant.DriveGrants.Select(g => g.PermissionedDrive)
                 .Where(d => d.Drive != drive && d.Drive != SystemDriveConstants.TransientTempDrive)
-                .Concat(permission is { } p ? [new PermissionedDrive { Drive = drive, Permission = p }] : [])
+                .Concat(permission is { } p
+                    ? [new PermissionedDrive { Drive = drive, Permission = p, TemporalReadWindowSeconds = temporalReadWindowSeconds }]
+                    : [])
                 .Select(d => new DriveGrantRequest { PermissionedDrive = d }).ToList()
         }, ctx);
     }

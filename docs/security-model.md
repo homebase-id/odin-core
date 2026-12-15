@@ -156,7 +156,10 @@ Later:
     holds less of (widened to what it holds and what is declared) or none of, with the drive's key. That includes what
     the owner took off on the console's permission page. A transit key also brings the transient drive grant and the
     ICR key, as at install. Its circles, its other keys and its other drive grants stay as they are. Tested.
-  - No grant on a drive that isn't there (an uninstalled app's, or a browser-made one not made yet). Tested.
+  - No grant on a drive that isn't there (an uninstalled app's, or a browser-made one not made yet), and no new grant on a
+    zero-knowledge drive: an app gets one when the owner's browser makes the drive, or asks for it, and its key only from
+    the owner's browser. Widening one it holds is fine. A widened grant keeps the temporal-read window the owner set.
+    Tested.
   - It skips a revoked app and an app without its drives (uninstalled, or waiting for the browser to make them). Neither
     gets them later, when it is allowed again or its drives are made: the owner adds them on the permission page.
     Tested for a revoked and an uninstalled app.
