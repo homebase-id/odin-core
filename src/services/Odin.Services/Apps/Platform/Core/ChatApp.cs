@@ -105,8 +105,8 @@ public static class ChatApp
             PermissionKeys.ManageProfile,
             // Lets the Chat app list circles' members. Adding to a circle it owns needs no key (#1809).
             PermissionKeys.ReadCircleMembership,
-            // Adds people to circles it does not own -- Friends (Contacts) and Emergency Location Access (Location) --
-            // which ownership alone would refuse
+            // An older identity's Chat adds people to circles it does not own -- Friends (Contacts) and Emergency
+            // Location Access (Location) -- which ownership alone would refuse
             PermissionKeys.ManageCircleMembership,
             // Posting, following and the static files the public posts publish, as the Feed app does
             PermissionKeys.ManageFeed,

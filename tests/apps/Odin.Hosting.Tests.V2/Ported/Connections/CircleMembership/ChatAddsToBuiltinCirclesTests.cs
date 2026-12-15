@@ -4,6 +4,8 @@ using System.Net;
 using System.Threading.Tasks;
 using Autofac;
 using NUnit.Framework;
+using Odin.Hosting.Tests;
+using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Hosting.Controllers.OwnerToken.AppManagement;
 using Odin.Hosting.Tests._V2.ApiClient;
@@ -95,8 +97,9 @@ public class ChatAddsToBuiltinCirclesTests : V2Fixture
         var friends = PlatformApps.AllCircles.Single(c => c.Name == "Friends");
         var add = await new V2ConnectionNetworkClient(chat.Identity, chat.Factory).GrantCircleAsync(friends.Id.Value, sam.Identity);
 
-        Assert.That(add.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden),
-            $"Friends grants the Profile drive, which a new identity's Chat doesn't hold: {add.StatusCode}");
+        Assert.That((add.StatusCode, TestUtils.ParseProblemDetails(add.Error!)),
+            Is.EqualTo((HttpStatusCode.Forbidden, OdinClientErrorCode.CannotSourceDriveStorageKeyForGrant)),
+            $"Friends grants the Profile drive, which a new identity's Chat doesn't hold: {add.Error?.Content}");
         Assert.That(await IsInCircleAsync(frodo, sam.Identity, friends), Is.False);
     }
 

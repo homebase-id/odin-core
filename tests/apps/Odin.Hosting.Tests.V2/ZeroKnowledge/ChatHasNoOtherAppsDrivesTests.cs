@@ -48,6 +48,21 @@ public class ChatHasNoOtherAppsDrivesTests : V2Fixture
     }
 
     /// <summary>
+    /// The browser making a drive restores only its own app's declared grants (Provisioner.EnsureAppOfBrowserMadeDriveAsync),
+    /// which holds while no app's definition grants another app's browser-made drive.
+    /// </summary>
+    [Test]
+    public void NoAppsDefinitionGrantsAnotherAppsBrowserMadeDrive()
+    {
+        var offending = PlatformApps.All
+            .SelectMany(app => app.Grants.Concat(app.CircleMemberGrants ?? [])
+                .Where(g => PlatformApps.BrowserMadeDrives.Any(d => d.TargetDrive == g.Drive && d.AppId != app.AppId))
+                .Select(g => $"{app.Name} on {g.Drive}"))
+            .ToList();
+        Assert.That(offending, Is.Empty);
+    }
+
+    /// <summary>
     /// An older identity's Chat holds grants on browser-made drives it doesn't own, and the login's backfill locks its copy
     /// of each drive's key, as for the drive's own app.
     /// </summary>
