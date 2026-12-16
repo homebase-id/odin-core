@@ -110,24 +110,18 @@ public sealed class VersionUpgradeScheduler(
             return UpgradeState.Running;
         }
 
-        // A step that blocks nothing (a Nudge) is pending again on a new build after a failure, not failed
-        if (requiresUpgrade)
-        {
-            return failureInfo == null || !DataUpgradeLevels.Blocks(tenantVersion) ? UpgradeState.Pending : UpgradeState.Failed;
-        }
-
-        // RequiresUpgradeAsync answers "should this be attempted now", so it also says no when the
-        // last attempt failed on the build that is running: retrying it would fail the same way, and
-        // the wait is for a new build rather than for a job. The data is still behind, though, and
-        // reporting that as up to date is how a client ends up waiting for something that is over.
-        // Not when only steps that block nothing wait (Optional, Nudge), even after one failed: the owner console sends
-        // every app sign-in to the upgrade page on any other state.  Its version settings show the failed version
+        // Failed whether or not a new build will try again: RequiresUpgradeAsync also says no when the last attempt
+        // failed on the build that is running, and the wait is then for a new build rather than for a job.  The data is
+        // still behind, though, and reporting that as up to date is how a client ends up waiting for something that is
+        // over.  Not when only steps that block nothing wait (Optional, Nudge): the owner console sends every app sign-in
+        // to the upgrade page on any other state, so a failed one stays up to date on this build and is pending again on
+        // the next.  Its version settings show the failed version
         if (failureInfo != null && DataUpgradeLevels.Blocks(tenantVersion))
         {
             return UpgradeState.Failed;
         }
 
-        return UpgradeState.UpToDate;
+        return requiresUpgrade ? UpgradeState.Pending : UpgradeState.UpToDate;
     }
 
     public async Task<(bool requiresUpgrade, int tenantVersion, FailedUpgradeVersionInfo failureInfo)> RequiresUpgradeAsync()

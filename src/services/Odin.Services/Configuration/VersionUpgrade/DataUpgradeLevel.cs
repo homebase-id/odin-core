@@ -26,8 +26,8 @@ public enum DataUpgradeLevel
     /// <summary>
     /// The owner's login starts it, and the owner console sends an app sign-in to the upgrade page while it is pending; an
     /// app that reads the level (X-UPGRADE-LEVEL, upgradeLevel) mentions it but doesn't insist.  It blocks nothing
-    /// (<see cref="DataUpgradeLevels.Blocks"/>): connecting and a shard holder's readiness don't wait for it, so neither
-    /// may need it, and one that failed on this build stays quiet until the next, whose owner's login tries it again.
+    /// (VersionUpgradeScheduler.IsBlockedByUpgradeAsync), so nothing that waits on that may need it, and one that failed on
+    /// this build stays quiet until the next, whose owner's login tries it again.
     /// </summary>
     Nudge = 2,
 
@@ -53,8 +53,8 @@ public static class DataUpgradeLevels
     public static bool MustRun(int tenantVersion) => Waiting(tenantVersion) > DataUpgradeLevel.Optional;
 
     /// <summary>
-    /// Whether a <see cref="DataUpgradeLevel.Required"/> step waits: what connecting, a shard holder's readiness and a failed
-    /// upgrade's Failed state wait for.
+    /// Whether a step that blocks, a <see cref="DataUpgradeLevel.Required"/> one, waits: the rule behind
+    /// VersionUpgradeScheduler.IsBlockedByUpgradeAsync and a failed upgrade's Failed state.
     /// </summary>
     public static bool Blocks(int tenantVersion) => Blocks(Waiting(tenantVersion));
 
