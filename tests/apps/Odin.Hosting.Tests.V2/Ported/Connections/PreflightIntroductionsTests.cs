@@ -65,6 +65,28 @@ public class PreflightIntroductionsTests : V2Fixture
         Assert.That(info.Content!.UpgradeState, Is.EqualTo(UpgradeState.Failed), info.Error?.Content);
     }
 
+    /// <summary>A recipient a Nudge step waits for can be introduced, as it can be connected to.</summary>
+    [Test]
+    public async Task Preflight_ARecipientANudgeStepWaitsFor_IsReady()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        var merry = await LoginAsOwner(Identities.Merry);
+        await ConnectAsync(frodo, sam);
+        await ConnectAsync(frodo, merry);
+        await ForceNudgeOnlyVersionAsync(sam);
+
+        var response = await frodo.Connections.PreflightIntroductionsAsync(new IntroductionGroup
+        {
+            Message = "preflight",
+            Recipients = [sam.Identity, merry.Identity]
+        });
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        AssertStatus(response.Content!, sam.Identity, IntroductionPreflightStatus.Ready);
+        Assert.That(response.Content!.Recipients.Single(r => r.Recipient == sam.Identity.DomainName).RequiresUpgrade, Is.False);
+    }
+
     [Test]
     public async Task Preflight_WhenAllRecipientsConnected_ReturnsReady()
     {

@@ -110,6 +110,40 @@ public class ConnectOnOldDataTests : V2Fixture
         Assert.That(pending.Content, Is.Null, "the refused request must not be stored on the recipient");
     }
 
+    /// <summary>Only a Required step blocks connecting: a request to an identity a Nudge step waits for is stored.</summary>
+    [Test]
+    public async Task AnOwnerRequest_ToARecipientANudgeStepWaitsFor_IsStored()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        await ForceNudgeOnlyVersionAsync(sam);
+
+        await SendPendingRequestAsync(frodo, sam);
+    }
+
+    [Test]
+    public async Task AnOwnerRequest_FromASenderANudgeStepWaitsFor_IsStored()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        await ForceNudgeOnlyVersionAsync(frodo);
+
+        await SendPendingRequestAsync(frodo, sam);
+    }
+
+    [Test]
+    public async Task AManualAccept_ANudgeStepWaitsFor_Connects()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        await SendPendingRequestAsync(frodo, sam);
+        await ForceNudgeOnlyVersionAsync(sam);
+
+        var accept = await sam.Connections.AcceptIncomingRequestV2Async(frodo.Identity, null);
+
+        Assert.That(accept.IsSuccessStatusCode, Is.True, accept.Error?.Content);
+    }
+
     // b) ---------------------------------------------------------------------------------------
 
     /// <summary>The request arrived while sam was current; sam's data is then older than the release.</summary>

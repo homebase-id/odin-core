@@ -48,11 +48,17 @@ public static class DataUpgradeLevels
         [23] = DataUpgradeLevel.Optional,
         // The pre-installed and core apps get the keys and drive grants their definition gained: until it runs, an app reaches
         // what those open only once the owner adds them on the console's permission page
-        [24] = DataUpgradeLevel.Optional
+        [24] = DataUpgradeLevel.Optional,
+        // Chat's circles to Contacts again, at the owner's login: those Chat's client made since the identity ran v24.  As
+        // any step that isn't optional, it takes the optional ones below it along: an identity at v22 or v23 runs v23
+        // and v24 first, v24's grants included
+        [25] = DataUpgradeLevel.Nudge
     };
 
     /// <summary>Whether a step that isn't optional waits for an identity whose data is at <paramref name="tenantVersion"/>.</summary>
-    public static bool MustRun(int tenantVersion) => Waiting(tenantVersion) > DataUpgradeLevel.Optional;
+    public static bool MustRun(int tenantVersion) => MustRun(Waiting(tenantVersion));
+
+    internal static bool MustRun(DataUpgradeLevel waiting) => waiting > DataUpgradeLevel.Optional;
 
     /// <summary>
     /// Whether a step that blocks, a <see cref="DataUpgradeLevel.Required"/> one, waits: the rule behind

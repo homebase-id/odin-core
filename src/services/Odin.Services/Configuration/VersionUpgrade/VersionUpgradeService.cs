@@ -908,6 +908,32 @@ public class VersionUpgradeService(
                 return;
             }
 
+            if (currentVersion == 24)
+            {
+                runState.SetRunning(true);
+                logger.LogInformation(LogTag + " Upgrading from v{currentVersion}", currentVersion);
+
+                // v24's move again, without its grants: on an identity that ran v24, those would give back what the owner
+                // has taken off an app since.  A no-op straight after v24
+                await RunPhaseAsync("v24->v25 move-chats-circles-to-contacts",
+                    ct => v24.MoveChatsCirclesToContactsAsync(odinContext, ct), cancellationToken);
+
+                await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
+
+                await v24.LogChatsCirclesLeftAsync(odinContext, cancellationToken);
+
+                currentVersion = (await tenantConfigService.IncrementVersionAsync()).DataVersionNumber;
+
+                versionTx.Commit();
+                logger.LogInformation(LogTag + " Upgrading to v{currentVersion} successful", currentVersion);
+            }
+
+            // do this after each version upgrade
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             // Yey! we made it
             await tenantConfigService.DeleteFailureInfo();
 

@@ -317,17 +317,6 @@ public class DefinitionUpgradeTests : V2Fixture
         }, ctx);
     }
 
-    private static Task SetKeysAsync(AppRegistrationService registrations, RedactedAppRegistration app,
-        IEnumerable<int> keys, IOdinContext ctx) =>
-        registrations.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
-        {
-            AppId = app.AppId,
-            PermissionSet = new PermissionSet(keys),
-            // Not the transient drive: the grant adds it back for an app that uses transit
-            Drives = app.Grant.DriveGrants.Where(g => g.PermissionedDrive.Drive != SystemDriveConstants.TransientTempDrive)
-                .Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive }).ToList()
-        }, ctx);
-
     private static List<(TargetDrive, DrivePermission, bool)> DrivesOf(RedactedAppRegistration? app) =>
         app!.Grant.DriveGrants.Select(g => (g.PermissionedDrive.Drive, g.PermissionedDrive.Permission, g.HasStorageKey)).ToList();
 }

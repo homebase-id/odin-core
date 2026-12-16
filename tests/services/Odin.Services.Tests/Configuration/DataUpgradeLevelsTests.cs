@@ -32,6 +32,17 @@ public class DataUpgradeLevelsTests
         Assert.That(DataUpgradeLevels.Blocks(waiting), Is.EqualTo(blocks));
     }
 
+    // What X-REQUIRES-UPGRADE and the owner's login go by; an identity only optional steps wait for hears nothing.  Here
+    // rather than over HTTP alone: UpgradeLevelHeaderTests needs a release whose newest steps are optional
+    [TestCase(DataUpgradeLevel.None, false)]
+    [TestCase(DataUpgradeLevel.Optional, false)]
+    [TestCase(DataUpgradeLevel.Nudge, true)]
+    [TestCase(DataUpgradeLevel.Required, true)]
+    public void AnOptionalStepAloneMustNotRun(DataUpgradeLevel waiting, bool mustRun)
+    {
+        Assert.That(DataUpgradeLevels.MustRun(waiting), Is.EqualTo(mustRun));
+    }
+
     [Test]
     public void NothingWaitsAtTheReleaseVersion()
     {
