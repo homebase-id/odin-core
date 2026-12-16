@@ -212,8 +212,8 @@ namespace Odin.Services.Membership.Connections.Requests
             // and before the send-becomes-accept branch, so the caller hears it as its own upgrade.
             if (await versionUpgradeScheduler.IsBlockedByUpgradeAsync())
             {
-                logger.LogInformation("Refusing connection request to {recipient}: an upgrade to v{release} blocks it",
-                    recipient, Version.DataVersionNumber);
+                logger.LogInformation("Refusing connection request to {recipient}: tenant data is v{tenant}, an upgrade to v{release} blocks it",
+                    recipient, (await tenantConfigService.GetVersionInfoAsync()).DataVersionNumber, Version.DataVersionNumber);
                 throw new OdinClientException("This identity server requires a version upgrade before it can connect",
                     OdinClientErrorCode.SenderRequiresUpgrade);
             }
@@ -1995,8 +1995,8 @@ namespace Odin.Services.Membership.Connections.Requests
                 return;
             }
 
-            logger.LogInformation("Refusing connection from {sender}: an upgrade to v{release} blocks it",
-                sender, Version.DataVersionNumber);
+            logger.LogInformation("Refusing connection from {sender}: tenant data is v{tenant}, an upgrade to v{release} blocks it",
+                sender, (await tenantConfigService.GetVersionInfoAsync()).DataVersionNumber, Version.DataVersionNumber);
 
             throw new OdinClientException("Recipient identity server requires a version upgrade",
                 OdinClientErrorCode.RecipientRequiresUpgrade);

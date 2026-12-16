@@ -20,7 +20,10 @@ namespace Odin.Services.Configuration.VersionUpgrade;
 /// </remarks>
 public enum UpgradeState
 {
-    /// <summary>The tenant's data is at the release's version. Nothing to do.</summary>
+    /// <summary>
+    /// Nothing to do now: the tenant's data is at the release's version, or only steps that block nothing wait (Optional,
+    /// or a Nudge one that failed on this build).
+    /// </summary>
     UpToDate = 0,
 
     /// <summary>An upgrade is needed and has not started. Requests are not being refused yet.</summary>

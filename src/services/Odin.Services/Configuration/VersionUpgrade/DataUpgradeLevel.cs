@@ -26,12 +26,13 @@ public enum DataUpgradeLevel
     /// <summary>
     /// The owner's login starts it, and the owner console sends an app sign-in to the upgrade page while it is pending; an
     /// app that reads the level (X-UPGRADE-LEVEL, upgradeLevel) mentions it but doesn't insist.  It blocks nothing
-    /// (VersionUpgradeScheduler.IsBlockedByUpgradeAsync), so nothing that waits on that may need it, and one that failed on
-    /// this build stays quiet until the next, whose owner's login tries it again.
+    /// (VersionUpgradeScheduler.IsBlockedByUpgradeAsync), so nothing that waits on that may need it, nor the pre-passes
+    /// every upgrade runs first, which wait with it; and one that failed on this build stays quiet until the next, whose
+    /// owner's login tries it again.
     /// </summary>
     Nudge = 2,
 
-    /// <summary>The owner's login starts it, it blocks (<see cref="DataUpgradeLevels.Blocks"/>), and clients insist.</summary>
+    /// <summary>The owner's login starts it, it blocks (<see cref="DataUpgradeLevels.Blocks(int)"/>), and clients insist.</summary>
     Required = 3
 }
 

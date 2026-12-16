@@ -151,7 +151,7 @@ public sealed class VersionUpgradeScheduler(
     }
 
     /// <summary>
-    /// The gate: whether a step that blocks (<see cref="DataUpgradeLevels.Blocks"/>, a Required one) waits for this
+    /// The gate: whether a step that blocks (<see cref="DataUpgradeLevels.Blocks(int)"/>, a Required one) waits for this
     /// identity's data.  Sending, receiving and accepting a connection request, an introduction's preflight and a shard
     /// holder's readiness refuse on it; a step that blocks nothing (Optional, Nudge) doesn't count.
     /// </summary>
@@ -164,8 +164,11 @@ public sealed class VersionUpgradeScheduler(
     /// </remarks>
     public async Task<bool> IsBlockedByUpgradeAsync()
     {
-        return await configService.IsIdentityServerConfiguredAsync() &&
-               DataUpgradeLevels.Blocks((await configService.GetVersionInfoAsync()).DataVersionNumber);
+        // And while any upgrade runs, whose steps may be rewriting what connecting touches: background work (an
+        // introduction's auto-accept) doesn't pass VersionUpgradeMiddleware
+        return runState.IsRunning ||
+               (await configService.IsIdentityServerConfiguredAsync() &&
+                DataUpgradeLevels.Blocks((await configService.GetVersionInfoAsync()).DataVersionNumber));
     }
 
     public static void SetRequiresUpgradeResponse(HttpContext context)
