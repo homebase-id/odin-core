@@ -210,11 +210,10 @@ namespace Odin.Services.Membership.Connections.Requests
             // Our own data too old to connect on (#2105): the grant the recipient would hold is minted from our
             // Connect circles, which old data does not have yet.  Checked before anything is created or sent,
             // and before the send-becomes-accept branch, so the caller hears it as its own upgrade.
-            var ownVersion = await versionUpgradeScheduler.DataVersionIfTooOldToConnectAsync();
-            if (ownVersion.HasValue)
+            if (await versionUpgradeScheduler.IsBlockedByUpgradeAsync())
             {
-                logger.LogInformation("Refusing connection request to {recipient}: tenant data is v{tenant}, release is v{release}",
-                    recipient, ownVersion.Value, Version.DataVersionNumber);
+                logger.LogInformation("Refusing connection request to {recipient}: tenant data is v{tenant}, an upgrade to v{release} blocks it",
+                    recipient, (await tenantConfigService.GetVersionInfoAsync()).DataVersionNumber, Version.DataVersionNumber);
                 throw new OdinClientException("This identity server requires a version upgrade before it can connect",
                     OdinClientErrorCode.SenderRequiresUpgrade);
             }
@@ -1987,18 +1986,17 @@ namespace Odin.Services.Membership.Connections.Requests
 
         /// <summary>
         /// Throws <see cref="OdinClientErrorCode.RecipientRequiresUpgrade"/> when this tenant's data is too old
-        /// to accept a connection on; see <see cref="VersionUpgradeScheduler.DataVersionIfTooOldToConnectAsync"/>.
+        /// to accept a connection on; see <see cref="VersionUpgradeScheduler.IsBlockedByUpgradeAsync"/>.
         /// </summary>
         private async Task AssertDataIsCurrentForConnectingAsync(OdinId sender)
         {
-            var tenantVersion = await versionUpgradeScheduler.DataVersionIfTooOldToConnectAsync();
-            if (!tenantVersion.HasValue)
+            if (!await versionUpgradeScheduler.IsBlockedByUpgradeAsync())
             {
                 return;
             }
 
-            logger.LogInformation("Refusing connection from {sender}: tenant data is v{tenant}, release is v{release}",
-                sender, tenantVersion.Value, Version.DataVersionNumber);
+            logger.LogInformation("Refusing connection from {sender}: tenant data is v{tenant}, an upgrade to v{release} blocks it",
+                sender, (await tenantConfigService.GetVersionInfoAsync()).DataVersionNumber, Version.DataVersionNumber);
 
             throw new OdinClientException("Recipient identity server requires a version upgrade",
                 OdinClientErrorCode.RecipientRequiresUpgrade);

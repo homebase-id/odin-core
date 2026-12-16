@@ -27,9 +27,9 @@ public class DataUpgradeLevelsTests
     [TestCase(DataUpgradeLevel.Optional, false)]
     [TestCase(DataUpgradeLevel.Nudge, false)]
     [TestCase(DataUpgradeLevel.Required, true)]
-    public void OnlyARequiredStepBlocksConnecting(DataUpgradeLevel waiting, bool blocks)
+    public void OnlyARequiredStepBlocks(DataUpgradeLevel waiting, bool blocks)
     {
-        Assert.That(DataUpgradeLevels.BlocksConnecting(waiting), Is.EqualTo(blocks));
+        Assert.That(DataUpgradeLevels.Blocks(waiting), Is.EqualTo(blocks));
     }
 
     // What X-REQUIRES-UPGRADE and the owner's login go by; an identity only optional steps wait for hears nothing.  Here
@@ -48,6 +48,6 @@ public class DataUpgradeLevelsTests
     {
         Assert.That(DataUpgradeLevels.Waiting(Version.DataVersionNumber), Is.EqualTo(DataUpgradeLevel.None));
         Assert.That(DataUpgradeLevels.MustRun(Version.DataVersionNumber), Is.False);
-        Assert.That(DataUpgradeLevels.BlocksConnecting(Version.DataVersionNumber), Is.False);
+        Assert.That(DataUpgradeLevels.Blocks(Version.DataVersionNumber), Is.False);
     }
 }

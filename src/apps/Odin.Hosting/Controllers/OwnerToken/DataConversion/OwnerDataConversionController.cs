@@ -92,7 +92,9 @@ public class VersionInfoResult
     public bool RequiresUpgrade { get; init; }
 
     /// <summary>
-    /// The most a waiting step asks: <see cref="DataUpgradeLevel.Optional"/> alone leaves <see cref="UpgradeState"/>
+    /// The most a waiting step asks, whatever <see cref="UpgradeState"/> says (a Nudge step that failed on this build is
+    /// still "nudge" here; apps go by X-UPGRADE-LEVEL, sent only with X-REQUIRES-UPGRADE).
+    /// <see cref="DataUpgradeLevel.Optional"/> alone leaves <see cref="UpgradeState"/>
     /// up to date, and a client says nothing.
     /// </summary>
     public DataUpgradeLevel UpgradeLevel { get; init; }

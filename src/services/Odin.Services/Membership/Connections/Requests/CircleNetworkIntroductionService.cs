@@ -220,9 +220,8 @@ public class CircleNetworkIntroductionService : PeerServiceBase,
         bool requiresUpgrade = false;
         try
         {
-            // An upgrade to attempt, as before, but only one that blocks connecting: a Nudge step doesn't
-            var (due, tenantVersion, _) = await _versionUpgradeScheduler.RequiresUpgradeAsync();
-            requiresUpgrade = due && DataUpgradeLevels.BlocksConnecting(tenantVersion);
+            // As connecting judges it, so an introduction the preflight lets through isn't refused when it connects
+            requiresUpgrade = await _versionUpgradeScheduler.IsBlockedByUpgradeAsync();
         }
         catch (Exception ex)
         {
