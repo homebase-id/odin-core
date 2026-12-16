@@ -157,7 +157,8 @@ public sealed class VersionUpgradeScheduler(
 
     /// <summary>
     /// This tenant's data version when it is too old to connect on, else null: what receiving, accepting and sending
-    /// a connection request, and an introduction's preflight, refuse on.
+    /// a connection request refuse on.  An introduction's preflight asks <see cref="RequiresUpgradeAsync"/> and only
+    /// borrows <see cref="DataUpgradeLevels.BlocksConnecting"/>.
     /// </summary>
     /// <remarks>
     /// A connection's grants, on both sides, are the Connect circles, and stored circles only become Connect circles in
