@@ -24,13 +24,14 @@ public enum DataUpgradeLevel
     Optional = 1,
 
     /// <summary>
-    /// As <see cref="Required"/> on the server and in the owner console, which sends an app sign-in to the upgrade page,
-    /// but connecting doesn't wait for it, so connecting mustn't need it; an app that reads the level (X-UPGRADE-LEVEL,
-    /// upgradeLevel) mentions it but doesn't insist.
+    /// The owner's login starts it, and the owner console sends an app sign-in to the upgrade page while it is pending; an
+    /// app that reads the level (X-UPGRADE-LEVEL, upgradeLevel) mentions it but doesn't insist.  It blocks nothing
+    /// (<see cref="DataUpgradeLevels.Blocks"/>): connecting and a shard holder's readiness don't wait for it, so neither
+    /// may need it, and one that failed on this build stays quiet until the next, whose owner's login tries it again.
     /// </summary>
     Nudge = 2,
 
-    /// <summary>The owner's login starts it, connecting waits for it, and clients insist.</summary>
+    /// <summary>The owner's login starts it, it blocks (<see cref="DataUpgradeLevels.Blocks"/>), and clients insist.</summary>
     Required = 3
 }
 
@@ -51,10 +52,13 @@ public static class DataUpgradeLevels
     /// <summary>Whether a step that isn't optional waits for an identity whose data is at <paramref name="tenantVersion"/>.</summary>
     public static bool MustRun(int tenantVersion) => Waiting(tenantVersion) > DataUpgradeLevel.Optional;
 
-    /// <summary>Whether a <see cref="DataUpgradeLevel.Required"/> step waits, which connecting waits for.</summary>
-    public static bool BlocksConnecting(int tenantVersion) => BlocksConnecting(Waiting(tenantVersion));
+    /// <summary>
+    /// Whether a <see cref="DataUpgradeLevel.Required"/> step waits: what connecting, a shard holder's readiness and a failed
+    /// upgrade's Failed state wait for.
+    /// </summary>
+    public static bool Blocks(int tenantVersion) => Blocks(Waiting(tenantVersion));
 
-    internal static bool BlocksConnecting(DataUpgradeLevel waiting) => waiting == DataUpgradeLevel.Required;
+    internal static bool Blocks(DataUpgradeLevel waiting) => waiting == DataUpgradeLevel.Required;
 
     /// <summary>The most a waiting step asks of an identity whose data is at <paramref name="tenantVersion"/>.</summary>
     public static DataUpgradeLevel Waiting(int tenantVersion) => Waiting(tenantVersion, Version.DataVersionNumber, Steps);

@@ -34,8 +34,7 @@ public class ShamirReadinessCheckerService(
 
     public async Task<RemotePlayerReadinessResult> VerifyReadiness(IOdinContext odinContext)
     {
-        var (requiresUpgrade, _, _) = await versionUpgradeScheduler.RequiresUpgradeAsync();
-        var isValid = !requiresUpgrade;
+        var isValid = !await versionUpgradeScheduler.IsBlockedByUpgradeAsync();
         //&& !isConfirmedConnection
         var shardDrive = await _driveManager.GetDriveAsync(RecoveryApp.ShardRecoveryDrive.Alias);
         return new RemotePlayerReadinessResult()

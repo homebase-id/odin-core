@@ -110,18 +110,19 @@ public sealed class VersionUpgradeScheduler(
             return UpgradeState.Running;
         }
 
+        // A step that blocks nothing (a Nudge) is pending again on a new build after a failure, not failed
         if (requiresUpgrade)
         {
-            return failureInfo == null ? UpgradeState.Pending : UpgradeState.Failed;
+            return failureInfo == null || !DataUpgradeLevels.Blocks(tenantVersion) ? UpgradeState.Pending : UpgradeState.Failed;
         }
 
         // RequiresUpgradeAsync answers "should this be attempted now", so it also says no when the
         // last attempt failed on the build that is running: retrying it would fail the same way, and
         // the wait is for a new build rather than for a job. The data is still behind, though, and
         // reporting that as up to date is how a client ends up waiting for something that is over.
-        // Not when only optional steps wait, even after one failed: the owner console sends every app sign-in to the
-        // upgrade page on any other state.  Its version settings show the failed version
-        if (failureInfo != null && DataUpgradeLevels.MustRun(tenantVersion))
+        // Not when only steps that block nothing wait (Optional, Nudge), even after one failed: the owner console sends
+        // every app sign-in to the upgrade page on any other state.  Its version settings show the failed version
+        if (failureInfo != null && DataUpgradeLevels.Blocks(tenantVersion))
         {
             return UpgradeState.Failed;
         }
@@ -156,21 +157,21 @@ public sealed class VersionUpgradeScheduler(
     }
 
     /// <summary>
-    /// This tenant's data version when it is too old to connect on, else null: what receiving, accepting and sending
-    /// a connection request refuse on.  An introduction's preflight asks <see cref="RequiresUpgradeAsync"/> and only
-    /// borrows <see cref="DataUpgradeLevels.BlocksConnecting"/>.
+    /// The gate: whether a step that blocks (<see cref="DataUpgradeLevels.Blocks"/>, a Required one) waits for this
+    /// identity's data.  Sending, receiving and accepting a connection request, an introduction's preflight and a shard
+    /// holder's readiness refuse on it; a step that blocks nothing (Optional, Nudge) doesn't count.
     /// </summary>
     /// <remarks>
-    /// A connection's grants, on both sides, are the Connect circles, and stored circles only become Connect circles in
-    /// v17 -&gt; v18, while the system circles that used to carry chat access are no longer granted.  On older data a
-    /// connection is made with no grants at all, and every write the other side makes is refused (#2105).  Only a
-    /// Required step blocks (<see cref="DataUpgradeLevels.BlocksConnecting"/>), which a Nudge step clients are told of
-    /// doesn't; and unlike <see cref="RequiresUpgradeAsync"/>, also after an upgrade failed on this build.
+    /// Connecting is why it exists: a connection's grants, on both sides, are the Connect circles, and stored circles
+    /// only become Connect circles in v17 -&gt; v18, so on older data a connection is made with no grants at all and every
+    /// write the other side makes is refused (#2105).  Unlike <see cref="RequiresUpgradeAsync"/>, also after the upgrade
+    /// failed on this build: the data is still that old.  An identity not yet set up is not blocked; it has its own
+    /// refusals.
     /// </remarks>
-    public async Task<int?> DataVersionIfTooOldToConnectAsync()
+    public async Task<bool> IsBlockedByUpgradeAsync()
     {
-        var tenantVersion = (await configService.GetVersionInfoAsync()).DataVersionNumber;
-        return DataUpgradeLevels.BlocksConnecting(tenantVersion) ? tenantVersion : null;
+        return await configService.IsIdentityServerConfiguredAsync() &&
+               DataUpgradeLevels.Blocks((await configService.GetVersionInfoAsync()).DataVersionNumber);
     }
 
     public static void SetRequiresUpgradeResponse(HttpContext context)
