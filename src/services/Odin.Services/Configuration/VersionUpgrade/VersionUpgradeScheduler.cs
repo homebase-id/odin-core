@@ -164,11 +164,8 @@ public sealed class VersionUpgradeScheduler(
     /// </remarks>
     public async Task<bool> IsBlockedByUpgradeAsync()
     {
-        // And while any upgrade runs, whose steps may be rewriting what connecting touches: background work (an
-        // introduction's auto-accept) doesn't pass VersionUpgradeMiddleware
-        return runState.IsRunning ||
-               (await configService.IsIdentityServerConfiguredAsync() &&
-                DataUpgradeLevels.Blocks((await configService.GetVersionInfoAsync()).DataVersionNumber));
+        return await configService.IsIdentityServerConfiguredAsync() &&
+               DataUpgradeLevels.Blocks((await configService.GetVersionInfoAsync()).DataVersionNumber);
     }
 
     public static void SetRequiresUpgradeResponse(HttpContext context)

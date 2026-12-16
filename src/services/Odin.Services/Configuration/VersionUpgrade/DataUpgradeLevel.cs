@@ -27,7 +27,8 @@ public enum DataUpgradeLevel
     /// The owner's login starts it, and the owner console sends an app sign-in to the upgrade page while it is pending; an
     /// app that reads the level (X-UPGRADE-LEVEL, upgradeLevel) mentions it but doesn't insist.  It blocks nothing
     /// (VersionUpgradeScheduler.IsBlockedByUpgradeAsync), so nothing that waits on that may need it, nor the pre-passes
-    /// every upgrade runs first, which wait with it; and one that failed on this build stays quiet until the next, whose
+    /// every upgrade runs first, which wait with it, and its step must bear a connection made while it runs (background
+    /// work doesn't pass VersionUpgradeMiddleware); and one that failed on this build stays quiet until the next, whose
     /// owner's login tries it again.
     /// </summary>
     Nudge = 2,
