@@ -52,7 +52,9 @@ public static class DataUpgradeLevels
     };
 
     /// <summary>Whether a step that isn't optional waits for an identity whose data is at <paramref name="tenantVersion"/>.</summary>
-    public static bool MustRun(int tenantVersion) => Waiting(tenantVersion) > DataUpgradeLevel.Optional;
+    public static bool MustRun(int tenantVersion) => MustRun(Waiting(tenantVersion));
+
+    internal static bool MustRun(DataUpgradeLevel waiting) => waiting > DataUpgradeLevel.Optional;
 
     /// <summary>Whether a <see cref="DataUpgradeLevel.Required"/> step waits, which connecting waits for.</summary>
     public static bool BlocksConnecting(int tenantVersion) => BlocksConnecting(Waiting(tenantVersion));

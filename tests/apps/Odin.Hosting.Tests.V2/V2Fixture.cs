@@ -660,6 +660,15 @@ public abstract class V2Fixture
         }, odinContext);
     }
 
+    /// <summary>Puts the owner's data at the newest version that only a Nudge step waits for.</summary>
+    protected async Task ForceNudgeOnlyVersionAsync(OwnerSession owner)
+    {
+        var nudgeOnly = Enumerable.Range(0, Odin.Services.Version.DataVersionNumber)
+            .Where(v => DataUpgradeLevels.Waiting(v) == DataUpgradeLevel.Nudge).ToList();
+        Assume.That(nudgeOnly, Is.Not.Empty, "a step of the release is a Nudge");
+        await Host.GetTenantScope(owner.Identity.DomainName).Resolve<TenantConfigService>().ForceVersionNumberAsync(nudgeOnly.Last());
+    }
+
     /// <summary>Gives a registered app these permission keys in place of those it holds, keeping its drive grants.</summary>
     protected static Task SetKeysAsync(AppRegistrationService registrations, RedactedAppRegistration app,
         IEnumerable<int> keys, IOdinContext odinContext) =>

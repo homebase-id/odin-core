@@ -20,8 +20,9 @@ public class UpgradeLevelHeaderTests : V2Fixture
     /// An app learns of an upgrade from verify-token's headers, not the owner's version info: the level goes with it, so
     /// a client can tell a nudge from a required upgrade.
     /// </summary>
-    [Test]
-    public async Task AnAppHearsTheUpgradesLevelWithItsVerifyToken()
+    [TestCase(DataUpgradeLevel.Nudge)]
+    [TestCase(DataUpgradeLevel.Required)]
+    public async Task AnAppHearsTheUpgradesLevelWithItsVerifyToken(DataUpgradeLevel waiting)
     {
         var owner = await LoginAsOwner(Identities.Frodo); // set up: an identity that isn't never upgrades
         var app = await AppSession.SetupAsync(owner, new PermissionSetGrantRequest { Drives = [], PermissionSet = new PermissionSet() });
@@ -30,8 +31,12 @@ public class UpgradeLevelHeaderTests : V2Fixture
         var current = await app.Auth.VerifyToken();
         Assert.That(current.Headers.Contains(OdinHeaderNames.UpgradeLevel), Is.False, "up to date");
 
-        // Behind the newest step that must run: one that waits only for optional steps sends nothing (below)
-        var stepBehind = Enumerable.Range(0, Odin.Services.Version.DataVersionNumber).Last(DataUpgradeLevels.MustRun);
+        // The newest version this level is the most a waiting step asks: one that waits only for optional steps sends
+        // nothing (below)
+        var versions = Enumerable.Range(0, Odin.Services.Version.DataVersionNumber)
+            .Where(v => DataUpgradeLevels.Waiting(v) == waiting).ToList();
+        Assume.That(versions, Is.Not.Empty, $"a version of the release waits for a {waiting} step");
+        var stepBehind = versions.Last();
         await config.ForceVersionNumberAsync(stepBehind);
         try
         {

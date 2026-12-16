@@ -36,6 +36,28 @@ public class PreflightIntroductionsTests : V2Fixture
     private static readonly SingleKeyValueStorage TestConfigStorage =
         TenantSystemStorage.CreateSingleKeyValueStorage(Guid.Parse("b9e1c2a3-e0e0-480e-a696-ce602b052d07"));
 
+    /// <summary>A recipient a Nudge step waits for can be introduced, as it can be connected to.</summary>
+    [Test]
+    public async Task Preflight_ARecipientANudgeStepWaitsFor_IsReady()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        var merry = await LoginAsOwner(Identities.Merry);
+        await ConnectAsync(frodo, sam);
+        await ConnectAsync(frodo, merry);
+        await ForceNudgeOnlyVersionAsync(sam);
+
+        var response = await frodo.Connections.PreflightIntroductionsAsync(new IntroductionGroup
+        {
+            Message = "preflight",
+            Recipients = [sam.Identity, merry.Identity]
+        });
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        AssertStatus(response.Content!, sam.Identity, IntroductionPreflightStatus.Ready);
+        Assert.That(response.Content!.Recipients.Single(r => r.Recipient == sam.Identity.DomainName).RequiresUpgrade, Is.False);
+    }
+
     [Test]
     public async Task Preflight_WhenAllRecipientsConnected_ReturnsReady()
     {
