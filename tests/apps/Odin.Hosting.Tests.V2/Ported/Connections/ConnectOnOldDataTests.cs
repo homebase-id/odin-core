@@ -121,6 +121,29 @@ public class ConnectOnOldDataTests : V2Fixture
         await SendPendingRequestAsync(frodo, sam);
     }
 
+    [Test]
+    public async Task AnOwnerRequest_FromASenderANudgeStepWaitsFor_IsStored()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        await ForceNudgeOnlyVersionAsync(frodo);
+
+        await SendPendingRequestAsync(frodo, sam);
+    }
+
+    [Test]
+    public async Task AManualAccept_ANudgeStepWaitsFor_Connects()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        await SendPendingRequestAsync(frodo, sam);
+        await ForceNudgeOnlyVersionAsync(sam);
+
+        var accept = await sam.Connections.AcceptIncomingRequestV2Async(frodo.Identity, null);
+
+        Assert.That(accept.IsSuccessStatusCode, Is.True, accept.Error?.Content);
+    }
+
     // b) ---------------------------------------------------------------------------------------
 
     /// <summary>The request arrived while sam was current; sam's data is then older than the release.</summary>

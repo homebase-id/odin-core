@@ -76,4 +76,32 @@ public class UpgradeLevelHeaderTests : V2Fixture
             await config.ForceVersionNumberAsync(Odin.Services.Version.DataVersionNumber);
         }
     }
+
+    /// <summary>
+    /// A Nudge step blocks nothing: the owner's version info says pending until it has run, and up to date once it
+    /// failed on this build, with no X-REQUIRES-UPGRADE for an app.
+    /// </summary>
+    [Test]
+    public async Task ANudgeStepThatFailedOnThisBuild_StaysQuiet()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var app = await AppSession.SetupAsync(owner, new PermissionSetGrantRequest { Drives = [], PermissionSet = new PermissionSet() });
+        var scope = Host.GetTenantScope(owner.Identity.DomainName);
+        var config = scope.Resolve<TenantConfigService>();
+        var scheduler = scope.Resolve<VersionUpgradeScheduler>();
+        await ForceNudgeOnlyVersionAsync(owner);
+        try
+        {
+            Assert.That(await scheduler.GetUpgradeStateAsync(), Is.EqualTo(UpgradeState.Pending), "before it has run");
+
+            await config.SetVersionFailureInfoAsync((await config.GetVersionInfoAsync()).DataVersionNumber + 1);
+            Assert.That(await scheduler.GetUpgradeStateAsync(), Is.EqualTo(UpgradeState.UpToDate), "failed on this build");
+            Assert.That((await app.Auth.VerifyToken()).Headers.Contains(OdinHeaderNames.RequiresUpgrade), Is.False);
+        }
+        finally
+        {
+            await config.DeleteFailureInfo();
+            await config.ForceVersionNumberAsync(Odin.Services.Version.DataVersionNumber);
+        }
+    }
 }

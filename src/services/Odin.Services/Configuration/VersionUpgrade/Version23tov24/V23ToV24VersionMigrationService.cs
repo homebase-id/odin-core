@@ -105,7 +105,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
         /// Logs Chat's circles still Chat's that <see cref="MoveChatsCirclesToContactsAsync"/> would move, without failing:
         /// the validation of the move, here and in v24 → v25.
         /// </summary>
-        public async Task LogChatsCirclesLeftAsync(IOdinContext odinContext, CancellationToken cancellationToken)
+        internal async Task LogChatsCirclesLeftAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var left = await ChatsCirclesForContactsAsync();
