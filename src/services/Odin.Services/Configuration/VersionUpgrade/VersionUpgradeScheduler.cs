@@ -155,6 +155,23 @@ public sealed class VersionUpgradeScheduler(
         return (upgradeRequired, currentVersion, failure);
     }
 
+    /// <summary>
+    /// This tenant's data version when it is too old to connect on, else null: what receiving, accepting and sending
+    /// a connection request, and an introduction's preflight, refuse on.
+    /// </summary>
+    /// <remarks>
+    /// A connection's grants, on both sides, are the Connect circles, and stored circles only become Connect circles in
+    /// v17 -&gt; v18, while the system circles that used to carry chat access are no longer granted.  On older data a
+    /// connection is made with no grants at all, and every write the other side makes is refused (#2105).  Only a
+    /// Required step blocks (<see cref="DataUpgradeLevels.BlocksConnecting"/>), which a Nudge step clients are told of
+    /// doesn't; and unlike <see cref="RequiresUpgradeAsync"/>, also after an upgrade failed on this build.
+    /// </remarks>
+    public async Task<int?> DataVersionIfTooOldToConnectAsync()
+    {
+        var tenantVersion = (await configService.GetVersionInfoAsync()).DataVersionNumber;
+        return DataUpgradeLevels.BlocksConnecting(tenantVersion) ? tenantVersion : null;
+    }
+
     public static void SetRequiresUpgradeResponse(HttpContext context)
     {
         context.Response.Headers.Append(OdinHeaderNames.RequiresUpgrade, bool.TrueString);

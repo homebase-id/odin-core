@@ -210,7 +210,7 @@ namespace Odin.Services.Membership.Connections.Requests
             // Our own data too old to connect on (#2105): the grant the recipient would hold is minted from our
             // Connect circles, which old data does not have yet.  Checked before anything is created or sent,
             // and before the send-becomes-accept branch, so the caller hears it as its own upgrade.
-            var ownVersion = await DataVersionIfTooOldToConnectAsync();
+            var ownVersion = await versionUpgradeScheduler.DataVersionIfTooOldToConnectAsync();
             if (ownVersion.HasValue)
             {
                 logger.LogInformation("Refusing connection request to {recipient}: tenant data is v{tenant}, release is v{release}",
@@ -665,19 +665,19 @@ namespace Odin.Services.Membership.Connections.Requests
             }
             catch (Exception ex)
             {
-                // Unknown failure. If the recipient is behind on version, the underlying cause is
+                // Unknown failure. If the recipient is too old to connect on, the underlying cause is
                 // likely schema/code drift — tell the sender so they can nudge the recipient to
-                // upgrade out of band. RequiresUpgradeAsync itself can fail (config storage); if
+                // upgrade out of band. The version check itself can fail (config storage); if
                 // it does, swallow that secondary failure and rethrow the original.
                 bool requiresUpgrade = false;
                 try
                 {
-                    (requiresUpgrade, _, _) = await versionUpgradeScheduler.RequiresUpgradeAsync();
+                    requiresUpgrade = await versionUpgradeScheduler.DataVersionIfTooOldToConnectAsync() != null;
                 }
                 catch (Exception upgradeCheckEx)
                 {
                     logger.LogWarning(upgradeCheckEx,
-                        "RequiresUpgradeAsync failed while handling ReceiveConnectionRequestAsync error");
+                        "The version check failed while handling ReceiveConnectionRequestAsync error");
                 }
 
                 if (requiresUpgrade)
@@ -2019,7 +2019,7 @@ namespace Odin.Services.Membership.Connections.Requests
         /// </summary>
         private async Task AssertDataIsCurrentForConnectingAsync(OdinId sender)
         {
-            var tenantVersion = await DataVersionIfTooOldToConnectAsync();
+            var tenantVersion = await versionUpgradeScheduler.DataVersionIfTooOldToConnectAsync();
             if (!tenantVersion.HasValue)
             {
                 return;
@@ -2030,23 +2030,6 @@ namespace Odin.Services.Membership.Connections.Requests
 
             throw new OdinClientException("Recipient identity server requires a version upgrade",
                 OdinClientErrorCode.RecipientRequiresUpgrade);
-        }
-
-        /// <summary>
-        /// This tenant's data version when it is too old to connect on, else null.
-        /// </summary>
-        /// <remarks>
-        /// A connection's grants, on both sides, are the <see cref="CircleGrantOn.Connect"/> circles, and stored
-        /// circles only become Connect circles in v17 -&gt; v18, while the system circles that used to carry chat
-        /// access are no longer granted.  On older data a connection is made with no grants at all, and every
-        /// write the other side makes is refused (#2105).  Only a Required step blocks
-        /// (<see cref="DataUpgradeLevels.BlocksConnecting"/>), which a Nudge step clients are told of doesn't; and
-        /// unlike <see cref="VersionUpgradeScheduler.RequiresUpgradeAsync"/>, also after an upgrade failed on this build.
-        /// </remarks>
-        private async Task<int?> DataVersionIfTooOldToConnectAsync()
-        {
-            var (_, tenantVersion, _) = await versionUpgradeScheduler.RequiresUpgradeAsync();
-            return DataUpgradeLevels.BlocksConnecting(tenantVersion) ? tenantVersion : null;
         }
 
         private async Task<List<GuidId>> EnabledConnectCircleIdsAsync()
