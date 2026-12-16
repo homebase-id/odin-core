@@ -17,6 +17,7 @@ using Odin.Hosting.Tests.V2.Hosting;
 using Odin.Services.Authentication.Owner;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
+using Odin.Services.Authorization.Permissions;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Base;
 using Odin.Core.Cryptography.Crypto;
@@ -658,6 +659,18 @@ public abstract class V2Fixture
                 .ToList()
         }, odinContext);
     }
+
+    /// <summary>Gives a registered app these permission keys in place of those it holds, keeping its drive grants.</summary>
+    protected static Task SetKeysAsync(AppRegistrationService registrations, RedactedAppRegistration app,
+        IEnumerable<int> keys, IOdinContext odinContext) =>
+        registrations.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
+        {
+            AppId = app.AppId,
+            PermissionSet = new PermissionSet(keys),
+            // Not the transient drive: the grant adds it back for an app that uses transit
+            Drives = app.Grant.DriveGrants.Where(g => g.PermissionedDrive.Drive != SystemDriveConstants.TransientTempDrive)
+                .Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive }).ToList()
+        }, odinContext);
 
     /// <summary>
     /// The Vault and Email drives an identity made before they were created private (docs/zero-knowledge-drive-api-plan.md,

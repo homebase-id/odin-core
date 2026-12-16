@@ -70,13 +70,7 @@ public class ChatsCirclesToContactsTests : V2Fixture
         var made = await ChatMadeACircleAsync(scope, "Neighbours", ContactsApp.ProfileDrive, DrivePermission.Read);
         var registrations = scope.Resolve<AppRegistrationService>();
         var contacts = (await registrations.GetAppRegistration(ContactsApp.AppId, ctx))!;
-        await registrations.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
-        {
-            AppId = ContactsApp.AppId,
-            PermissionSet = new PermissionSet(contacts.Grant.PermissionSet.Keys.Where(k => k != PermissionKeys.SendIntroductions)),
-            Drives = contacts.Grant.DriveGrants.Where(g => g.PermissionedDrive.Drive != SystemDriveConstants.TransientTempDrive)
-                .Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive }).ToList()
-        }, ctx);
+        await SetKeysAsync(registrations, contacts, contacts.Grant.PermissionSet.Keys.Except([PermissionKeys.SendIntroductions]), ctx);
         await scope.Resolve<TenantConfigService>().ForceVersionNumberAsync(24);
 
         await RunUpgradeAsync(owner);

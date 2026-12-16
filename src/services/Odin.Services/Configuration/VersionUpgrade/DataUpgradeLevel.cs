@@ -45,8 +45,8 @@ public static class DataUpgradeLevels
         // The pre-installed and core apps get the keys and drive grants their definition gained: until it runs, an app reaches
         // what those open only once the owner adds them on the console's permission page
         [24] = DataUpgradeLevel.Optional,
-        // Chat's circles to Contacts again, which the owner's login starts: those Chat's client made since an identity ran
-        // v24 (on Chat's token, until it calls on the circle's owning app's), and on one still at v23, v24's step with it
+        // Chat's circles to Contacts again, at the owner's login: those Chat's client made since the identity ran v24.  An
+        // identity still at v23 runs v24 first
         [25] = DataUpgradeLevel.Nudge
     };
 

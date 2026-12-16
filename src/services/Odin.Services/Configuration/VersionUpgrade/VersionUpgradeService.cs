@@ -920,8 +920,7 @@ public class VersionUpgradeService(
 
                 await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
 
-                cancellationToken.ThrowIfCancellationRequested();
-                await v24.NameChatsCirclesLeftAsync(odinContext);
+                await v24.LogChatsCirclesLeftAsync(odinContext, cancellationToken);
 
                 currentVersion = (await tenantConfigService.IncrementVersionAsync()).DataVersionNumber;
 

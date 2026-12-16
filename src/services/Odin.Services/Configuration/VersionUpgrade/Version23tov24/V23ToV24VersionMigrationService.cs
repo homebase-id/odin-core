@@ -21,8 +21,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
     /// <summary>
     /// v23 → v24, optional (<see cref="DataUpgradeLevels"/>): each pre-installed or core app gets the permission keys and
     /// drive grants its definition gained since it was registered (<see cref="Provisioner.GrantWhatDefinitionsDeclareAsync"/>),
-    /// and the circles Chat's client made move to Contacts (<see cref="MoveChatsCirclesToContactsAsync"/>).  v24 → v25 moves
-    /// the circles again, with no service of its own.
+    /// and the circles Chat's client made move to Contacts (<see cref="MoveChatsCirclesToContactsAsync"/>, which v24 → v25
+    /// runs again).
     /// </summary>
     public class V23ToV24VersionMigrationService(
         Provisioner provisioner,
@@ -98,15 +98,16 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
                     string.Join(", ", behind.Select(a => a.App.Name)));
             }
 
-            await NameChatsCirclesLeftAsync(odinContext);
+            await LogChatsCirclesLeftAsync(odinContext, cancellationToken);
         }
 
         /// <summary>
-        /// Names Chat's circles still Chat's that <see cref="MoveChatsCirclesToContactsAsync"/> would move, without failing.
-        /// The v24 → v25 step's validation too.
+        /// Logs Chat's circles still Chat's that <see cref="MoveChatsCirclesToContactsAsync"/> would move, without failing:
+        /// the validation of the move, here and in v24 → v25.
         /// </summary>
-        public async Task NameChatsCirclesLeftAsync(IOdinContext odinContext)
+        public async Task LogChatsCirclesLeftAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var left = await ChatsCirclesForContactsAsync();
             if (left.Count > 0)
             {
