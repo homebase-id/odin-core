@@ -2033,16 +2033,15 @@ namespace Odin.Services.Membership.Connections.Requests
         }
 
         /// <summary>
-        /// This tenant's data version when a Required step waits for it (<see cref="DataUpgradeLevels.BlocksConnecting"/>), else
-        /// null.
+        /// This tenant's data version when it is too old to connect on, else null.
         /// </summary>
         /// <remarks>
         /// A connection's grants, on both sides, are the <see cref="CircleGrantOn.Connect"/> circles, and stored
         /// circles only become Connect circles in v17 -&gt; v18, while the system circles that used to carry chat
         /// access are no longer granted.  On older data a connection is made with no grants at all, and every
-        /// write the other side makes is refused (#2105).  Deliberately stricter than
-        /// <see cref="VersionUpgradeScheduler.RequiresUpgradeAsync"/>: an upgrade that failed on this build is
-        /// still too old to connect on.
+        /// write the other side makes is refused (#2105).  Only a Required step blocks
+        /// (<see cref="DataUpgradeLevels.BlocksConnecting"/>), which a Nudge step clients are told of doesn't; and
+        /// unlike <see cref="VersionUpgradeScheduler.RequiresUpgradeAsync"/>, also after an upgrade failed on this build.
         /// </remarks>
         private async Task<int?> DataVersionIfTooOldToConnectAsync()
         {
