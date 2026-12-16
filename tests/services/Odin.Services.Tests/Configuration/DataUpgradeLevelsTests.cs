@@ -23,10 +23,20 @@ public class DataUpgradeLevelsTests
         Assert.That(DataUpgradeLevels.Waiting(tenantVersion, releaseVersion, Steps), Is.EqualTo(expected));
     }
 
+    [TestCase(DataUpgradeLevel.None, false)]
+    [TestCase(DataUpgradeLevel.Optional, false)]
+    [TestCase(DataUpgradeLevel.Nudge, false)]
+    [TestCase(DataUpgradeLevel.Required, true)]
+    public void OnlyARequiredStepBlocksConnecting(DataUpgradeLevel waiting, bool blocks)
+    {
+        Assert.That(DataUpgradeLevels.BlocksConnecting(waiting), Is.EqualTo(blocks));
+    }
+
     [Test]
     public void NothingWaitsAtTheReleaseVersion()
     {
         Assert.That(DataUpgradeLevels.Waiting(Version.DataVersionNumber), Is.EqualTo(DataUpgradeLevel.None));
         Assert.That(DataUpgradeLevels.MustRun(Version.DataVersionNumber), Is.False);
+        Assert.That(DataUpgradeLevels.BlocksConnecting(Version.DataVersionNumber), Is.False);
     }
 }

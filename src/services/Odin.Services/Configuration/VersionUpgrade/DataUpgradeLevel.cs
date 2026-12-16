@@ -24,8 +24,9 @@ public enum DataUpgradeLevel
     Optional = 1,
 
     /// <summary>
-    /// As <see cref="Required"/> on the server and in the owner console, which sends an app sign-in to the upgrade page;
-    /// an app that reads the level (X-UPGRADE-LEVEL, upgradeLevel) mentions it but doesn't insist.
+    /// As <see cref="Required"/> on the server and in the owner console, which sends an app sign-in to the upgrade page,
+    /// but connecting doesn't wait for it, so connecting mustn't need it; an app that reads the level (X-UPGRADE-LEVEL,
+    /// upgradeLevel) mentions it but doesn't insist.
     /// </summary>
     Nudge = 2,
 
@@ -52,6 +53,11 @@ public static class DataUpgradeLevels
 
     /// <summary>Whether a step that isn't optional waits for an identity whose data is at <paramref name="tenantVersion"/>.</summary>
     public static bool MustRun(int tenantVersion) => Waiting(tenantVersion) > DataUpgradeLevel.Optional;
+
+    /// <summary>Whether a <see cref="DataUpgradeLevel.Required"/> step waits, which connecting waits for.</summary>
+    public static bool BlocksConnecting(int tenantVersion) => BlocksConnecting(Waiting(tenantVersion));
+
+    internal static bool BlocksConnecting(DataUpgradeLevel waiting) => waiting == DataUpgradeLevel.Required;
 
     /// <summary>The most a waiting step asks of an identity whose data is at <paramref name="tenantVersion"/>.</summary>
     public static DataUpgradeLevel Waiting(int tenantVersion) => Waiting(tenantVersion, Version.DataVersionNumber, Steps);
