@@ -663,34 +663,6 @@ namespace Odin.Services.Membership.Connections.Requests
                 // Recipient deliberately refused (blocked) — surface as 403 unchanged.
                 throw;
             }
-            catch (Exception ex)
-            {
-                // Unknown failure. If the recipient is too old to connect on, the underlying cause is
-                // likely schema/code drift — tell the sender so they can nudge the recipient to
-                // upgrade out of band. The version check itself can fail (config storage); if
-                // it does, swallow that secondary failure and rethrow the original.
-                bool requiresUpgrade = false;
-                try
-                {
-                    requiresUpgrade = await versionUpgradeScheduler.DataVersionIfTooOldToConnectAsync() != null;
-                }
-                catch (Exception upgradeCheckEx)
-                {
-                    logger.LogWarning(upgradeCheckEx,
-                        "The version check failed while handling ReceiveConnectionRequestAsync error");
-                }
-
-                if (requiresUpgrade)
-                {
-                    logger.LogWarning(ex,
-                        "ReceiveConnectionRequestAsync failed; recipient requires version upgrade");
-                    throw new OdinClientException(
-                        "Recipient identity server requires a version upgrade",
-                        OdinClientErrorCode.RecipientRequiresUpgrade);
-                }
-
-                throw;
-            }
 
             // Success: hand the sender our public profile card so they can name our contact in this
             // same round-trip. Best-effort — never fail the receipt over a missing/unreadable card.
@@ -2015,7 +1987,7 @@ namespace Odin.Services.Membership.Connections.Requests
 
         /// <summary>
         /// Throws <see cref="OdinClientErrorCode.RecipientRequiresUpgrade"/> when this tenant's data is too old
-        /// to accept a connection on; see <see cref="DataVersionIfTooOldToConnectAsync"/>.
+        /// to accept a connection on; see <see cref="VersionUpgradeScheduler.DataVersionIfTooOldToConnectAsync"/>.
         /// </summary>
         private async Task AssertDataIsCurrentForConnectingAsync(OdinId sender)
         {
