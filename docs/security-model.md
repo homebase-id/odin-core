@@ -172,7 +172,9 @@ Later:
     doesn't open, a damaged one and a gone drive.
   - The same step moves the circles Chat's client made (those Chat owns that the platform declares for no app) to
     Contacts, which keeps the identity's people and general circles: their members and queued enrollments go with
-    them (`V23ToV24VersionMigrationService.MoveChatsCirclesToContactsAsync`, through the owner's reassign). Only a
+    them (`V23ToV24VersionMigrationService.MoveChatsCirclesToContactsAsync`, through the owner's reassign). The v24 →
+    v25 step, which the owner's login starts (Nudge), moves them again, without v24's grants: those Chat's client made
+    since an identity ran v24. Only a
     circle Contacts can grant as it is, every key and drive grant it hands out held already (a drive's key with a Read),
     so Contacts' own grant doesn't change; not a Private Share circle (one-person, or with a share key), whose key only
     Chat's zero-knowledge key opens; the platform's circles stay where they are; and nothing moves while Contacts isn't

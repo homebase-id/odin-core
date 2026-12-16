@@ -21,7 +21,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
     /// <summary>
     /// v23 → v24, optional (<see cref="DataUpgradeLevels"/>): each pre-installed or core app gets the permission keys and
     /// drive grants its definition gained since it was registered (<see cref="Provisioner.GrantWhatDefinitionsDeclareAsync"/>),
-    /// and the circles Chat's client made move to Contacts (<see cref="MoveChatsCirclesToContactsAsync"/>).
+    /// and the circles Chat's client made move to Contacts (<see cref="MoveChatsCirclesToContactsAsync"/>).  v24 → v25 moves
+    /// the circles again, with no service of its own.
     /// </summary>
     public class V23ToV24VersionMigrationService(
         Provisioner provisioner,
@@ -97,6 +98,15 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version23tov24
                     string.Join(", ", behind.Select(a => a.App.Name)));
             }
 
+            await NameChatsCirclesLeftAsync(odinContext);
+        }
+
+        /// <summary>
+        /// Names Chat's circles still Chat's that <see cref="MoveChatsCirclesToContactsAsync"/> would move, without failing.
+        /// The v24 → v25 step's validation too.
+        /// </summary>
+        public async Task NameChatsCirclesLeftAsync(IOdinContext odinContext)
+        {
             var left = await ChatsCirclesForContactsAsync();
             if (left.Count > 0)
             {

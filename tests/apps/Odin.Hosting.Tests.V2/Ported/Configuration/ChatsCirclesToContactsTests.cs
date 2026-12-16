@@ -20,7 +20,7 @@ using Odin.Services.Membership.Circles;
 namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 
 /// <summary>
-/// v23 → v24: the circles Chat's client made move to Contacts, which keeps the identity's people and general circles,
+/// v23 → v24, and again v24 → v25: the circles Chat's client made move to Contacts, which keeps the identity's people and general circles,
 /// when Contacts holds what they grant.  The circles the platform declares stay where they are.
 /// </summary>
 [TestFixture]
@@ -56,6 +56,34 @@ public class ChatsCirclesToContactsTests : V2Fixture
         await RunUpgradeAsync(owner);
 
         Assert.That((await owner.Admin.GetCircleDefinition(made)).AppId, Is.EqualTo(ContactsApp.AppId));
+    }
+
+    /// <summary>
+    /// v24 → v25 moves the circles again, which Chat's client made after the identity ran v24, and gives no grant back: a
+    /// key the owner took off Contacts since stays off.
+    /// </summary>
+    [Test]
+    public async Task AnIdentityAtV24_MovesACircleChatMadeSince_AndGivesNoGrantBack()
+    {
+        var owner = await LoginAsOwner();
+        var (scope, ctx) = await MigrationContextAsync(owner);
+        var made = await ChatMadeACircleAsync(scope, "Neighbours", ContactsApp.ProfileDrive, DrivePermission.Read);
+        var registrations = scope.Resolve<AppRegistrationService>();
+        var contacts = (await registrations.GetAppRegistration(ContactsApp.AppId, ctx))!;
+        await registrations.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
+        {
+            AppId = ContactsApp.AppId,
+            PermissionSet = new PermissionSet(contacts.Grant.PermissionSet.Keys.Where(k => k != PermissionKeys.SendIntroductions)),
+            Drives = contacts.Grant.DriveGrants.Where(g => g.PermissionedDrive.Drive != SystemDriveConstants.TransientTempDrive)
+                .Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive }).ToList()
+        }, ctx);
+        await scope.Resolve<TenantConfigService>().ForceVersionNumberAsync(24);
+
+        await RunUpgradeAsync(owner);
+
+        Assert.That((await owner.Admin.GetCircleDefinition(made)).AppId, Is.EqualTo(ContactsApp.AppId), "Neighbours is Contacts' now");
+        Assert.That((await registrations.GetAppRegistration(ContactsApp.AppId, ctx))!.Grant.PermissionSet.Keys,
+            Does.Not.Contain(PermissionKeys.SendIntroductions), "the key the owner took off stays off");
     }
 
     [TestCase("drive", TestName = "ACircleGrantingADriveContactsDoesntHold_StaysChats")]
