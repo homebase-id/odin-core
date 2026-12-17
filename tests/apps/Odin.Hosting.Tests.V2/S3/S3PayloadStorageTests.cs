@@ -109,5 +109,17 @@ public class S3PayloadStorageTests : V2Fixture
         Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.OK), copy.Error?.Content);
         await CopyPayloadsOnUploadTests.AssertIsCopy(frodo, target, copy.Content!.FileId, source);
     }
+
+    [Test]
+    public async Task AMomentIsCopiedIntoPhotosOnS3()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var photosKey = await CopyMomentsIntoPhotosTests.CreatePhotosDriveAsync(frodo, zkMasterKey);
+        var moment = await CopyMomentsIntoPhotosTests.UploadMomentAsync(frodo, [CopyMomentsIntoPhotosTests.Photo()]);
+
+        var copy = await CopyMomentsIntoPhotosTests.CopyIntoPhotosAsync(frodo, moment, photosKey);
+
+        await CopyMomentsIntoPhotosTests.AssertOpensAsCopyAsync(frodo, copy, moment, photosKey);
+    }
 }
 #endif
