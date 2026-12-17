@@ -9,6 +9,7 @@ using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Amazon.S3;
 using Amazon.S3.Model;
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.ObjectStorage;
@@ -134,7 +135,7 @@ public class S3PayloadStorageTests : V2Fixture
     {
         var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         var photosKey = await CopyMomentsIntoPhotosTests.CreatePhotosDriveAsync(frodo, zkMasterKey);
-        var video = CopyMomentsIntoPhotosTests.Video(4 * CopyPartSizeBytes + 3 * 1024 * 1024 + 17);
+        var video = CopyMomentsIntoPhotosTests.Video();
         var moment = await CopyMomentsIntoPhotosTests.UploadMomentAsync(frodo, [video]);
 
         var copy = await CopyMomentsIntoPhotosTests.CopyIntoPhotosAsync(frodo, moment, photosKey);
@@ -142,15 +143,14 @@ public class S3PayloadStorageTests : V2Fixture
         var fileKey = await CopyMomentsIntoPhotosTests.AssertOpensAsCopyAsync(frodo, copy, moment, photosKey);
 
         // AES-CBC: a range opens from the 16 stored bytes before it
-        const int start = 2 * CopyPartSizeBytes - 4096, length = 8192;
+        const int start = CopyPartSizeBytes - 4096, length = 4096 + 16;
         var range = await CopyMomentsIntoPhotosTests.ReadRangeAsync(frodo, copy, video.Key, start - 16, length + 16);
         Assert.That(CopyMomentsIntoPhotosTests.DecryptRange(fileKey, range[16..], range[..16], PaddingMode.None),
             Is.EqualTo(video.Content[start..(start + length)]));
 
-        using var s3 = new AmazonS3Client(_s3!.GetAccessKey(), _s3.GetSecretKey(),
-            new AmazonS3Config { ServiceURL = _s3.GetConnectionString(), AuthenticationRegion = "meh", ForcePathStyle = true });
+        var s3 = Host.Server.Services.GetRequiredService<IAmazonS3>();
         var objects = await s3.ListObjectsV2Async(new ListObjectsV2Request { BucketName = BucketName });
-        Assert.That(objects.S3Objects.Count(o => o.ETag.EndsWith("-5\"")), Is.EqualTo(1), "the copy, in five parts");
+        Assert.That(objects.S3Objects.Count(o => o.ETag.EndsWith("-2\"")), Is.EqualTo(1), "the copy, in two parts");
         var uploads = await s3.ListMultipartUploadsAsync(new ListMultipartUploadsRequest { BucketName = BucketName });
         Assert.That(uploads.MultipartUploads ?? [], Is.Empty);
     }

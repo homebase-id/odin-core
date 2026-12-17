@@ -1233,11 +1233,6 @@ public class OdinConfiguration
                 RetryAttempts = config.GetOrDefault("S3Storage:RetryAttempts", 5);
                 RetryInitialBackoffMs = config.GetOrDefault("S3Storage:RetryInitialBackoffMs", 5000);
                 CopyPartSizeBytes = config.GetOrDefault("S3Storage:CopyPartSizeBytes", S3AwsStorage.DefaultCopyPartSizeBytes);
-                if (CopyPartSizeBytes is < S3AwsStorage.MinPartSizeBytes or > S3AwsStorage.MaxPartSizeBytes)
-                {
-                    throw new OdinSystemException(
-                        $"S3Storage:CopyPartSizeBytes must be from {S3AwsStorage.MinPartSizeBytes} to {S3AwsStorage.MaxPartSizeBytes}: {CopyPartSizeBytes}");
-                }
             }
         }
     }

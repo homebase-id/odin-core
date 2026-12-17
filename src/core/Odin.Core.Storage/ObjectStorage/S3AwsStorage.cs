@@ -64,6 +64,10 @@ public class S3AwsStorage : IS3Storage
 
     private readonly long _copyPartSizeBytes;
 
+    // A part the client has given up on is tried again, after the client's own retries, before the whole copy fails
+    private const int CopyPartAttempts = 3;
+    private static readonly TimeSpan CopyPartRetryDelay = TimeSpan.FromMilliseconds(500);
+
     // Parts copied at once. The parallel-upload stall above has no known cause, so a copy is held to the same limit
     internal int CopyConcurrencyLimit { get; init; } = UploadConcurrencyLimit;
 
@@ -450,7 +454,7 @@ public class S3AwsStorage : IS3Storage
         if (sizeHint > _copyPartSizeBytes)
         {
             // The hint only chooses the way: a range past the object's end fails, and one short of it truncates the copy
-            var length = await SourceLengthAsync(sourceBucket, sourceKey, cancellationToken);
+            var length = await ObjectLengthAsync(sourceBucket, sourceKey, cancellationToken);
             if (length > _copyPartSizeBytes)
             {
                 await CopyInPartsAsync(sourceBucket, sourceKey, destKey, length, cancellationToken);
@@ -482,25 +486,9 @@ public class S3AwsStorage : IS3Storage
 
     //
 
-    private async Task<long> SourceLengthAsync(string sourceBucket, string sourceKey, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var metadata = await _s3Client.GetObjectMetadataAsync(
-                new GetObjectMetadataRequest { BucketName = sourceBucket, Key = sourceKey }, cancellationToken);
-            return metadata.ContentLength;
-        }
-        catch (Exception ex)
-        {
-            throw CreateS3StorageException(ex, $"Failed to get the size of '{sourceBucket}/{sourceKey}' to copy it.");
-        }
-    }
-
-    //
-
     // A single CopyObject is one request, bound by RequestTimeout and by S3 to 5 GB. Each part here is a request of its
-    // own, retried on its own by the client. On any failure, cancellation included, the upload is aborted so no parts
-    // are left billing.
+    // own, retried on its own by the client and then here, so one bad part doesn't redo the others. On any failure,
+    // cancellation included, the upload is aborted so no parts are left billing.
     private async Task CopyInPartsAsync(string sourceBucket, string sourceKey, string destKey, long length,
         CancellationToken cancellationToken)
     {
@@ -537,18 +525,33 @@ public class S3AwsStorage : IS3Storage
             await Parallel.ForEachAsync(Enumerable.Range(0, partCount), options, async (index, ct) =>
             {
                 var firstByte = index * partSize;
-                var response = await _s3Client.CopyPartAsync(new CopyPartRequest
+                for (var attempt = 1;; attempt++)
                 {
-                    SourceBucket = sourceBucket,
-                    SourceKey = sourceKey,
-                    DestinationBucket = BucketName,
-                    DestinationKey = destKey,
-                    UploadId = uploadId,
-                    PartNumber = index + 1,
-                    FirstByte = firstByte,
-                    LastByte = Math.Min(firstByte + partSize, length) - 1
-                }, ct);
-                parts[index] = new PartETag(index + 1, response.ETag);
+                    try
+                    {
+                        var response = await _s3Client.CopyPartAsync(new CopyPartRequest
+                        {
+                            SourceBucket = sourceBucket,
+                            SourceKey = sourceKey,
+                            DestinationBucket = BucketName,
+                            DestinationKey = destKey,
+                            UploadId = uploadId,
+                            PartNumber = index + 1,
+                            FirstByte = firstByte,
+                            LastByte = Math.Min(firstByte + partSize, length) - 1
+                        }, ct);
+                        parts[index] = new PartETag(index + 1, response.ETag);
+                        return;
+                    }
+                    catch (Exception ex) when (attempt < CopyPartAttempts && ex is not OperationCanceledException &&
+                                               !ct.IsCancellationRequested)
+                    {
+                        _logger.LogWarning(
+                            "Copying part {PartNumber} of {PartCount} to '{BucketName}/{Key}' failed (attempt {Attempt}), retrying: {Error}",
+                            index + 1, partCount, BucketName, destKey, attempt, DescribeS3Error(ex));
+                        await Task.Delay(CopyPartRetryDelay * attempt, ct);
+                    }
+                }
             });
 
             await _s3Client.CompleteMultipartUploadAsync(new CompleteMultipartUploadRequest
@@ -725,24 +728,26 @@ public class S3AwsStorage : IS3Storage
         S3Path.AssertFileName(path);
         path = S3Path.Combine(_rootPath, path);
 
+        return await ObjectLengthAsync(BucketName, path, cancellationToken);
+    }
+
+    //
+
+    private async Task<long> ObjectLengthAsync(string bucket, string fullKey, CancellationToken cancellationToken)
+    {
         try
         {
-            var request = new GetObjectMetadataRequest
-            {
-                BucketName = BucketName,
-                Key = path
-            };
-
-            var metadata = await _s3Client.GetObjectMetadataAsync(request, cancellationToken);
+            var metadata = await _s3Client.GetObjectMetadataAsync(
+                new GetObjectMetadataRequest { BucketName = bucket, Key = fullKey }, cancellationToken);
             return metadata.ContentLength;
         }
         catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
-            throw CreateS3StorageException(ex, $"File '{path}' does not exist in bucket '{BucketName}'.");
+            throw CreateS3StorageException(ex, $"File '{fullKey}' does not exist in bucket '{bucket}'.");
         }
         catch (Exception ex)
         {
-            throw CreateS3StorageException(ex, $"Failed to get file size of '{path}' in bucket '{BucketName}'.");
+            throw CreateS3StorageException(ex, $"Failed to get file size of '{fullKey}' in bucket '{bucket}'.");
         }
     }
 
