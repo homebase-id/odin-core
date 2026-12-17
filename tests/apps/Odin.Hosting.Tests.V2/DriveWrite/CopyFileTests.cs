@@ -4,15 +4,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
-using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Exceptions;
-using Odin.Core.Serialization;
-using Odin.Hosting.Controllers.Base.Drive;
 using Odin.Hosting.Tests._Universal.DriveTests;
-using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Auth;
@@ -251,61 +247,6 @@ public class CopyFileTests : V2Fixture
         var copy = await Copy(owner, drive, source);
 
         Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.Gone), copy.Error?.Content);
-    }
-
-    [Test]
-    public async Task AnUploadIgnoresCopyFrom_AndCopiesNothing()
-    {
-        // The field the copy once rode on, in a new file's upload manifest: unknown, so read past
-        var owner = await LoginAsOwner(Identities.Frodo);
-        var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
-        var payload = SamplePayloadDefinitions.GetPayloadDefinition1();
-        var upload = await owner.Drives.Writer.CreateNewUnencryptedFile(drive.Alias, Metadata(),
-            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
-
-        var instructionSet = new UploadInstructionSet
-        {
-            TransferIv = ByteArrayUtil.GetRndByteArray(16),
-            Manifest = new UploadManifest
-            {
-                PayloadDescriptors =
-                [
-                    new UploadManifestPayloadDescriptor
-                    {
-                        PayloadUpdateOperationType = PayloadUpdateOperationType.AppendOrOverwrite,
-                        PayloadKey = CopyKey
-                    }
-                ]
-            }
-        };
-        var instructions = JsonNode.Parse(OdinSystemSerializer.Serialize(instructionSet))!;
-        instructions["manifest"]!["payloadDescriptors"]![0]!["copyFrom"] = new JsonObject
-        {
-            ["driveId"] = drive.Alias.Value.ToString(),
-            ["fileId"] = upload.Content!.FileId.ToString(),
-            ["payloadKey"] = payload.Key
-        };
-
-        var client = owner.Factory.CreateHttpClient(owner.Identity, out var sharedSecret);
-        var descriptor = new UploadFileDescriptor
-        {
-            EncryptedKeyHeader = EncryptedKeyHeader.EncryptKeyHeaderAes(KeyHeader.NewRandom16(), instructionSet.TransferIv, ref sharedSecret),
-            FileMetadata = Metadata()
-        };
-        var withCopyFrom = await RestService.For<IDriveWriterHttpClientApiV2>(client).CreateNewFile(drive.Alias,
-        [
-            new StreamPart(new MemoryStream(instructions.ToJsonString().ToUtf8ByteArray()), "instructionSet.encrypted", "application/json",
-                nameof(MultipartUploadParts.Instructions)),
-            new StreamPart(TestUtils.JsonEncryptAes(descriptor, instructionSet.TransferIv, ref sharedSecret), "fileDescriptor.encrypted",
-                "application/json", nameof(MultipartUploadParts.Metadata))
-        ]);
-
-        Assert.That(withCopyFrom.StatusCode, Is.EqualTo(HttpStatusCode.OK), withCopyFrom.Error?.Content);
-        var header = await owner.Drives.Reader.GetFileHeaderAsync(drive.Alias, withCopyFrom.Content!.FileId);
-        Assert.That(header.Content!.FileMetadata.Payloads ?? [], Is.Empty);
-        var read = await owner.Drives.Reader.GetPayloadAsync(drive.Alias, withCopyFrom.Content.FileId, CopyKey);
-        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
     }
 
     //

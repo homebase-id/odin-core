@@ -18,9 +18,6 @@ public class PayloadCopy
     /// <summary>The new file's, when given; otherwise the source's</summary>
     public string DescriptorContent { get; set; }
 
-    /// <summary>The new file's, when given; otherwise the source's</summary>
-    public ThumbnailContent PreviewThumbnail { get; set; }
-
     public void AssertIsValid()
     {
         TenantPathManager.AssertValidPayloadKey(SourcePayloadKey);

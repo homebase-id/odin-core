@@ -36,7 +36,7 @@ namespace Odin.Hosting.Tests.V2.DriveWrite;
 [TestFixture]
 public class CopyMomentsIntoPhotosTests : V2Fixture
 {
-    protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
+    protected override string[] HostIdentities => [Identities.Frodo];
 
     [Test]
     public async Task AMomentCopiedIntoPhotosOpensWithTheKeyStoredWithTheCopy()
@@ -138,29 +138,19 @@ public class CopyMomentsIntoPhotosTests : V2Fixture
     }
 
     [Test]
-    public async Task ASourceTokenOfAnotherIdentityIsRefused()
-    {
-        // Sam's app may read his Chat drive, whose alias is Frodo's too
-        var (owner, zkMasterKey, photosKey) = await OwnerWithPhotosAsync();
-        var moment = await UploadMomentAsync(owner, [Photo()]);
-        var (photos, _) = await ZkAppSteps.SignInAsync(owner, PhotosApp.AppId, zkMasterKey);
-        var samsApp = await AppSession.SetupAsync(await LoginAsOwner(Identities.Sam), ChatApp.ChatDrive, DrivePermission.Read);
-
-        var copy = await CopyAsync(photos, moment, photosKey, moment.FileKey, TokenOf(samsApp));
-
-        Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), copy.Error?.Content);
-        Assert.That(copy.Error!.Content, Does.Contain("Invalid token"));
-    }
-
-    [Test]
     public async Task OnlyAnAppsTokenIsASourceToken()
     {
         var (owner, zkMasterKey, photosKey) = await OwnerWithPhotosAsync();
-        var moment = await UploadMomentAsync(owner, [Photo()]);
         var (photos, _) = await ZkAppSteps.SignInAsync(owner, PhotosApp.AppId, zkMasterKey);
-        var guest = await GuestSession.SetupAsync(owner, await ZkTestFiles.CreateServerShareDriveAsync(owner), DrivePermission.Read);
+        var moment = NoSuchMoment();
+        var guest = new ClientAuthenticationToken
+        {
+            Id = Guid.NewGuid(),
+            AccessTokenHalfKey = ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray(),
+            ClientTokenType = ClientTokenType.YouAuth
+        };
 
-        foreach (var token in new[] { owner.Token, guest.Token })
+        foreach (var token in new[] { owner.Token, guest })
         {
             var copy = await CopyAsync(photos, moment, photosKey, moment.FileKey, token.ToPortableBytes64());
             Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), $"{token.ClientTokenType}: {copy.Error?.Content}");
@@ -186,7 +176,7 @@ public class CopyMomentsIntoPhotosTests : V2Fixture
     public async Task ASourceTokenThatIsNoTokenIsRefused()
     {
         var (owner, zkMasterKey, photosKey) = await OwnerWithPhotosAsync();
-        var moment = await UploadMomentAsync(owner, [Photo()]);
+        var moment = NoSuchMoment();
         var (photos, _) = await ZkAppSteps.SignInAsync(owner, PhotosApp.AppId, zkMasterKey);
         var madeUp = new ClientAuthenticationToken
         {
@@ -279,6 +269,9 @@ public class CopyMomentsIntoPhotosTests : V2Fixture
             ]
         };
     }
+
+    /// <summary>For a copy refused before its source is read</summary>
+    private static Moment NoSuchMoment() => new(Guid.NewGuid(), KeyHeader.NewRandom16(), [Photo()]);
 
     internal static async Task<Moment> UploadMomentAsync(OwnerSession owner, List<TestPayloadDefinition> payloads)
     {

@@ -884,24 +884,25 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
         /// <summary>
-        /// The stored payload <paramref name="payloadKey"/> of <paramref name="file"/>, for a new file on
+        /// The stored payloads <paramref name="payloadKeys"/> of <paramref name="file"/>, in that order, for a new file on
         /// <paramref name="targetDriveId"/> to copy (V2 <c>files/copy</c>): read as <paramref name="odinContext"/>, an owner
         /// caller, since only the owner's own clients copy within the identity, who must be able to read it.  Not from a
         /// file with a Ttl, whose copy would outlive it, nor one whose payloads another identity stores.  The new file is
         /// encrypted as the source is, since the bytes are copied as they are, and has its file key: so one a client locked
         /// is copied only to a zero-knowledge drive, as anywhere else the server would be given that key.
         /// </summary>
-        public async Task<PayloadToCopy> GetPayloadToCopyAsync(InternalDriveFileId file, string payloadKey, Guid targetDriveId,
-            bool isEncrypted, IOdinContext odinContext)
+        public async Task<List<PayloadToCopy>> GetPayloadsToCopyAsync(InternalDriveFileId file, IEnumerable<string> payloadKeys,
+            Guid targetDriveId, bool isEncrypted, IOdinContext odinContext)
         {
             odinContext.Caller.AssertCallerIsOwner();
 
             var drive = await DriveManager.GetDriveAsync(file.DriveId, failIfInvalid: true);
             var header = await GetServerFileHeader(file, odinContext);
             AssertNotDeletedForPayloads(header);
-
-            var descriptor = header?.FileMetadata.GetPayloadDescriptor(payloadKey)
-                             ?? throw new OdinClientException("The payload to copy does not exist", OdinClientErrorCode.FileNotFound);
+            if (header == null)
+            {
+                throw new OdinClientException("The payload to copy does not exist", OdinClientErrorCode.FileNotFound);
+            }
 
             var metadata = header.FileMetadata;
             if (!FileTtl.IsNever(metadata.Ttl) || metadata.PayloadsAreRemote)
@@ -922,19 +923,28 @@ namespace Odin.Services.Drives.FileSystem.Base
                     OdinClientErrorCode.InvalidUpload);
             }
 
-            var isStored = await longTermStorageManager.PayloadExistsOnDiskAsync(drive, file.FileId, descriptor);
-            foreach (var thumbnail in descriptor.Thumbnails ?? [])
+            var payloads = new List<PayloadToCopy>();
+            foreach (var payloadKey in payloadKeys)
             {
-                isStored = isStored && await longTermStorageManager.ThumbnailExistsOnDiskAsync(drive, file.FileId, descriptor, thumbnail);
+                var descriptor = metadata.GetPayloadDescriptor(payloadKey)
+                                 ?? throw new OdinClientException("The payload to copy does not exist", OdinClientErrorCode.FileNotFound);
+
+                var isStored = await longTermStorageManager.PayloadExistsOnDiskAsync(drive, file.FileId, descriptor);
+                foreach (var thumbnail in descriptor.Thumbnails ?? [])
+                {
+                    isStored = isStored && await longTermStorageManager.ThumbnailExistsOnDiskAsync(drive, file.FileId, descriptor, thumbnail);
+                }
+
+                if (!isStored)
+                {
+                    await ExplainMissingPayloadAsync(file, descriptor.Key, descriptor.Uid, odinContext,
+                        new OdinFileHeaderHasCorruptPayloadException($"The payload to copy, {descriptor.Key} of {file}, or a thumbnail of it, is not in the store"));
+                }
+
+                payloads.Add(new PayloadToCopy(file, descriptor, header.EncryptedKeyHeader?.Iv));
             }
 
-            if (!isStored)
-            {
-                await ExplainMissingPayloadAsync(file, descriptor.Key, descriptor.Uid, odinContext,
-                    new OdinFileHeaderHasCorruptPayloadException($"The payload to copy, {descriptor.Key} of {file}, or a thumbnail of it, is not in the store"));
-            }
-
-            return new PayloadToCopy(file, descriptor, header.EncryptedKeyHeader?.Iv);
+            return payloads;
         }
 
         /// <summary>

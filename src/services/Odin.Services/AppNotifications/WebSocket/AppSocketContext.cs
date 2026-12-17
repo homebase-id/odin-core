@@ -18,14 +18,7 @@ public static class AppSocketContext
     public static async Task<IOdinContext?> ResolveAsync(IAppRegistrationService appRegistrationService,
         ClientAuthenticationToken token, IOdinContext odinContext, string? authContext, int apiVersion)
     {
-        AssertAppToken(token);
-
-        // GetAppPermissionContextAsync returns a token-keyed CACHED IOdinContext that is shared across requests. Calling
-        // SetAuthContext on it mutates that shared instance: the first WS upgrade for a token sets AuthContext, and every
-        // subsequent upgrade for the same token then throws OdinSecurityException("Cannot reset auth context") -> 401
-        // until the cache entry expires. That is the intermittent reconnect-401 flap. Clone first so the per-connection
-        // auth context never touches the cached entry.
-        return Prepared((await appRegistrationService.GetAppPermissionContextAsync(token, odinContext))?.Clone(), authContext,
+        return Prepared(await AppTokenContext.ResolveAsync(appRegistrationService, token, odinContext, apiVersion), authContext,
             apiVersion);
     }
 

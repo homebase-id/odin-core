@@ -41,8 +41,6 @@ public sealed class GuestSession : IV2Caller
     /// </summary>
     public Guid TokenId { get; }
 
-    public ClientAuthenticationToken Token { get; }
-
     public InProcessApiClientFactory Factory { get; }
     public AuthV2Client Auth { get; }
     public DriveHandles Drives { get; }
@@ -60,7 +58,6 @@ public sealed class GuestSession : IV2Caller
         GuestDomain = guestDomain;
         CircleId = circleId;
         TokenId = token.Id;
-        Token = token;
         Factory = new InProcessApiClientFactory(host, YouAuthDefaults.XTokenCookieName, token,
             sharedSecret.ToSensitiveByteArray(), GuestApiPathConstantsV1.BasePathV1);
         Auth = new AuthV2Client(Identity, Factory);

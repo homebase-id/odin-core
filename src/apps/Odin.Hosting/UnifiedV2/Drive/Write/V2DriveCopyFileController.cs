@@ -55,13 +55,8 @@ namespace Odin.Hosting.UnifiedV2.Drive.Write
                 throw new OdinClientException("The source token is not an app's client token", OdinClientErrorCode.InvalidAuthToken);
             }
 
-            var app = await appRegistrationService.GetAppPermissionContextAsync(token, WebOdinContext)
-                      ?? throw new OdinSecurityException("Invalid source token");
-
-            // The cached context is shared with the app's own requests
-            var source = app.Clone();
-            source.SetApiVersion(WebOdinContext.ApiVersion);
-            return source;
+            return await AppTokenContext.ResolveAsync(appRegistrationService, token, WebOdinContext, WebOdinContext.ApiVersion)
+                   ?? throw new OdinSecurityException("Invalid source token");
         }
     }
 }
