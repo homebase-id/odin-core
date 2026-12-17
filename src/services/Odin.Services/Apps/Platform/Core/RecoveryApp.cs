@@ -21,6 +21,11 @@ public static class RecoveryApp
         Type = Guid.Parse("43138ae90206480b9ff493580ca147ee")
     };
 
+    public static readonly OdinSlug AppSlug = (OdinSlug)"recovery";
+
+    /// <summary>The Shard Recovery drive's slug: what another identity names it by when it deals a shard here.</summary>
+    public static readonly OdinSlug ShardRecoveryDriveSlug = (OdinSlug)"shard-recovery";
+
     public static readonly CircleDefinition RecoveryCircle = new()
     {
         Id = Guid.Parse("c570d12b688f40c685c6da056979cef3"),
@@ -40,13 +45,13 @@ public static class RecoveryApp
     };
 
     public static readonly AppDefinition Definition = new(
-        AppId, "Recovery", (OdinSlug)"recovery",
+        AppId, "Recovery", AppSlug,
         Drives:
         [
             new CreateDriveRequest
             {
                 Name = "Shard Recovery Drive", TargetDrive = ShardRecoveryDrive, Metadata = "",
-                AppId = AppId, DriveSlug = (OdinSlug)"shard-recovery", DriveTypeSlug = (OdinSlug)"shard-recovery",
+                AppId = AppId, DriveSlug = ShardRecoveryDriveSlug, DriveTypeSlug = (OdinSlug)"shard-recovery",
                 AllowAnonymousReads = false, OwnerOnly = false
             }
         ],

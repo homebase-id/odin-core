@@ -61,7 +61,6 @@ public class SoftDeleteRacingUpdatesTests : V2Fixture
         var tombstone = await HeaderRowAsync(owner, drive.Alias, file.FileId);
 
         // The second delete reads the file as it was before the first, as if both had read it at once
-        await ForgetCachedHeaderRowsAsync(owner);
         await ServeStaleHeaderRowAsync(owner, beforeTheDelete);
         var second = await caller.Drives.Writer.SoftDeleteBatch(drive.Alias, Batch(File(file.FileId)));
 

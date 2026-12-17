@@ -424,7 +424,8 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
         private async Task<bool> HandleReaction(TransferInboxItem inboxItem, IDriveFileSystem fs, IOdinContext odinContext,
             WriteSecondDatabaseRowBase markComplete)
         {
-            var header = await fs.Query.GetFileByGlobalTransitId(inboxItem.DriveId, inboxItem.GlobalTransitId, odinContext);
+            var header = await fs.Query.GetFileByGlobalTransitId(inboxItem.DriveId, inboxItem.GlobalTransitId, odinContext,
+                confirmAMiss: true);
             if (header == null)
             {
                 throw new OdinClientException("HandleReaction -> No file found by GlobalTransitId", OdinClientErrorCode.InvalidFile);

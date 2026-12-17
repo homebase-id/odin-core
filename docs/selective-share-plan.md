@@ -1,6 +1,6 @@
 # Private Share: sharing files on a zero-knowledge drive
 
-Private Share was called Selective Share until 2026-11-05; the code still says `SelectiveShare`, and this file keeps its name.
+Private Share was called Private Share until 2026-11-05; the code still says `SelectiveShare`, and this file keeps its name.
 
 **Status:** PR 1 (the database), PR 2 (circle keys) and PR 3 (shares and members,
 [selective-share-pr3-plan.md](selective-share-pr3-plan.md)) built and in review, none merged yet; the clients next.

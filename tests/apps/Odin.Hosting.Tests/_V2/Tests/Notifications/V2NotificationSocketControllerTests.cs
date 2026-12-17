@@ -1,4 +1,5 @@
 using System;
+using Odin.Hosting.Tests._V2.Tests.LiveRelay;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.WebSockets;
@@ -158,15 +159,12 @@ public class V2NotificationSocketControllerTests
             {
                 while (socket.State == WebSocketState.Open && !cts.IsCancellationRequested)
                 {
-                    var buffer = new ArraySegment<byte>(new byte[1024 * 8]);
-                    var receiveResult = await socket.ReceiveAsync(buffer, cts.Token);
-                    if (receiveResult.MessageType == WebSocketMessageType.Close)
+                    var array = await LiveRelayTestHelpers.ReadFrameAsync(socket, cts.Token);
+                    if (array == null)
                     {
                         return;
                     }
 
-                    var array = buffer.Array!;
-                    Array.Resize(ref array, receiveResult.Count);
                     var notification = DecryptClientNotification<TestClientNotification>(array, deviceSharedSecret);
                     if (notification.NotificationType == ClientNotificationType.FileAdded)
                     {
@@ -296,15 +294,8 @@ public class V2NotificationSocketControllerTests
         var sendBuffer = OdinSystemSerializer.Serialize(encrypted).ToUtf8ByteArray();
         await socket.SendAsync(new ArraySegment<byte>(sendBuffer), WebSocketMessageType.Text, true, cancellationToken);
 
-        var receiveBuffer = new ArraySegment<byte>(new byte[1024 * 3]);
-        var receiveResult = await socket.ReceiveAsync(receiveBuffer, cancellationToken);
-        if (receiveResult.MessageType != WebSocketMessageType.Text)
-        {
-            throw new Exception("Did not receive a text-frame handshake response.");
-        }
-
-        var array = receiveBuffer.Array!;
-        Array.Resize(ref array, receiveResult.Count);
+        var array = await LiveRelayTestHelpers.ReadFrameAsync(socket, cancellationToken) ??
+                    throw new Exception("The server closed the socket instead of answering the handshake.");
         return DecryptClientNotification<EstablishConnectionResponse>(array, sharedSecret);
     }
 

@@ -58,6 +58,14 @@ public enum ClientNotificationType
     /// </summary>
     LiveRelay = 6001,
     /// <summary>
+    /// The answer to the AddAppTokens socket command: which apps the socket now carries, and why any was not added.
+    /// </summary>
+    AppTokensAdded = 7001,
+    /// <summary>
+    /// An app's grants on the socket changed (<see cref="AppGrants"/>, in full), naming the app; or the app was taken off it.
+    /// </summary>
+    AppGrantsChanged = 7002,
+    /// <summary>
     /// Indicates the notification doesnt need this value.  Note: this implies we might be able to dorp this field all together
     /// </summary>
     Unused = 8001,

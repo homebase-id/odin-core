@@ -27,7 +27,7 @@ using Refit;
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
 /// <summary>
-/// Selective Share's circle keys (docs/selective-share-plan.md, PR 2): the app that owns a circle sets its key
+/// Private Share's circle keys (docs/selective-share-plan.md, PR 2): the app that owns a circle sets its key
 /// once and seals a copy for each member; a member fetches only their own copy; and neither key is lost when
 /// the circle or a member's connection is written again for other reasons.
 /// </summary>

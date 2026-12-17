@@ -123,7 +123,7 @@ public static class ZkDriveFiles
     }
 
     /// <summary>
-    /// Which key header a peer's update may send to <paramref name="drive"/>: on a Selective Share drive, a member's
+    /// Which key header a peer's update may send to <paramref name="drive"/>: on a Private Share drive, a member's
     /// keeping the shared file's key (<see cref="EncryptedKeyHeader.AssertKeepsKey"/>, decision C); otherwise what a
     /// peer may write (<see cref="AssertPeerMayWrite"/>).
     /// </summary>
@@ -276,7 +276,7 @@ public static class ZkDriveFiles
     /// Which drive takes which key header: a zero-knowledge drive refuses one locked with the shared secret
     /// (the server would see the file key, and store a key header nobody could open), and any other drive
     /// refuses a zero-knowledge drive's own.  A deposit (<see cref="EncryptionType.Sealed"/>) goes where
-    /// <see cref="Deposits.AssertCanHold"/> says.  On a Selective Share drive an encrypted comment takes only
+    /// <see cref="Deposits.AssertCanHold"/> says.  On a Private Share drive an encrypted comment takes only
     /// <see cref="EncryptionType.FileKey"/>, the key of the file it comments on, so whoever may read that file reads
     /// its comments; nothing else does (docs/selective-share-pr3-plan.md, section 10).
     /// </summary>

@@ -26,9 +26,9 @@ Deeper docs: [app-circle-membership-plan.md](app-circle-membership-plan.md) (key
 - **Server Share drives are zero knowledge at rest:** the server stores the drive key locked, and opens it only in
   memory while the owner, one of the owner's apps or a member is online and calling the API **(not traced for every
   key path, inferred)**.
-- **Zero-knowledge drives** (sharing model Private or Private Share: a new identity's Vault and Email, and the Filesync and Photos drives the owner's browser makes for any identity that lacks them, from the start
-  (the app definitions in `Apps/Platform/`), an older identity's Vault, Email and Filesync, any identity's Location and every identity's Shard Recovery once the
-  browser converts them (`ZkDriveConversionService.ConvertibleDrives`), and apps' own, such as Filesync's Private Share
+- **Zero-knowledge drives** (sharing model Private or Private Share: a new identity's Vault and Email, and the Filesync, Photos and Location drives the owner's browser makes for any identity that lacks them, from the start
+  (the app definitions in `Apps/Platform/`), an older identity's Vault, Email, Filesync and Location, and every identity's Shard Recovery once the
+  browser converts them at an app's request (`ZkDriveConversionService`: an app's own drive, with the ticket it asked for with its token), and apps' own, such as Filesync's Private Share
   drive) are zero knowledge: the server never holds a key that opens them, not even in memory. They have no master-key
   copy of their key: the only copy is locked by the owner's zero-knowledge master key, which only the browser opens
   (`StorageDrive.IsZeroKnowledge`). The server never encrypts for one, and no grant on one carries its key
@@ -96,12 +96,12 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
     Write only on that drive, and nobody joins it without the owner's review (`GrantOn = Review`) **(V)**.
 - **System drives** belong to the System app, which is the owner console (`SystemAppId`, e.g. the transient drive) **(V)**.
 - **Core apps** (`CoreApps`): Chat, Contacts, Feed, HomePage, Recovery and System, with the owner console. Every
-  identity has them, and the owner can neither uninstall nor revoke one (`AppUninstallService.IsCore`,
+  identity has them, and the owner can neither uninstall nor revoke one (`Reserved.IsSystemApp`,
   `AppRegistrationService.RevokeAppAsync`); one revoked before that may still be restored **(V)**.
 - **Pre-installed apps** (`PreinstalledApps`): Email, Location (Emergency Location Access), Moments, Webdrop, Vault,
   Filesync and Photos. They are only
   there so the user doesn't have to install them one by one: the owner may uninstall each, with its system drives and
-  declared circles, which nothing else may delete, and an upgrade doesn't bring it back (#2138) **(V)**. The list is
+  declared circles, and an upgrade doesn't bring it back (#2138) **(V)**. The list is
   self-contained, to move to configuration later.
 - **Known apps** (`KnownApps`): Community and Social Sync. The platform knows their drives and circles, which arrive
   when the owner installs the app; the owner may uninstall them as a pre-installed one **(V)**.
@@ -115,19 +115,33 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
    - `AppId`, `AppSlug` (required, first-come, immutable), `Name`, `CorsHostName`;
    - `PermissionSet`: the permission keys the app wants;
    - `Drives`: drive grants, each with `driveMeta` to create the drive if it's missing. For example, two drives;
-   - `Circles`: circles the app declares and will own (#1939);
+   - `Circles`: circles the app declares and will own (#1939). They may enrol in any way, at the review and through
+     the app's own flow included: the request is the app's definition, which the owner approves. A circle every
+     connection, or every reviewed one, joins needs `ReadConnections` (`CreateAppCircleRequest.AssertKind`, `atInstall`).
+     A circle may name its id, kept when the app is installed again, as other identities may address it by id
+     (Location's emergency contacts). Refused: an empty id; one another circle has; one the platform gives another
+     app's circle, or a retired platform circle's; the tree's id of this app's circle at another slug than the tree's;
+     and an id when the app's circle at that slug is there under another id. Without one the server makes one. Unlike the owner's circles, one declared at install may grant nothing: it only marks
+     who belongs (Community's).
+     An app's circle that grants nothing (declared so, or left so when its drive was deleted) may be updated as it is.
+     A circle the app makes later by itself keeps to enrolling by hand or on connect;
+   - `OwnDrives`: the drives the app owns, as it defines them, a Private or SelectiveShare one with its keys from the
+     owner's browser. The server makes those that aren't there before granting them, and refuses one named for another
+     app or one the platform's tree gives another app (`AppRegistrationService.CreateOwnDrivesAsync`). The install fills
+     in nothing from the server's definitions, a pre-installed app's included; provisioning, at setup and upgrades,
+     still makes a provisioned app's server-made drives and circles from them;
    - `AuthorizedCircles` + `CircleMemberPermissionGrant`: existing circles whose members may use the identity through
      this app, and what they get. Each must be a circle this identity has: an unknown id, or one of the retired
      Confirmed Connections / Auto Connections circles (deleted by #1809), is refused with 400
      (`AppRegistrationService.AssertCirclesExistAsync`, #2001). Authorizing a circle with no members would grant
      nothing, silently. Updating the authorized circles checks only the ones added, so a registration that already
      holds a circle that is gone still saves **(V)**.
-4. The owner approves [047]. The console then:
-   - creates each missing drive with the installing app as owner (`useApp.ts ensureAppOwnedDrives`, odin-js). It never
-     creates a well-known drive for an app that doesn't own it; that grant is left for the server to refuse;
-   - registers the app.
-5. The server checks the declared circles **before** saving the registration, bounded by what the registration grants
-   (`CircleDefinitionService.AssertDeclaredCirclesAsync`), and creates them after it. A refused circle refuses the install.
+4. The owner approves [047]. The console then registers the app, with each drive the app owns that isn't there yet
+   in `OwnDrives` (`useApp.ts installApp`, odin-js; a private one with its keys, made there). It never sends a
+   well-known drive for an app that doesn't own it; a grant on one that is missing is left for the server to refuse.
+5. In one transaction, the server makes the request's `OwnDrives`, checks the declared circles **before** saving the
+   registration, bounded by what the registration grants (`CircleDefinitionService.AssertDeclaredCirclesAsync`), and
+   creates them after it. A refused drive or circle refuses the whole install.
 6. Consent [050–055], then the token exchange gives the device its client token and shared secret. The owner's click
    lets through only a sign-in with the public key it was given to, whose token only that key's holder can open; any
    other sign-in of the same client that needs consent goes to the consent page (`YouAuthUnifiedService.NeedConsent`)
@@ -135,6 +149,50 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
 
 Later:
 - **Extend permissions** (owner console `ExtendAppPermissions`) adds drives at runtime, e.g. one per feed channel.
+- **A pre-installed or core app's registration** is made from its definition once, when it is first registered
+  (`Provisioner`). What its definition gains later reaches an identity registered before through the optional v23 → v24
+  upgrade (`Provisioner.GrantWhatDefinitionsDeclareAsync`) **(V)**:
+  - It adds each key the definition lists and the registration lacks, and each declared grant on a drive the app owns
+    that the registration holds less of (widened to what it holds and what is declared) or none of, with the drive's key.
+    That includes what the owner took off on the console's permission page. Never on another app's drive, which the app
+    may have given up itself (drop-grants) or never been given (a reinstalled app's drives go to other apps only as
+    their clients ask). A transit key also brings the transient drive grant and the
+    ICR key, as at install. Its circles and its other keys stay as they are; its other drive grants keep their
+    permissions, made again from the master key as the console's permission update makes them. Pre-installed apps are
+    included as well as core ones, the request-wins rule for installs notwithstanding. Tested.
+  - No grant on a drive that isn't there (a browser-made one not made yet), and no new grant or added Read on a
+    zero-knowledge drive: an app gets one when the owner's browser makes the drive, or asks for it, and its key only from
+    the owner's browser; the rest of a widening is fine. A widened grant keeps the temporal-read window it had.
+    Tested.
+  - It skips a revoked app and an app without its drives (uninstalled, or waiting for the browser to make them). Neither
+    gets them later, when it is allowed again or its drives are made: the owner adds them on the permission page.
+    Tested for a revoked and an uninstalled app.
+  - An app whose grant can't be made again (a drive key that is missing, doesn't open or is damaged, or a grant on a
+    drive that is gone) is logged and keeps what it has, and the steps after this one still run. Tested for a key that
+    doesn't open, a damaged one and a gone drive.
+  - The same step moves the circles Chat's client made (those Chat owns that the platform declares for no app) to
+    Contacts, which keeps the identity's people and general circles: their members and queued enrollments go with
+    them (`V23ToV24VersionMigrationService.MoveChatsCirclesToContactsAsync`, through the owner's reassign). The v24 →
+    v25 step, which the owner's login starts (Nudge), moves them again, without v24's grants: those Chat's client made
+    since an identity ran v24. Only a circle Contacts can grant as it is, every key and drive grant it hands out held
+    already (a drive's key with a Read), so Contacts' own grant doesn't change; not a Private Share circle (one-person,
+    or with a share key), whose key only Chat's zero-knowledge key opens; the platform's circles stay where they are;
+    and nothing moves while Contacts isn't registered, is revoked or is being uninstalled. A circle that can't move
+    stays Chat's, logged. Tested for a move (in v24 and again in v25, which gives back no grant), a drive or key
+    Contacts lacks, a slug clash, a one-person and a share-keyed circle, and a revoked or uninstalling Contacts; the
+    members and queued enrollments moving are the reassign's own, tested with it.
+  - An app never adds keys to itself: changing a registration needs the owner's master key.
+- **A pre-installed or core app restores its own drive grants** on its own token, with no owner step
+  (`app-drive-management/restore-grants`, `AppRegistrationService.RestoreOwnDriveGrantsAsync`): on each drive it owns,
+  its grant widens to what its definition declares, or is added where it holds none. Only ever widens, never on another
+  app's drive, never a permission key, and an app with no definition gets nothing. The grant keeps the key copy it has,
+  since the app can open no other: a widening that needs the drive's key (Read where its grant carries none) is left,
+  and named in the answer for the owner to grant on the permission page; so is one adding Read on a zero-knowledge
+  drive, whose key only the owner's browser seals. A widened grant keeps the temporal-read window it had. It undoes a
+  narrowing the owner made on the app's own drive **(V, tested)**.
+- **An app gives up its own drive grants** on its own token, with no owner step (`app-drive-management/drop-grants`,
+  `AppRegistrationService.DropOwnDriveGrantsAsync`): only ever removes, and skips a drive the app owns, the transient
+  drive its peer sends go through and a drive one of its own circles grants. What it hands its circles' members stays as the owner set it **(V, tested)**.
 - **Drives an app creates** (#2248, `POST /api/v2/app-drive-management/create`, `AppDriveService`) **(V, tested)**:
   without the owner console. The drive is the calling app's, with a slug unique within the app; its settings follow
   the owner console's rules; a zero-knowledge model (its only copy is the owner's browser's), a system drive's alias
@@ -151,6 +209,21 @@ Later:
     app's `MasterKeyEncryptedKeyStoreKey` → the drive's app copy → `MasterKeyEncryptedStorageKey`. Until then a
     master-key path (`MasterKeyStorageKeySource`) is refused with a clear error rather than reading null, and so is
     moving the drive to another app.
+  - **The owner console creating a drive for a registered app acts as the app** (`drive-management/create`, V1 and V2,
+    `AppDriveService.CreateDriveAsOwnerAsync`) **(V, tested on V2)**: the drive is made as above, on the app's grant with
+    `DrivePermission.All`, and with the master-key copy too, the master key being there; a Feed channel the owner
+    makes is Feed's to post to. Not for the owner console's own drives, an app not registered yet (its registration's
+    request grants it) or revoked, a drive the platform's tree gives an app (an install makes and grants it as the
+    app's definition says) or a zero-knowledge one. A Feed
+    channel the owner console made before this goes on Feed's grant in the optional v22 → v23 upgrade
+    (`AppDriveService.GrantFeedItsChannelsAsync`), unless Feed holds a grant on it already; one whose grant the owner
+    took off, or moved to Feed, gets it too, which the stored data can't tell apart. Not while Feed is revoked; a
+    channel whose key doesn't open, or all of them when Feed's doesn't, is logged and stays off Feed's grant until the
+    owner adds it on the permission page. Only Feed's channels: another
+    drive an app owns with no grant on it may be one the owner meant it not to reach (made before the app registered, by
+    an install that asked for less, moved to it, or its grant taken off), which the stored data can't tell apart. A
+    pre-installed or core app's drives that its definition grants it are the exception: it restores those itself
+    ("A pre-installed or core app restores its own drive grants", above).
   - The owner console's permission update replaces the app's grant as for any drive, so the console has to name the
     drives the app created (`GET /api/v2/apps/{appSlug}/drives` lists them) to keep the app's access.
 - **Managing an app's own drives** (#2248, `/api/v2/app-drive-management/…`) **(V, tested)**: an app may change
@@ -200,7 +273,7 @@ Later:
 | `AllowSubscriptions` | followers may subscribe (feed); a drive marked as a community channel needs it |
 | `AllowCdn` | the CDN may read payloads (`IsCdnEnabled`); anonymous drives are reachable anyway |
 | `RequirePayloadHashes` | every payload must carry client hashes |
-| `BlockEnumeration` | only the owner, the owner's apps and the server may list or count its files (every query, the drive size; a collection's section answers as a drive the caller can't read) (`DriveQueryServiceBase.DriveToListAsync`, `StorageDrive.MayBeListedBy`), or hear of them on a socket (`DriveEventMessage.VisibleToAsync`); anyone else reaches a file only by an address they were given, a WebDrop link's unique id. For anyone but the owner, its apps and the server, `expire-now` works only on such a drive (`HastenExpiryAsync`). Can't be combined with `AllowSubscriptions`. Absent = listable. A system drive has what its built-in definition says, whatever is stored (`PlatformApps.BlockEnumerationOf`): WebDrop's blocks it **(V, tested)** |
+| `BlockEnumeration` | only the owner, the owner's apps and the server may list or count its files (every query, the drive size; a collection's section answers as a drive the caller can't read) (`DriveQueryServiceBase.DriveToListAsync`, `StorageDrive.MayBeListedBy`), or hear of them on a socket (`DriveEventMessage.VisibleToAsync`); anyone else reaches a file only by an address they were given, a WebDrop link's unique id. For anyone but the owner, its apps and the server, `expire-now` works only on such a drive (`HastenExpiryAsync`). Can't be combined with `AllowSubscriptions`. The owner may turn it on or off on any drive, a system drive too, and the app owning a drive on its own drives but a system drive; apps see it in their drive answers (`ClientDriveData.BlockEnumeration`), to ask the owner when it is missing. Absent = listable. Stored on every drive: a system drive gets it from its definition when made (WebDrop's blocks it), one made before the option from the v21 -> v22 upgrade **(V, tested)** |
 | `IsReadonly` | documented "owner only, in owner auth". **No write path reads it** (grep) **(V)**, so it's not enforced |
 | `IsArchived` | non-owner callers are refused (`AssertDriveIsNotArchived`) |
 | `WriteOnlyKeyPair` | per-drive ECC-384 key: seal a deposit without being able to read; private half under the storage key. Its public half is served to any identity, with whether the asker may write (`CallerMayWrite`); a deposit still needs Write |
@@ -249,7 +322,8 @@ uses on another identity. The original design, with its full argument, is archiv
   model, and whether the caller may write to it (`CallerMayWrite`), which senders need: Shamir dealing refuses a
   holder who doesn't let the dealer write, rather than deal a shard their server will refuse. So any identity can
   list an identity's apps and drives by slug through it; address resolution still answers only a caller with a
-  grant, as it also gives the drive's id and type.
+  grant, as it also gives the drive's id and type. The asking app needs either transit key on its own identity
+  (`UseTransitRead` or `UseTransitWrite`): the fetch reads a public key and puts nothing on the drive **(V, tested)**.
 - **Slug format** (`OdinSlug`) **(V)**: `^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`, 1–14 characters, for `AppSlug`, `DriveSlug`,
   `DriveTypeSlug` and circle slugs alike, plus a reserved list (empty today) for route segments. That is RFC 3986
   *unreserved* narrowed to an RFC 1123 host name label, so a slug never needs escaping in a URL, HTML or JSON.
@@ -295,6 +369,15 @@ Location → Emergency Location Access, Contacts → Friends, …; `PlatformApps
   anyone into an owner circle **(V)**. An app creates `Personal` and `Individual` circles, enrolling by hand or on
   connect, the latter only with `ReadConnections`, since the app may list its own circle's members
   (`CreateAppCircleRequest.AssertKind`) **(V)**.
+- A circle the platform declares for an app is that app's to delete, and to change to any kind its install could
+  declare, Review included (`CircleMembershipService.AssertCallerMayUpdateAsync`). The owner may delete one of an
+  optional (pre-installed or known) app's, not a system app's, which the system app depends on; moved onto another
+  app, a declared circle keeps its kind, and goes with that app only when it is an optional app's
+  (`CircleDefinitionService.AssertDeletableAsync`) **(V)**.
+- The platform's circle ids are reserved (`Reserved`): no one but provisioning makes a circle under another platform
+  app's circle id or a retired platform circle's (Confirmed and Auto Connections, Work, Acquaintances, Family), and a
+  platform circle's id is only made at its own slug. This holds for the owner's and an app's `circles/create` and for
+  a circle an install declares **(V)**.
 - **Who may see a circle's members** (and who is pending in it): the owner; the app that owns the circle, always; any
   other app only with `ReadCircleMembership` (`CircleMembershipService.AssertCallerMayReadMembersAsync`) **(V)**.
   Listing every circle with its members still needs the key.
@@ -438,6 +521,58 @@ The full description, today's and Private Share's, is [file-access.md](file-acce
   cookie being `SameSite=Strict`, which doesn't stop a sibling on the same site **(V)**. Both also rely on the first
   command being encrypted with the caller's shared secret (`AppNotificationHandler`): without it, a hijacked socket is
   hung up on **(V)**.
+- One socket serves several apps **(V; tested: adding and each refusal, the cap, drive events and the apps they name,
+  own writes, an app taken off, inbox processing by an added app, a command run as an added app, its failing alone, a
+  command for an app not on the socket)**:
+  - An app's socket adds a device's other apps by their tokens (`AddAppTokens`, at most 16 apps a socket). Each token
+    is checked as its bearer route checks it, and each drive it asks for must be readable by that app. The token alone
+    adds no app: the client proves it holds that app's shared secret too (the socket's own token id encrypted with it,
+    `AddedAppOptions.SharedSecretProof`), as every request of the app's does; without it the answer is that of a
+    refused token, naming no app. A refused app leaves the others and the socket as they are; one refused when asked
+    again is taken off it, but one whose token couldn't be checked at all (any other failure) is answered so and stays.
+    The owner console's socket adds none.
+  - Each added app keeps its own token's permissions; only the shared secret is the socket's, for every message.
+  - A drive event goes once to the socket, naming every app on it that would get the event on a socket of its own
+    (`ClientNotificationPayload.AppIds`), built with the permissions of the first of them, one holding the drive's key
+    first. An app that can't open the file's key misses it rather than the socket being aborted, and one that asked not
+    to hear its own writes isn't named for them. A message for one app names that app; a message for no app names
+    none. A socket that never added an app gets its messages with no app named, as before; one that did names them
+    from then on. The app ids are outside the encrypted payload, under TLS alone.
+  - A command naming an app (`SocketCommand.AppId`) runs as that app: processing a drive's inbox or the enrollments.
+    An added app's failing command is answered with an error naming it; the socket's own app's hangs up, as before.
+    The socket's own inbox processing, when an item arrives, runs as any app on any socket that may: on a socket of
+    several apps, the drive's own app among them.
+- An app's socket tells the client each app's grants (`AppGrants`: `appId`, `grantsVersion`, `permissionContext` as
+  `/auth/context` gives it, `ownedDrives`, `ownedCircles`), so it needn't ask `/auth/context` per app **(V; tested: the
+  handshake's and each added app's, a known version, a change of an added app's and of the opener's drive grants and the
+  events that follow it, a drive made the app's, an added app and the opener revoked, a revoked device at its app's next
+  change, archiving a drive anyone reads; not tested: which apps a change leaves alone, and a failed follow tried
+  again)**:
+  - The handshake answer carries the opening app's (`EstablishConnectionResponse.grants`), and each added app's result its
+    own (`AddedAppResult.grants`). The owner console's socket carries none.
+  - `grantsVersion` is a hash of the rest, computed when answering and stored nowhere. A client that sends it back
+    (`knownGrantsVersion`, in the handshake's options or an `AddedAppOptions`) gets only `appId` and `grantsVersion` while
+    it is the same.
+  - When an app's grants may have changed, each node reads again the grants of the apps on its sockets, each socket's
+    from its own token (which checks it) and the stored grants, read past this node's caches (`ReadPastCache`), which
+    may not have dropped the old ones yet (`AppNotificationDispatcher`); changes heard while a sweep runs are gathered
+    into the next, and an app whose follow failed on anything but a refusal is followed again, up to three times, five
+    seconds apart. The handshake and `AddAppTokens` take an app's context from the cache unless a change of its grants
+    or every app's was heard, or the node began listening for them, within the last minute (`CacheInvalidationWindow`,
+    longer than a cache invalidation takes to arrive), else build it the same way, and follow again a change heard while
+    they did. Which apps: the app whose registration changed (permissions or drive grants, authorized circles, revoke
+    and allow, zero-knowledge keys, uninstall); every app for a new drive, a drive's anonymous reads changed, a drive
+    anyone reads archived or unarchived, a drive turned zero knowledge, or a deleted circle; otherwise the drive's or
+    circle's owning app, and the one it was moved from (none for the owner's). A circle's grants and state are in no
+    app's grants. An app whose grants differ from those the client was last given gets a context of now, keeps only the
+    drives it may still read, and the client gets `AppGrantsChanged` (7002) with them in full, naming the app as a drive
+    event does. Its commands and events follow the new grants, the opening app's too. When its grants can't be read, a
+    handshake goes on without them, and they are followed once it has.
+  - An app whose token no longer resolves when they are read again (the app revoked or uninstalled; a revoked client is
+    noticed only at its app's next such change) is taken off: `AppGrantsChanged` with `removed: true`, no
+    `grantsVersion` and empty grants. For the opening app nothing more is routed to or run on the socket, which is then
+    closed (`PolicyViolation`).
+  - A V1 socket's opening app has no token kept, so it gets its grants in the handshake but not their changes.
 
 ## 7. The file (HomebaseFile)
 

@@ -33,6 +33,8 @@ using Odin.Services.Configuration.VersionUpgrade.Version18tov19;
 using Odin.Services.Configuration.VersionUpgrade.Version19tov20;
 using Odin.Services.Configuration.VersionUpgrade.Version20tov21;
 using Odin.Services.Configuration.VersionUpgrade.Version21tov22;
+using Odin.Services.Configuration.VersionUpgrade.Version22tov23;
+using Odin.Services.Configuration.VersionUpgrade.Version23tov24;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Apps.Platform;
 
@@ -63,6 +65,8 @@ public class VersionUpgradeService(
     V19ToV20VersionMigrationService v20,
     V20ToV21VersionMigrationService v21,
     V21ToV22VersionMigrationService v22,
+    V22ToV23VersionMigrationService v23,
+    V23ToV24VersionMigrationService v24,
     IdentityDatabase db,
     OwnerAuthenticationService authService,
     CircleNetworkService circleNetworkService,
@@ -245,11 +249,13 @@ public class VersionUpgradeService(
             // Ensure every system drive exists before running any migration. EnsureSystemDrivesExist is
             // idempotent and version-independent, so a single up-front pass lets the version ladder assume
             // the invariant — migrations that grant a (possibly newly-introduced) system drive no longer
-            // each need to create it first. New drives are added by appending to EnsureSystemDrivesExist.
-            // Except the browser-made ones (PlatformApps.BrowserMadeDrives: Vault, Email, Filesync, Photos), which the server can't create
+            // each need to create it first. New drives are added by appending to EnsureSystemDrivesExist,
+            // in a release with a step that isn't optional: an optional one doesn't start the upgrade (DataUpgradeLevels).
+            // Except the browser-made ones (PlatformApps.BrowserMadeDrives), which the server can't create
             // and the owner's browser does at a password login: a migration must not assume those exist.
             // Nor the drives of an app the owner uninstalled (#2138, UninstalledApps), which the pre-pass skips:
-            // a step that touches an optional app's drive, circle or grants skips it when the owner removed that app.
+            // a step that touches an app's drive, circle or grants skips the apps without their drives
+            // (Provisioner.AppsWithoutTheirDrivesAsync), both kinds.
             if (cancellationToken.IsCancellationRequested)
             {
                 return;
@@ -810,6 +816,7 @@ public class VersionUpgradeService(
                 return;
             }
 
+            // A new step's level, when it isn't Required, goes in DataUpgradeLevels
             if (currentVersion == 21)
             {
                 runState.SetRunning(true);
@@ -834,6 +841,86 @@ public class VersionUpgradeService(
                 await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
 
                 await v22.ValidateUpgradeAsync(odinContext, cancellationToken);
+
+                currentVersion = (await tenantConfigService.IncrementVersionAsync()).DataVersionNumber;
+
+                versionTx.Commit();
+                logger.LogInformation(LogTag + " Upgrading to v{currentVersion} successful", currentVersion);
+            }
+
+            // do this after each version upgrade
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (currentVersion == 22)
+            {
+                runState.SetRunning(true);
+                logger.LogInformation(LogTag + " Upgrading from v{currentVersion}", currentVersion);
+
+                // Its own transaction, under Feed's creation lock
+                await RunPhaseAsync("v22->v23 grant-feed-its-channels",
+                    ct => v23.GrantFeedItsChannelsAsync(odinContext, ct), cancellationToken);
+
+                await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
+
+                await v23.ValidateUpgradeAsync(odinContext, cancellationToken);
+
+                currentVersion = (await tenantConfigService.IncrementVersionAsync()).DataVersionNumber;
+
+                versionTx.Commit();
+                logger.LogInformation(LogTag + " Upgrading to v{currentVersion} successful", currentVersion);
+            }
+
+            // do this after each version upgrade
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (currentVersion == 23)
+            {
+                runState.SetRunning(true);
+                logger.LogInformation(LogTag + " Upgrading from v{currentVersion}", currentVersion);
+
+                // Under each app's creation lock, which is taken before any transaction
+                await RunPhaseAsync("v23->v24 grant-what-definitions-declare",
+                    ct => v24.GrantWhatDefinitionsDeclareAsync(odinContext, ct), cancellationToken);
+
+                // After the grants: a circle moves only onto what Contacts holds, which the grants may have just given it
+                await RunPhaseAsync("v23->v24 move-chats-circles-to-contacts",
+                    ct => v24.MoveChatsCirclesToContactsAsync(odinContext, ct), cancellationToken);
+
+                await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
+
+                await v24.ValidateUpgradeAsync(odinContext, cancellationToken);
+
+                currentVersion = (await tenantConfigService.IncrementVersionAsync()).DataVersionNumber;
+
+                versionTx.Commit();
+                logger.LogInformation(LogTag + " Upgrading to v{currentVersion} successful", currentVersion);
+            }
+
+            // do this after each version upgrade
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (currentVersion == 24)
+            {
+                runState.SetRunning(true);
+                logger.LogInformation(LogTag + " Upgrading from v{currentVersion}", currentVersion);
+
+                // v24's move again, without its grants: on an identity that ran v24, those would give back what the owner
+                // has taken off an app since.  A no-op straight after v24
+                await RunPhaseAsync("v24->v25 move-chats-circles-to-contacts",
+                    ct => v24.MoveChatsCirclesToContactsAsync(odinContext, ct), cancellationToken);
+
+                await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
+
+                await v24.LogChatsCirclesLeftAsync(odinContext, cancellationToken);
 
                 currentVersion = (await tenantConfigService.IncrementVersionAsync()).DataVersionNumber;
 

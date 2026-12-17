@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using Odin.Core.Identity;
 using Odin.Services.AppNotifications.ClientNotifications;
 
@@ -17,6 +18,16 @@ public class EstablishConnectionResponse : IClientNotification
     /// an extra call. Null on a peer socket, where the server is another identity's.
     /// </summary>
     public IReadOnlyList<string> StunUrls { get; init; }
+
+    /// <summary>
+    /// Whether this server takes <see cref="SocketCommandType.AddAppTokens"/>, so a client opens one socket for all its
+    /// apps; one that doesn't know it answers an unknown command with an error.  Only on an app's socket.
+    /// </summary>
+    public bool AddsAppTokens { get; init; }
+
+    /// <summary>Only on an app's socket</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AppGrants Grants { get; init; }
 
     public string GetClientData()
     {

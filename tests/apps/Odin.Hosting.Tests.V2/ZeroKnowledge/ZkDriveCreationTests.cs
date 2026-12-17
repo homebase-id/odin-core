@@ -31,7 +31,7 @@ using static Odin.Hosting.Tests.V2.ZeroKnowledge.ZkTestFiles;
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
 /// <summary>
-/// A drive whose app asks for it Private or Selective Share is created zero knowledge, with keys made in the owner's
+/// A drive whose app asks for it Private or Private Share is created zero knowledge, with keys made in the owner's
 /// browser, and never converted (docs/zero-knowledge-drive-api-plan.md, step 4).  The test plays the browser.
 /// </summary>
 [TestFixture]
@@ -184,7 +184,7 @@ public class ZkDriveCreationTests : V2Fixture
         Assert.That(await BuiltinAppAsync(frodo, VaultApp.AppId), Is.Null, "the Vault app waits for its drive");
 
         // At setup or a password login the browser creates each missing zero-knowledge drive with its keys: Vault and Email
-        // private, and Filesync and Photobase SelectiveShare (#2136)
+        // private, and Filesync, Photobase (#2136) and Location SelectiveShare
         var client = ZkOwnerSteps.Client(frodo);
         var missing = (await client.GetMissingDrives()).Content!;
         Assert.That(missing.Select(d => (d.TargetDrive, d.SharingModel)), Is.EquivalentTo(new[]
@@ -192,7 +192,8 @@ public class ZkDriveCreationTests : V2Fixture
             (Vault, DriveSharingModel.Private),
             (EmailApp.EmailDrive, DriveSharingModel.Private),
             (FilesyncApp.FilesyncDrive, DriveSharingModel.SelectiveShare),
-            (PhotosApp.PhotosDrive, DriveSharingModel.SelectiveShare)
+            (PhotosApp.PhotosDrive, DriveSharingModel.SelectiveShare),
+            (LocationApp.LocationDrive, DriveSharingModel.SelectiveShare)
         }));
         var driveKeys = await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
 

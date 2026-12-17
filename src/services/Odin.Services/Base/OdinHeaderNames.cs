@@ -22,6 +22,9 @@ public static class OdinHeaderNames
     public const string FileSystemTypeRequestQueryStringName = "xfst";
 
     public const string RequiresUpgrade = "X-REQUIRES-UPGRADE";
+
+    /// <summary>Next to <see cref="RequiresUpgrade"/>: nudge or required, so a client knows whether to insist.</summary>
+    public const string UpgradeLevel = "X-UPGRADE-LEVEL";
     public const string UpgradeIsRunning = "X-UPGRADE-RUNNING";
         
     public const string RequiresInitialConfiguration = "X-REQUIRES-INITIAL-CONFIGURATION";

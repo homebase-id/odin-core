@@ -24,7 +24,7 @@ public class PeerIncomingReactionService(
     public async Task AddReaction(SharedSecretEncryptedTransitPayload payload, IOdinContext odinContext)
     {
         var request = await DecryptUsingSharedSecretAsync<AddRemoteReactionRequest>(payload, odinContext);
-        var fileId = await ResolveInternalFile(request.File, odinContext, failIfNull: true);
+        var fileId = await ResolveInternalFile(request.File, odinContext, failIfNull: true, confirmAMiss: true);
         await reactionContentService.AddReactionAsync(fileId!.Value, request.Reaction, odinContext.GetCallerOdinIdOrFail(), odinContext, null);
     }
 
@@ -32,7 +32,7 @@ public class PeerIncomingReactionService(
     {
         var request = await DecryptUsingSharedSecretAsync<DeleteReactionRequestByGlobalTransitId>(payload, odinContext);
 
-        var fileId = await ResolveInternalFile(request.File, odinContext, failIfNull: true);
+        var fileId = await ResolveInternalFile(request.File, odinContext, failIfNull: true, confirmAMiss: true);
         await reactionContentService.DeleteReactionAsync(fileId!.Value, request.Reaction, odinContext.GetCallerOdinIdOrFail(), odinContext, markComplete: null);
     }
 
@@ -56,7 +56,7 @@ public class PeerIncomingReactionService(
     {
         var request = await DecryptUsingSharedSecretAsync<DeleteReactionRequestByGlobalTransitId>(payload, odinContext);
 
-        var fileId = await ResolveInternalFile(request.File, odinContext, failIfNull: true);
+        var fileId = await ResolveInternalFile(request.File, odinContext, failIfNull: true, confirmAMiss: true);
         await reactionContentService.DeleteAllReactionsAsync(fileId!.Value, odinContext);
     }
 

@@ -220,7 +220,8 @@ public class CircleNetworkIntroductionService : PeerServiceBase,
         bool requiresUpgrade = false;
         try
         {
-            (requiresUpgrade, _, _) = await _versionUpgradeScheduler.RequiresUpgradeAsync();
+            // As connecting judges it, so an introduction the preflight lets through isn't refused when it connects
+            requiresUpgrade = await _versionUpgradeScheduler.IsBlockedByUpgradeAsync();
         }
         catch (Exception ex)
         {
@@ -231,7 +232,7 @@ public class CircleNetworkIntroductionService : PeerServiceBase,
             // Warning, not Debug: this swallows an exception AND silently answers requiresUpgrade=false,
             // so at production log levels the failure left no trace while still changing what we told
             // the caller. Same treatment as the connection-state lookup below.
-            _logger.LogWarning(ex, "Preflight incoming: RequiresUpgradeAsync threw; reporting no upgrade signal");
+            _logger.LogWarning(ex, "Preflight incoming: the version check threw; reporting no upgrade signal");
         }
 
         // Report the connection and confirmation state alongside the answer, so a caller that is refused can

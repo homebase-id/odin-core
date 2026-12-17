@@ -168,8 +168,8 @@ public sealed class TransactionalCache
             throw new OdinSystemException("TTL must be positive.");
         }
 
-        // Bypass cache if connection is in a transaction
-        if (InDatabaseTransaction)
+        // Bypass cache if connection is in a transaction, or the flow asked to read past it
+        if (InDatabaseTransaction || ReadPastCache.IsActive)
         {
             return await factory(cancellationToken);
         }

@@ -2527,7 +2527,7 @@ namespace Odin.Core.Storage.Tests.Database.Identity.Abstractions
         {
             // The ACL filter joins driveAclIndex, which shares column names with driveMainIndex (fileId, rowId, created,
             // modified): every sort, both orders, paging by cursor, a boundary and every filter must still work with it.
-            // With aclRowsRequired (a Selective Share drive) it asks driveAclIndex in a subquery instead.
+            // With aclRowsRequired (a Private Share drive) it asks driveAclIndex in a subquery instead.
             await RegisterServicesAsync(databaseType);
             await using var scope = Services.BeginLifetimeScope();
             var metaIndex = scope.Resolve<MainIndexMeta>();
@@ -2605,7 +2605,7 @@ namespace Odin.Core.Storage.Tests.Database.Identity.Abstractions
         #if RUN_POSTGRES_TESTS
         [TestCase(DatabaseType.Postgres)]
         #endif
-        // On a Selective Share drive a file comes back through any row naming the caller, live or not (a withdrawn or
+        // On a Private Share drive a file comes back through any row naming the caller, live or not (a withdrawn or
         // expired share reaches their sync), and never without one; the live rows are the read rule's, one read a page
         public async Task WithRowsRequiredAFileComesBackOnlyThroughTheCallersRows(DatabaseType databaseType)
         {
@@ -2671,7 +2671,7 @@ namespace Odin.Core.Storage.Tests.Database.Identity.Abstractions
         #if RUN_POSTGRES_TESTS
         [TestCase(DatabaseType.Postgres)]
         #endif
-        // A comment has no rows of its own: on a Selective Share drive it comes back through the rows of the file its
+        // A comment has no rows of its own: on a Private Share drive it comes back through the rows of the file its
         // group names, live or not, and never without one (docs/selective-share-pr3-plan.md, section 10)
         public async Task WithRowsRequiredACommentComesBackThroughItsFilesRows(DatabaseType databaseType)
         {

@@ -27,7 +27,7 @@ using Odin.Services.Peer.Outgoing.Drive.Reactions;
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
 /// <summary>
-/// Comments on a Selective Share drive beyond a member's first one (docs/selective-share-pr3-plan.md, section 10): the
+/// Comments on a Private Share drive beyond a member's first one (docs/selective-share-pr3-plan.md, section 10): the
 /// owner's, an edit, a reaction to one, and what an expiry or an owner's edit of their file does to them.
 /// </summary>
 public partial class SelectiveShareTests

@@ -114,7 +114,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
         /// Sends the specified file
         /// </summary>
         /// <returns></returns>
-        /// <param name="shares">A member's shares for the file they add to a peer's Selective Share drive, sent on with it.</param>
+        /// <param name="shares">A member's shares for the file they add to a peer's Private Share drive, sent on with it.</param>
         /// <param name="expectedVersionTag">For a file sent from the transient drive, the version tag of the recipient's copy
         /// it changes, as the client named it.</param>
         /// <param name="tellSendersClient">A client's upload sent from the transient drive, which keeps it no copy: its
@@ -307,7 +307,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                 odinContext.Tenant, fileId, fileTransferOptions.FileSystemType, recipientList.Count);
 
             var fs = _fileSystemResolver.ResolveFileSystem(fileTransferOptions.FileSystemType);
-            var header = await fs.Storage.GetServerFileHeader(fileId, odinContext);
+            var header = await fs.Storage.GetServerFileHeader(fileId, odinContext, confirmAMiss: true);
 
             if (null == header)
             {
@@ -596,7 +596,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
             FileSystemType fileSystemType)
         {
             var fs = _fileSystemResolver.ResolveFileSystem(fileSystemType);
-            var header = await fs.Storage.GetServerFileHeader(fileId, odinContext);
+            var header = await fs.Storage.GetServerFileHeader(fileId, odinContext, confirmAMiss: true);
 
             if (header == null)
             {
@@ -784,7 +784,8 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                     OdinClientErrorCode.InvalidRecipient);
             }
 
-            var header = await fs.Storage.GetServerFileHeader(internalFile, odinContext);
+            var header = await fs.Storage.GetServerFileHeader(internalFile, odinContext, confirmAMiss: true)
+                         ?? throw new OdinClientException($"No such file {internalFile.FileId}", OdinClientErrorCode.FileNotFound);
             // Sending needs the drive key, except for a deposit: its key header goes on sealed, as it was
             // written, and the recipient's browser opens it
             var keyHeader = Deposits.OpenWithDriveKey(header, odinContext);

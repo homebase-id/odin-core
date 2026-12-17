@@ -490,7 +490,7 @@ public class ProfileAttributeService(
             ExcludeServerMetaData = false
         };
 
-        var match = await fileSystem.Query.GetFileByClientUniqueId(DriveId, attributeId, options, writeContext);
+        var match = await fileSystem.Query.GetFileByClientUniqueId(DriveId, attributeId, options, writeContext, confirmAMiss: true);
         if (match == null)
         {
             return null;

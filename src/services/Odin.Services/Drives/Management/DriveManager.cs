@@ -17,6 +17,7 @@ using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
+using Odin.Services.Authorization.Apps;
 using Odin.Services.Base;
 using Odin.Services.Mediator;
 using Odin.Services.Security.ZeroKnowledge;
@@ -78,16 +79,14 @@ public class DriveManager : IDriveManager
     // publish mid-transaction, those caches can be rebuilt against an uncommitted
     // snapshot that doesn't yet contain the new drive, then stay stale until TTL.
     // Defer until commit so observers only see committed state.
-    private Task PublishDriveDefinitionAddedAsync(DriveDefinitionAddedNotification notification)
-    {
-        if (_scopedConnectionFactory.HasTransaction)
-        {
-            _scopedConnectionFactory.AddPostCommitAction(() => _mediator.Publish(notification));
-            return Task.CompletedTask;
-        }
+    private Task PublishDriveDefinitionAddedAsync(DriveDefinitionAddedNotification notification) =>
+        _scopedConnectionFactory.AfterCommitAsync(() => _mediator.Publish(notification));
 
-        return _mediator.Publish(notification);
-    }
+    // The drive is stored: a failure to tell the sockets is logged, not thrown at the caller
+    private Task PublishAppGrantsMayHaveChangedAsync(Guid? appId, IOdinContext odinContext) =>
+        _scopedConnectionFactory.AfterCommitAsync(
+            () => _mediator.Publish(new AppGrantsMayHaveChangedNotification { AppId = appId, OdinContext = odinContext }),
+            logFailure: true);
 
     public async Task<StorageDrive> CreateDriveAsync(CreateDriveRequest request, IOdinContext odinContext)
     {
@@ -99,9 +98,10 @@ public class DriveManager : IDriveManager
     }
 
     /// <summary>
-    /// Creates a drive for the calling app, with no master key (#2248): its key is locked with the app's key store key,
-    /// which the app's own request opens, and the returned copy goes on the app's grant.  The drive has no master-key
-    /// copy until the owner is next present (<c>AppDriveService.EnsureOwnerKeyCopiesAsync</c>).
+    /// Creates a drive for an app, as the app (#2248): its key is locked with the app's key store key, which the app's own
+    /// request opens, and the returned copy goes on the app's grant.  On the app's own request the drive has no master-key
+    /// copy until the owner is next present (<c>AppDriveService.EnsureOwnerKeyCopiesAsync</c>); the owner acting as the app
+    /// makes it at once (<c>AppDriveService.CreateDriveAsOwnerAsync</c>).
     /// </summary>
     /// <remarks>
     /// Never zero knowledge: that drive's only copy is the owner's browser's, which an app can't make.
@@ -115,22 +115,31 @@ public class DriveManager : IDriveManager
                 OdinClientErrorCode.ArgumentError);
         }
 
+        // A system drive is made by the platform or the owner's browser (Vault, Email), and a well-known app's drive by
+        // its install; an app that made one first would hold its key and every permission on it
+        AssertAppMayCreate(request, appId, systemDrives: false);
+
+        var (drive, appKeyCopy) = await CreateDriveInternalAsync(request, appId, appKeyStoreKey, odinContext);
+        return (drive, appKeyCopy!);
+    }
+
+    /// <summary>
+    /// Throws unless <paramref name="appId"/> may create the drive <paramref name="request"/> describes: one named for it,
+    /// and not one the platform's tree gives another app.  A system drive only when <paramref name="systemDrives"/>: an
+    /// install makes its own (Vault's), an app at work never does.
+    /// </summary>
+    internal static void AssertAppMayCreate(CreateDriveRequest request, Guid appId, bool systemDrives)
+    {
         if (request.AppId.HasValue && request.AppId != appId)
         {
             throw new OdinSecurityException($"App {appId} can't create a drive for app {request.AppId}");
         }
 
-        // A system drive is made by the platform or the owner's browser (Vault, Email), and a well-known app's drive by
-        // its install; an app that made one first would hold its key and every permission on it
-        var alias = request.TargetDrive?.Alias.Value;
-        if (alias != null && (PlatformApps.IsProtected(alias.Value) || PlatformApps.All.Any(app =>
-                app.AppId != appId && app.Drives.Any(d => d.TargetDrive?.Alias.Value == alias))))
+        var alias = request.TargetDrive?.Alias?.Value;
+        if (alias != null && ((!systemDrives && Reserved.IsSystemDrive(alias.Value)) || Reserved.IsDriveIdReservedForAnother(alias.Value, appId)))
         {
             throw new OdinSecurityException($"App {appId} can't create drive {alias}: it is a system drive or another app's");
         }
-
-        var (drive, appKeyCopy) = await CreateDriveInternalAsync(request, appId, appKeyStoreKey, odinContext);
-        return (drive, appKeyCopy!);
     }
 
     /// <param name="appKeyStoreKey">Null for the owner console, whose copy is locked with the master key; otherwise the
@@ -231,7 +240,11 @@ public class DriveManager : IDriveManager
         var keys = zeroKnowledge
             ? BrowserMadeKeys(request.ZkKeys)
             : ServerMadeKeys(id, appKeyStoreKey ?? odinContext.Caller.GetMasterKey());
-        var masterKeyCopy = appKeyStoreKey == null ? keys.LockedCopy : null;
+        // The owner acting as the app (AppDriveService.CreateDriveAsOwnerAsync) holds the master key, so the owner's copy is
+        // made now; an app's own request waits for the owner's next session (AppDriveService.EnsureOwnerKeyCopiesAsync)
+        var masterKeyCopy = appKeyStoreKey == null ? keys.LockedCopy
+            : odinContext.Caller.HasMasterKey ? new SymmetricKeyEncryptedAes(odinContext.Caller.GetMasterKey(), keys.StorageKey)
+            : null;
 
         var driveData = new StorageDriveDetails()
         {
@@ -316,6 +329,7 @@ public class DriveManager : IDriveManager
             DriveSettings.AssertChangeFits(storageDrive.SharingModel, allowAnonymousReads: allowAnonymous);
             storageDrive.AllowAnonymousReads = allowAnonymous;
             await SaveDriveChangeAsync(storageDrive, odinContext);
+            await EveryAppsGrantsMayHaveChangedAsync(odinContext);
         }
     }
 
@@ -353,27 +367,14 @@ public class DriveManager : IDriveManager
 
     /// <summary>
     /// Lets only the owner, the owner's apps and the server list the drive, or lets everyone who reads it list it again.
-    /// A system drive keeps what its tree definition says.
+    /// On any drive, a system drive too.
     /// </summary>
-    public Task SetDriveBlockEnumerationAsync(Guid driveId, bool blockEnumeration, IOdinContext odinContext) =>
-        WriteBlockEnumerationAsync(driveId, blockEnumeration, refuseSystemDrive: true, odinContext);
-
-    /// <summary>
-    /// The upgrades' writer of <see cref="StorageDrive.BlockEnumeration"/>: stores it on any drive, a system drive
-    /// included, whose getter answers with its built-in definition whatever is stored (#2136).  Not for owners: a system
-    /// drive keeps what its definition says.
-    /// </summary>
-    public Task StoreBlockEnumerationAsync(Guid driveId, bool blockEnumeration, IOdinContext odinContext) =>
-        WriteBlockEnumerationAsync(driveId, blockEnumeration, refuseSystemDrive: false, odinContext);
-
-    /// <summary>Compares the stored value, which for a drive that isn't a system drive is also what the getter says.</summary>
-    private async Task WriteBlockEnumerationAsync(Guid driveId, bool blockEnumeration, bool refuseSystemDrive,
-        IOdinContext odinContext)
+    public async Task SetDriveBlockEnumerationAsync(Guid driveId, bool blockEnumeration, IOdinContext odinContext)
     {
-        var storageDrive = await DriveToChangeAsync(driveId, refuseSystemDrive, odinContext);
+        var storageDrive = await DriveToChangeAsync(driveId, refuseSystemDrive: false, odinContext);
         AssertListingFits(blockEnumeration, storageDrive.AllowSubscriptions);
 
-        if (storageDrive.Data.BlockEnumeration != blockEnumeration)
+        if (storageDrive.BlockEnumeration != blockEnumeration)
         {
             storageDrive.BlockEnumeration = blockEnumeration;
             await SaveDriveChangeAsync(storageDrive, odinContext);
@@ -382,25 +383,38 @@ public class DriveManager : IDriveManager
 
     /// <summary>
     /// The upgrades' reset of a drive the owner made before it became a system drive (Filesync, Photos: #2136), whose
-    /// settings an owner can no longer change: unarchives it and stores the settings its built-in definition gives.
+    /// settings an owner can no longer change, but block listing: unarchives it and stores the settings its built-in definition gives.
     /// </summary>
-    public async Task ResetToDefinitionAsync(Guid driveId, IOdinContext odinContext)
+    public async Task ResetToDefinitionAsync(Guid driveId, CreateDriveRequest definition, IOdinContext odinContext)
     {
-        var storageDrive = await DriveToChangeAsync(driveId, refuseSystemDrive: false, odinContext);
-        var definition = PlatformApps.DefinitionOf(storageDrive.TargetDriveInfo) ??
-                         throw new OdinSystemException($"Drive {driveId} has no built-in definition");
-
-        if (PlatformApps.MatchesDefinition(storageDrive, definition))
+        if (definition.TargetDrive.Alias.Value != driveId || !Reserved.IsSystemDrive(driveId))
         {
-            return;
+            throw new OdinSystemException($"Drive {driveId} is reset only to its own built-in definition");
         }
 
+        var storageDrive = await DriveToChangeAsync(driveId, refuseSystemDrive: false, odinContext);
+
+        // Anyone reads it before or after: its anonymous reads, or its archiving, changes every app's grants
+        var everyApp = storageDrive.AllowAnonymousReads != definition.AllowAnonymousReads ||
+                       (storageDrive.IsArchived && (storageDrive.AllowAnonymousReads || definition.AllowAnonymousReads));
         storageDrive.IsArchived = false;
         storageDrive.AllowAnonymousReads = definition.AllowAnonymousReads;
         storageDrive.AllowSubscriptions = definition.AllowSubscriptions;
         storageDrive.BlockEnumeration = definition.BlockEnumeration;
         await SaveDriveChangeAsync(storageDrive, odinContext);
+
+        if (everyApp)
+        {
+            await EveryAppsGrantsMayHaveChangedAsync(odinContext);
+        }
     }
+
+    /// <summary>
+    /// Every app's grants list the drives anyone may read, and whether a drive they hold is zero knowledge; the drive's
+    /// own notification, which can't say what changed, re-checks only its owning app
+    /// </summary>
+    private Task EveryAppsGrantsMayHaveChangedAsync(IOdinContext odinContext) =>
+        PublishAppGrantsMayHaveChangedAsync(null, odinContext);
 
     public async Task SetDriveAllowCdnAsync(Guid driveId, bool allowCdn, IOdinContext odinContext)
     {
@@ -441,7 +455,7 @@ public class DriveManager : IDriveManager
                            throw new OdinClientException($"Invalid drive id {driveId}", OdinClientErrorCode.InvalidDrive);
         AssertCallerMayManage(storageDrive.Id, storageDrive.AppId, odinContext);
 
-        if (refuseSystemDrive && PlatformApps.ProtectedDrives.Any(d => d == storageDrive.TargetDriveInfo))
+        if (refuseSystemDrive && Reserved.IsSystemDrive(storageDrive.Id))
         {
             throw new OdinSecurityException("Cannot change system drive");
         }
@@ -456,9 +470,9 @@ public class DriveManager : IDriveManager
     /// </summary>
     /// <remarks>
     /// No permission key: owning the drive is the whole of an app's authority over it (<see cref="CallingApp"/>), and none
-    /// of these changes uses the master key for cryptography.  A system drive keeps what its tree definition says, so
-    /// an app may change none, its own included.  Moving a drive to another app and zero-knowledge conversion stay the owner
-    /// console's.
+    /// of these changes uses the master key for cryptography.  A system drive's settings are the owner's to change (and
+    /// only block listing among them), so an app may change none, its own included.  Moving a drive to another app stays the owner console's; zero-knowledge
+    /// conversion the app asks for and the owner's browser does (ZkDriveConversionService).
     /// </remarks>
     internal static void AssertCallerMayManage(Guid driveId, Guid driveAppId, IOdinContext odinContext)
     {
@@ -468,7 +482,7 @@ public class DriveManager : IDriveManager
         }
 
         var callerAppId = CallingApp.Id(odinContext, $"Caller cannot change drive {driveId}; it is not an app");
-        if (!CallingApp.Owns(driveAppId, callerAppId) || PlatformApps.IsProtected(driveId))
+        if (!CallingApp.Owns(driveAppId, callerAppId) || Reserved.IsSystemDrive(driveId))
         {
             throw new OdinSecurityException(
                 $"App {callerAppId} cannot change drive {driveId}; an app changes only a non-system drive it owns");
@@ -508,7 +522,7 @@ public class DriveManager : IDriveManager
 
         AssertCallerMayManage(storageDrive.Id, storageDrive.AppId, odinContext);
 
-        if (PlatformApps.ProtectedDrives.Any(d => d == storageDrive.TargetDriveInfo))
+        if (Reserved.IsSystemDrive(storageDrive.Id))
         {
             throw new OdinClientException("Cannot archive system drive");
         }
@@ -539,6 +553,12 @@ public class DriveManager : IDriveManager
                 Drive = storageDrive,
                 OdinContext = odinContext,
             });
+
+            // Only a drive that isn't archived is among the drives anyone may read, which every app's grants list
+            if (storageDrive.AllowAnonymousReads)
+            {
+                await EveryAppsGrantsMayHaveChangedAsync(odinContext);
+            }
         }
     }
 
@@ -694,6 +714,8 @@ public class DriveManager : IDriveManager
         var (anonymous, cdn, subscriptions) = (storageDrive.AllowAnonymousReads, storageDrive.AllowCdn, storageDrive.AllowSubscriptions);
         var settingsTurnedOff = DriveSettings.FitForConversion(storageDrive, sharingModel);
         storageDrive.MasterKeyEncryptedStorageKey = null;
+        // And the copy locked with the creating app's key store key (#2248), which the server could open as well
+        storageDrive.AppKeyEncryptedStorageKey = null;
         storageDrive.SharingModel = sharingModel; // how an existing drive becomes zero knowledge (a new one is created as one)
         storageDrive.ZkMasterKeyEncryptedStorageKey = zkMasterKeyEncryptedStorageKey;
         if (newEncryptedId is var (iv, value))
@@ -714,6 +736,7 @@ public class DriveManager : IDriveManager
         }
 
         _logger.LogInformation("Drive {driveId} is now zero knowledge", driveId);
+        await EveryAppsGrantsMayHaveChangedAsync(odinContext);
         if (settingsTurnedOff)
         {
             _logger.LogInformation("Converting drive {driveId} turned off anonymous reads: {anonymous}, CDN: {cdn}, subscriptions: {subscriptions}",
@@ -773,10 +796,8 @@ public class DriveManager : IDriveManager
     /// </para>
     /// <para>
     /// Provisioned drives are refused outright.  They already belong to the app that ships them, and
-    /// which app that is comes from the tree -- not from the owner guessing.  The check is the same
-    /// TargetDrive comparison
-    /// <see cref="SetArchiveDriveFlagAsync"/> uses, not <c>IsProtected</c>, which matches on alias
-    /// alone.
+    /// which app that is comes from the tree -- not from the owner guessing (<see cref="Reserved.IsSystemDrive"/>; a
+    /// drive's id is its alias).
     /// </para>
     /// <para>
     /// Slug and type slug are required, as on <see cref="CreateDriveAsync"/> (#1901): the caller names
@@ -794,7 +815,7 @@ public class DriveManager : IDriveManager
             throw new OdinClientException($"Invalid drive id {driveId}", OdinClientErrorCode.InvalidDrive);
         }
 
-        if (PlatformApps.ProtectedDrives.Any(d => d == storageDrive.TargetDriveInfo))
+        if (Reserved.IsSystemDrive(storageDrive.Id))
         {
             throw new OdinClientException("Cannot set the owning app of a system drive",
                 OdinClientErrorCode.CannotSetOwningAppOnSystemDrive);
@@ -878,7 +899,7 @@ public class DriveManager : IDriveManager
             throw new OdinClientException($"Invalid drive id {driveId}", OdinClientErrorCode.InvalidDrive);
         }
 
-        if (PlatformApps.ProtectedDrives.Any(d => d == storageDrive.TargetDriveInfo))
+        if (Reserved.IsSystemDrive(storageDrive.Id))
         {
             throw new OdinClientException("Cannot reassign the owning app of a system drive",
                 OdinClientErrorCode.CannotSetOwningAppOnSystemDrive);
@@ -938,6 +959,12 @@ public class DriveManager : IDriveManager
             Drive = storageDrive,
             OdinContext = odinContext,
         });
+
+        // The drive's notification names only its new app
+        if (!OwnerConsoleApp.IsOwnerConsole(previousAppId))
+        {
+            await PublishAppGrantsMayHaveChangedAsync(previousAppId, odinContext);
+        }
     }
 
     public async Task UpdateAttributesAsync(Guid driveId, Dictionary<string, string> attributes, IOdinContext odinContext)
@@ -954,6 +981,8 @@ public class DriveManager : IDriveManager
     {
         var driveData = _tableDrives.InDatabaseTransaction
             ? await GetDriveInternal(driveId)
+            : ReadPastCache.IsActive
+            ? await ReadPastCache.OnceAsync(CacheKeyDrive + driveId, () => GetDriveInternal(driveId))
             : await _driveCache.GetOrSetAsync(
             CacheKeyDrive + driveId,
             _ => GetDriveInternal(driveId),
@@ -1123,6 +1152,11 @@ public class DriveManager : IDriveManager
             throw new OdinSystemException($"Drive {driveId} is {sharingModel} but has no copy of its key");
         }
 
+        if (sharingModel.IsZeroKnowledgeDrive() && hasAppKeyCopy)
+        {
+            throw new OdinSystemException($"Drive {driveId} is {sharingModel} but the server holds an app's copy of its key");
+        }
+
         // The model is what says a drive is zero knowledge, so its copies follow: a zero-knowledge drive whose key the
         // server can still open would only pose as one, and a Server Share drive the server holds no key to would fail
         // whatever the server does for it
@@ -1208,6 +1242,8 @@ public class DriveManager : IDriveManager
 
         var allDrivesData = _tableDrives.InDatabaseTransaction
             ? await AllDrivesDataReader(CancellationToken.None)
+            : ReadPastCache.IsActive
+            ? await ReadPastCache.OnceAsync(CacheKeyAllDrives, () => AllDrivesDataReader(CancellationToken.None))
             : await _driveCache.GetOrSetAsync(
             CacheKeyAllDrives,
             AllDrivesDataReader,

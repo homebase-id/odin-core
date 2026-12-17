@@ -238,8 +238,8 @@ public class ShamirConfigurationService(
         // Not by a copy: a holder's key changes when their drive is converted again after a reset, and the browser may
         // have sealed with a copy; refusing here says so now, rather than the holder's drive refusing the shard later
         await peerDriveQueryService.ForgetDriveKeysAsync(holder);
-        var key = await peerDriveQueryService.GetRemoteDriveWriteOnlyPublicKeyAsync(holder, RecoveryAppSlug,
-            PlatformApps.DriveDefinition(RecoveryApp.ShardRecoveryDrive).DriveSlug, odinContext);
+        var key = await peerDriveQueryService.GetRemoteDriveWriteOnlyPublicKeyAsync(holder, RecoveryApp.AppSlug,
+            RecoveryApp.ShardRecoveryDriveSlug, odinContext);
 
         if (!key.CallerMayWrite)
         {
@@ -265,8 +265,6 @@ public class ShamirConfigurationService(
                 OdinClientErrorCode.InvalidKeyHeader);
         }
     }
-
-    private static readonly OdinSlug RecoveryAppSlug = RecoveryApp.Definition.AppSlug;
 
     /// <summary>
     /// Deals a fresh set of shards to the automated identities <paramref name="players"/> and sends

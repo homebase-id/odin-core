@@ -6,6 +6,8 @@ using Odin.Core;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
 
+using Odin.Services.Apps.Platform;
+
 namespace Odin.Services.Authorization.Apps
 {
     public class AppRegistration
@@ -82,7 +84,7 @@ namespace Odin.Services.Authorization.Apps
                 AppSlug = this.AppSlug,
                 Name = this.Name,
                 IsRevoked = this.AppKeyStore.IsRevoked,
-                IsBuiltIn = AppUninstallService.IsCore(this.AppId),
+                IsBuiltIn = Reserved.IsSystemApp(this.AppId),
                 Created = this.AppKeyStore.Created,
                 AuthorizedCircles = this.AuthorizedCircles,
                 CircleMemberPermissionSetGrantRequest = this.CircleMemberPermissionGrant ?? new PermissionSetGrantRequest(),

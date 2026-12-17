@@ -1,7 +1,13 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 using Odin.Core.Exceptions;
 using Odin.Services.Base;
 using Odin.Services.Apps.Platform;
+using Odin.Services.Drives;
+using Odin.Services.Drives.Management;
+using Odin.Services.Membership.Circles;
 
 namespace Odin.Services.Apps;
 
@@ -28,4 +34,13 @@ public static class CallingApp
     /// </summary>
     public static bool Owns(Guid? resourceAppId, Guid callerAppId) =>
         !OwnerConsoleApp.IsOwnerConsole(resourceAppId) && resourceAppId == callerAppId;
+
+    /// <summary>The drives and circles <paramref name="appId"/> owns, its circles found among <paramref name="circles"/></summary>
+    public static async Task<(List<StorageDrive> Drives, List<Guid> CircleIds)> OwnedAsync(Guid appId, IDriveManager driveManager,
+        IEnumerable<CircleDefinition> circles, IOdinContext odinContext)
+    {
+        var drives = (await driveManager.GetDrivesByAppIdAsync(appId, odinContext)).Where(d => Owns(d.AppId, appId)).ToList();
+        var circleIds = circles.Where(c => Owns(c.AppId, appId)).Select(c => c.Id.Value).ToList();
+        return (drives, circleIds);
+    }
 }

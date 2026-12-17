@@ -70,46 +70,52 @@ public class V2PeerAppNotificationWebSocketTests
         var member = _scaffold.CreateOwnerApiClientRedux(TestIdentities.Frodo);
 
         var memberAppApi = await PrepareScenario(host, member, targetDrive);
-
-        // Member's app requests a token to listen to the host's peer notifications.
-        var tokenResponse = await memberAppApi.PeerAppNotification.GetRemoteNotificationToken(
-            new GetRemoteTokenRequest { Identity = host.Identity.OdinId });
-        ClassicAssert.IsTrue(tokenResponse.IsSuccessStatusCode, "failed to get remote notification token");
-        var token = tokenResponse.Content!.ToCat();
-
         var listener = new PeerTestAppWebSocketListener();
-        var receivedGtid = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
-        listener.NotificationReceived += n =>
+        try
         {
-            if (n.NotificationType == ClientNotificationType.FileAdded)
+            // Member's app requests a token to listen to the host's peer notifications.
+            var tokenResponse = await memberAppApi.PeerAppNotification.GetRemoteNotificationToken(
+                new GetRemoteTokenRequest { Identity = host.Identity.OdinId });
+            ClassicAssert.IsTrue(tokenResponse.IsSuccessStatusCode, "failed to get remote notification token");
+            var token = tokenResponse.Content!.ToCat();
+
+            var receivedGtid = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
+            listener.NotificationReceived += n =>
             {
-                // A minimal socket names the file with a fileRef, a full one with the header
-                var driveNotification = OdinSystemSerializer.Deserialize<ClientDriveNotification>(n.Data);
-                receivedGtid.TrySetResult(shape == FileResultShape.Minimal
-                    ? driveNotification.FileRef?.GlobalTransitId ?? Guid.Empty
-                    : driveNotification.Header.FileMetadata.GlobalTransitId.GetValueOrDefault());
-            }
+                if (n.NotificationType == ClientNotificationType.FileAdded)
+                {
+                    // A minimal socket names the file with a fileRef, a full one with the header
+                    var driveNotification = OdinSystemSerializer.Deserialize<ClientDriveNotification>(n.Data);
+                    receivedGtid.TrySetResult(shape == FileResultShape.Minimal
+                        ? driveNotification.FileRef?.GlobalTransitId ?? Guid.Empty
+                        : driveNotification.Header.FileMetadata.GlobalTransitId.GetValueOrDefault());
+                }
 
-            return Task.CompletedTask;
-        };
+                return Task.CompletedTask;
+            };
 
-        // Connect to the V2 peer websocket and subscribe to the community drive.
-        await listener.ConnectAsync(host.Identity.OdinId, token,
-            new EstablishConnectionOptions { Drives = [targetDrive], ResultShape = shape },
-            UnifiedApiRouteConstants.PeerNotifySocket);
+            // Connect to the V2 peer websocket and subscribe to the community drive.
+            await listener.ConnectAsync(host.Identity.OdinId, token,
+                new EstablishConnectionOptions { Drives = [targetDrive], ResultShape = shape },
+                UnifiedApiRouteConstants.PeerNotifySocket);
 
-        // Member posts a message to the host's drive over peer; the host's dispatcher should push
-        // a fileAdded event back over the websocket.
-        var sent = await SendChatMessage("hi over v2 peer ws", member, host, targetDrive);
-        var sentGtid = sent.RemoteGlobalTransitIdFileIdentifier.GlobalTransitId;
+            // Member posts a message to the host's drive over peer; the host's dispatcher should push
+            // a fileAdded event back over the websocket.
+            var sent = await SendChatMessage("hi over v2 peer ws", member, host, targetDrive);
+            var sentGtid = sent.RemoteGlobalTransitIdFileIdentifier.GlobalTransitId;
 
-        var winner = await Task.WhenAny(receivedGtid.Task, Task.Delay(TimeSpan.FromSeconds(30)));
+            var winner = await Task.WhenAny(receivedGtid.Task, Task.Delay(TimeSpan.FromSeconds(30)));
 
-        await listener.DisconnectAsync();
-        await Shutdown(host, member);
-
-        ClassicAssert.IsTrue(winner == receivedGtid.Task, "did not receive a fileAdded notification over the V2 peer websocket");
-        ClassicAssert.AreEqual(sentGtid, receivedGtid.Task.Result, "received notification was for a different file");
+            ClassicAssert.IsTrue(winner == receivedGtid.Task, "did not receive a fileAdded notification over the V2 peer websocket");
+            ClassicAssert.AreEqual(sentGtid, receivedGtid.Task.Result, "received notification was for a different file");
+        }
+        finally
+        {
+            // Always, as the other tests here do: a connection left behind turns the next case's connection request away,
+            // so the member never joins that case's circle and its handshake is refused the drive
+            await listener.DisconnectAsync();
+            await Shutdown(host, member);
+        }
     }
 
     [Test]
@@ -398,8 +404,13 @@ public class V2PeerAppNotificationWebSocketTests
             PermissionSet = default
         });
 
-        await host.Connections.SendConnectionRequest(member.Identity.OdinId, [memberCircleId]);
-        await member.Connections.AcceptConnectionRequest(host.Identity.OdinId);
+        // Checked here, so a connection a failed test left behind fails as that, not as a refusal further on
+        var request = await host.Connections.SendConnectionRequest(member.Identity.OdinId, [memberCircleId]);
+        Assert.That(request.IsSuccessStatusCode, Is.True,
+            $"connection request: {(int)request.StatusCode} {request.StatusCode} {request.Error?.Content}");
+        var accept = await member.Connections.AcceptConnectionRequest(host.Identity.OdinId);
+        Assert.That(accept.IsSuccessStatusCode, Is.True,
+            $"accepting the connection request: {(int)accept.StatusCode} {accept.StatusCode} {accept.Error?.Content}");
 
         var communityAppId = Guid.NewGuid();
         var permissions = new PermissionSetGrantRequest

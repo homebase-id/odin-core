@@ -81,7 +81,14 @@ public class TableDriveMainIndexCached : AbstractTableCaching
 
     //
 
-    private Task InvalidateDriveAsync(Guid driveId)
+    /// <summary>
+    /// Drops every cached row and answer of the drive, as each write to it does: also for a read that found a cached
+    /// row stale.  Dropping the row's own keys (file id, unique id, global transit id) isn't enough: a stale copy may sit
+    /// under a unique id or global transit id the file no longer has, or of a file whose row is gone, and the current row
+    /// can't name those.  The drive's tag reaches it under any key, and in queries.  The cost, the drive's other entries
+    /// read again once, is the same as a write's, and only paid when a stale copy was found.
+    /// </summary>
+    public Task InvalidateDriveAsync(Guid driveId)
     {
         return _cacheKeys.InvalidateDriveAsync(driveId);
     }
@@ -206,14 +213,6 @@ public class TableDriveMainIndexCached : AbstractTableCaching
             ttl ?? DefaultTtl);
         return result;
     }
-
-    //
-
-    /// <summary>
-    /// The same total as <see cref="GetTotalSizeAllDrivesAsync"/>, read from the database: for the quota guard, which
-    /// keeps its own (#2253), so it doesn't fill this cache with a total that a write in progress is about to change
-    /// </summary>
-    public Task<long> GetTotalSizeAllDrivesUncachedAsync() => _table.GetTotalSizeAllDrivesAsync();
 
     //
 

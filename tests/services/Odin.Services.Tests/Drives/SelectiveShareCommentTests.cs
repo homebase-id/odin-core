@@ -16,7 +16,7 @@ using Odin.Services.Peer.Encryption;
 namespace Odin.Services.Tests.Drives;
 
 /// <summary>
-/// A member's comments and reactions on a Selective Share drive (docs/selective-share-pr3-plan.md, section 10): the
+/// A member's comments and reactions on a Private Share drive (docs/selective-share-pr3-plan.md, section 10): the
 /// key header a comment takes (fileKey), and the share rows that let a caller in (CallerShares).
 /// </summary>
 public class SelectiveShareCommentTests

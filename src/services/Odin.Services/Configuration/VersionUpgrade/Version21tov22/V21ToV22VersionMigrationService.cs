@@ -51,12 +51,10 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         //
 
         /// <summary>
-        /// A WebDrop drive made before the option existed already blocks enumeration: a system drive has what its built-in
-        /// definition says (<see cref="StorageDrive.BlockEnumeration"/>).  But its stored value is still off, so anything
-        /// that reads the stored details directly -- a report, a backup, an export -- sees a drive anyone may list.  Every
-        /// drive of WebDrop's type, the system one included, now stores it, as the issue asks.  For the system drive that
-        /// only records what it does; an owner-made drive of the type stops being listable by anyone but the owner, its apps
-        /// and the server.  Except one that allows subscriptions, which can't block enumeration
+        /// A WebDrop drive made before the option existed stores it off, and the drive has what it stores
+        /// (<see cref="StorageDrive.BlockEnumeration"/>).  Every drive of WebDrop's type, the system one included, now
+        /// stores it, as the issue asks (#2136), so it stops being listable by anyone but the owner, its apps and the
+        /// server.  Except one that allows subscriptions, which can't block enumeration
         /// (<c>DriveManager.AssertListingFits</c>): storing it would throw and fail the upgrade on every attempt, so that
         /// drive is left as it is and logged.
         /// </summary>
@@ -64,7 +62,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         {
             odinContext.Caller.AssertHasMasterKey();
 
-            foreach (var drive in await WebDropDrivesStoredListableAsync(odinContext))
+            foreach (var drive in await WebDropDrivesListableAsync(odinContext))
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -75,14 +73,14 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
                 }
 
                 logger.LogInformation("Storing BlockEnumeration on the WebDrop drive {driveId}", drive.Id);
-                await driveManager.StoreBlockEnumerationAsync(drive.Id, true, odinContext);
+                await driveManager.SetDriveBlockEnumerationAsync(drive.Id, true, odinContext);
             }
         }
 
-        private async Task<List<StorageDrive>> WebDropDrivesStoredListableAsync(IOdinContext odinContext)
+        private async Task<List<StorageDrive>> WebDropDrivesListableAsync(IOdinContext odinContext)
         {
             var drives = await driveManager.GetDrivesAsync(WebDropApp.WebDropDrive.Type, PageOptions.All, odinContext);
-            return drives.Results.Where(d => !d.Data.BlockEnumeration).ToList();
+            return drives.Results.Where(d => !d.BlockEnumeration).ToList();
         }
 
         //
@@ -90,7 +88,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         //
 
         /// <summary>
-        /// Filesync and Photos are system drives now, so an owner can no longer change one's settings or archive state.  One
+        /// Filesync and Photos are system drives now, so an owner can no longer change one's settings (but block listing) or archive state.  One
         /// the owner made by installing the app, before, keeps whatever it was given -- archived, say, for good.  It is
         /// unarchived and given its definition's settings, as a new identity's drive has them (decided on #2136), and the
         /// app and its circles get the grants on it the tree declares
@@ -100,11 +98,11 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         {
             odinContext.Caller.AssertHasMasterKey();
 
-            foreach (var drive in await InstalledDrivesNotAsDefinedAsync())
+            foreach (var (drive, definition) in await InstalledDrivesNotAsDefinedAsync())
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 logger.LogInformation("Resetting the drive {driveId} to its built-in definition", drive.Id);
-                await driveManager.ResetToDefinitionAsync(drive.Id, odinContext);
+                await driveManager.ResetToDefinitionAsync(drive.Id, definition, odinContext);
             }
 
             // And the app's and its circles' grants on it, which the install may have made otherwise
@@ -124,16 +122,16 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
         // The Filesync and Photos drives this identity has that differ from their built-in definition: the owner's
         // browser makes them as defined on a new identity, so before this version only an install made one.  None of an
         // app the owner uninstalled, whose drive went with it.
-        private async Task<List<StorageDrive>> InstalledDrivesNotAsDefinedAsync()
+        private async Task<List<(StorageDrive Drive, CreateDriveRequest Definition)>> InstalledDrivesNotAsDefinedAsync()
         {
-            var installed = new List<StorageDrive>();
+            var installed = new List<(StorageDrive, CreateDriveRequest)>();
             foreach (var (_, target) in FilesyncAndPhotos)
             {
                 var drive = await DriveAtAsync(target);
-                if (drive != null &&
-                    !PlatformApps.MatchesDefinition(drive, PlatformApps.DefinitionOf(target)))
+                var definition = PlatformApps.DefinitionOf(target)!;
+                if (drive != null && !PlatformApps.MatchesDefinition(drive, definition))
                 {
-                    installed.Add(drive);
+                    installed.Add((drive, definition));
                 }
             }
 
@@ -408,14 +406,14 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
 
         /// <summary>
         /// Chat writes contacts, posts, follows, and works with the owner's Vault, Email, WebDrop, Filesync and Photos; and
-        /// the members of the Photos circle react and comment, as Filesync's do.  A new identity is given these by its app
-        /// definitions; an existing one gets them here, added to what it holds and never taking anything away.
+        /// the members of the Photos circle react and comment, as Filesync's do.  A new identity was given these by its app
+        /// definitions then; an existing one gets them here, added to what it holds and never taking anything away.  Chat's
+        /// definition has since stopped granting the other apps' drives, and Chat's client drops what this gives it.
         /// </summary>
         /// <remarks>
         /// <para>
-        /// Chat gets its grants only on the drives this identity has: a drive its browser makes later (Vault, Email,
-        /// Filesync, Photos on a newer identity) gives Chat its grant then, and the login's backfill locks Chat's copy of a
-        /// zero-knowledge drive's key.  None on a drive whose app the owner uninstalled.  Its grant is rebuilt with the same
+        /// Chat gets its grants only on the drives this identity has; a drive its browser makes later gave Chat its grant
+        /// then, while Chat's definition still declared one.  None on a drive whose app the owner uninstalled.  Its grant is rebuilt with the same
         /// key store key, so its devices and its copies of zero-knowledge keys stay as they are; a revoked Chat is revoked
         /// again after.  No other app is re-registered.
         /// </para>
@@ -539,7 +537,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             odinContext.Caller.AssertHasMasterKey();
             cancellationToken.ThrowIfCancellationRequested();
 
-            var listable = (await WebDropDrivesStoredListableAsync(odinContext)).Where(d => !d.AllowSubscriptions).ToList();
+            var listable = (await WebDropDrivesListableAsync(odinContext)).Where(d => !d.AllowSubscriptions).ToList();
             if (listable.Count > 0)
             {
                 throw new OdinSystemException(
@@ -550,7 +548,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version21tov22
             if (unreset.Count > 0)
             {
                 throw new OdinSystemException(
-                    $"Drive(s) {string.Join(", ", unreset.Select(d => d.Id))} don't match their built-in definition");
+                    $"Drive(s) {string.Join(", ", unreset.Select(d => d.Drive.Id))} don't match their built-in definition");
             }
 
             foreach (var app in await ContactAppsAsync(odinContext))

@@ -23,7 +23,7 @@ using static Odin.Hosting.Tests.V2.ZeroKnowledge.ZkTestFiles;
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
 /// <summary>
-/// The header on a Selective Share drive (docs/selective-share-pr3-plan.md, section 1): the ACL names no one and is
+/// The header on a Private Share drive (docs/selective-share-pr3-plan.md, section 1): the ACL names no one and is
 /// Owner or Connected, and the drive is neither owner only nor a collaborative channel, at creation or later.  The
 /// rules themselves are SelectiveShareDrivesTests'; these show each write path asks them.
 /// </summary>

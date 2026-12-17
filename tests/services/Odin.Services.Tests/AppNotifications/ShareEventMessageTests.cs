@@ -25,7 +25,7 @@ using Odin.Services.Tests.Drives;
 namespace Odin.Services.Tests.AppNotifications;
 
 /// <summary>
-/// A drive event on a Selective Share drive, for a member's socket (docs/selective-share-pr3-plan.md, section 9): the
+/// A drive event on a Private Share drive, for a member's socket (docs/selective-share-pr3-plan.md, section 9): the
 /// file with their share's key while they may read it, the tombstone once a share naming them ends, nothing otherwise.
 /// Any other socket is judged as before.
 /// </summary>
@@ -137,7 +137,7 @@ public class ShareEventMessageTests
         context.SetPermissionContext(new PermissionContext(
             new Dictionary<string, PermissionGroup> { ["circle"] = new(new PermissionSet(), [grant], null, null) },
             ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray()));
-        return new DeviceSocket { DeviceOdinContext = context };
+        return new DeviceSocket { Opener = new SocketApp(null, context, [], null) };
     }
 
     private sealed class Envelope

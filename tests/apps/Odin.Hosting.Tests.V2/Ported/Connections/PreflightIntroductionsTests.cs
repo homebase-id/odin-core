@@ -11,6 +11,7 @@ using Odin.Core.Storage.Database.Identity.Wrappers;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Base;
 using Odin.Services.Configuration;
+using Odin.Services.Configuration.VersionUpgrade;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Membership.Connections.Requests;
@@ -35,6 +36,56 @@ public class PreflightIntroductionsTests : V2Fixture
     // ConfigContextKey — if that changes upstream, change it here too.
     private static readonly SingleKeyValueStorage TestConfigStorage =
         TenantSystemStorage.CreateSingleKeyValueStorage(Guid.Parse("b9e1c2a3-e0e0-480e-a696-ce602b052d07"));
+
+    /// <summary>
+    /// After a step that blocks (Required) failed on the running build, the preflight refuses as connecting does, and
+    /// the owner's version info says Failed.
+    /// </summary>
+    [Test]
+    public async Task Preflight_ARecipientWhoseRequiredUpgradeFailedOnThisBuild_RequiresUpgrade()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        var merry = await LoginAsOwner(Identities.Merry);
+        await ConnectAsync(frodo, sam);
+        await ConnectAsync(frodo, merry);
+        var config = Host.GetTenantScope(sam.Identity.DomainName).Resolve<TenantConfigService>();
+        await config.ForceVersionNumberAsync(12); // v13 and on are Required
+        await config.SetVersionFailureInfoAsync(13);
+
+        var response = await frodo.Connections.PreflightIntroductionsAsync(new IntroductionGroup
+        {
+            Message = "preflight",
+            Recipients = [sam.Identity, merry.Identity]
+        });
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        AssertStatus(response.Content!, sam.Identity, IntroductionPreflightStatus.RecipientRequiresUpgrade);
+        var info = await sam.RefitFor<Security.V2OwnerSecurityRoutesTests.IRoutes>().GetVersionInfo();
+        Assert.That(info.Content!.UpgradeState, Is.EqualTo(UpgradeState.Failed), info.Error?.Content);
+    }
+
+    /// <summary>A recipient a Nudge step waits for can be introduced, as it can be connected to.</summary>
+    [Test]
+    public async Task Preflight_ARecipientANudgeStepWaitsFor_IsReady()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        var merry = await LoginAsOwner(Identities.Merry);
+        await ConnectAsync(frodo, sam);
+        await ConnectAsync(frodo, merry);
+        await ForceNudgeOnlyVersionAsync(sam);
+
+        var response = await frodo.Connections.PreflightIntroductionsAsync(new IntroductionGroup
+        {
+            Message = "preflight",
+            Recipients = [sam.Identity, merry.Identity]
+        });
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        AssertStatus(response.Content!, sam.Identity, IntroductionPreflightStatus.Ready);
+        Assert.That(response.Content!.Recipients.Single(r => r.Recipient == sam.Identity.DomainName).RequiresUpgrade, Is.False);
+    }
 
     [Test]
     public async Task Preflight_WhenAllRecipientsConnected_ReturnsReady()

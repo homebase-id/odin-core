@@ -67,19 +67,21 @@ namespace Odin.Services.Base
         public async Task<(IDriveFileSystem fileSystem, InternalDriveFileId? fileId)> ResolveFileSystem(
             GlobalTransitIdFileIdentifier globalTransitFileId,
             IOdinContext odinContext,
-            bool tryCommentDrive = true)
+            bool tryCommentDrive = true,
+            bool confirmAMiss = false)
         {
             //TODO: this sucks and is wierd.   i don't know at this point if the target file is 
             // comment or standard; so i have to get a IDriveFileSystem instance and look up
             // the type, then get a new IDriveFileSystem
 
             var fs = this.ResolveFileSystem(FileSystemType.Standard);
-            var file = await fs.Query.ResolveFileId(globalTransitFileId, odinContext);
+            var file = await fs.Query.ResolveFileId(globalTransitFileId, odinContext, confirmAMiss);
 
             if (null == file && tryCommentDrive)
             {
                 //try by comment
                 fs = this.ResolveFileSystem(FileSystemType.Comment);
+                // Not confirmed again: the first lookup's confirm read the same row, and dropped the miss if it found one
                 file = await fs.Query.ResolveFileId(globalTransitFileId, odinContext);
                 return (fs, file);
             }
@@ -96,7 +98,7 @@ namespace Odin.Services.Base
             if (t == FileIdentifierType.GlobalTransitId)
             {
                 var record = await driveQuery.GetByGlobalTransitIdAsync(fileIdentifier.DriveId,
-                    fileIdentifier.GlobalTransitId.GetValueOrDefault());
+                    fileIdentifier.GlobalTransitId.GetValueOrDefault(), confirmAMiss: true);
                 if (null == record)
                 {
                     throw new OdinClientException($"Could not find file with global transit id {fileIdentifier.GlobalTransitId}");
@@ -107,10 +109,11 @@ namespace Odin.Services.Base
 
             if (t == FileIdentifierType.UniqueId)
             {
-                var record = await driveQuery.GetByClientUniqueIdAsync(fileIdentifier.DriveId, fileIdentifier.UniqueId.GetValueOrDefault());
+                var record = await driveQuery.GetByClientUniqueIdAsync(fileIdentifier.DriveId,
+                    fileIdentifier.UniqueId.GetValueOrDefault(), confirmAMiss: true);
                 if (null == record)
                 {
-                    throw new OdinClientException($"Could not find file with uniqueId {fileIdentifier.GlobalTransitId}");
+                    throw new OdinClientException($"Could not find file with uniqueId {fileIdentifier.UniqueId}");
                 }
 
                 return this.ResolveFileSystem((FileSystemType)record.fileSystemType);

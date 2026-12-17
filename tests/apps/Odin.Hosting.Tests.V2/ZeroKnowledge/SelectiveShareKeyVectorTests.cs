@@ -10,7 +10,7 @@ using Odin.Services.Security.ZeroKnowledge;
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
 /// <summary>
-/// Fixed values for Selective Share's three key blobs (docs/selective-share-plan.md, "Blob formats"), so every client
+/// Fixed values for Private Share's three key blobs (docs/selective-share-plan.md, "Blob formats"), so every client
 /// locks and opens them the same way: a share row's <c>lockedFileKey</c>, a circle's <c>appKeyLockedShareKey</c> and a
 /// member's <c>sealedShareKey</c>.  The server never opens any of them; this is the reference the clients (chat-kmp,
 /// odin-js, filesync) test against, as <see cref="ClientLockedKeyHeaderVectorTests"/> is for the file key headers.

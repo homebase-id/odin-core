@@ -16,7 +16,7 @@ namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 /// Sharing with a group (file-access.md, "Sharing with a group"): the app's circle for the group grants its drive, and a
 /// file shared with it has one row, which every member reads through; a member's new file can carry that row, so it
 /// goes back to the whole group.  And a member's file sent again, as on a community drive (file-access.md, "With
-/// Selective Share").
+/// Private Share").
 /// </summary>
 public partial class SelectiveShareTests
 {

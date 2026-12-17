@@ -15,6 +15,9 @@ using Odin.Core.Identity;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Hosting;
 using Odin.Services.Authentication.Owner;
+using Odin.Services.Authorization.Apps;
+using Odin.Services.Authorization.ExchangeGrants;
+using Odin.Services.Authorization.Permissions;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Base;
 using Odin.Core.Cryptography.Crypto;
@@ -432,23 +435,98 @@ public abstract class V2Fixture
     /// <summary>
     /// Makes <paramref name="owner"/>'s server read a file's header as <paramref name="staleRow"/>, an earlier row of it,
     /// until <see cref="ForgetCachedHeaderRowsAsync"/> or the file's next write: the stale cache entry a lost invalidation
-    /// leaves (#2093), for a test of a write that must not build on one.  Call it after the write that made the row stale.
+    /// leaves (#2093), for a test of a write that must not build on one.  Call it after the write that made the row stale;
+    /// it forgets the rows already cached first, as a cached entry would be kept over the stale one.
     /// </summary>
     /// <remarks>
     /// Fills the entry the server's own read fills (<see cref="TableDriveMainIndexCached"/>: the table's prefix, the
     /// file's key, the drive's tag), through the cache's public get-or-set, so the server serves it as its own.  Checked:
     /// the server's read answers the stale row after.
     /// </remarks>
-    protected async Task ServeStaleHeaderRowAsync(OwnerSession owner, DriveMainIndexRecord staleRow)
-    {
-        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
-        var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
-        await cache.GetOrSetAsync($"{staleRow.driveId}:file:{staleRow.fileId}",
-            _ => Task.FromResult(staleRow), TimeSpan.FromHours(1), tags: [$"driveId:{staleRow.driveId}"]);
+    protected Task ServeStaleHeaderRowAsync(OwnerSession owner, DriveMainIndexRecord staleRow) =>
+        ServeStaleHeaderRowAsync(owner, staleRow.driveId, staleRow.fileId, staleRow);
 
-        var served = await scope.Resolve<TableDriveMainIndexCached>().GetAsync(staleRow.driveId, staleRow.fileId);
-        Assert.That(served?.hdrVersionTag, Is.EqualTo(staleRow.hdrVersionTag),
+    /// <summary>
+    /// <see cref="ServeStaleHeaderRowAsync(OwnerSession, DriveMainIndexRecord)"/>, or with no row: a file read as missing.
+    /// <paramref name="byItsOtherIdsToo"/> also serves the row for its unique id and global transit id, as lookups by them
+    /// would have cached it.
+    /// </summary>
+    protected async Task ServeStaleHeaderRowAsync(OwnerSession owner, Guid driveId, Guid fileId, DriveMainIndexRecord? staleRow,
+        bool byItsOtherIdsToo = false)
+    {
+        if (byItsOtherIdsToo)
+        {
+            Assert.That(new[] { staleRow?.uniqueId, staleRow?.globalTransitId }, Has.None.Null,
+                "byItsOtherIdsToo needs a row with a unique id and a global transit id");
+        }
+
+        List<string> keys = byItsOtherIdsToo
+            ? [$"{driveId}:file:{fileId}", $"{driveId}:unique:{staleRow!.uniqueId}", $"{driveId}:globaltransit:{staleRow.globalTransitId}"]
+            : [$"{driveId}:file:{fileId}"];
+        await using var scope = await ServeCachedRowAsync(owner, driveId, keys, staleRow);
+        var table = scope.Resolve<TableDriveMainIndexCached>();
+        var served = await table.GetAsync(driveId, fileId);
+        Assert.That(served?.hdrVersionTag, Is.EqualTo(staleRow?.hdrVersionTag),
             "precondition: the server reads the stale row (has the cache key of TableDriveMainIndexCached changed?)");
+        if (byItsOtherIdsToo)
+        {
+            var byUniqueId = await table.GetByUniqueIdAsync(driveId, staleRow!.uniqueId!.Value);
+            var byGlobalTransitId = await table.GetByGlobalTransitIdAsync(driveId, staleRow.globalTransitId!.Value);
+            Assert.That((byUniqueId?.hdrVersionTag, byGlobalTransitId?.hdrVersionTag), Is.EqualTo((staleRow.hdrVersionTag, staleRow.hdrVersionTag)),
+                "precondition: the server reads the stale row by its unique id and global transit id (have the cache keys changed?)");
+        }
+    }
+
+    /// <summary>
+    /// Makes <paramref name="owner"/>'s server remember "no such file" for <paramref name="globalTransitId"/>, the miss a
+    /// lost or late remove leaves (#2323), as <see cref="ServeStaleHeaderRowAsync(OwnerSession, Guid, Guid, DriveMainIndexRecord?)"/>
+    /// does by file id; and for <paramref name="uniqueId"/> too, when given
+    /// </summary>
+    protected async Task ServeCachedMissByGlobalTransitIdAsync(OwnerSession owner, Guid driveId, Guid globalTransitId,
+        Guid? uniqueId = null)
+    {
+        List<string> keys = [$"{driveId}:globaltransit:{globalTransitId}"];
+        if (uniqueId is { } uid)
+        {
+            keys.Add($"{driveId}:unique:{uid}");
+        }
+
+        await using var scope = await ServeCachedRowAsync(owner, driveId, keys, row: null);
+        var table = scope.Resolve<TableDriveMainIndexCached>();
+        Assert.That(await table.GetByGlobalTransitIdAsync(driveId, globalTransitId), Is.Null,
+            "precondition: the server reads the miss (has the cache key changed?)");
+        if (uniqueId is { } planted)
+        {
+            Assert.That(await table.GetByUniqueIdAsync(driveId, planted), Is.Null,
+                "precondition: the server reads the unique id's miss (has the cache key changed?)");
+        }
+    }
+
+    /// <summary>
+    /// Forgets the header rows cached, then fills each of <paramref name="keys"/> of <see cref="TableDriveMainIndexCached"/>
+    /// (its prefix, the drive's tag) with <paramref name="row"/> through the cache's public get-or-set, so the server serves
+    /// it as its own.  Returns the scope, for the caller's check that it does.
+    /// </summary>
+    private async Task<ILifetimeScope> ServeCachedRowAsync(OwnerSession owner, Guid driveId, List<string> keys,
+        DriveMainIndexRecord? row)
+    {
+        await ForgetCachedHeaderRowsAsync(owner);
+        var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
+        try
+        {
+            var cache = scope.Resolve<IIdentityTransactionalCacheFactory>().Create(TableDriveMainIndexCached.KeyPrefix, "DriveMainIndex");
+            foreach (var key in keys)
+            {
+                await cache.GetOrSetAsync(key, _ => Task.FromResult(row), TimeSpan.FromHours(1), tags: [$"driveId:{driveId}"]);
+            }
+
+            return scope;
+        }
+        catch
+        {
+            await scope.DisposeAsync();
+            throw;
+        }
     }
 
     /// <summary>Drops every header row <paramref name="owner"/>'s server has cached, stale ones included</summary>
@@ -514,6 +592,15 @@ public abstract class V2Fixture
             ? System.IO.Directory.GetFiles(directory, pattern, System.IO.SearchOption.AllDirectories)
             : [];
 
+    /// <summary>The drive's row as stored, read past the cache.</summary>
+    protected async Task<DrivesRecord> DriveRowAsync(OwnerSession owner, TargetDrive drive)
+    {
+        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
+        var row = await scope.Resolve<TableDrivesCached>().GetDriveDirectAsync(drive.Alias);
+        Assert.That(row, Is.Not.Null, $"no row for drive {drive}");
+        return row!;
+    }
+
     /// <summary>
     /// An owner <see cref="IOdinContext"/> and the tenant scope it came from — what a test needs to call
     /// a service (a version-upgrade pass, say) directly rather than over HTTP.
@@ -531,7 +618,7 @@ public abstract class V2Fixture
 
     /// <summary>
     /// The protected built-in drives a new identity has before its owner's browser has run: all but the ones the
-    /// browser creates zero knowledge (Vault, Email, Filesync, Photos), which the server leaves out at setup.
+    /// browser creates zero knowledge (PlatformApps.BrowserMadeDrives), which the server leaves out at setup.
     /// </summary>
     protected static List<TargetDrive> ProtectedDrivesMadeAtSetup =>
         PlatformApps.ProtectedDrives
@@ -544,11 +631,62 @@ public abstract class V2Fixture
             .SelectMany(a => a.Circles).ToList();
 
     /// <summary>
+    /// Gives a registered app these drive grants, replacing any it holds on those drives and keeping the rest: for a test
+    /// on an older identity, whose Chat still holds the Contact, Profile and mini apps' drives a new identity's Chat isn't
+    /// given.  The transient drive is left for the grant to add back, as it does for an app that uses transit.
+    /// </summary>
+    protected async Task SetAppDriveGrantsAsync(OwnerSession owner, Guid appId,
+        params (TargetDrive Drive, DrivePermission Permission)[] grants)
+    {
+        var (scope, odinContext) = await MigrationContextAsync(owner);
+        await SetAppDriveGrantsAsync(scope.Resolve<AppRegistrationService>(), odinContext, appId, grants);
+    }
+
+    /// <summary>As the overload above, in a scope and owner context the test already holds.</summary>
+    protected static async Task SetAppDriveGrantsAsync(AppRegistrationService registrations, IOdinContext odinContext,
+        Guid appId, params (TargetDrive Drive, DrivePermission Permission)[] grants)
+    {
+        var app = await registrations.GetAppRegistration(appId, odinContext);
+        Assert.That(app, Is.Not.Null, $"arrange: app {appId} is not registered");
+        var replaced = grants.Select(g => g.Drive).Append(SystemDriveConstants.TransientTempDrive).ToHashSet();
+        await registrations.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
+        {
+            AppId = appId,
+            PermissionSet = app!.Grant.PermissionSet,
+            Drives = app.Grant.DriveGrants.Select(g => g.PermissionedDrive).Where(d => !replaced.Contains(d.Drive))
+                .Concat(grants.Select(g => new PermissionedDrive { Drive = g.Drive, Permission = g.Permission }))
+                .Select(d => new DriveGrantRequest { PermissionedDrive = d })
+                .ToList()
+        }, odinContext);
+    }
+
+    /// <summary>Puts the owner's data at the newest version that only a Nudge step waits for.</summary>
+    protected async Task ForceNudgeOnlyVersionAsync(OwnerSession owner)
+    {
+        var nudgeOnly = Enumerable.Range(0, Odin.Services.Version.DataVersionNumber)
+            .Where(v => DataUpgradeLevels.Waiting(v) == DataUpgradeLevel.Nudge).ToList();
+        Assume.That(nudgeOnly, Is.Not.Empty, "a step of the release is a Nudge");
+        await Host.GetTenantScope(owner.Identity.DomainName).Resolve<TenantConfigService>().ForceVersionNumberAsync(nudgeOnly.Last());
+    }
+
+    /// <summary>Gives a registered app these permission keys in place of those it holds, keeping its drive grants.</summary>
+    protected static Task SetKeysAsync(AppRegistrationService registrations, RedactedAppRegistration app,
+        IEnumerable<int> keys, IOdinContext odinContext) =>
+        registrations.UpdateAppPermissionsAsync(new UpdateAppPermissionsRequest
+        {
+            AppId = app.AppId,
+            PermissionSet = new PermissionSet(keys),
+            // Not the transient drive: the grant adds it back for an app that uses transit
+            Drives = app.Grant.DriveGrants.Where(g => g.PermissionedDrive.Drive != SystemDriveConstants.TransientTempDrive)
+                .Select(g => new DriveGrantRequest { PermissionedDrive = g.PermissionedDrive }).ToList()
+        }, odinContext);
+
+    /// <summary>
     /// The Vault and Email drives an identity made before they were created private (docs/zero-knowledge-drive-api-plan.md,
     /// 4.7, 4.8) has: Collaborative, created by the server at setup, with their provisioned apps and circles.  What the
-    /// upgrade tests start from; an identity made now has neither until the owner's browser creates them.  Not Filesync's
-    /// or Photobase's: an older identity has those only if the owner installed the app, which
-    /// <paramref name="installedApp"/> names.
+    /// upgrade tests start from; an identity made now has neither until the owner's browser creates them.  Of the other
+    /// browser-made drives (Filesync's, Photobase's, Location's), only that of the app <paramref name="installedApp"/>
+    /// names, as an older identity with that app has it.
     /// </summary>
     protected async Task GiveTheDrivesAnOlderIdentityHasAsync(OwnerSession owner, Guid? installedApp = null)
     {

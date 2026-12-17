@@ -12,7 +12,8 @@ namespace Odin.Hosting.UnifiedV2.AppManagement;
 
 /// <summary>
 /// The V2 twin of V1's <c>appmanagement</c> (<see cref="AppRegistrationController"/>), with its request and response
-/// shapes. Owner console only, as V1 is: an app must not read or change registrations, its own grants included.
+/// shapes. Owner console only, as V1 is: an app must not read or change registrations, its own grants included, except to give
+/// up drive grants (<c>app-drive-management/drop-grants</c>).
 /// </summary>
 [ApiController]
 [Route(UnifiedApiRouteConstants.AppManagement)]

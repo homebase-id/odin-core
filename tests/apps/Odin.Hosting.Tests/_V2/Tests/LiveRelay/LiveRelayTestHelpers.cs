@@ -270,7 +270,7 @@ internal static class LiveRelayTestHelpers
     /// <summary>
     /// The next whole message; null when the server closes
     /// </summary>
-    public static async Task<byte[]> ReadFrameAsync(ClientWebSocket socket, CancellationToken cancellationToken)
+    public static async Task<byte[]> ReadFrameAsync(WebSocket socket, CancellationToken cancellationToken)
     {
         var buffer = new ArraySegment<byte>(new byte[1024 * 8]);
         using var ms = new MemoryStream();

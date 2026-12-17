@@ -2,14 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using MediatR;
 using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Database.Identity;
+using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Storage.Database.Identity.Wrappers;
 using Odin.Core.Storage.Exceptions;
 using Odin.Core.Time;
+using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Apps;
@@ -40,7 +43,9 @@ namespace Odin.Services.Membership.Circles
         IdentityDatabase db,
         LegacyDefinitionStore legacyStore,
         OdinContextCache odinContextCache,
-        UninstalledApps uninstalledApps)
+        UninstalledApps uninstalledApps,
+        IMediator mediator,
+        ScopedIdentityConnectionFactory scopedConnectionFactory)
     {
 
         public async Task<CircleDefinition> CreateAsync(CreateCircleRequest request)
@@ -297,17 +302,28 @@ namespace Odin.Services.Membership.Circles
                 Designation = def.Designation,
                 Emoji = def.Emoji
             }, skipValidation: true);
+
+            // Its app's grants list the circles it owns; nothing else tells of this one
+            if (def.AppId is { } appId && !OwnerConsoleApp.IsOwnerConsole(appId))
+            {
+                await scopedConnectionFactory.AfterCommitAsync(() =>
+                    mediator.Publish(new AppGrantsMayHaveChangedNotification { AppId = appId }), logFailure: true);
+            }
         }
 
         public async Task UpdateAsync(CircleDefinition newCircleDefinition, bool skipValidation = false)
         {
+            var existingCircle = await GetCircleAsync(newCircleDefinition.Id);
+
             if (!skipValidation)
             {
+                // An app's circle that granted nothing, as an install may declare it, may stay so (renamed, say); the
+                // owner's own circles keep the rule
+                var appsCircleGrantingNothing = existingCircle is { AppId: { } owningApp } && !OwnerConsoleApp.IsOwnerConsole(owningApp) &&
+                                                GrantsNothing(existingCircle);
                 await AssertValidAsync(newCircleDefinition.Designation, newCircleDefinition.Permissions,
-                    newCircleDefinition.DriveGrants?.ToList());
+                    newCircleDefinition.DriveGrants?.ToList(), mayGrantNothing: appsCircleGrantingNothing);
             }
-
-            var existingCircle = await GetCircleAsync(newCircleDefinition.Id);
 
             if (null == existingCircle)
             {
@@ -420,14 +436,12 @@ namespace Odin.Services.Membership.Circles
         /// </summary>
         /// <remarks>
         /// Refused for any circle <see cref="AssertDeletableAsync"/> refuses, and for a circle with any
-        /// member, identity or YouAuth domain -- deleting it would strand their grants.
+        /// member, identity or YouAuth domain -- deleting it would strand their grants.  <paramref name="deletingAppId"/>
+        /// is the app deleting it (or uninstalling), null for the owner.
         /// </remarks>
-        public Task DeleteAsync(GuidId id) => DeleteAsync(id, uninstallingAppId: null);
-
-        /// <summary>As <see cref="DeleteAsync(GuidId)"/>, as part of uninstalling an app; see <see cref="AssertDeletableAsync(GuidId, Guid?)"/>.</summary>
-        public async Task DeleteAsync(GuidId id, Guid? uninstallingAppId)
+        public async Task DeleteAsync(GuidId id, Guid? deletingAppId = null)
         {
-            await AssertDeletableAsync(id, uninstallingAppId);
+            await AssertDeletableAsync(id, deletingAppId);
 
             var members = await db.CircleMemberCached.GetCircleMembersAsync(id);
             if (members.Count > 0)
@@ -440,17 +454,12 @@ namespace Odin.Services.Membership.Circles
         }
 
         /// <summary>
-        /// Throws unless the circle exists and is one that may be deleted at all, members aside: not a
-        /// built-in circle (provisioning and every upgrade assume it exists).
+        /// Throws unless the circle exists and may be deleted, members aside.  A circle the platform declares for an app
+        /// may be deleted by that app (<paramref name="deletingAppId"/>, deleting it or uninstalling), and by the owner
+        /// (null) when that app is an optional one.  A system app's (Chat's, Friends) is not the owner's nor another app's
+        /// to delete, as the system app depends on it; it is the system app's own.
         /// </summary>
-        public Task AssertDeletableAsync(GuidId id) => AssertDeletableAsync(id, uninstallingAppId: null);
-
-        /// <summary>
-        /// As <see cref="AssertDeletableAsync(GuidId)"/>, but a built-in circle may go with the app that owns it, when
-        /// <paramref name="uninstallingAppId"/> is that app and the owner may uninstall it (#2138): uninstalling the
-        /// app is the one way to delete it.
-        /// </summary>
-        public async Task AssertDeletableAsync(GuidId id, Guid? uninstallingAppId)
+        public async Task AssertDeletableAsync(GuidId id, Guid? deletingAppId = null)
         {
             var circle = await GetCircleAsync(id);
 
@@ -459,11 +468,19 @@ namespace Odin.Services.Membership.Circles
                 throw new OdinClientException($"Invalid circle {id}", OdinClientErrorCode.UnknownId);
             }
 
-            // By the tree, not only the stored owner, which the owner may move: a core circle moved onto an optional app
-            // must not go with it
-            var goesWithItsApp = uninstallingAppId is { } appId && circle.AppId == appId && PlatformApps.IsPreinstalledOrKnown(appId) &&
-                                 PlatformApps.TreeOwnerOfCircle(circle) == appId;
-            if (PlatformApps.IsTreeDeclaredCircle(circle) && !goesWithItsApp)
+            // By the tree, not only the stored owner, which the owner may move: a system app's circle moved onto another
+            // app is still the system app's
+            if (Reserved.TreeOwnerOfCircle(circle) is not { } treeOwner)
+            {
+                return;
+            }
+
+            // The app holding it: its own declared circle, or an optional app's the owner moved onto it, which the owner
+            // may delete too (as by uninstalling the app holding it)
+            var mayGo = deletingAppId is { } appId
+                ? circle.AppId == appId && (Reserved.IsDeclaredForItsApp(circle) || Reserved.IsOptionalPlatformApp(treeOwner))
+                : Reserved.OwnerMayDeleteCircle(circle);
+            if (!mayGo)
             {
                 throw new OdinClientException($"Circle {id} is a built-in circle and cannot be deleted",
                     OdinClientErrorCode.CannotDeleteBuiltInCircle);
@@ -480,7 +497,7 @@ namespace Odin.Services.Membership.Circles
         /// circle the app could never fill is refused here rather than at its first member.  Owning a drive does not
         /// give an app access to it; its registration does.
         /// <para>
-        /// Read on another app's drive passes on only what the app can already see: a profile circle Chat makes,
+        /// Read on another app's drive passes on only what the app can already see: a profile circle an older identity's Chat makes,
         /// granting the Contacts app's ProfileDrive, as Family, Friends and Work do.  Write or React there would let
         /// the app's contacts change another app's data, so that stays the owner's to grant.
         /// </para>
@@ -561,6 +578,7 @@ namespace Odin.Services.Membership.Circles
         {
             var heldKeys = registeredPermissions?.Keys ?? [];
             var slugs = new HashSet<OdinSlug>();
+            var ids = new HashSet<Guid>();
             foreach (var circle in circles)
             {
                 if (circle == null || string.IsNullOrWhiteSpace(circle.Name))
@@ -568,7 +586,12 @@ namespace Odin.Services.Membership.Circles
                     throw new OdinClientException("A declared circle needs a name", OdinClientErrorCode.ArgumentError);
                 }
 
-                circle.AssertKind(heldKeys.Contains(PermissionKeys.ReadConnections));
+                circle.AssertKind(heldKeys.Contains(PermissionKeys.ReadConnections), atInstall: true);
+                await AssertDeclarableIdAsync(circle, appId);
+                if (circle.Id is { } declaredId && !ids.Add(declaredId))
+                {
+                    throw new OdinClientException($"Circle id '{declaredId}' is declared twice", OdinClientErrorCode.ArgumentError);
+                }
 
                 // Required here, unlike on circles/create: a declared circle is one the app means to find again.
                 var slug = OdinSlug.Required(circle.Slug, nameof(CreateAppCircleRequest.Slug));
@@ -585,13 +608,57 @@ namespace Odin.Services.Membership.Circles
                         $"Circle '{circle.Slug}' grants permission keys the app is not registered with: {string.Join(", ", notHeld)}");
                 }
 
-                await AssertValidAsync(circle.Designation, circle.Permissions, circle.DriveGrants?.ToList());
+                await AssertValidAsync(circle.Designation, circle.Permissions, circle.DriveGrants?.ToList(), mayGrantNothing: true);
                 await AssertGrantRulesAsync(new CircleDefinition
                 {
                     Name = circle.Name, DriveGrants = circle.DriveGrants, Permissions = circle.Permissions,
                     GrantOn = circle.GrantOn, Designation = circle.Designation
                 });
                 await AssertRegistrationMayGrantDrivesAsync(circle.DriveGrants, appId, registeredDrives);
+            }
+        }
+
+        // A platform circle's id goes with its slug, which upgrades and a later install find it by
+        private static void AssertPlatformCircleAtItsSlug(Guid id, OdinSlug slug)
+        {
+            if (Reserved.PlatformCircleSlugOf(id) is { } platformSlug && platformSlug != slug)
+            {
+                throw new OdinClientException($"Circle {id} is at slug '{platformSlug}', not '{slug}'", OdinClientErrorCode.ArgumentError);
+            }
+        }
+
+        // Not another app's (the tree's) nor another circle's; this app's own at this slug is the one the install keeps
+        private async Task AssertDeclarableIdAsync(CreateAppCircleRequest circle, Guid appId)
+        {
+            if (circle.Id is not { } id)
+            {
+                return;
+            }
+
+            if (id == Guid.Empty)
+            {
+                throw new OdinClientException("A declared circle's id can't be empty", OdinClientErrorCode.ArgumentError);
+            }
+
+            if (Reserved.WhyCircleIdIsReserved(id, appId) is { } why)
+            {
+                throw new OdinSecurityException($"App {appId} can't declare circle {id}: {why}");
+            }
+
+            AssertPlatformCircleAtItsSlug(id, circle.Slug);
+
+            if (await GetCircleAsync(id) is { } there && !(there.AppId == appId && there.Slug == circle.Slug))
+            {
+                throw new OdinClientException($"A circle with id {id} is already there", OdinClientErrorCode.IdAlreadyExists);
+            }
+
+            // The app's circle already at this slug is the one the install keeps: under another id, the declared one
+            // would quietly not be what other identities find.  Only a circle made for the app before it was installed
+            // can be here (Community's, by the owner); an uninstall takes the app's circles with it
+            if (circle.Slug.HasValue && await GetCircleByAppSlugAsync(appId, circle.Slug) is { } atSlug && atSlug.Id.Value != id)
+            {
+                throw new OdinClientException($"The app's circle '{circle.Slug}' is there under another id, {atSlug.Id}",
+                    OdinClientErrorCode.IdAlreadyExists);
             }
         }
 
@@ -613,8 +680,8 @@ namespace Odin.Services.Membership.Circles
                     continue;
                 }
 
-                var request = CreateCircleRequest.ForApp(appId, circle);
-                await CreateCircleInternalAsync(request);
+                var request = CreateCircleRequest.ForApp(appId, circle, circle.Id);
+                await CreateCircleInternalAsync(request, mayGrantNothing: true);
                 created.Add(request.Id);
             }
 
@@ -659,8 +726,13 @@ namespace Odin.Services.Membership.Circles
 
         //
 
+        private static bool GrantsNothing(CircleDefinition circle) =>
+            !(circle.DriveGrants?.Any() ?? false) && !(circle.Permissions?.Keys?.Any() ?? false);
+
+        /// <param name="mayGrantNothing">Declared at an app's install: the app's definition may have a circle that only
+        /// marks who belongs, as Community's does.</param>
         private async Task AssertValidAsync(CircleDesignation designation, PermissionSet permissionSet,
-            List<DriveGrantRequest> driveGrantRequests)
+            List<DriveGrantRequest> driveGrantRequests, bool mayGrantNothing = false)
         {
             bool hasDrives = driveGrantRequests?.Any() ?? false;
             bool hasPermissions = permissionSet?.Keys?.Any() ?? false;
@@ -671,7 +743,7 @@ namespace Odin.Services.Membership.Circles
                 return;
             }
 
-            if (!hasPermissions && !hasDrives)
+            if (!hasPermissions && !hasDrives && !mayGrantNothing)
             {
                 throw new OdinClientException("A circle must grant at least one drive or one permission",
                     OdinClientErrorCode.AtLeastOneDriveOrPermissionRequiredForCircle);
@@ -842,7 +914,7 @@ namespace Odin.Services.Membership.Circles
         {
             // Not one the owner uninstalled (#2138): a circle left without its app couldn't go with it.  Installing the
             // app again comes first, as for its drives.
-            if (PlatformApps.IsPlatformApp(appId))
+            if (Reserved.IsPlatformApp(appId))
             {
                 if (await uninstalledApps.ContainsAsync(appId))
                 {
@@ -860,7 +932,8 @@ namespace Odin.Services.Membership.Circles
             }
         }
 
-        private async Task<CircleDefinition> CreateCircleInternalAsync(CreateCircleRequest request, bool skipValidation = false)
+        private async Task<CircleDefinition> CreateCircleInternalAsync(CreateCircleRequest request, bool skipValidation = false,
+            bool mayGrantNothing = false)
         {
             // Every circle has an owner. A request that names no app is the owner acting as themselves --
             // a circle they made in the console -- which belongs to the owner-console app.  "The owner's
@@ -869,7 +942,13 @@ namespace Odin.Services.Membership.Circles
 
             if (!skipValidation)
             {
-                await AssertValidAsync(request.Designation, request.Permissions, request.DriveGrants?.ToList());
+                // Provisioning, which skips this, makes the platform's circles
+                if (Reserved.WhyCircleIdIsReserved(request.Id, appId) is { } why)
+                {
+                    throw new OdinSecurityException($"Circle {request.Id} can't be made: {why}");
+                }
+
+                await AssertValidAsync(request.Designation, request.Permissions, request.DriveGrants?.ToList(), mayGrantNothing);
                 await AssertOwningAppExistsAsync(appId);
             }
 
@@ -879,6 +958,10 @@ namespace Odin.Services.Membership.Circles
             }
 
             var slug = await ResolveSlugAsync(request.Slug, request.Name, appId);
+            if (!skipValidation)
+            {
+                AssertPlatformCircleAtItsSlug(request.Id, slug);
+            }
 
             var now = UnixTimeUtc.Now().milliseconds;
             var circle = new CircleDefinition()
@@ -899,14 +982,14 @@ namespace Odin.Services.Membership.Circles
 
             await AssertGrantRulesAsync(circle);
 
-            try
+            // Insert only: an id is the caller's to name at an install, and a create that took it meanwhile is refused, not
+            // overwritten.  ON CONFLICT DO NOTHING rather than a caught violation, which on Postgres aborts the transaction
+            // the re-read below needs
+            if (!await db.CircleCached.TryInsertAsync(ToRecord(circle)))
             {
-                await db.CircleCached.UpsertAsync(ToRecord(circle));
-            }
-            catch (OdinDatabaseException e) when (e.IsUniqueConstraintViolation)
-            {
-                // The id was checked above, so it is the slug: another create took it since ResolveSlugAsync.
-                throw SlugTaken(slug, appId);
+                throw await GetCircleAsync(request.Id) != null
+                    ? new OdinClientException("Circle with Id already exists", OdinClientErrorCode.IdAlreadyExists)
+                    : SlugTaken(slug, appId);
             }
 
             return circle;
@@ -993,6 +1076,7 @@ namespace Odin.Services.Membership.Circles
             var designation = definition.Designation;
             var emoji = definition.Emoji;
             var isTreeDeclared = definition.IsTreeDeclared;
+            var ownerMayDelete = definition.OwnerMayDelete;
 
             // Clear before serializing so the blob holds no second copy of what the columns own -- the
             // same trick ToConnectionsRecord uses for the grant collections. Restored immediately: the
@@ -1003,6 +1087,7 @@ namespace Odin.Services.Membership.Circles
             definition.Designation = CircleDesignation.Personal;
             definition.Emoji = null;
             definition.IsTreeDeclared = false;
+            definition.OwnerMayDelete = false;
 
             byte[] data;
             try
@@ -1017,6 +1102,7 @@ namespace Odin.Services.Membership.Circles
                 definition.Designation = designation;
                 definition.Emoji = emoji;
                 definition.IsTreeDeclared = isTreeDeclared;
+                definition.OwnerMayDelete = ownerMayDelete;
             }
 
             return new CircleRecord
@@ -1043,7 +1129,8 @@ namespace Odin.Services.Membership.Circles
             definition.Emoji = record.Emoji;
 
             // Derived from the catalogue, not the row: the tree changes with the build.
-            definition.IsTreeDeclared = PlatformApps.IsTreeDeclaredCircle(definition);
+            definition.IsTreeDeclared = Reserved.IsTreeDeclaredCircle(definition);
+            definition.OwnerMayDelete = Reserved.OwnerMayDeleteCircle(definition);
 
             return definition;
         }

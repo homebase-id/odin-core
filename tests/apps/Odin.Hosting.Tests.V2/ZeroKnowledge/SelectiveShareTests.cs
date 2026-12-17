@@ -46,7 +46,7 @@ using static Odin.Hosting.Tests.V2.ZeroKnowledge.ZkTestFiles;
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
 /// <summary>
-/// Shares on a Selective Share drive (docs/selective-share-pr3-plan.md, sections 2 and 3): who may write them, what each
+/// Shares on a Private Share drive (docs/selective-share-pr3-plan.md, sections 2 and 3): who may write them, what each
 /// entry must hold, what a share does to the file, and the read rule they feed: Sam, in the app's circle, reads one of
 /// Frodo's files only through a live share, and Pippin, connected but in no circle of the app, never.
 /// </summary>
@@ -950,7 +950,7 @@ public partial class SelectiveShareTests : V2Fixture
     }
 
     /// <summary>
-    /// Frodo, zero knowledge, with an app owning a Selective Share drive and a circle on it (every share bit: Read, Write,
+    /// Frodo, zero knowledge, with an app owning a Private Share drive and a circle on it (every share bit: Read, Write,
     /// React and Comment) that holds its key and has Sam in it.
     /// </summary>
     private async Task<Arranged> ArrangeAsync()

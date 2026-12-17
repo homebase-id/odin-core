@@ -147,7 +147,7 @@ public class DataImporterEndToEndTests
 #if RUN_POSTGRES_TESTS
     [TestCase(DatabaseType.Sqlite, DatabaseType.Postgres)]
 #endif
-    // A DriveAclIndex row is a Selective Share share with times of its own, the cursor a member syncs by: the
+    // A DriveAclIndex row is a Private Share share with times of its own, the cursor a member syncs by: the
     // import keeps them, as it does a file's
     public async Task ImportIdentityAsync_KeepsTheAclRowsTimes(DatabaseType sourceType, DatabaseType targetType)
     {

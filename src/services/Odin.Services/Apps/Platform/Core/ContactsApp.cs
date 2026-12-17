@@ -60,7 +60,17 @@ public static class ContactsApp
         ],
         Circles: [FriendsCircle],
         Grants: [Grant(ContactDrive, DrivePermission.ReadWrite), Grant(ProfileDrive, DrivePermission.ReadWrite)],
-        Permissions: new PermissionSet())
+        Permissions: new PermissionSet(
+            PermissionKeys.ManageContacts,
+            PermissionKeys.ManageProfile,
+            // Sync asks whether the contact is connected, and then reads their profile over peer
+            PermissionKeys.ReadConnections,
+            PermissionKeys.UseTransitRead,
+            PermissionKeys.ReadConnectionRequests,
+            // Introductions are made on Contacts' token: Chat asks the Contacts app to introduce a group's members
+            PermissionKeys.SendIntroductions,
+            // No ManageCircleMembership: each app changes the members of its own circles
+            PermissionKeys.ReadCircleMembership))
     {
         RegisteredName = "Homebase - Contacts"
     };

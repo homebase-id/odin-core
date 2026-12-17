@@ -28,7 +28,7 @@ using Odin.Services.Peer.Incoming.Drive.Transfer;
 namespace Odin.Services.Drives.Shares;
 
 /// <summary>
-/// A file's shares on a Selective Share drive: each is the file's <c>DriveAclIndex</c> row for a circle, with what its
+/// A file's shares on a Private Share drive: each is the file's <c>DriveAclIndex</c> row for a circle, with what its
 /// members may do, an expiry and the file key locked with the circle's key, which the server never opens
 /// (docs/selective-share-pr3-plan.md, section 3).  Written by the owner console or by the owner's app that owns both the
 /// drive and the circle.
@@ -156,7 +156,7 @@ public class DriveShareService(
     }
 
     /// <summary>
-    /// A member's shares for the file they add to a Selective Share drive (docs/file-access.md): only for
+    /// A member's shares for the file they add to a Private Share drive (docs/file-access.md): only for
     /// circles they are in, each the drive's app's own, enabled, granting the drive every bit the share asks and holding its
     /// key.
     /// </summary>
@@ -258,7 +258,7 @@ public class DriveShareService(
     }).ToList();
 
     /// <summary>
-    /// The drive, when it is Selective Share and the caller is the owner console or the owner's app that owns it.
+    /// The drive, when it is Private Share and the caller is the owner console or the owner's app that owns it.
     /// </summary>
     private async Task<StorageDrive> GetDriveCallerMayShareOnAsync(Guid driveId, IOdinContext odinContext)
     {

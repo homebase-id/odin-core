@@ -17,6 +17,8 @@ using Odin.Hosting.Tests.V2.YouAuth;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
+using Odin.Services.Drives.Management;
+using Odin.Services.Membership.Circles;
 using Refit;
 
 namespace Odin.Hosting.Tests.V2.Api;
@@ -72,12 +74,18 @@ public sealed partial class OwnerAdmin
         EnsureSuccess(response, nameof(RevokeApp));
     }
 
+    /// <summary>A registered app, as the owner console reads it.</summary>
+    public async Task<RedactedAppRegistration> GetRegisteredApp(Guid appId)
+    {
+        var response = await _owner.RefitFor<IRefitOwnerAppRegistration>().GetRegisteredApp(new GetAppRequest { AppId = appId });
+        EnsureSuccess(response, nameof(GetRegisteredApp));
+        return response.Content!;
+    }
+
     /// <summary>Whether a registered app is revoked.</summary>
     public async Task<bool> IsAppRevoked(Guid appId)
     {
-        var response = await _owner.RefitFor<IRefitOwnerAppRegistration>().GetRegisteredApp(new GetAppRequest { AppId = appId });
-        EnsureSuccess(response, nameof(IsAppRevoked));
-        return response.Content!.IsRevoked;
+        return (await GetRegisteredApp(appId)).IsRevoked;
     }
 
     /// <summary>
@@ -98,9 +106,12 @@ public sealed partial class OwnerAdmin
         PermissionSetGrantRequest appPermissions,
         List<Guid>? authorizedCircles = null,
         PermissionSetGrantRequest? circleMemberGrantRequest = null,
-        OdinSlug appSlug = default)
+        OdinSlug appSlug = default,
+        List<CreateDriveRequest>? ownDrives = null,
+        List<CreateAppCircleRequest>? circles = null)
     {
-        var response = await TryRegisterApp(appId, appPermissions, authorizedCircles, circleMemberGrantRequest, appSlug);
+        var response = await TryRegisterApp(appId, appPermissions, authorizedCircles, circleMemberGrantRequest, appSlug,
+            ownDrives, circles);
         EnsureSuccess(response, nameof(RegisterApp));
         return response;
     }
@@ -139,7 +150,9 @@ public sealed partial class OwnerAdmin
         PermissionSetGrantRequest appPermissions,
         List<Guid>? authorizedCircles = null,
         PermissionSetGrantRequest? circleMemberGrantRequest = null,
-        OdinSlug appSlug = default)
+        OdinSlug appSlug = default,
+        List<CreateDriveRequest>? ownDrives = null,
+        List<CreateAppCircleRequest>? circles = null)
     {
         var (client, ss) = _owner.NewAdminHttpClient();
         var svc = RefitCreator.RestServiceFor<IRefitOwnerAppRegistration>(client, ss);
@@ -154,7 +167,9 @@ public sealed partial class OwnerAdmin
             PermissionSet = appPermissions.PermissionSet,
             Drives = appPermissions.Drives?.ToList(),
             AuthorizedCircles = authorizedCircles ?? new List<Guid>(),
-            CircleMemberPermissionGrant = circleMemberGrantRequest ?? new PermissionSetGrantRequest()
+            CircleMemberPermissionGrant = circleMemberGrantRequest ?? new PermissionSetGrantRequest(),
+            OwnDrives = ownDrives,
+            Circles = circles
         });
     }
 

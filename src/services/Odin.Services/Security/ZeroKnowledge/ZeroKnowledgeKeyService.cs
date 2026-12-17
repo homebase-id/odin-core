@@ -386,21 +386,29 @@ public class ZeroKnowledgeKeyService(
     /// Creates a drive Private or SelectiveShare with the keys the owner's browser made (docs/zero-knowledge-drive-api-plan.md,
     /// 4.2): its key is locked with the zero-knowledge master key, which must exist first.
     /// </summary>
-    public async Task<StorageDrive> CreateZeroKnowledgeDriveAsync(CreateDriveRequest request, IOdinContext odinContext)
+    /// <param name="completeItsBuiltInApp">Whether a built-in app that waited for this drive is then registered from the
+    /// server's definition (<c>Provisioner.EnsureAppOfBrowserMadeDriveAsync</c>).  Not when an install makes the drive:
+    /// the install registers its app itself, from its request.</param>
+    public async Task<StorageDrive> CreateZeroKnowledgeDriveAsync(CreateDriveRequest request, IOdinContext odinContext,
+        bool completeItsBuiltInApp = true)
     {
         await GetRecordOrFailAsync();
 
-        // With the app and circles of a browser-made built-in drive (Vault, Email, Filesync, Photos), which waited for it, in one
+        // With the app and circles of a browser-made built-in drive (PlatformApps.BrowserMadeDrives), which waited for it, in one
         // transaction: a failure leaves the drive missing, so the next login creates it again
         await using var tx = await db.BeginStackedTransactionAsync();
         var drive = await driveManager.CreateDriveAsync(request, odinContext);
-        await provisioner.EnsureAppOfBrowserMadeDriveAsync(drive.Id, odinContext);
+        if (completeItsBuiltInApp)
+        {
+            await provisioner.EnsureAppOfBrowserMadeDriveAsync(drive.Id, odinContext);
+        }
+
         tx.Commit();
         return drive;
     }
 
     /// <summary>
-    /// The built-in Private or SelectiveShare drives the identity doesn't have yet (Vault, Email, Filesync and Photos, on an identity made
+    /// The built-in Private or Private Share drives the identity doesn't have yet (PlatformApps.BrowserMadeDrives, on an identity made
     /// since 4.7): the owner's browser creates each with its keys, at setup or a password login.
     /// </summary>
     public async Task<List<CreateDriveRequest>> GetMissingZeroKnowledgeDrivesAsync(IOdinContext odinContext)

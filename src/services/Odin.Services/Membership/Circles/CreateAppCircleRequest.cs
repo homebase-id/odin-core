@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Odin.Core;
 using Odin.Core.Exceptions;
@@ -17,6 +18,9 @@ namespace Odin.Services.Membership.Circles;
 /// </remarks>
 public class CreateAppCircleRequest
 {
+    /// <summary>At install only: the id other identities address the circle by (Location's emergency contacts).</summary>
+    public Guid? Id { get; set; }
+
     public string Name { get; set; }
 
     /// <summary>
@@ -59,14 +63,17 @@ public class CreateAppCircleRequest
     /// An app makes <see cref="CircleDesignation.Personal"/> circles, as it always has, and individual ones; the other
     /// kinds change how the owner reviews a connection (<c>CircleNetworkService.ClearReviewAsync</c>), so they stay
     /// the owner's.  It enrols by hand or on connect; enrolling through its own consent flow or at the owner's review
-    /// stays with the built-in apps.  A circle every connection joins needs <c>ReadConnections</c>
+    /// is declared at its install only (<c>atInstall</c>).  A circle every connection joins needs <c>ReadConnections</c>
     /// (<paramref name="readsConnections"/>): the app may list its own circle's members, so through it the app would
     /// learn every new connection, which that key is for.
     /// </summary>
-    public void AssertKind(bool readsConnections)
+    /// <param name="atInstall">Declared in the app's install request, which is the app's definition and which the owner
+    /// approves on the install screen: then it may enrol in any way, at the review and through the app's own flow
+    /// included, as a pre-installed app's circle does (Moments' enrols at the review).</param>
+    public void AssertKind(bool readsConnections, bool atInstall = false)
     {
         AssertDesignation(Designation);
-        AssertGrantOn(GrantOn, readsConnections);
+        AssertGrantOn(GrantOn, readsConnections, atInstall);
     }
 
     /// <summary>The designation half of <see cref="AssertKind"/>, for an update that changes it.</summary>
@@ -79,14 +86,20 @@ public class CreateAppCircleRequest
     }
 
     /// <summary>The enrolment half of <see cref="AssertKind"/>, for an update that changes it.</summary>
-    public static void AssertGrantOn(CircleGrantOn grantOn, bool readsConnections)
+    public static void AssertGrantOn(CircleGrantOn grantOn, bool readsConnections, bool atInstall = false)
     {
-        if (grantOn is not (CircleGrantOn.None or CircleGrantOn.Connect))
+        if (!Enum.IsDefined(grantOn))
+        {
+            throw new OdinClientException($"An app's circle enrols in a way there is none of: {(int)grantOn}", OdinClientErrorCode.ArgumentError);
+        }
+
+        if (!atInstall && grantOn is not (CircleGrantOn.None or CircleGrantOn.Connect))
         {
             throw new OdinClientException($"An app's circle enrols by hand or on connect, not {grantOn}", OdinClientErrorCode.ArgumentError);
         }
 
-        if (grantOn == CircleGrantOn.Connect && !readsConnections)
+        // One its own flow fills holds only the connections the app made
+        if (grantOn is CircleGrantOn.Connect or CircleGrantOn.Review && !readsConnections)
         {
             throw new OdinSecurityException("An app's circle every connection joins lists them all, so the app needs ReadConnections");
         }

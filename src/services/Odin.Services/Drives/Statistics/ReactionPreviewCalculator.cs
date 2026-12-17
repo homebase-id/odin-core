@@ -51,7 +51,7 @@ public class ReactionPreviewCalculator(
         }
 
         //look up the fileId by  updatedFileHeader.FileMetadata.ReferencedFile.GlobalTransitId
-        var (fs, fileId) = await fileSystemResolver.ResolveFileSystem(referencedFile, odinContext);
+        var (fs, fileId) = await fileSystemResolver.ResolveFileSystem(referencedFile, odinContext, confirmAMiss: true);
         if (null == fs || null == fileId)
         {
             //TODO: consider if we log this or just ignore it

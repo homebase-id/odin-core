@@ -441,7 +441,9 @@ public class V2OwnerSecurityRoutesTests : V2Fixture
         var jobs = scope.Resolve<TableJobs>();
         var before = (await jobs.GetAllJobsAsync()).Count(IsUpgradeJob);
 
-        await scope.Resolve<TenantConfigService>().ForceVersionNumberAsync(Odin.Services.Version.DataVersionNumber - 1);
+        // Behind the newest step that must run: one that waits only for optional steps counts as up to date
+        var behind = Enumerable.Range(0, Odin.Services.Version.DataVersionNumber).Last(DataUpgradeLevels.MustRun);
+        await scope.Resolve<TenantConfigService>().ForceVersionNumberAsync(behind);
 
         var info = await owner.RefitFor<IRoutes>().GetVersionInfo();
         Assert.That(info.StatusCode, Is.EqualTo(HttpStatusCode.OK), info.Error?.Content);

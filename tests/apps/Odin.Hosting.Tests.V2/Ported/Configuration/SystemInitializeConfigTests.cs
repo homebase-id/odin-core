@@ -193,21 +193,24 @@ public class SystemInitializeConfigTests : V2Fixture
         AssertChatAppReadWrite(ChatApp.ChatDrive);
         AssertChatAppReadWrite(ChatApp.ListsDrive);
         AssertChatAppReadWrite(ChatApp.StickerDrive);
-        AssertChatAppReadWrite(LocationApp.LocationDrive);
 
-        var contactGrant = chatAppReg!.Grant.DriveGrants.Single(dg => dg.PermissionedDrive.Drive == ContactsApp.ContactDrive);
-        Assert.That(contactGrant.PermissionedDrive.Permission, Is.EqualTo(DrivePermission.Read | DrivePermission.Write));
-        var profileGrant = chatAppReg.Grant.DriveGrants.Single(dg => dg.PermissionedDrive.Drive == ContactsApp.ProfileDrive);
-        Assert.That(profileGrant.PermissionedDrive.Permission, Is.EqualTo(DrivePermission.Read),
-            "Chat edits the profile through the Profile attribute API (ManageProfile)");
-        Assert.That(profileGrant.HasStorageKey, Is.True, "Chat's Read on the Profile drive carries its storage key");
-        Assert.That(chatAppReg.Grant.PermissionSet.Keys, Is.SupersetOf(new[]
+        Assert.That(chatAppReg!.Grant.PermissionSet.Keys, Is.SupersetOf(new[]
         {
             PermissionKeys.ManageContacts, PermissionKeys.ManageProfile, PermissionKeys.ManageCircleMembership
         }));
         Assert.That(chatAppReg.CircleMemberPermissionSetGrantRequest.Drives.Select(d => (d.PermissionedDrive.Drive, d.PermissionedDrive.Permission)),
             Is.EquivalentTo(new[] { (ChatApp.ChatDrive, DrivePermission.Write | DrivePermission.React) }),
             "Chat's circle members get the Chat drive alone");
+
+        var contactsAppRegResponse = await owner.RefitFor<IRefitOwnerAppRegistration>()
+            .GetRegisteredApp(new GetAppRequest { AppId = ContactsApp.AppId });
+        Assert.That(contactsAppRegResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(contactsAppRegResponse.Content!.Grant.PermissionSet.Keys, Is.EquivalentTo(new[]
+        {
+            PermissionKeys.ManageContacts, PermissionKeys.ManageProfile, PermissionKeys.ReadConnections,
+            PermissionKeys.UseTransitRead, PermissionKeys.ReadConnectionRequests, PermissionKeys.SendIntroductions,
+            PermissionKeys.ReadCircleMembership
+        }), "Contacts keeps the identity's people and circles");
     }
 
     [Test]

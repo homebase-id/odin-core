@@ -9,6 +9,7 @@ using Autofac;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using Odin.Core;
+using Odin.Core.Storage.Cache;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Hosting.Controllers.ClientToken.Shared.Drive;
 using Odin.Hosting.Controllers.OwnerToken.AppManagement;
@@ -23,8 +24,10 @@ using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
+using Odin.Hosting.UnifiedV2.Drive;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
+using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.JobManagement;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Outgoing.Drive;
@@ -42,6 +45,9 @@ public interface IRefitAppDriveManagement
     [Post(Root + "/create")]
     Task<ApiResponse<ClientDriveData>> CreateDrive([Body] CreateDriveRequest request);
 
+    [Post(Root + "/conversion-request")]
+    Task<ApiResponse<DriveConversionRequestResponse>> RequestConversion([Body] DriveConversionRequest request);
+
     [Post(Root + "/update-metadata")]
     Task<ApiResponse<HttpContent>> UpdateMetadata([Body] UpdateDriveDefinitionRequest request);
 
@@ -53,6 +59,12 @@ public interface IRefitAppDriveManagement
 
     [Post(Root + "/set-allow-subscriptions")]
     Task<ApiResponse<HttpContent>> SetAllowSubscriptions([Body] UpdateDriveAllowSubscriptionsRequest request);
+
+    [Post(Root + "/drop-grants")]
+    Task<ApiResponse<HttpContent>> DropGrants([Body] DropDriveGrantsRequest request);
+
+    [Post(Root + "/restore-grants")]
+    Task<ApiResponse<RestoreDriveGrantsResult>> RestoreGrants();
 
     [Post(Root + "/set-allow-cdn")]
     Task<ApiResponse<HttpContent>> SetAllowCdn([Body] UpdateDriveAllowCdnRequest request);
@@ -95,6 +107,57 @@ public class AppCreatedDriveTests : V2Fixture
     {
         var registryId = Host.GetTenantScope(PrimaryIdentity).Resolve<TenantContext>().DotYouRegistryId;
         await Host.Server.Services.GetRequiredService<IJobManager>().DeleteJobsByIdentityIdAsync(registryId);
+    }
+
+    [Test]
+    public async Task AnAppGivesUpItsGrantOnADriveItDoesntOwn_NotOnItsOwn()
+    {
+        var owner = await LoginAsOwner();
+        var others = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(others, "another's drive", allowAnonymousReads: false);
+        // With a transit key, so its grant holds the transient drive its peer sends go through
+        var app = await AppSession.SetupAsync(owner, others, DrivePermission.ReadWrite, [PermissionKeys.UseTransitWrite]);
+        var api = app.RefitFor<IRefitAppDriveManagement>();
+        var own = TargetDrive.NewTargetDrive();
+        var create = await api.CreateDrive(Request(own, TestSlug.New()));
+        Assert.That(create.StatusCode, Is.EqualTo(HttpStatusCode.OK), create.Error?.Content);
+        async Task<List<Guid>> GrantedAsync() =>
+            (await owner.Admin.GetRegisteredApp(app.AppId)).Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive.Alias.Value).ToList();
+        Assert.That(await GrantedAsync(), Does.Contain(others.Alias.Value), "arrange");
+        var fileId = await UploadEncryptedAsync(app, others, "on another's drive");
+
+        var drop = await api.DropGrants(new DropDriveGrantsRequest { DriveIds = [others.Alias.Value] });
+        Assert.That(drop.StatusCode, Is.EqualTo(HttpStatusCode.OK), drop.Error?.Content);
+        Assert.That(await GrantedAsync(), Does.Not.Contain(others.Alias.Value), "the grant is still there");
+        Assert.That(await GrantedAsync(), Does.Contain(own.Alias.Value), "its own drive went too");
+        var read = await app.Drives.Reader.GetFileHeaderAsync(others.Alias, fileId);
+        Assert.That(read.IsSuccessStatusCode, Is.False, "the app's own token still reads the drive it gave up");
+
+        var again = await api.DropGrants(new DropDriveGrantsRequest { DriveIds = [others.Alias.Value] });
+        Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.OK), "a grant already gone is skipped");
+
+        // Its own drive and the transient drive are skipped, not refused: the rest of a list still goes
+        var ownDrop = await api.DropGrants(new DropDriveGrantsRequest
+            { DriveIds = [own.Alias.Value, SystemDriveConstants.TransientTempDrive.Alias.Value] });
+        Assert.That(ownDrop.StatusCode, Is.EqualTo(HttpStatusCode.OK), ownDrop.Error?.Content);
+        Assert.That(await GrantedAsync(), Does.Contain(own.Alias.Value), "dropped the app's own drive");
+        Assert.That(await GrantedAsync(), Does.Contain(SystemDriveConstants.TransientTempDrive.Alias.Value), "dropped the transient drive");
+
+        var byOwner = await owner.RefitFor<IRefitAppDriveManagement>().DropGrants(new DropDriveGrantsRequest { DriveIds = [own.Alias.Value] });
+        Assert.That(byOwner.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "the owner's token is no app");
+    }
+
+    /// <summary>A drive one of the app's own circles grants keeps the app's grant, so the app can still change that circle.</summary>
+    [Test]
+    public async Task AnAppKeepsItsGrantOnADriveItsOwnCircleGrants()
+    {
+        var owner = await LoginAsOwner();
+        var (app, _, drive) = await AppCircles.AppWithItsOwnCircleAsync(owner);
+
+        var drop = await app.RefitFor<IRefitAppDriveManagement>().DropGrants(new DropDriveGrantsRequest { DriveIds = [drive.Alias.Value] });
+        Assert.That(drop.StatusCode, Is.EqualTo(HttpStatusCode.OK), drop.Error?.Content);
+        Assert.That((await owner.Admin.GetRegisteredApp(app.AppId)).Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive.Alias.Value),
+            Does.Contain(drive.Alias.Value), "dropped a drive its own circle grants");
     }
 
     [Test]
@@ -346,6 +409,95 @@ public class AppCreatedDriveTests : V2Fixture
         Assert.That((await owner.Admin.GetDrive(ownDrive)).AppId, Is.EqualTo(app.AppId));
     }
 
+    /// <summary>
+    /// Only the drive's own app gets a ticket; the owner's browser converts an app's drive only with one, for that drive
+    /// and model, and the ticket is used up.  The server keeps no copy of the converted drive's key: not the master-key
+    /// copy, and not the one locked with the app's key store key that the drive was created with (#2248).
+    /// </summary>
+    [Test]
+    public async Task AnAppAsksToConvertOnlyItsOwnDriveAndTheTicketHoldsForThatDriveAndModelOnly()
+    {
+        var (owner, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var app = await BareAppAsync(owner);
+        var other = await BareAppAsync(owner);
+        var drive = TargetDrive.NewTargetDrive();
+        var othersDrive = TargetDrive.NewTargetDrive();
+        await app.RefitFor<IRefitAppDriveManagement>().CreateDrive(Request(drive, TestSlug.New()));
+        await other.RefitFor<IRefitAppDriveManagement>().CreateDrive(Request(othersDrive, TestSlug.New()));
+
+        // Just made, before any owner session: the app may ask, as the ticket's link is what brings the owner
+        var ticket = await TicketAsync(app, drive, DriveSharingModel.Private);
+        await owner.Admin.GetDrive(drive);
+        Assert.That((await DriveRowAsync(owner, drive)).MasterKeyEncryptedStorageKeyJson, Is.Not.Null,
+            "the owner's session made the master-key copy, which the conversion needs");
+        var client = ZeroKnowledge.ZkOwnerSteps.Client(owner);
+
+        var refused = await app.RefitFor<IRefitAppDriveManagement>().RequestConversion(
+            new DriveConversionRequest { DriveId = othersDrive.Alias.Value, SharingModel = DriveSharingModel.Private });
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "another app's drive");
+        var missing = await app.RefitFor<IRefitAppDriveManagement>().RequestConversion(
+            new DriveConversionRequest { DriveId = Guid.NewGuid(), SharingModel = DriveSharingModel.Private });
+        Assert.That(missing.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), "a drive that doesn't exist is answered as another's");
+
+        var withoutTicket = await client.GetDriveKeyForConversion(drive.Alias.Value);
+        Assert.That(withoutTicket.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "an app's drive without its app's ticket");
+
+        var forAnother = await client.GetDriveKeyForConversion(othersDrive.Alias.Value, ticket);
+        Assert.That(forAnother.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), "the ticket names another drive");
+
+        // One ticket a drive: asking again replaces the first
+        var first = ticket;
+        ticket = await TicketAsync(app, drive, DriveSharingModel.Private);
+        Assert.That((await client.GetDriveKeyForConversion(drive.Alias.Value, first)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest),
+            "a newer ticket replaced it");
+
+        var (asSelectiveShare, _) = await ZeroKnowledge.ZkAppSteps.MakeConversionAsync(owner, zkMasterKey,
+            driveId: drive.Alias.Value, sharingModel: DriveSharingModel.SelectiveShare, ticket: ticket);
+        Assert.That((await client.ConvertDrive(asSelectiveShare)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest),
+            "the ticket asks for Private");
+
+        await ZeroKnowledge.ZkAppSteps.ConvertDriveAsync(owner, zkMasterKey, drive.Alias.Value, DriveSharingModel.Private, ticket);
+        Assert.That((await client.GetDriveKeyForConversion(drive.Alias.Value, ticket)).StatusCode,
+            Is.EqualTo(HttpStatusCode.BadRequest), "converted");
+        await using (var tenant = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope())
+        {
+            var kept = await tenant.Resolve<ITenantLevel2Cache<ZkDriveConversionService>>().TryGetAsync<DriveConversionTicket>(drive.Alias.Value.ToString());
+            Assert.That(kept.HasValue, Is.False, "the conversion removed its ticket");
+        }
+
+        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
+        var converted = (await scope.Resolve<IDriveManager>().GetDriveAsync(drive.Alias))!;
+        Assert.That((converted.IsZeroKnowledge, converted.MasterKeyEncryptedStorageKey, converted.AppKeyEncryptedStorageKey),
+            Is.EqualTo((true, (object?)null, (object?)null)), "a converted drive the server could still open");
+    }
+
+    /// <summary>A ticket is refused for a model the drive can't take: no owner-only drive becomes Private Share.</summary>
+    [Test]
+    public async Task AnAppIsRefusedATicketForAModelItsDriveCantTake()
+    {
+        var owner = await LoginAsOwner();
+        var app = await BareAppAsync(owner);
+        var drive = TargetDrive.NewTargetDrive();
+        var request = Request(drive, TestSlug.New());
+        request.OwnerOnly = true;
+        Assert.That((await app.RefitFor<IRefitAppDriveManagement>().CreateDrive(request)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+
+        var refused = await app.RefitFor<IRefitAppDriveManagement>().RequestConversion(
+            new DriveConversionRequest { DriveId = drive.Alias.Value, SharingModel = DriveSharingModel.SelectiveShare });
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), refused.Error?.Content);
+        Assert.That((await app.RefitFor<IRefitAppDriveManagement>().RequestConversion(
+            new DriveConversionRequest { DriveId = drive.Alias.Value, SharingModel = DriveSharingModel.Private })).StatusCode,
+            Is.EqualTo(HttpStatusCode.OK), "Private fits an owner-only drive");
+    }
+
+    private static async Task<Guid> TicketAsync(AppSession app, TargetDrive drive, DriveSharingModel model)
+    {
+        var response = await app.RefitFor<IRefitAppDriveManagement>().RequestConversion(
+            new DriveConversionRequest { DriveId = drive.Alias.Value, SharingModel = model });
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
+        return response.Content!.Ticket;
+    }
+
     private static async Task<AppSession> BareAppAsync(OwnerSession owner) =>
         await AppSession.SetupAsync(owner, new PermissionSetGrantRequest { Drives = [], PermissionSet = new PermissionSet() });
 
@@ -360,14 +512,6 @@ public class AppCreatedDriveTests : V2Fixture
 
     private static void AssertOk(ApiResponse<HttpContent> response) =>
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
-
-    private async Task<DrivesRecord> DriveRowAsync(OwnerSession owner, TargetDrive drive)
-    {
-        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
-        var row = await scope.Resolve<TableDrivesCached>().GetDriveDirectAsync(drive.Alias);
-        Assert.That(row, Is.Not.Null, $"no row for drive {drive}");
-        return row!;
-    }
 
     private static async Task<Guid> UploadEncryptedAsync(IV2Caller caller, TargetDrive drive, string content)
     {

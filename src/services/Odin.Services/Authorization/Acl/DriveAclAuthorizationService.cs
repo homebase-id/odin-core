@@ -89,7 +89,7 @@ namespace Odin.Services.Authorization.Acl
 
             if (drive?.IsSelectiveShare == true)
             {
-                // The share rows say who, not the ACL's names (docs/file-access.md, "With Selective Share"); a live
+                // The share rows say who, not the ACL's names (docs/file-access.md, "With Private Share"); a live
                 // share also opens a client-locked file to the member, who gets the share's locked file key (section 6).
                 // The group asked is the shared file's, which CallerShares holds back when the caller doesn't reach it:
                 // a comment is read exactly when its file is, whatever group the comment itself names (section 10)

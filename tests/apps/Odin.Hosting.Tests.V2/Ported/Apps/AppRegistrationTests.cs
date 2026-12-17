@@ -18,9 +18,11 @@ using Odin.Services.Apps;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
+using Odin.Services.Membership.Circles;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Apps.Platform;
+using Odin.Test.Helpers;
 
 namespace Odin.Hosting.Tests.V2.Ported.Apps;
 
@@ -45,6 +47,250 @@ namespace Odin.Hosting.Tests.V2.Ported.Apps;
 [TestFixture]
 public class AppRegistrationTests : V2Fixture
 {
+    /// <summary>
+    /// An install makes the drives the app owns, as its request defines them, and grants them in the same call: the app
+    /// before anything of its own exists only in the request.
+    /// </summary>
+    [Test]
+    public async Task AnAppIsInstalledWithItsOwnDriveInOneCall()
+    {
+        var owner = await LoginAsOwner();
+        var appId = Guid.NewGuid();
+        var drive = TargetDrive.NewTargetDrive();
+
+        var install = await owner.Admin.TryRegisterApp(appId, GrantOn(drive), ownDrives: [OwnDrive(drive, "the app's own")]);
+        Assert.That(install.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), install.Error?.Content);
+
+        var made = await DriveAsync(owner, drive);
+        Assert.That((made?.Name, made?.AppId, made?.OwnerOnly), Is.EqualTo(("the app's own", (Guid?)appId, (bool?)true)),
+            "not the drive the install asked for");
+        var registration = (await owner.RefitFor<IRefitOwnerAppRegistration>().GetRegisteredApp(new GetAppRequest { AppId = appId })).Content!;
+        Assert.That(registration.Grant.DriveGrants.Select(g => g.PermissionedDrive.Drive), Does.Contain(drive));
+    }
+
+    /// <summary>
+    /// An install refused after it made its drive leaves nothing behind that refuses the next try: the drive's row goes
+    /// with the transaction, and its empty folder on disk doesn't block making the drive again.
+    /// </summary>
+    [Test]
+    public async Task ARefusedInstallCanBeTriedAgain()
+    {
+        var owner = await LoginAsOwner();
+        var appId = Guid.NewGuid();
+        var drive = TargetDrive.NewTargetDrive();
+
+        // Refused after its drive is made: a circle every connection joins, by an app that may not read connections
+        var everyone = new CreateAppCircleRequest
+        {
+            Name = "everyone", Slug = TestSlug.New(), GrantOn = CircleGrantOn.Connect,
+            DriveGrants = [AppCircles.WriteOn(drive)], Permissions = new PermissionSet()
+        };
+        var refused = await owner.Admin.TryRegisterApp(appId, GrantOn(drive), ownDrives: [OwnDrive(drive, "the app's own")],
+            circles: [everyone]);
+        Assert.That(refused.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "the circle was declared");
+        Assert.That(await DriveAsync(owner, drive), Is.Null, "the refused install left its drive");
+
+        var install = await owner.Admin.TryRegisterApp(appId, GrantOn(drive), ownDrives: [OwnDrive(drive, "the app's own")]);
+        Assert.That(install.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), install.Error?.Content);
+    }
+
+    /// <summary>
+    /// A circle declared with an id is made under it, which is what lets identities that address it by id find it again
+    /// after a reinstall; one declared without gets an id the server makes.
+    /// </summary>
+    [Test]
+    public async Task ACircleDeclaredWithAnIdKeepsIt()
+    {
+        var owner = await LoginAsOwner();
+        var appId = Guid.NewGuid();
+        var drive = TargetDrive.NewTargetDrive();
+        var named = WriteCircle(drive, Guid.NewGuid());
+        var unnamed = WriteCircle(drive);
+
+        var install = await owner.Admin.TryRegisterApp(appId, GrantOn(drive), ownDrives: [OwnDrive(drive, "the app's own")],
+            circles: [named, unnamed]);
+        Assert.That(install.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), install.Error?.Content);
+
+        var (scope, _) = await MigrationContextAsync(owner);
+        var circles = Autofac.ResolutionExtensions.Resolve<CircleDefinitionService>(scope);
+        Assert.That((await circles.GetCircleByAppSlugAsync(appId, named.Slug))?.Id.Value, Is.EqualTo(named.Id),
+            "not under the id the install declared");
+        Assert.That((await circles.GetCircleByAppSlugAsync(appId, unnamed.Slug))?.Id.Value, Is.Not.Null.And.Not.EqualTo(Guid.Empty));
+    }
+
+    /// <summary>An install can't declare an id another circle has, nor one the platform gives another app's circle.</summary>
+    [Test]
+    public async Task AnInstallCantDeclareACircleIdThatIsTaken()
+    {
+        var owner = await LoginAsOwner();
+        var drive = TargetDrive.NewTargetDrive();
+
+        var takesChats = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(drive),
+            ownDrives: [OwnDrive(drive, "the app's own")], circles: [WriteCircle(drive, ChatApp.ChatCircle.Id.Value)]);
+        Assert.That(takesChats.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "declared Chat's circle id");
+
+        var takesRetired = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(drive),
+            ownDrives: [OwnDrive(drive, "the app's own")],
+            circles: [WriteCircle(drive, Odin.Services.Configuration.VersionUpgrade.Version19tov20.V19ToV20VersionMigrationService.RetiredSystemCircleIds[0])]);
+        Assert.That(takesRetired.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "declared a retired system circle's id");
+        var takesFamily = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(drive),
+            ownDrives: [OwnDrive(drive, "the app's own")],
+            circles: [WriteCircle(drive, Odin.Services.Configuration.VersionUpgrade.Version20tov21.V20ToV21VersionMigrationService.RetiredCircleIds[^1])]);
+        Assert.That(takesFamily.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "declared the retired Family circle's id");
+
+        var first = WriteCircle(drive, Guid.NewGuid());
+        var firstApp = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(drive), ownDrives: [OwnDrive(drive, "the app's own")],
+            circles: [first]);
+        Assert.That(firstApp.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), firstApp.Error?.Content);
+
+        var otherDrive = TargetDrive.NewTargetDrive();
+        var secondCircle = WriteCircle(otherDrive, first.Id);
+        var second = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(otherDrive),
+            ownDrives: [OwnDrive(otherDrive, "another's own")], circles: [secondCircle]);
+        Assert.That(second.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.BadRequest), "declared an id another circle has");
+
+        var twice = Guid.NewGuid();
+        var thirdDrive = TargetDrive.NewTargetDrive();
+        var sameIdTwice = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(thirdDrive),
+            ownDrives: [OwnDrive(thirdDrive, "the app's own")], circles: [WriteCircle(thirdDrive, twice), WriteCircle(thirdDrive, twice)]);
+        Assert.That(sameIdTwice.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.BadRequest), "declared one id twice");
+        Assert.That(sameIdTwice.Error?.Content, Does.Contain("declared twice"));
+    }
+
+    /// <summary>An app installed again, after an uninstall took its circle, makes it again under the id it declares.</summary>
+    [Test]
+    public async Task AReinstallKeepsADeclaredCircleId()
+    {
+        var owner = await LoginAsOwner();
+        var appId = Guid.NewGuid();
+        var drive = TargetDrive.NewTargetDrive();
+        var circle = WriteCircle(drive, Guid.NewGuid());
+        Task<Refit.ApiResponse<RedactedAppRegistration>> Install() => owner.Admin.TryRegisterApp(appId, GrantOn(drive),
+            ownDrives: [OwnDrive(drive, "the app's own")], circles: [circle]);
+
+        Assert.That((await Install()).StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), "arrange: first install");
+        Assert.That(await owner.Admin.Uninstall(appId, deleteOwnedCirclesAndDrives: true), Is.EqualTo(System.Net.HttpStatusCode.OK));
+        await RunPurgeAsync(owner);
+
+        var again = await Install();
+        Assert.That(again.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), again.Error?.Content);
+        var (scope, _) = await MigrationContextAsync(owner);
+        Assert.That((await Autofac.ResolutionExtensions.Resolve<CircleDefinitionService>(scope).GetCircleByAppSlugAsync(appId, circle.Slug))?.Id.Value,
+            Is.EqualTo(circle.Id), "the reinstall didn't keep the declared id");
+    }
+
+    /// <summary>
+    /// A circle made for an app before it was installed (Community's, by the owner) under another id is the one at that
+    /// slug: an install declaring another id there is refused rather than quietly keeping the circle under the old id.
+    /// </summary>
+    [Test]
+    public async Task ADeclaredIdIsRefusedWhenTheAppsCircleAtThatSlugHasAnother()
+    {
+        var owner = await LoginAsOwner();
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "a drive", allowAnonymousReads: false);
+        var (scope, _) = await MigrationContextAsync(owner);
+        await Autofac.ResolutionExtensions.Resolve<CircleDefinitionService>(scope).CreateAsync(new CreateCircleRequest
+        {
+            Id = Guid.NewGuid(), Name = "Community", Slug = CommunityApp.CommunityCircle.Slug, AppId = CommunityApp.AppId,
+            DriveGrants = [AppCircles.WriteOn(drive)], Permissions = new PermissionSet()
+        });
+
+        var refused = await owner.Admin.TryRegisterApp(CommunityApp.AppId, new PermissionSetGrantRequest(),
+            ownDrives: AppInstalls.OwnDrivesOf(CommunityApp.AppId), circles: AppInstalls.CirclesOf(CommunityApp.AppId));
+        Assert.That(refused.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.BadRequest), refused.Error?.Content);
+        Assert.That(refused.Error?.Content, Does.Contain("under another id"));
+    }
+
+    /// <summary>A platform app's well-known circle id goes with the slug the platform gives it, which upgrades find it by.</summary>
+    [Test]
+    public async Task AWellKnownCircleIdIsDeclaredAtItsSlugOnly()
+    {
+        var owner = await LoginAsOwner();
+        Assert.That(await owner.Admin.Uninstall(MomentsApp.AppId, deleteOwnedCirclesAndDrives: true),
+            Is.EqualTo(System.Net.HttpStatusCode.OK));
+        await RunPurgeAsync(owner);
+
+        var circle = AppInstalls.CirclesOf(MomentsApp.AppId).Single();
+        circle.Slug = new OdinSlug("not-moments");
+        var registration = MomentsApp.Definition.Registration!;
+        var refused = await owner.Admin.TryRegisterApp(MomentsApp.AppId,
+            new PermissionSetGrantRequest { PermissionSet = registration.PermissionSet, Drives = registration.Drives },
+            ownDrives: AppInstalls.OwnDrivesOf(MomentsApp.AppId), circles: [circle]);
+        Assert.That(refused.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.BadRequest), refused.Error?.Content);
+        Assert.That(refused.Error?.Content, Does.Contain("is at slug").And.Contain("moments"));
+    }
+
+    /// <summary>A drive the install names that is already there is left as it is, and granted.</summary>
+    [Test]
+    public async Task AnInstallLeavesADriveThatIsThereAsItIs()
+    {
+        var owner = await LoginAsOwner();
+        var appId = Guid.NewGuid();
+        var drive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(drive, "made before", allowAnonymousReads: false, appId: appId,
+            driveSlug: TestSlug.New(), driveTypeSlug: TestSlug.DriveType);
+
+        var install = await owner.Admin.TryRegisterApp(appId, GrantOn(drive), ownDrives: [OwnDrive(drive, "asked for")]);
+        Assert.That(install.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK), install.Error?.Content);
+        Assert.That((await DriveAsync(owner, drive))?.Name, Is.EqualTo("made before"));
+    }
+
+    /// <summary>
+    /// An install makes only its own drives: not one named for another app, nor another app's in the platform tree
+    /// (Vault's), nor does it count another app's existing drive as its own.  Refused whole: no drive and no registration
+    /// are left behind.
+    /// </summary>
+    [Test]
+    public async Task AnInstallCantMakeAnotherAppsDrive()
+    {
+        var owner = await LoginAsOwner();
+
+        var appId = Guid.NewGuid();
+        var drive = TargetDrive.NewTargetDrive();
+        var forAnother = OwnDrive(drive, "for another");
+        forAnother.AppId = Guid.NewGuid();
+        var refused = await owner.Admin.TryRegisterApp(appId, GrantOn(drive), ownDrives: [forAnother]);
+        Assert.That(refused.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "made a drive for another app");
+        Assert.That(await DriveAsync(owner, drive), Is.Null, "the refused install left its drive");
+        Assert.That(await owner.Admin.IsAppRegistered(appId), Is.False, "the refused install left its registration");
+
+        var vault = PlatformApps.DriveDefinition(VaultApp.VaultDrive);
+        var vaultBefore = await DriveAsync(owner, vault.TargetDrive);
+        var otherAppId = Guid.NewGuid();
+        var takesVaults = await owner.Admin.TryRegisterApp(otherAppId, new PermissionSetGrantRequest(),
+            ownDrives: [OwnDrive(vault.TargetDrive, vault.Name)]);
+        Assert.That(takesVaults.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "made Vault's drive for another app");
+        Assert.That((await DriveAsync(owner, vault.TargetDrive))?.AppId, Is.EqualTo(vaultBefore?.AppId),
+            "the refused install made or took Vault's drive");
+        Assert.That(await owner.Admin.IsAppRegistered(otherAppId), Is.False, "the refused install left its registration");
+
+        var anothersDrive = TargetDrive.NewTargetDrive();
+        await owner.Admin.CreateDrive(anothersDrive, "another's", allowAnonymousReads: false, appId: Guid.NewGuid(),
+            driveSlug: TestSlug.New(), driveTypeSlug: TestSlug.DriveType);
+        var takesAnothers = await owner.Admin.TryRegisterApp(Guid.NewGuid(), GrantOn(anothersDrive),
+            ownDrives: [OwnDrive(anothersDrive, "mine now")]);
+        Assert.That(takesAnothers.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.Forbidden), "counted another app's drive as its own");
+    }
+
+    private static Odin.Services.Drives.Management.CreateDriveRequest OwnDrive(TargetDrive drive, string name) => new()
+    {
+        Name = name, TargetDrive = drive, Metadata = "", OwnerOnly = true,
+        DriveSlug = TestSlug.New(), DriveTypeSlug = TestSlug.DriveType
+    };
+
+    // A circle an install declares, granting Write on the app's drive
+    private static CreateAppCircleRequest WriteCircle(TargetDrive drive, Guid? id = null) => new()
+    {
+        Id = id, Name = "circle", Slug = TestSlug.New(), DriveGrants = [AppCircles.WriteOn(drive)], Permissions = new PermissionSet()
+    };
+
+    private static PermissionSetGrantRequest GrantOn(TargetDrive drive) => new() { Drives = [AppCircles.On(drive, DrivePermission.ReadWrite)] };
+
+    private static async Task<Odin.Hosting.Controllers.OwnerToken.Drive.OwnerClientDriveData> DriveAsync(OwnerSession owner,
+        TargetDrive drive) =>
+        (await owner.Admin.GetDrives()).SingleOrDefault(d => d.TargetDriveInfo == drive);
+
     [Test]
     public async Task RegisterNewApp()
     {

@@ -62,7 +62,7 @@ public class EstablishConnectionOptionsTests
     [Test]
     public void WithoutTheOptionNoWritesAreExcluded()
     {
-        var socket = new DeviceSocket { ExcludedWriterTokenId = Guid.NewGuid() };
+        var socket = new DeviceSocket { Opener = new SocketApp(null, null, [], Guid.NewGuid()) };
         EstablishConnectionOptions.Parse("{\"drives\":[]}").ApplyTo(socket, NoPermissions(), OwnToken);
 
         Assert.That(socket.ExcludedWriterTokenId, Is.Null);

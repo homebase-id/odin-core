@@ -48,7 +48,7 @@ namespace Odin.Services.Apps
         public Int64 FileByteCount { get; set; }
 
         /// <summary>
-        /// On a Selective Share drive, the file's live shares, when an owner caller asked for them (<c>includeShares</c>,
+        /// On a Private Share drive, the file's live shares, when an owner caller asked for them (<c>includeShares</c>,
         /// docs/selective-share-pr3-plan.md, section 5); not written when not asked.
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

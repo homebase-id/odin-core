@@ -56,7 +56,7 @@ public class DriveEventMessageTests
         var copyFor = appHasCopyForTheDrive ? driveId : System.Guid.NewGuid();
         var socket = new DeviceSocket
         {
-            DeviceOdinContext = new OdinContext
+            Opener = new SocketApp(null, new OdinContext
             {
                 Caller = new CallerContext(new OdinId("frodo.dotyou.cloud"), null, SecurityGroupType.Owner,
                     odinClientContext: new OdinClientContext
@@ -67,7 +67,7 @@ public class DriveEventMessageTests
                             [copyFor] = new("locked drive key", "locked write-only key")
                         }
                     })
-            }
+            }, [], null)
         };
 
         var message = new DriveEventMessage(ClientNotificationType.FileAdded, null, header, null);
@@ -157,10 +157,10 @@ public class DriveEventMessageTests
         var masterKey = holdsMasterKey ? ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray() : null;
         return new DeviceSocket
         {
-            DeviceOdinContext = new OdinContext
+            Opener = new SocketApp(null, new OdinContext
             {
                 Caller = new CallerContext(new OdinId("frodo.dotyou.cloud"), masterKey, level)
-            }
+            }, [], null)
         };
     }
 }

@@ -23,7 +23,7 @@ internal static class SentFileChanges
     /// The context to change <paramref name="stored"/> in for <paramref name="sender"/>, and whether they sent it: on a
     /// collaborative channel any member who may read it; elsewhere its original sender, marked to change it without reading
     /// it while they may (<see cref="IDriveFileSystem"/>'s <c>SenderMayChangeAsync</c>), or with
-    /// <paramref name="memberMayUseShares"/> on a Selective Share drive a member through their shares, which the header
+    /// <paramref name="memberMayUseShares"/> on a Private Share drive a member through their shares, which the header
     /// write asks.
     /// </summary>
     public static async Task<(IOdinContext Context, bool SentIt)> ContextForChangeAsync(IDriveFileSystem fs, StorageDrive drive,

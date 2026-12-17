@@ -37,7 +37,7 @@ public static class PlatformApps
     public static IEnumerable<CircleDefinition> SeededCircles => Provisioned.SelectMany(a => a.Circles);
 
     /// <summary>
-    /// The seeded drives defined Private or SelectiveShare (Vault, Email, Filesync, Photos): setup never creates one, since the server would make
+    /// The seeded drives defined Private or SelectiveShare (Vault, Email, Filesync, Photos, Location): setup never creates one, since the server would make
     /// its key; the owner's browser creates it at a password login (docs/zero-knowledge-drive-api-plan.md, 4.7).
     /// </summary>
     public static IEnumerable<CreateDriveRequest> BrowserMadeDrives => SeededDrives.Where(d => d.SharingModel.IsZeroKnowledgeDrive());
@@ -74,18 +74,6 @@ public static class PlatformApps
     private static readonly Dictionary<TargetDrive, CreateDriveRequest> ProtectedDefinitions =
         SeededDrives.DistinctBy(d => d.TargetDrive).ToDictionary(d => d.TargetDrive);
 
-    /// <summary>True when the owner may not modify this drive.  See <see cref="ProtectedDrives"/>.</summary>
-    public static bool IsProtected(Guid driveId) => ProtectedAliases.Contains(driveId);
-
-    private static readonly HashSet<Guid> ProtectedAliases = ProtectedDrives.Select(d => d.Alias.Value).ToHashSet();
-
-    /// <summary>
-    /// What a system drive's definition says of <see cref="StorageDrive.BlockEnumeration"/>, which is what the drive
-    /// has: the owner can't change it on a system drive, and one stored before the option existed has it off.  Null for
-    /// every other drive.
-    /// </summary>
-    public static bool? BlockEnumerationOf(TargetDrive drive) => DefinitionOf(drive)?.BlockEnumeration;
-
     /// <summary>A system drive's definition; null for every other drive.</summary>
     public static CreateDriveRequest? DefinitionOf(TargetDrive? drive) =>
         drive != null && ProtectedDefinitions.TryGetValue(drive, out var definition) ? definition : null;
@@ -93,75 +81,12 @@ public static class PlatformApps
     /// <summary>Whether the drive is unarchived and stores the settings its definition gives.</summary>
     public static bool MatchesDefinition(StorageDrive drive, CreateDriveRequest definition) =>
         !drive.IsArchived &&
-        drive.Data.AllowAnonymousReads == definition.AllowAnonymousReads &&
-        drive.Data.AllowSubscriptions == definition.AllowSubscriptions &&
-        drive.Data.BlockEnumeration == definition.BlockEnumeration;
+        drive.AllowAnonymousReads == definition.AllowAnonymousReads &&
+        drive.AllowSubscriptions == definition.AllowSubscriptions &&
+        drive.BlockEnumeration == definition.BlockEnumeration;
 
-    //
-    // Circles
-    //
-
-    /// <summary>Apps an owner could install before they were pre-installed, so their declared circle may sit under another id.</summary>
+    /// <summary>Apps an owner could install before they were pre-installed, whose install's grants an upgrade sets to the tree's.</summary>
     public static bool InstalledBeforePreinstalled(Guid appId) => AppsInstalledBeforePreinstalled.Contains(appId);
 
     private static readonly HashSet<Guid> AppsInstalledBeforePreinstalled = [FilesyncApp.AppId, PhotosApp.AppId];
-
-    private static readonly HashSet<(Guid AppId, OdinSlug Slug)> DeclaredCircleAddresses =
-        SeededCircles.Where(c => AppsInstalledBeforePreinstalled.Contains(c.AppId!.Value)).Select(c => (c.AppId!.Value, c.Slug)).ToHashSet();
-
-    /// <summary>
-    /// True when the app tree declares this circle.  Known by its id, when the tree re-applies its owner, grant rule
-    /// and designation on version upgrades; or, for Filesync and Photos, by its address: an app that was pre-installed after
-    /// the owner installed it holds its declared circle under the id it was created with, which the upgrades, looking
-    /// circles up by id, leave as the install made it (#2136).
-    /// </summary>
-    /// <remarks>
-    /// The distinction a client needs before offering to edit any of those: a change to a declared
-    /// circle is undone by the next upgrade without saying so (one found by its address, Filesync's or Photos', has its
-    /// grants set to the tree's once, by v21->v22 and when its drive is made again), while an app's runtime circle -- the
-    /// feed app minting one per channel, say -- is owned by an app but named by nobody and stays as
-    /// the owner leaves it.  App ownership alone does not separate the two, which is the mistake
-    /// this exists to stop a client making.
-    /// <para>
-    /// Built once: the tree is static, and this is asked per circle on a page that lists them.
-    /// </para>
-    /// </remarks>
-    public static bool IsTreeDeclaredCircle(CircleDefinition circle) => TreeOwnerOfCircle(circle) != null;
-
-    /// <summary>The app whose tree entry declares this circle, whatever app the stored circle now names; null for any other.</summary>
-    public static Guid? TreeOwnerOfCircle(Guid circleId) => TreeCircleOwners.TryGetValue(circleId, out var appId) ? appId : null;
-
-    /// <summary>
-    /// As <see cref="TreeOwnerOfCircle(Guid)"/>, and for a Filesync or Photos circle an install made under its own id,
-    /// found by its address (<see cref="IsTreeDeclaredCircle"/>), the app the address names.
-    /// </summary>
-    public static Guid? TreeOwnerOfCircle(CircleDefinition circle) =>
-        TreeOwnerOfCircle(circle.Id.Value) ??
-        (circle.AppId is { } appId && circle.Slug.HasValue && DeclaredCircleAddresses.Contains((appId, circle.Slug)) ? appId : null);
-
-    private static readonly Dictionary<Guid, Guid> TreeCircleOwners =
-        All.SelectMany(a => a.Circles.Select(c => (CircleId: c.Id.Value, a.AppId))).ToDictionary(x => x.CircleId, x => x.AppId);
-
-    //
-    // The apps
-    //
-
-    /// <summary>
-    /// True when the id names an app the platform ships, whether or not it is registered here.
-    /// </summary>
-    /// <remarks>
-    /// The exemption circle creation applies before consulting the registration table
-    /// (<c>CircleDefinitionService.AssertOwningAppExistsAsync</c>): a platform app the identity has not
-    /// installed may still own a circle the console makes for it.  Provisioning does not need this -- it
-    /// creates its circles with validation skipped -- so the only caller is a person naming an app.
-    /// </remarks>
-    public static bool IsPlatformApp(Guid appId) => PlatformAppIds.Contains(appId);
-
-    private static readonly HashSet<Guid> PlatformAppIds = All.Select(a => a.AppId).ToHashSet();
-
-    /// <summary>
-    /// True when the owner may uninstall this app the platform knows (#2138): a pre-installed app or one installed on
-    /// demand.  False for the core apps, and for any id the platform doesn't know.
-    /// </summary>
-    public static bool IsPreinstalledOrKnown(Guid appId) => PreinstalledApps.Contains(appId) || KnownApps.Contains(appId);
 }

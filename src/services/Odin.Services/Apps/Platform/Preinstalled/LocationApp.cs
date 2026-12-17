@@ -50,18 +50,23 @@ public static class LocationApp
         AppId, "Location", (OdinSlug)"location",
         Drives:
         [
+            // SelectiveShare, so its files can be shared with the Emergency circle: the owner's browser makes it with its
+            // keys at a password login (PlatformApps.BrowserMadeDrives), never the server; an older identity's Server
+            // Share drive is converted by the owner's browser, at its app's request (ZkDriveConversionService)
             new CreateDriveRequest
             {
                 Name = "Location Drive", TargetDrive = LocationDrive, Metadata = "",
                 AppId = AppId, DriveSlug = (OdinSlug)"location", DriveTypeSlug = (OdinSlug)"location",
-                AllowAnonymousReads = false, OwnerOnly = false,
+                AllowAnonymousReads = false, OwnerOnly = false, SharingModel = DriveSharingModel.SelectiveShare,
                 Attributes = new Dictionary<string, string>
                     { { TemporalRead.MaxAgeAttributeKey, EmergencyReadWindowSeconds.ToString() } }
             }
         ],
         Circles: [EmergencyLocationAccessCircle],
         Grants: [Grant(LocationDrive, DrivePermission.ReadWrite)],
-        Permissions: new PermissionSet())
+        // UseTransitRead, on its own token: a contact's Location app reads the owner's drive (time-boxed) and its copy of
+        // the circle key; the owner's fetches each contact's Location drive public key to seal that key to
+        Permissions: new PermissionSet(PermissionKeys.UseTransitRead))
     {
         RegisteredName = "Homebase - Location"
     };

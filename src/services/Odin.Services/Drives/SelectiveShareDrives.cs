@@ -6,7 +6,7 @@ using Odin.Services.Base;
 namespace Odin.Services.Drives;
 
 /// <summary>
-/// What a Selective Share drive refuses (docs/selective-share-pr3-plan.md, section 1).  Its share rows say who may see
+/// What a Private Share drive refuses (docs/selective-share-pr3-plan.md, section 1).  Its share rows say who may see
 /// a file, so a file's ACL names no one, and a file is either the owner callers' (<c>Owner</c>) or shared
 /// (<c>Connected</c>, read through a live share row).
 /// </summary>
@@ -14,7 +14,7 @@ public static class SelectiveShareDrives
 {
     /// <summary>
     /// Whether a file's share rows, not its ACL, decide what <paramref name="caller"/> may do on <paramref name="drive"/>:
-    /// a Selective Share drive and anyone but owner callers and the System (docs/file-access.md, "With Selective Share").
+    /// a Private Share drive and anyone but owner callers and the System (docs/file-access.md, "With Private Share").
     /// </summary>
     public static bool RowsDecideFor(StorageDrive drive, CallerContext? caller) =>
         drive.IsSelectiveShare && !DriveAclAuthorizationService.PassesEveryAcl(caller);
@@ -28,7 +28,7 @@ public static class SelectiveShareDrives
         (caller?.IsOwner == true && caller.OdinClientContext?.AppId?.Value is { } appId && appId == drive.AppId);
 
     /// <summary>
-    /// Refuses unless <paramref name="drive"/> is Selective Share and <paramref name="caller"/> manages its shares
+    /// Refuses unless <paramref name="drive"/> is Private Share and <paramref name="caller"/> manages its shares
     /// (<see cref="CallerManagesShares"/>), before anything reads or writes them: <paramref name="doing"/> names what was asked.
     /// </summary>
     public static void AssertCallerManagesShares(StorageDrive drive, CallerContext? caller, string doing)

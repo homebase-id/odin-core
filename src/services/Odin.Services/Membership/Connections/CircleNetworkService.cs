@@ -1955,7 +1955,7 @@ namespace Odin.Services.Membership.Connections
         /// in three places: a built-in circle not yet stamped with its app (an identity the upgrade has not
         /// reached), another app's circle (Chat adding to Friends or Emergency Location Access), and the
         /// owner's own circles.  New third-party registrations are not offered 51, but Chat keeps it by
-        /// default for the second case.  Reads ("ask about") stay ownership-only.
+        /// default for the second case, on an older identity whose Chat still holds those circles' drives.  Reads ("ask about") stay ownership-only.
         /// </remarks>
         private async Task<CircleDefinition> GetCircleCallerMayChangeMembersOfAsync(GuidId circleId, string verb,
             IOdinContext odinContext)
@@ -2075,6 +2075,15 @@ namespace Odin.Services.Membership.Connections
                 CircleId = circleId.Value,
                 Change = CircleDefinitionChangeType.Updated,
             }));
+            // The circle's notification names only its new app
+            if (previousAppId is { } previous && !OwnerConsoleApp.IsOwnerConsole(previous))
+            {
+                tx.AddPostCommitAction(() => mediator.Publish(new AppGrantsMayHaveChangedNotification
+                {
+                    OdinContext = odinContext,
+                    AppId = previous
+                }));
+            }
             tx.Commit();
 
             logger.LogInformation(

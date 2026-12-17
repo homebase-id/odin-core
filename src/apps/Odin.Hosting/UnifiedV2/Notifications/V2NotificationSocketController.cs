@@ -196,7 +196,7 @@ namespace Odin.Hosting.UnifiedV2.Notifications
                 return;
             }
 
-            await AcceptAndRunAsync(authenticatedContext, RequestedNotifySubProtocol());
+            await AcceptAndRunAsync(authenticatedContext, RequestedNotifySubProtocol(), token);
         }
 
         /// <summary>
@@ -318,9 +318,10 @@ namespace Odin.Hosting.UnifiedV2.Notifications
             var token64 = Base64UrlToBase64(bearerProtocol.Substring(BearerProtocolPrefix.Length));
 
             IOdinContext? authenticatedContext;
+            ClientAuthenticationToken? clientAuthToken;
             try
             {
-                if (!ClientAuthenticationToken.TryParse(token64, out var clientAuthToken))
+                if (!ClientAuthenticationToken.TryParse(token64, out clientAuthToken))
                 {
                     throw new OdinSecurityException("Malformed token");
                 }
@@ -343,10 +344,12 @@ namespace Odin.Hosting.UnifiedV2.Notifications
                 return;
             }
 
-            await AcceptAndRunAsync(authenticatedContext, NegotiatedSubProtocol);
+            await AcceptAndRunAsync(authenticatedContext, NegotiatedSubProtocol, clientAuthToken);
         }
 
-        private async Task AcceptAndRunAsync(IOdinContext authenticatedContext, string? subProtocol)
+        // The app's token, so the socket follows a change of the app's grants; null for the owner's
+        private async Task AcceptAndRunAsync(IOdinContext authenticatedContext, string? subProtocol,
+            ClientAuthenticationToken? appToken = null)
         {
             using var cancellationTokenSources = CancellationTokenSource.CreateLinkedTokenSource(
                 HttpContext.RequestAborted,
@@ -360,7 +363,7 @@ namespace Odin.Hosting.UnifiedV2.Notifications
                     SubProtocol = subProtocol,
                 });
 
-                await _notificationHandler.EstablishConnection(webSocket, authenticatedContext, cancellationTokenSources.Token);
+                await _notificationHandler.EstablishConnection(webSocket, authenticatedContext, cancellationTokenSources.Token, appToken);
             }
             catch (OperationCanceledException)
             {
@@ -374,34 +377,8 @@ namespace Odin.Hosting.UnifiedV2.Notifications
             }
         }
 
-        private async Task<IOdinContext?> ResolveContextAsync(ClientAuthenticationToken clientAuthToken)
-        {
-            IOdinContext? ctx;
-            string authContextName;
-
-            switch (clientAuthToken.ClientTokenType)
-            {
-                case ClientTokenType.App:
-                    ctx = await _appRegistrationService.GetAppPermissionContextAsync(clientAuthToken, WebOdinContext);
-                    authContextName = "websocket-app-token";
-                    break;
-
-                default:
-                    throw new OdinSecurityException("Invalid Client Token Type");
-            }
-
-            // GetAppPermissionContextAsync returns a token-keyed CACHED IOdinContext that is
-            // shared across requests. Calling SetAuthContext on it mutates that shared instance:
-            // the first WS upgrade for a token sets AuthContext, and every subsequent upgrade for
-            // the same token then throws OdinSecurityException("Cannot reset auth context") -> 401
-            // until the cache entry expires. That is the intermittent reconnect-401 flap. Clone
-            // first so the per-connection auth context never touches the cached entry.
-            var resolved = ctx?.Clone();
-            resolved?.SetAuthContext(authContextName);
-            // A V2 socket's events answer what a V2 request does (DriveFileUtility.AnswersVersionUpdated)
-            resolved?.SetApiVersion(2);
-            return resolved;
-        }
+        private Task<IOdinContext?> ResolveContextAsync(ClientAuthenticationToken clientAuthToken) =>
+            AppSocketContext.ResolveAsync(_appRegistrationService, clientAuthToken, WebOdinContext, "websocket-app-token", 2);
 
         internal static string Base64UrlToBase64(string base64Url)
         {

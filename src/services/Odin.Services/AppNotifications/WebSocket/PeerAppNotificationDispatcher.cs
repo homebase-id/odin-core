@@ -167,7 +167,7 @@ namespace Odin.Services.AppNotifications.WebSocket
 
             await DriveEventMessage.PublishAsync(notification.File.DriveId, notification.NotificationType,
                 notification.ServerFileHeader, notification.PreviousServerFileHeader, sockets, scope.Resolve<IDriveManager>(),
-                scope.Resolve<IDriveAclAuthorizationService>(), (socket, json) => SendMessageAsync(socket, json, encrypt: true), _logger);
+                scope.Resolve<IDriveAclAuthorizationService>(), (socket, json, _) => SendMessageAsync(socket, json, encrypt: true), _logger);
         }
 
         //

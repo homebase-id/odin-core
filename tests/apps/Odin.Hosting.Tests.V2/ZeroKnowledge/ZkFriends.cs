@@ -123,7 +123,7 @@ internal static class ZkFriends
     {
         var (client, ss) = dealer.NewAdminHttpClient();
         var response = await RefitCreator.RestServiceFor<IPeerAppDriveHttpClientApiV2>(client, ss)
-            .GetDriveWriteOnlyPublicKey(holder.DomainName, "recovery", PlatformApps.DriveDefinition(RecoveryApp.ShardRecoveryDrive).DriveSlug.ToString());
+            .GetDriveWriteOnlyPublicKey(holder.DomainName, RecoveryApp.AppSlug.ToString(), RecoveryApp.ShardRecoveryDriveSlug.ToString());
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
         return response.Content!;
     }

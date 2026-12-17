@@ -127,7 +127,7 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
             logger.LogDebug("[DeleteFlow] PeerFileWriter.DeleteFile -> looking up gtid:{gtid} driveId:{driveId} sender:{sender}",
                 item.GlobalTransitId, item.DriveId, item.Sender);
 
-            var clientFileHeader = await fs.Query.GetFileByGlobalTransitId(item.DriveId, item.GlobalTransitId, odinContext);
+            var clientFileHeader = await fs.Query.GetFileByGlobalTransitId(item.DriveId, item.GlobalTransitId, odinContext, confirmAMiss: true);
 
             if (clientFileHeader == null)
             {
@@ -165,7 +165,8 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                 item.GlobalTransitId,
                 odinContext,
                 excludePreviewThumbnail: false,
-                includeTransferHistory: true);
+                includeTransferHistory: true,
+                confirmAMiss: true);
 
             if (null == header)
             {
@@ -268,9 +269,10 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
             // (DriveStorageServiceBase checks the author and the share)
             var drive = await driveManager.GetDriveAsync(targetDriveId);
             var stored = await fs.Query.GetServerFileHeaderByGlobalTransitIdSkippingFileAcl(targetDriveId,
-                             newMetadata.GlobalTransitId.GetValueOrDefault(), odinContext)
+                             newMetadata.GlobalTransitId.GetValueOrDefault(), odinContext, confirmAMiss: true)
                          ?? (newMetadata.AppData.UniqueId is { } uniqueId
-                             ? await fs.Query.GetServerFileHeaderByClientUniqueIdSkippingFileAcl(targetDriveId, uniqueId, odinContext)
+                             ? await fs.Query.GetServerFileHeaderByClientUniqueIdSkippingFileAcl(targetDriveId, uniqueId, odinContext,
+                                 confirmAMiss: true)
                              : null);
 
             if (stored == null)
@@ -336,7 +338,8 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                 throw new OdinClientException("Must have a global transit id to write to the feed drive.", OdinClientErrorCode.InvalidFile);
             }
 
-            var header = await fs.Query.GetFileByGlobalTransitId(file.DriveId, newMetadata.GlobalTransitId.GetValueOrDefault(), odinContext);
+            var header = await fs.Query.GetFileByGlobalTransitId(file.DriveId, newMetadata.GlobalTransitId.GetValueOrDefault(), odinContext,
+                confirmAMiss: true);
 
 
             if (header == null)

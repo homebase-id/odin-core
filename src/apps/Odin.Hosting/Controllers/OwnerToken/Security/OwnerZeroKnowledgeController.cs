@@ -109,9 +109,12 @@ public class OwnerZeroKnowledgeController(
 
     /// <summary>The key of a drive about to be converted, for the browser to re-lock: the server's last look at it.</summary>
     [HttpGet("drives/{driveId:guid}/key-for-conversion")]
-    public async Task<ZkDriveKeyResponse> GetDriveKeyForConversion(Guid driveId)
+    public async Task<ZkDriveKeyResponse> GetDriveKeyForConversion(Guid driveId, [FromQuery] Guid? ticket = null)
     {
-        return new ZkDriveKeyResponse { StorageKey64 = await driveConversionService.GetDriveKeyForConversionAsync(driveId, WebOdinContext) };
+        return new ZkDriveKeyResponse
+        {
+            StorageKey64 = await driveConversionService.GetDriveKeyForConversionAsync(driveId, ticket, WebOdinContext)
+        };
     }
 
     /// <summary>Converts a drive to zero knowledge while it keeps its key.</summary>
@@ -123,7 +126,7 @@ public class OwnerZeroKnowledgeController(
     }
 
     /// <summary>
-    /// The built-in Private or SelectiveShare drives the identity doesn't have yet, for the browser to create at a
+    /// The built-in Private or Private Share drives the identity doesn't have yet, for the browser to create at a
     /// password login with its own keys (POST drive/mgmt/create, with each request's model and the keys).
     /// </summary>
     [HttpGet("missing-drives")]

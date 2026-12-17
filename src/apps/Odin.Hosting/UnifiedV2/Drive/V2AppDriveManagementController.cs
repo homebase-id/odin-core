@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Odin.Hosting.Controllers.Base;
@@ -8,6 +9,7 @@ using Odin.Hosting.UnifiedV2.Authentication.Policy;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
+using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.Util;
 using Swashbuckle.AspNetCore.Annotations;
 
@@ -15,13 +17,14 @@ namespace Odin.Hosting.UnifiedV2.Drive;
 
 /// <summary>
 /// An app's own drives, without the owner console (#2248): it creates one, and changes one it owns -- settings,
-/// metadata, attributes, archive, empty and delete.  Request shapes as the owner console's drive management
+/// metadata, attributes, archive, empty and delete; it gives up its grants on drives it doesn't own
+/// (<see cref="DropGrants"/>); and it widens its grants on drives it owns to its definition (<see cref="RestoreGrants"/>).  Request shapes as the owner console's drive management
 /// (<see cref="V2DriveManagementController"/>), which stays the owner console's.
 /// </summary>
 /// <remarks>
 /// The rule is the services': the owner console may change any drive, an app only a non-system drive it owns
-/// (<see cref="DriveManager.AssertCallerMayManage"/>).  Moving a drive to another app and zero-knowledge drives stay the
-/// owner console's.  A drive an app creates has no master-key copy of its key until the owner's next session
+/// (<see cref="DriveManager.AssertCallerMayManage"/>).  Moving a drive to another app stays the owner console's; making one
+/// zero knowledge the app asks for (<see cref="RequestConversion"/>) and the owner's browser does.  A drive an app creates has no master-key copy of its key until the owner's next session
 /// (<see cref="AppDriveService"/>).
 /// </remarks>
 [ApiController]
@@ -31,8 +34,27 @@ namespace Odin.Hosting.UnifiedV2.Drive;
 public class V2AppDriveManagementController(
     AppDriveService appDriveService,
     DriveManager driveManager,
-    DriveDeletionService driveDeletionService) : OdinControllerBase
+    DriveDeletionService driveDeletionService,
+    ZkDriveConversionService driveConversionService) : OdinControllerBase
 {
+    /// <summary>
+    /// The calling app asks for a drive it owns to become zero knowledge: a ticket, valid for
+    /// <see cref="ZkDriveConversionService.TicketLifetime"/>, which the app puts on the link that sends the owner to confirm
+    /// (`/owner/login?redeal=drive-private&amp;drive=..&amp;model=..&amp;ticket=..`).  Refused for another app's drive and a
+    /// system drive.
+    /// </summary>
+    [HttpPost("conversion-request")]
+    [SwaggerOperation(Tags = [SwaggerInfo.NewStuff])]
+    public async Task<DriveConversionRequestResponse> RequestConversion([FromBody] DriveConversionRequest request)
+    {
+        OdinValidationUtils.AssertNotNull(request, nameof(request));
+        var ticket = await driveConversionService.RequestConversionAsync(request, WebOdinContext);
+        return new DriveConversionRequestResponse
+        {
+            Ticket = ticket, ExpiresInSeconds = (int)ZkDriveConversionService.TicketLifetime.TotalSeconds
+        };
+    }
+
     /// <summary>
     /// Creates a drive owned by the calling app, granted to it with every permission.  The drive slug is unique within
     /// the app.  A zero-knowledge sharing model is refused.
@@ -71,6 +93,30 @@ public class V2AppDriveManagementController(
         await driveManager.SetDriveAllowSubscriptionsAsync(ValidDriveId(request, request?.TargetDrive), request.AllowSubscriptions,
             WebOdinContext);
         return Ok();
+    }
+
+    /// <summary>
+    /// The calling app gives up its grants on these drives (aliases).  Skipped: one it holds none on, one it owns, the
+    /// transient drive, and one a circle of its own grants.
+    /// </summary>
+    [HttpPost("drop-grants")]
+    [SwaggerOperation(Tags = [SwaggerInfo.NewStuff])]
+    public async Task<IActionResult> DropGrants([FromBody] DropDriveGrantsRequest request)
+    {
+        OdinValidationUtils.AssertNotNull(request?.DriveIds, nameof(request.DriveIds));
+        await appDriveService.DropGrantsAsync(request.DriveIds, WebOdinContext);
+        return Ok();
+    }
+
+    /// <summary>
+    /// The calling app widens its grants on the drives it owns to what its definition declares, and says what it widened
+    /// and what only the owner can grant (<see cref="AppRegistrationService.RestoreOwnDriveGrantsAsync"/>).
+    /// </summary>
+    [HttpPost("restore-grants")]
+    [SwaggerOperation(Tags = [SwaggerInfo.NewStuff])]
+    public async Task<RestoreDriveGrantsResult> RestoreGrants()
+    {
+        return await appDriveService.RestoreGrantsAsync(WebOdinContext);
     }
 
     [HttpPost("set-allow-cdn")]
@@ -126,4 +172,10 @@ public class V2AppDriveManagementController(
         OdinValidationUtils.AssertIsValidTargetDriveValue(targetDrive);
         return targetDrive.Alias;
     }
+}
+
+/// <summary>The drives (aliases) an app gives up its grants on.</summary>
+public class DropDriveGrantsRequest
+{
+    public List<Guid> DriveIds { get; set; }
 }

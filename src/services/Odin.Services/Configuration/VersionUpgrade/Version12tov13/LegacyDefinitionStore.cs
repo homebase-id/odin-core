@@ -113,7 +113,7 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version12tov13
             foreach (var definition in legacy)
             {
                 var stored = (await db.CircleCached.GetAsync(definition.Id))?.CircleSlug
-                             ?? CircleSlugGenerator.FixedSlugFor(definition.Id);
+                             ?? Reserved.PlatformCircleSlugOf(definition.Id)?.Value;
                 definition.Slug = stored != null
                     ? new OdinSlug(stored)
                     : CircleSlugGenerator.Generate(definition.Name, taken);

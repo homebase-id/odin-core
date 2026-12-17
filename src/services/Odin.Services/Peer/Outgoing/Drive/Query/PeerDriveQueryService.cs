@@ -57,13 +57,7 @@ public class PeerDriveQueryService(
     {
         // Either transit permission, not Read alone: resolution serves the write routes too, and a
         // caller that may send to a remote drive but not read from it must still be able to name it.
-        var perms = odinContext.PermissionsContext;
-        if (!perms.HasPermission(PermissionKeys.UseTransitRead) && !perms.HasPermission(PermissionKeys.UseTransitWrite))
-        {
-            throw PermissionContext.MissingPermissionKey(
-                $"Resolving a peer drive address requires {nameof(PermissionKeys.UseTransitRead)} or " +
-                $"{nameof(PermissionKeys.UseTransitWrite)}", PermissionKeys.UseTransitWrite, PermissionKeys.UseTransitRead);
-        }
+        AssertEitherTransitKey("Resolving a peer drive address", odinContext);
 
         OdinSlug.Required(appSlug, nameof(appSlug));
         OdinSlug.Required(driveSlug, nameof(driveSlug));
@@ -121,7 +115,7 @@ public class PeerDriveQueryService(
     /// <summary>
     /// The write-only public key of <paramref name="odinId"/>'s <c>/apps/{appSlug}/drives/{driveSlug}</c>, so this
     /// identity can seal a deposit to a drive it may write but never read, or a key for that identity to open (a
-    /// Selective Share circle key).
+    /// Private Share circle key).
     /// </summary>
     /// <remarks>
     /// Cached for <c>Host:PeerDriveKeyCacheSeconds</c> (docs/drive-public-keys-plan.md), and only for a
@@ -132,12 +126,9 @@ public class PeerDriveQueryService(
     public async Task<DrivePublicKeyResponse> GetRemoteDriveWriteOnlyPublicKeyAsync(OdinId odinId, OdinSlug appSlug,
         OdinSlug driveSlug, IOdinContext odinContext)
     {
-        // Write, not read: the key exists to put data on someone else's drive, or a key for them to open
-        if (!odinContext.PermissionsContext.HasPermission(PermissionKeys.UseTransitWrite))
-        {
-            throw PermissionContext.MissingPermissionKey(
-                $"Fetching a peer drive public key requires {nameof(PermissionKeys.UseTransitWrite)}", PermissionKeys.UseTransitWrite);
-        }
+        // Either transit permission: fetching a public key reads it, and puts nothing on the peer's drive (a deposit
+        // sealed to it still needs Write there when it arrives)
+        AssertEitherTransitKey("Fetching a peer drive public key", odinContext);
 
         OdinSlug.Required(appSlug, nameof(appSlug));
         OdinSlug.Required(driveSlug, nameof(driveSlug));
@@ -824,6 +815,17 @@ public class PeerDriveQueryService(
         }
     }
 
+    private static void AssertEitherTransitKey(string what, IOdinContext odinContext)
+    {
+        var perms = odinContext.PermissionsContext;
+        if (!perms.HasPermission(PermissionKeys.UseTransitRead) && !perms.HasPermission(PermissionKeys.UseTransitWrite))
+        {
+            throw PermissionContext.MissingPermissionKey(
+                $"{what} requires {nameof(PermissionKeys.UseTransitRead)} or {nameof(PermissionKeys.UseTransitWrite)}",
+                PermissionKeys.UseTransitWrite, PermissionKeys.UseTransitRead);
+        }
+    }
+
     private async Task<(IdentityConnectionRegistration, IPeerDriveQueryHttpClient)> CreateClientAsync(OdinId odinId,
         FileSystemType? fileSystemType,
         IOdinContext odinContext)
@@ -961,7 +963,7 @@ public class PeerDriveQueryService(
         if (encryptedKeyHeader.IsOpaqueToServer())
         {
             // A client-locked key header comes from the peer as stored: only a device holding that drive's keys
-            // opens it; a share's comes locked with the member's circle key (Selective Share).  A peer shows one only
+            // opens it; a share's comes locked with the member's circle key (Private Share).  A peer shows one only
             // to a caller its read rule admits; passed on rather than failing the whole read
             return encryptedKeyHeader;
         }

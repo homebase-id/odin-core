@@ -8,7 +8,7 @@ namespace Odin.Services.Tests.Drives;
 
 /// <summary>
 /// BlockEnumeration is opt-in to restrict: absent means listable, so every drive stored before the flag existed keeps
-/// its behaviour.  A system drive has what its built-in definition says, whatever is stored.
+/// its behaviour.  Every drive has what it stores, a system drive too.
 /// </summary>
 [TestFixture]
 public class BlockEnumerationTests
@@ -27,27 +27,16 @@ public class BlockEnumerationTests
         Assert.That(details!.BlockEnumeration, Is.False);
     }
 
-    [TestCase(false, TestName = "ASystemDriveStoredWithoutTheFlagStillHasItsDefinitions")]
-    [TestCase(true, TestName = "ASystemDriveStoredWithTheFlagHasItsDefinitions")]
-    public void ASystemDriveHasWhatItsDefinitionSays(bool stored)
+    [TestCase(false, true)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    public void ADriveHasWhatItStores(bool stored, bool webDrops)
     {
-        // WebDrop's drive, as an identity made before the option existed stores it, blocks enumeration all the same
-        var webDrop = new StorageDrive(null!, new StorageDriveData
-        {
-            TargetDriveInfo = WebDropApp.WebDropDrive,
-            BlockEnumeration = stored
-        });
-        Assert.That(webDrop.BlockEnumeration, Is.EqualTo(PlatformApps.DriveDefinition(WebDropApp.WebDropDrive).BlockEnumeration));
-        Assert.That(webDrop.BlockEnumeration, Is.True);
-    }
-
-    [TestCase(false)]
-    [TestCase(true)]
-    public void AnyOtherDriveHasWhatIsStored(bool stored)
-    {
+        // WebDrop's system drive too: its definition says true, which is not read here
         var drive = new StorageDrive(null!, new StorageDriveData
         {
-            TargetDriveInfo = TargetDrive.NewTargetDrive(),
+            TargetDriveInfo = webDrops ? WebDropApp.WebDropDrive : TargetDrive.NewTargetDrive(),
             BlockEnumeration = stored
         });
         Assert.That(drive.BlockEnumeration, Is.EqualTo(stored));

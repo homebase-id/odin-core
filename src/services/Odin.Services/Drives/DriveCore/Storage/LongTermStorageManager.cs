@@ -41,6 +41,10 @@ namespace Odin.Services.Drives.DriveCore.Storage
             return SequentialGuid.CreateGuid();
         }
 
+        /// <inheritdoc cref="DriveQuery.GetStoredFileHeaderAsync"/>
+        public Task<ServerFileHeader> GetStoredFileHeaderAsync(Guid driveId, Guid fileId, FileSystemType fileSystemType) =>
+            driveQuery.GetStoredFileHeaderAsync(driveId, fileId, fileSystemType);
+
         /// <summary>
         /// Writes a file header to the database: a new file's (<paramref name="newFile"/>), or a change of a stored one,
         /// written only over the row as read
@@ -412,19 +416,9 @@ namespace Odin.Services.Drives.DriveCore.Storage
         }
 
 
-        /// <summary>
-        /// Checks if the header file exists in db.  Does not check the validity of the header
-        /// </summary>
-        public async Task<bool> HeaderFileExists(StorageDrive drive, Guid fileId, FileSystemType fileSystemType)
-        {
-            var header = await this.GetServerFileHeader(drive, fileId, fileSystemType);
-            if (header == null)
-            {
-                return false;
-            }
-
-            return true;
-        }
+        /// <summary>Whether the file is stored as <paramref name="fileSystemType"/>, a miss confirmed (#2323)</summary>
+        public async Task<bool> HeaderFileExists(StorageDrive drive, Guid fileId, FileSystemType fileSystemType) =>
+            await GetServerFileHeader(drive, fileId, fileSystemType, confirmAMiss: true) != null;
 
         /// <summary>
         /// Moves the specified <param name="sourceFile"></param> to long term storage.
@@ -569,10 +563,10 @@ namespace Odin.Services.Drives.DriveCore.Storage
 
         }
 
-        public async Task<ServerFileHeader> GetServerFileHeader(StorageDrive drive, Guid fileId, FileSystemType fileSystemType)
-        {
-            var header = await driveQuery.GetFileHeaderAsync(drive, fileId, fileSystemType);
-            return header;
-        }
+        /// <param name="confirmAMiss">For a write: a cached "no such file" is read again past the cache
+        /// (<see cref="DriveQuery.GetFileHeaderAsync(StorageDrive, Guid, FileSystemType, bool)"/>)</param>
+        public Task<ServerFileHeader> GetServerFileHeader(StorageDrive drive, Guid fileId, FileSystemType fileSystemType,
+            bool confirmAMiss = false) =>
+            driveQuery.GetFileHeaderAsync(drive, fileId, fileSystemType, confirmAMiss);
     }
 }

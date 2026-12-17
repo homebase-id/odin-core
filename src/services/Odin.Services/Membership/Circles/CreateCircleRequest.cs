@@ -50,13 +50,13 @@ public class CreateCircleRequest
     public string Emoji { get; set; }
 
     /// <summary>
-    /// What an app's own circle is: a new server-minted id, owned by <paramref name="appId"/>, of the kind and enrolment
-    /// the app asked for (<see cref="CreateAppCircleRequest.AssertKind"/>).  The one definition both
-    /// <c>circles/create</c> and install-time declarations use.
+    /// What an app's own circle is: owned by <paramref name="appId"/>, of the kind and enrolment the app asked for
+    /// (<see cref="CreateAppCircleRequest.AssertKind"/>), under <paramref name="id"/> (declared at install), else a new
+    /// server-minted one.  The one definition both <c>circles/create</c> and install-time declarations use.
     /// </summary>
-    public static CreateCircleRequest ForApp(Guid appId, CreateAppCircleRequest request) => new()
+    public static CreateCircleRequest ForApp(Guid appId, CreateAppCircleRequest request, Guid? id = null) => new()
     {
-        Id = Guid.NewGuid(),
+        Id = id ?? Guid.NewGuid(),
         Name = request.Name,
         Slug = request.Slug,
         Description = request.Description,

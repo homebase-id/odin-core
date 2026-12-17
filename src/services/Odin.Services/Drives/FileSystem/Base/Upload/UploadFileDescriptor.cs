@@ -11,7 +11,7 @@ namespace Odin.Services.Drives.FileSystem.Base.Upload
         public UploadFileMetadata FileMetadata { get; set; }
 
         /// <summary>
-        /// A new file's shares on a Selective Share drive, next to its key header: key material together, encrypted with
+        /// A new file's shares on a Private Share drive, next to its key header: key material together, encrypted with
         /// the shared secret (docs/selective-share-pr3-plan.md, section 4).  They name no file: they are this one's.
         /// </summary>
         public List<ShareRequest> Shares { get; set; }

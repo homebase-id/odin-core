@@ -723,7 +723,7 @@ public class ContactService(
             ExcludeServerMetaData = false
         };
 
-        var match = await fileSystem.Query.GetFileByClientUniqueId(DriveId, uniqueId, options, writeContext);
+        var match = await fileSystem.Query.GetFileByClientUniqueId(DriveId, uniqueId, options, writeContext, confirmAMiss: true);
         if (match == null)
         {
             return null;

@@ -153,17 +153,18 @@ namespace Odin.Services.Peer
         protected static async Task<ServerFileHeader> GetHeaderForPeerWriteAsync(IDriveFileSystem fileSystem,
             GlobalTransitIdFileIdentifier file, IOdinContext odinContext, DrivePermission? permission = null) =>
             await fileSystem.Query.GetServerFileHeaderByGlobalTransitIdSkippingFileAcl(file.TargetDrive.Alias, file.GlobalTransitId,
-                odinContext, permission)
+                odinContext, permission, confirmAMiss: true)
             ?? throw new OdinClientException($"Invalid global transit id {file.GlobalTransitId} on drive {file.TargetDrive}",
                 OdinClientErrorCode.InvalidGlobalTransitId);
 
         /// <summary>
         /// Looks up a file by a global transit identifier
         /// </summary>
+        /// <param name="confirmAMiss">For a write; not a read (#2323)</param>
         protected async Task<InternalDriveFileId?> ResolveInternalFile(GlobalTransitIdFileIdentifier file, IOdinContext odinContext,
-            bool failIfNull = false)
+            bool failIfNull = false, bool confirmAMiss = false)
         {
-            var (_, fileId) = await FileSystemResolver.ResolveFileSystem(file, odinContext);
+            var (_, fileId) = await FileSystemResolver.ResolveFileSystem(file, odinContext, confirmAMiss: confirmAMiss);
 
             if (failIfNull && fileId == null)
             {

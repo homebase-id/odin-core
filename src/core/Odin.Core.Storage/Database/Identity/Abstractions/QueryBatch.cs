@@ -90,7 +90,7 @@ namespace Odin.Core.Storage.Database.Identity.Abstractions
             //
             if (aclRowsRequired)
             {
-                // A Selective Share drive: a file comes back only through a row naming the caller, live or not, so a
+                // A Private Share drive: a file comes back only through a row naming the caller, live or not, so a
                 // withdrawn or expired share still reaches the caller's sync; the read rule decides what it shows
                 // (docs/selective-share-pr3-plan.md, section 2). The rows are found by the circle's index, not by
                 // walking the drive's files. A caller no row can name gets nothing. A comment comes back through the rows

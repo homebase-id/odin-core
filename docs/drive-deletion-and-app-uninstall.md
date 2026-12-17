@@ -27,7 +27,7 @@ All of these are **owner only** (master key) and **local only**: nothing is sent
 | `POST appmanagement/uninstall` | 200 | `{ AppId, DeleteOwnedCirclesAndDrives }` |
 | ~~`POST appmanagement/deleteApp`~~ | — | **Removed.** It deleted only the registration row and left the app's clients behind |
 
-App registrations now carry `IsBuiltIn`, true for a core app (`AppUninstallService.IsCore`: the owner console and `CoreApps`), so the console can tell before asking that an app cannot be uninstalled. The wire name is kept for the clients that read it.
+App registrations now carry `IsBuiltIn`, true for a core app (`Reserved.IsSystemApp`: the owner console and `CoreApps`), so the console can tell before asking that an app cannot be uninstalled. The wire name is kept for the clients that read it.
 
 ## How a drive delete works
 
@@ -58,18 +58,18 @@ Same guards. It drops pending transfers, then records the purge with the time of
 
 ## How an app uninstall works
 
-1. **Guards:** master key; not a core app (`AppUninstallService.IsCore`); not while the v13 registration move is pending (its blob copy would bring the app back).
+1. **Guards:** master key; not a core app (`Reserved.IsSystemApp`); not while the v13 registration move is pending (its blob copy would bring the app back).
    - The core apps are the owner console and `CoreApps`: Chat, Contacts, Feed, HomePage, Recovery and System.
    - Every other app can be uninstalled (#2138): the pre-installed apps (`PreinstalledApps`: Email, Location, Moments, WebDrop, Vault, Filesync and Photos); the known apps installed on demand (`KnownApps`: Community and Social Sync); and any other app (the old photo-app, no longer known, uninstalls like any app). The list an app is on says which.
 2. **Refused if the app owns circles or drives,** unless `DeleteOwnedCirclesAndDrives` is set.
 3. **A known app is remembered as uninstalled** (`UninstalledApps`, one identity KeyThreeValue row per app), before anything is deleted, so an uninstall that fails partway is finished by uninstalling it again:
    - `Provisioner` and `missing-drives` skip it and the drives and circles it owns, so an upgrade doesn't bring it back, and its browser-made drive can't be created;
    - the provisioned registrations, and the migrations that re-apply them, leave out grants on its drives;
-   - registering it again makes its drives and circles first, so the new registration can be granted them, takes it off with the registration's save, and gives the other provisioned apps back their grants on its drives (Chat's on Moments and Location, for example). A drive still being purged refuses the install until the purge ends.
+   - registering it again takes it off, in the same transaction as the install, which makes the drives and circles its request defines (`OwnDrives`, `Circles`), not the server's definitions. It is at the slug the request names. Other apps don't get back their grants on its drives (Chat's on Moments, for example): those come at the identity's setup only, and after that as their own clients ask. One exception, for now: a browser-made drive of the tree's that the request left out is still made by the next password login (missing-drives), with the app's declared grants and the tree's circles. A drive the request makes while it is still being purged refuses the install until the purge ends.
 4. **In an order that can be re-run** (the registration goes last):
    - its drives are deleted, as above: archived first, but a system drive, which can't be archived and goes only this way, with its own pre-installed or known app;
    - it is removed from every connection: its grants, the grants it deposited, the enrollments it owns or requested;
-   - its circles are removed from other apps, then their members, then the circles themselves. A declared circle (the app definitions in `Apps/Platform/`) goes only this way, with its own pre-installed or known app;
+   - its circles are removed from other apps, then their members, then the circles themselves. A declared circle (the app definitions in `Apps/Platform/`) goes with its own app, which may also delete it itself; the owner may delete an optional app's, not a system app's;
    - its clients (live and expired) and their push subscriptions are deleted;
    - its registration is deleted.
 
@@ -93,7 +93,7 @@ Same guards. It drops pending transfers, then records the purge with the time of
 - **odin-core:**
   - `DriveDeletionTests`: batch hard delete, empty, delete, guards, alias lock, empty cutoff, batching, grant removal, purge status, retry.
   - `AppUninstallTests`: core refused, clients removed, owned drives and circles, connection grants.
-  - `PreinstalledAppUninstallTests`: each pre-installed app goes and stays gone across the whole version ladder, and comes back when registered again; core apps refused; system drives and declared circles refused outside an uninstall; a connection loses only that app's circle; every provisioned app is on `CoreApps` or `PreinstalledApps`.
+  - `PreinstalledAppUninstallTests`: each pre-installed app goes and stays gone across the whole version ladder, and comes back as its install defines it when registered again, a never-registered one in one call too; core apps refused; system drives refused outside an uninstall, and a declared circle to all but its own app and (an optional app's) the owner; its app changes and deletes it; a connection loses only that app's circle; every provisioned app is on `CoreApps` or `PreinstalledApps`.
   - Storage tests for per-file cleanup, batched select and delete, and a coverage guard that fails if a drive-keyed table is not cleared.
 - **Each safeguard is shown to matter:** removing the alias lock, the cutoff, the per-file payload delete or the grant removal fails its test.
 - **Jobs are cleared before each test:** they live in the system database, which the per-test reset does not restore.
