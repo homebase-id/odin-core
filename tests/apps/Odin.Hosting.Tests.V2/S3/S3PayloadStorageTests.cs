@@ -3,10 +3,15 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
+using Amazon.S3;
+using Amazon.S3.Model;
 using NUnit.Framework;
 using Odin.Core.Serialization;
+using Odin.Core.Storage.ObjectStorage;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.DriveWrite;
@@ -33,6 +38,7 @@ namespace Odin.Hosting.Tests.V2.S3;
 public class S3PayloadStorageTests : V2Fixture
 {
     private const string BucketName = "odin-payloads";
+    private const int CopyPartSizeBytes = (int)S3AwsStorage.MinPartSizeBytes;
 
     private MinioContainer? _s3;
 
@@ -53,6 +59,7 @@ public class S3PayloadStorageTests : V2Fixture
                 ["S3Storage:ForcePathStyle"] = "true",
                 ["S3Payload:Enabled"] = "true",
                 ["S3Payload:BucketName"] = BucketName,
+                ["S3Storage:CopyPartSizeBytes"] = CopyPartSizeBytes.ToString(),
             };
         }
     }
@@ -120,6 +127,32 @@ public class S3PayloadStorageTests : V2Fixture
         var copy = await CopyMomentsIntoPhotosTests.CopyIntoPhotosAsync(frodo, moment, photosKey);
 
         await CopyMomentsIntoPhotosTests.AssertOpensAsCopyAsync(frodo, copy, moment, photosKey);
+    }
+
+    [Test]
+    public async Task AVideoOverTheCopyPartSizeIsCopiedInParts_AndARangeAcrossAPartOpens()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var photosKey = await CopyMomentsIntoPhotosTests.CreatePhotosDriveAsync(frodo, zkMasterKey);
+        var video = CopyMomentsIntoPhotosTests.Video(4 * CopyPartSizeBytes + 3 * 1024 * 1024 + 17);
+        var moment = await CopyMomentsIntoPhotosTests.UploadMomentAsync(frodo, [video]);
+
+        var copy = await CopyMomentsIntoPhotosTests.CopyIntoPhotosAsync(frodo, moment, photosKey);
+
+        var fileKey = await CopyMomentsIntoPhotosTests.AssertOpensAsCopyAsync(frodo, copy, moment, photosKey);
+
+        // AES-CBC: a range opens from the 16 stored bytes before it
+        const int start = 2 * CopyPartSizeBytes - 4096, length = 8192;
+        var range = await CopyMomentsIntoPhotosTests.ReadRangeAsync(frodo, copy, video.Key, start - 16, length + 16);
+        Assert.That(CopyMomentsIntoPhotosTests.DecryptRange(fileKey, range[16..], range[..16], PaddingMode.None),
+            Is.EqualTo(video.Content[start..(start + length)]));
+
+        using var s3 = new AmazonS3Client(_s3!.GetAccessKey(), _s3.GetSecretKey(),
+            new AmazonS3Config { ServiceURL = _s3.GetConnectionString(), AuthenticationRegion = "meh", ForcePathStyle = true });
+        var objects = await s3.ListObjectsV2Async(new ListObjectsV2Request { BucketName = BucketName });
+        Assert.That(objects.S3Objects.Count(o => o.ETag.EndsWith("-5\"")), Is.EqualTo(1), "the copy, in five parts");
+        var uploads = await s3.ListMultipartUploadsAsync(new ListMultipartUploadsRequest { BucketName = BucketName });
+        Assert.That(uploads.MultipartUploads ?? [], Is.Empty);
     }
 }
 #endif

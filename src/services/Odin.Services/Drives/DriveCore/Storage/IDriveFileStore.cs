@@ -63,8 +63,12 @@ public interface IDriveFileStore
     /// <paramref name="destPath"/> identifies it within this store. For an S3-backed store these are
     /// root-relative keys (the store applies its own bucket and root prefix); for a disk store they are file
     /// system paths.
+    ///
+    /// <paramref name="sizeHint"/> is the source's size when the caller knows it, which lets an S3-to-S3 copy of a
+    /// large object go in parts (<c>IS3Storage.CopyFromBucketAsync</c>). Without it that copy is one request.
     /// </remarks>
-    Task CopyFromAsync(IDriveFileStore source, string sourcePath, string destPath, CancellationToken ct = default);
+    Task CopyFromAsync(IDriveFileStore source, string sourcePath, string destPath, long? sizeHint = null,
+        CancellationToken ct = default);
 
     /// <summary>
     /// Returns the (bucket, full object key) of <paramref name="relativePath"/> in THIS store, or

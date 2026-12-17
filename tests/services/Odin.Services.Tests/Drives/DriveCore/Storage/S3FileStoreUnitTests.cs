@@ -456,7 +456,8 @@ public class S3FileStoreUnitTests
         public Task DeleteSetAsync(string d, Guid fileId, CancellationToken ct = default) => throw new NotImplementedException();
         public Task EnsureDirectoryAsync(string d, CancellationToken ct = default) => throw new NotImplementedException();
         public Task DeleteDirectoryAsync(string d, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task CopyFromAsync(IDriveFileStore source, string src, string dst, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task CopyFromAsync(IDriveFileStore source, string src, string dst, long? sizeHint = null,
+            CancellationToken ct = default) => throw new NotImplementedException();
         public (string bucket, string fullKey)? GetS3Location(string relativePath) => s3Location;
     }
 
@@ -487,7 +488,7 @@ public class S3FileStoreUnitTests
 
         var storage = new Mock<IS3Storage>();
         storage.Setup(x => x.CopyFromBucketAsync(
-                sourceBucket, sourceFullKey, destRelPath, It.IsAny<CancellationToken>()))
+                sourceBucket, sourceFullKey, destRelPath, null, It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
         var s3Source = new FakeStore(StorageBackendType.S3, (sourceBucket, sourceFullKey));
@@ -496,7 +497,7 @@ public class S3FileStoreUnitTests
 
         // Verify the full source key (including source rootPath) was passed through, not just the relative path.
         storage.Verify(x => x.CopyFromBucketAsync(
-            sourceBucket, sourceFullKey, destRelPath, It.IsAny<CancellationToken>()), Times.Once);
+            sourceBucket, sourceFullKey, destRelPath, null, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Test]

@@ -64,7 +64,7 @@ classDiagram
         +ReadBytesAsync(path) byte[]
         +DeleteByPrefixAsync(prefix) Task
         +UploadFileAsync(localSrc, dstKey) Task
-        +CopyFromBucketAsync(srcBucket, srcKey, destKey) Task
+        +CopyFromBucketAsync(srcBucket, srcKey, destKey, sizeHint) Task
         +GetFullKey(path) string
     }
     class S3AwsStorage {
@@ -159,7 +159,7 @@ classDiagram
     InboxFileStore ..> S3InboxSection : DI binds S3 if Enabled
     LongTermPayloadStore ..> S3PayloadSection : DI binds S3 if Enabled
 
-    note for IDriveFileStore "IngestFromAsync dispatches on (source.Backend, this.Backend): disk to disk copy, disk to S3 upload, S3 to S3 cross-bucket copy, S3 to disk asserts"
+    note for IDriveFileStore "IngestFromAsync dispatches on (source.Backend, this.Backend): disk to disk copy, disk to S3 upload, S3 to S3 cross-bucket copy (in parts of S3Storage:CopyPartSizeBytes when a size hint over it is given), S3 to disk asserts"
     note for DiskFileStore "Backend = Disk; wraps FileReaderWriter"
     note for S3FileStore "Backend = S3; retry + DriveFileStoreException; wraps IS3Storage"
     note for UploadFileStore "always Disk"

@@ -12,8 +12,9 @@ public interface IS3PayloadStorage : IS3Storage
 }
 
 public sealed class S3AwsPayloadStorage(
-    ILogger<S3AwsPayloadStorage> logger, IAmazonS3 awsClient, string bucketName, string rootPath = "")
-    : S3AwsStorage(logger, awsClient, bucketName, rootPath), IS3PayloadStorage
+    ILogger<S3AwsPayloadStorage> logger, IAmazonS3 awsClient, string bucketName, string rootPath = "",
+    long copyPartSizeBytes = S3AwsStorage.DefaultCopyPartSizeBytes)
+    : S3AwsStorage(logger, awsClient, bucketName, rootPath, copyPartSizeBytes), IS3PayloadStorage
 {
 }
 
@@ -24,7 +25,8 @@ public static class S3AwsPayloadStorageExtensions
     public static IServiceCollection AddS3AwsPayloadStorage(
         this IServiceCollection services,
         string bucketName,
-        string rootPath = "")
+        string rootPath = "",
+        long copyPartSizeBytes = S3AwsStorage.DefaultCopyPartSizeBytes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(bucketName, nameof(bucketName));
         ArgumentNullException.ThrowIfNull(rootPath, nameof(rootPath));
@@ -33,7 +35,7 @@ public static class S3AwsPayloadStorageExtensions
         {
             var logger = sp.GetRequiredService<ILogger<S3AwsPayloadStorage>>();
             var awsClient = sp.GetRequiredService<IAmazonS3>();
-            return new S3AwsPayloadStorage(logger, awsClient, bucketName, rootPath);
+            return new S3AwsPayloadStorage(logger, awsClient, bucketName, rootPath, copyPartSizeBytes);
         });
 
         return services;

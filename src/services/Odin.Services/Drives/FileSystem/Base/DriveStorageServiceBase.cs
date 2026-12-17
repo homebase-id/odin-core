@@ -884,12 +884,6 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
         /// <summary>
-        /// The largest payload <see cref="GetPayloadToCopyAsync"/> allows: on S3 the copy is one request, which must finish
-        /// within the S3 client's request timeout.  A client uploads a larger one.
-        /// </summary>
-        private const long MaxBytesToCopy = 256L * 1024 * 1024;
-
-        /// <summary>
         /// The stored payload <paramref name="source"/> names, for a new file on <paramref name="targetDriveId"/> to copy: an
         /// owner caller, since only the owner's own clients copy within the identity, who must be able to read it.  Not from a
         /// file with a Ttl, whose copy would outlive it, nor one whose payloads another identity stores.  The new file is
@@ -926,12 +920,6 @@ namespace Odin.Services.Drives.FileSystem.Base
             {
                 throw new OdinClientException("A payload whose file key the server doesn't hold is copied only to a zero-knowledge drive",
                     OdinClientErrorCode.InvalidUpload);
-            }
-
-            if (descriptor.BytesWritten > MaxBytesToCopy)
-            {
-                throw new OdinClientException($"A payload over {MaxBytesToCopy} bytes can't be copied, only uploaded",
-                    OdinClientErrorCode.MaxContentLengthExceeded);
             }
 
             var isStored = await longTermStorageManager.PayloadExistsOnDiskAsync(drive, file.FileId, descriptor);

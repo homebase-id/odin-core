@@ -151,9 +151,9 @@ public class CopyMomentsIntoPhotosTests : V2Fixture
         return photo;
     }
 
-    private static TestPayloadDefinition Video()
+    internal static TestPayloadDefinition Video(int length = 5 * 1024 * 1024 + 17)
     {
-        var bytes = new byte[5 * 1024 * 1024 + 17];
+        var bytes = new byte[length];
         Random.Shared.NextBytes(bytes);
         return new TestPayloadDefinition
         {
@@ -267,7 +267,7 @@ public class CopyMomentsIntoPhotosTests : V2Fixture
         _ => throw new ArgumentException($"no shared secret for {caller.GetType().Name}")
     };
 
-    private static async Task<byte[]> ReadRangeAsync(IV2Caller caller, Guid copyId, string key, long start, long? length)
+    internal static async Task<byte[]> ReadRangeAsync(IV2Caller caller, Guid copyId, string key, long start, long? length)
     {
         var range = await caller.Drives.Reader.GetPayloadAsync(PhotosApp.PhotosDrive.Alias, copyId, key,
             new FileChunk { Start = start, Length = length });
@@ -275,7 +275,7 @@ public class CopyMomentsIntoPhotosTests : V2Fixture
         return await range.Content!.ReadAsByteArrayAsync();
     }
 
-    private static byte[] DecryptRange(KeyHeader fileKey, byte[] cipher, byte[] iv, PaddingMode padding)
+    internal static byte[] DecryptRange(KeyHeader fileKey, byte[] cipher, byte[] iv, PaddingMode padding)
     {
         using var aes = Aes.Create();
         aes.Key = fileKey.AesKey.GetKey();

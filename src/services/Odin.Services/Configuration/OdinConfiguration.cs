@@ -10,6 +10,7 @@ using Odin.Core.Exceptions;
 using Odin.Services.Registry;
 using Odin.Core.Storage.Cache;
 using Odin.Core.Storage.Factory;
+using Odin.Core.Storage.ObjectStorage;
 using Odin.Core.Util;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Email;
@@ -1212,6 +1213,7 @@ public class OdinConfiguration
         public bool ForcePathStyle { get; init; }
         public int RetryAttempts { get; init; } = 5;
         public int RetryInitialBackoffMs { get; init; } = 5000;
+        public long CopyPartSizeBytes { get; init; } = S3AwsStorage.DefaultCopyPartSizeBytes;
 
         public S3StorageSection()
         {
@@ -1230,6 +1232,12 @@ public class OdinConfiguration
                 ForcePathStyle = config.GetOrDefault("S3Storage:ForcePathStyle", false);
                 RetryAttempts = config.GetOrDefault("S3Storage:RetryAttempts", 5);
                 RetryInitialBackoffMs = config.GetOrDefault("S3Storage:RetryInitialBackoffMs", 5000);
+                CopyPartSizeBytes = config.GetOrDefault("S3Storage:CopyPartSizeBytes", S3AwsStorage.DefaultCopyPartSizeBytes);
+                if (CopyPartSizeBytes is < S3AwsStorage.MinPartSizeBytes or > S3AwsStorage.MaxPartSizeBytes)
+                {
+                    throw new OdinSystemException(
+                        $"S3Storage:CopyPartSizeBytes must be from {S3AwsStorage.MinPartSizeBytes} to {S3AwsStorage.MaxPartSizeBytes}: {CopyPartSizeBytes}");
+                }
             }
         }
     }

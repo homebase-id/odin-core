@@ -497,7 +497,7 @@ namespace Odin.Services.Drives.DriveCore.Storage
             PayloadDescriptor descriptor)
         {
             var source = new PayloadToCopy(new InternalDriveFileId(drive.Id, originFileId), descriptor);
-            foreach (var (sourcePath, destPath) in GetStoredPaths(source, new InternalDriveFileId(drive.Id, targetFileId), descriptor))
+            foreach (var (sourcePath, destPath, _) in GetStoredPaths(source, new InternalDriveFileId(drive.Id, targetFileId), descriptor))
             {
                 await MoveOneWithinLongTermAsync(sourcePath, destPath);
             }
@@ -505,26 +505,28 @@ namespace Odin.Services.Drives.DriveCore.Storage
 
         /// <summary>
         /// Copies a stored payload and its thumbnails to another file, on any drive: a local file copy on disk, a
-        /// server-side copy on S3. <paramref name="descriptor"/> is the new file's, whose thumbnails are the source's.
+        /// server-side copy on S3, in parts for a large one. <paramref name="descriptor"/> is the new file's, whose
+        /// thumbnails are the source's.
         /// </summary>
         public async Task CopyPayloadWithinLongTermAsync(PayloadToCopy source, InternalDriveFileId target, PayloadDescriptor descriptor)
         {
-            foreach (var (sourcePath, destPath) in GetStoredPaths(source, target, descriptor))
+            foreach (var (sourcePath, destPath, bytes) in GetStoredPaths(source, target, descriptor))
             {
-                await longTermPayloadStore.CopyFromAsync(longTermPayloadStore, sourcePath, destPath);
+                await longTermPayloadStore.CopyFromAsync(longTermPayloadStore, sourcePath, destPath, bytes);
             }
         }
 
         /// <summary>
-        /// Where a stored payload and each of its thumbnails are, and where they go in <paramref name="target"/>
+        /// Where a stored payload and each of its thumbnails are, their size, and where they go in <paramref name="target"/>
         /// </summary>
-        private IEnumerable<(string sourcePath, string destPath)> GetStoredPaths(PayloadToCopy source, InternalDriveFileId target,
+        private IEnumerable<(string sourcePath, string destPath, long bytes)> GetStoredPaths(PayloadToCopy source, InternalDriveFileId target,
             PayloadDescriptor descriptor)
         {
             var (from, stored, _) = source;
             yield return (
                 _tenantPathManager.GetPayloadDirectoryAndFileName(from.DriveId, from.FileId, stored.Key, stored.Uid),
-                _tenantPathManager.GetPayloadDirectoryAndFileName(target.DriveId, target.FileId, descriptor.Key, descriptor.Uid));
+                _tenantPathManager.GetPayloadDirectoryAndFileName(target.DriveId, target.FileId, descriptor.Key, descriptor.Uid),
+                stored.BytesWritten);
 
             foreach (var thumb in stored.Thumbnails ?? [])
             {
@@ -532,7 +534,8 @@ namespace Odin.Services.Drives.DriveCore.Storage
                     _tenantPathManager.GetThumbnailDirectoryAndFileName(from.DriveId, from.FileId, stored.Key, stored.Uid,
                         thumb.PixelWidth, thumb.PixelHeight),
                     _tenantPathManager.GetThumbnailDirectoryAndFileName(target.DriveId, target.FileId, descriptor.Key, descriptor.Uid,
-                        thumb.PixelWidth, thumb.PixelHeight));
+                        thumb.PixelWidth, thumb.PixelHeight),
+                    thumb.BytesWritten);
             }
         }
 

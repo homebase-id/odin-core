@@ -204,7 +204,8 @@ public class DiskFileStoreTests : PayloadReaderWriterBaseTestFixture
         public Task DeleteSetAsync(string dir, Guid fileId, CancellationToken ct = default) => throw new NotImplementedException();
         public Task EnsureDirectoryAsync(string dir, CancellationToken ct = default) => throw new NotImplementedException();
         public Task DeleteDirectoryAsync(string dir, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task CopyFromAsync(IDriveFileStore source, string sourcePath, string destPath, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task CopyFromAsync(IDriveFileStore source, string sourcePath, string destPath, long? sizeHint = null,
+            CancellationToken ct = default) => throw new NotImplementedException();
         public (string bucket, string fullKey)? GetS3Location(string relativePath) => throw new NotImplementedException();
     }
 }
