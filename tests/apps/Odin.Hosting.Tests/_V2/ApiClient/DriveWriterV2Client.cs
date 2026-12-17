@@ -280,6 +280,38 @@ public class DriveWriterV2Client(OdinId identity, IApiClientFactory factory, Fil
     }
 
 
+    /// <summary>
+    /// A new file whose payloads are copied on the server from <paramref name="source"/>'s.  <paramref name="fileKey"/> is an
+    /// encrypted copy's file key, sent locked with the shared secret, or as <paramref name="lockedKeyHeader"/> where the
+    /// drive stores it as sent; null for an unencrypted copy.
+    /// </summary>
+    public async Task<ApiResponse<CreateFileResult>> CopyFile(Guid driveId, UploadFileMetadata fileMetadata, CopyFileSourceV2 source,
+        List<PayloadCopy> payloads, KeyHeader fileKey = null, EncryptedKeyHeader lockedKeyHeader = null, string sourceToken = null)
+    {
+        var client = factory.CreateHttpClient(identity, out var sharedSecret, fileSystemType);
+        if (fileKey != null)
+        {
+            fileMetadata.AppData.Content = fileKey.EncryptDataAes(fileMetadata.AppData.Content.ToUtf8ByteArray()).ToBase64();
+            fileMetadata.IsEncrypted = true;
+        }
+
+        var request = new CopyFileRequestV2
+        {
+            Source = source,
+            Payloads = payloads,
+            SourceToken = sourceToken,
+            File = new UploadFileDescriptor
+            {
+                EncryptedKeyHeader = lockedKeyHeader ?? EncryptedKeyHeader.EncryptKeyHeaderAes(fileKey ?? KeyHeader.NewRandom16(),
+                    ByteArrayUtil.GetRndByteArray(16), ref sharedSecret),
+                FileMetadata = fileMetadata
+            }
+        };
+
+        var svc = RefitCreator.RestServiceFor<IDriveWriterHttpClientApiV2>(client, sharedSecret);
+        return await svc.CopyFile(driveId, request);
+    }
+
     /// <param name="lockedKeyHeader">For an encrypted file: its new key header, sent as it is</param>
     public Task<ApiResponse<UpdateFileResult>> UpdateFileByFileId(
         Guid driveId,

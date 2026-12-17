@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Odin.Core.Time;
 using Odin.Services.Drives.FileSystem.Base;
+using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer;
 
 namespace Odin.Hosting.UnifiedV2.Drive.Write;
@@ -35,4 +36,16 @@ public class CreateFileResult
     /// One entry per payload uploaded in this request; values match the stored file header
     /// </summary>
     public List<PayloadUploadReceipt> Payloads { get; init; } = new();
+
+    public static CreateFileResult From(UploadResult result) => new()
+    {
+        FileId = result.File.FileId,
+        DriveId = result.File.TargetDrive.Alias.Value,
+        GlobalTransitId = result.GlobalTransitId,
+        RecipientStatus = result.RecipientStatus,
+        NewVersionTag = result.NewVersionTag,
+        Updated = result.Updated,
+        VersionUpdated = result.VersionUpdated,
+        Payloads = result.Payloads
+    };
 }

@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Core;
+using Odin.Core.Exceptions;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
 using Odin.Hosting.Tests.V2.Api;
@@ -29,12 +30,13 @@ namespace Odin.Hosting.Tests.V2.DriveWrite;
 
 /// <summary>
 /// The copy chat makes of a moment's photo or video into Photos: from the Chat drive (Server Share) to the Photos drive
-/// (Private Share), reopened as a client opens it, with the key header stored with the copy.
+/// (Private Share), reopened as a client opens it, with the key header stored with the copy.  The Photos app makes it with
+/// the Chat app's token for reading the source (<see cref="CopyFileRequestV2.SourceToken"/>), as neither app may do both.
 /// </summary>
 [TestFixture]
 public class CopyMomentsIntoPhotosTests : V2Fixture
 {
-    protected override string[] HostIdentities => [Identities.Frodo];
+    protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 
     [Test]
     public async Task AMomentCopiedIntoPhotosOpensWithTheKeyStoredWithTheCopy()
@@ -105,6 +107,113 @@ public class CopyMomentsIntoPhotosTests : V2Fixture
         var copy = await CopyIntoPhotosAsync(app, moment, photosKey);
 
         await AssertOpensAsCopyAsync(app, copy, moment, photosKey);
+    }
+
+    [Test]
+    public async Task PhotosCopiesAMomentIntoPhotosWithChatsTokenForTheSource()
+    {
+        var (owner, zkMasterKey, photosKey) = await OwnerWithPhotosAsync();
+        var moment = await UploadMomentAsync(owner, [Photo()]);
+        var (chat, _) = await ZkAppSteps.SignInAsync(owner, ChatApp.AppId, zkMasterKey);
+        var (photos, _) = await ZkAppSteps.SignInAsync(owner, PhotosApp.AppId, zkMasterKey);
+
+        var copy = await CopyAsync(photos, moment, photosKey, await SourceKeyAsync(chat, moment), TokenOf(chat));
+
+        Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.OK), copy.Error?.Content);
+        await AssertOpensAsCopyAsync(photos, copy.Content!.FileId, moment, photosKey);
+    }
+
+    [Test]
+    public async Task ASourceTokenThatCannotReadTheSourceIsRefused()
+    {
+        var (owner, zkMasterKey, photosKey) = await OwnerWithPhotosAsync();
+        var moment = await UploadMomentAsync(owner, [Photo()]);
+        var (photos, _) = await ZkAppSteps.SignInAsync(owner, PhotosApp.AppId, zkMasterKey);
+        var (otherPhotos, _) = await ZkAppSteps.SignInAsync(owner, PhotosApp.AppId, zkMasterKey);
+
+        var copy = await CopyAsync(photos, moment, photosKey, moment.FileKey, TokenOf(otherPhotos));
+
+        Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), copy.Error?.Content);
+        Assert.That(copy.Error!.Content, Does.Contain($"read to drive [{ChatApp.ChatDrive.Alias.Value}]"));
+    }
+
+    [Test]
+    public async Task ASourceTokenOfAnotherIdentityIsRefused()
+    {
+        // Sam's app may read his Chat drive, whose alias is Frodo's too
+        var (owner, zkMasterKey, photosKey) = await OwnerWithPhotosAsync();
+        var moment = await UploadMomentAsync(owner, [Photo()]);
+        var (photos, _) = await ZkAppSteps.SignInAsync(owner, PhotosApp.AppId, zkMasterKey);
+        var samsApp = await AppSession.SetupAsync(await LoginAsOwner(Identities.Sam), ChatApp.ChatDrive, DrivePermission.Read);
+
+        var copy = await CopyAsync(photos, moment, photosKey, moment.FileKey, TokenOf(samsApp));
+
+        Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), copy.Error?.Content);
+        Assert.That(copy.Error!.Content, Does.Contain("Invalid token"));
+    }
+
+    [Test]
+    public async Task OnlyAnAppsTokenIsASourceToken()
+    {
+        var (owner, zkMasterKey, photosKey) = await OwnerWithPhotosAsync();
+        var moment = await UploadMomentAsync(owner, [Photo()]);
+        var (photos, _) = await ZkAppSteps.SignInAsync(owner, PhotosApp.AppId, zkMasterKey);
+        var guest = await GuestSession.SetupAsync(owner, await ZkTestFiles.CreateServerShareDriveAsync(owner), DrivePermission.Read);
+
+        foreach (var token in new[] { owner.Token, guest.Token })
+        {
+            var copy = await CopyAsync(photos, moment, photosKey, moment.FileKey, token.ToPortableBytes64());
+            Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), $"{token.ClientTokenType}: {copy.Error?.Content}");
+            Assert.That(WebScaffold.GetErrorCode(copy.Error!), Is.EqualTo(OdinClientErrorCode.InvalidAuthToken));
+        }
+    }
+
+    [Test]
+    public async Task ACallerThatMayNotWriteToTheTargetIsRefused_WhateverTheSourceToken()
+    {
+        var (owner, zkMasterKey, photosKey) = await OwnerWithPhotosAsync();
+        var moment = await UploadMomentAsync(owner, [Photo()]);
+        var (chat, _) = await ZkAppSteps.SignInAsync(owner, ChatApp.AppId, zkMasterKey);
+        var (otherChat, _) = await ZkAppSteps.SignInAsync(owner, ChatApp.AppId, zkMasterKey);
+
+        var copy = await CopyAsync(chat, moment, photosKey, await SourceKeyAsync(chat, moment), TokenOf(otherChat));
+
+        Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), copy.Error?.Content);
+        Assert.That(copy.Error!.Content, Does.Contain($"write to drive [{PhotosApp.PhotosDrive.Alias.Value}]"));
+    }
+
+    [Test]
+    public async Task ASourceTokenThatIsNoTokenIsRefused()
+    {
+        var (owner, zkMasterKey, photosKey) = await OwnerWithPhotosAsync();
+        var moment = await UploadMomentAsync(owner, [Photo()]);
+        var (photos, _) = await ZkAppSteps.SignInAsync(owner, PhotosApp.AppId, zkMasterKey);
+        var madeUp = new ClientAuthenticationToken
+        {
+            Id = Guid.NewGuid(),
+            AccessTokenHalfKey = ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray(),
+            ClientTokenType = ClientTokenType.App
+        };
+        var (chat, _) = await ZkAppSteps.SignInAsync(owner, ChatApp.AppId, zkMasterKey);
+        var wrongHalfKey = new ClientAuthenticationToken
+        {
+            Id = chat.Token.Id,
+            AccessTokenHalfKey = ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray(),
+            ClientTokenType = ClientTokenType.App
+        };
+
+        foreach (var (token, status, refusal) in new[]
+                 {
+                     ("not a token", HttpStatusCode.BadRequest, "The source token is not an app"),
+                     ("", HttpStatusCode.BadRequest, "The source token is not an app"),
+                     (madeUp.ToPortableBytes64(), HttpStatusCode.Forbidden, "Invalid token"),
+                     (wrongHalfKey.ToPortableBytes64(), HttpStatusCode.Forbidden, "")
+                 })
+        {
+            var copy = await CopyAsync(photos, moment, photosKey, moment.FileKey, token);
+            Assert.That(copy.StatusCode, Is.EqualTo(status), $"'{token}': {copy.Error?.Content}");
+            Assert.That(copy.Error!.Content, Does.Contain(refusal));
+        }
     }
 
     [Test]
@@ -186,32 +295,30 @@ public class CopyMomentsIntoPhotosTests : V2Fixture
     /// </summary>
     internal static async Task<Guid> CopyIntoPhotosAsync(IV2Caller caller, Moment moment, byte[] photosKey)
     {
-        var source = await HeaderAsync(caller, ChatApp.ChatDrive, moment.FileId);
-        var sharedSecret = SharedSecretOf(caller);
-        var sourceKey = source.SharedSecretEncryptedKeyHeader.DecryptAesToKeyHeader(ref sharedSecret);
-
-        var copy = await CopyAsync(caller, moment, photosKey, sourceKey);
+        var copy = await CopyAsync(caller, moment, photosKey, await SourceKeyAsync(caller, moment));
 
         Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.OK), copy.Error?.Content);
         return copy.Content!.FileId;
     }
 
-    private static async Task<ApiResponse<CreateFileResult>> CopyAsync(IV2Caller caller, Moment moment, byte[] photosKey,
-        KeyHeader sourceKey)
+    /// <summary>The moment's file key, read from its header by <paramref name="reader"/> with its shared secret</summary>
+    private static async Task<KeyHeader> SourceKeyAsync(IV2Caller reader, Moment moment)
+    {
+        var source = await HeaderAsync(reader, ChatApp.ChatDrive, moment.FileId);
+        var sharedSecret = SharedSecretOf(reader);
+        return source.SharedSecretEncryptedKeyHeader.DecryptAesToKeyHeader(ref sharedSecret);
+    }
+
+    private static string TokenOf(AppSession app) => app.Token.ToPortableBytes64();
+
+    private static Task<ApiResponse<CreateFileResult>> CopyAsync(IV2Caller caller, Moment moment, byte[] photosKey,
+        KeyHeader sourceKey, string? sourceToken = null)
     {
         var fileKey = ZkTestFiles.WithNewIv(sourceKey);
-        var manifest = new UploadManifest
-        {
-            PayloadDescriptors = moment.Payloads.Select(p => new UploadManifestPayloadDescriptor
-            {
-                PayloadUpdateOperationType = PayloadUpdateOperationType.AppendOrOverwrite,
-                PayloadKey = p.Key,
-                CopyFrom = new PayloadCopySource { DriveId = ChatApp.ChatDrive.Alias, FileId = moment.FileId, PayloadKey = p.Key }
-            }).ToList()
-        };
-        var (copy, _, _, _) = await caller.Drives.Writer.CreateEncryptedFile(PhotosApp.PhotosDrive.Alias, Metadata(), new TransitOptions(),
-            manifest, [], keyHeader: fileKey, lockedKeyHeader: ZkBrowser.LockFileKey(fileKey, photosKey));
-        return copy;
+        return caller.Drives.Writer.CopyFile(PhotosApp.PhotosDrive.Alias, Metadata(),
+            new CopyFileSourceV2 { DriveId = ChatApp.ChatDrive.Alias, FileId = moment.FileId },
+            moment.Payloads.Select(p => new PayloadCopy { SourcePayloadKey = p.Key, TargetPayloadKey = p.Key }).ToList(),
+            fileKey, ZkBrowser.LockFileKey(fileKey, photosKey), sourceToken);
     }
 
     /// <summary>

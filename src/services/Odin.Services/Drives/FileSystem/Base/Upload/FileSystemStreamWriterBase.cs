@@ -90,12 +90,6 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
 
         bool isUpdateOperation = false;
 
-        // An update has the payloads its file has, and a comment's are its own
-        if (overwriteFileId != Guid.Empty || FileSystem.Storage.GetFileSystemType() != FileSystemType.Standard)
-        {
-            instructionSet.Manifest?.AssertCopiesNoPayloads();
-        }
-
         if (overwriteFileId == Guid.Empty)
         {
             //get a new file id
@@ -121,7 +115,13 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
     {
         var encrypted = await BoundedRead.ReadAllBytesAsync(data);
         var decryptedJsonBytes = AesCbc.Decrypt(encrypted, odinContext.PermissionsContext.SharedSecretKey, Package.InstructionSet.TransferIv);
-        Package.Descriptor = OdinSystemSerializer.Deserialize<UploadFileDescriptor>(decryptedJsonBytes.ToStringFromUtf8Bytes());
+        await SetDescriptorAsync(OdinSystemSerializer.Deserialize<UploadFileDescriptor>(decryptedJsonBytes.ToStringFromUtf8Bytes()),
+            odinContext);
+    }
+
+    private async Task SetDescriptorAsync(UploadFileDescriptor descriptor, IOdinContext odinContext)
+    {
+        Package.Descriptor = descriptor;
 
         // Before any payload is read, so a resent file is refused at once instead of after its whole body.
         // FinalizeUploadAsync checks the uniqueId again for a file committed while this one's body arrived; for the
@@ -149,8 +149,6 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
         {
             throw new OdinClientException($"Cannot find descriptor for payload key {key}", OdinClientErrorCode.InvalidUpload);
         }
-
-        AssertNotCopied(descriptor);
 
         await FileSystem.Storage.AssertPayloadHashPresentIfRequiredAsync(Package.InternalFile.DriveId, key, descriptor.Hash);
 
@@ -188,7 +186,8 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
         {
             return new
             {
-                Payload = pd,
+                pd.PayloadKey,
+                pd.PayloadUid,
                 ThumbnailDescriptor = pd.Thumbnails?.SingleOrDefault(th => th.ThumbnailKey == thumbnailUploadKey)
             };
         }).SingleOrDefault(p => p.ThumbnailDescriptor != null);
@@ -201,12 +200,10 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
                 OdinClientErrorCode.InvalidUpload);
         }
 
-        AssertNotCopied(result.Payload);
-
         //TODO: should i validate width and height are > 0?
         string extension = TenantPathManager.GetThumbnailFileNameAndExtension(
-            result.Payload.PayloadKey,
-            result.Payload.PayloadUid,
+            result.PayloadKey,
+            result.PayloadUid,
             result.ThumbnailDescriptor.PixelWidth,
             result.ThumbnailDescriptor.PixelHeight
         );
@@ -225,7 +222,7 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
             ContentType = string.IsNullOrEmpty(result.ThumbnailDescriptor.ContentType?.Trim())
                 ? overrideContentType
                 : result.ThumbnailDescriptor.ContentType,
-            PayloadKey = result.Payload.PayloadKey,
+            PayloadKey = result.PayloadKey,
             BytesWritten = bytesWritten
         });
     }
@@ -238,14 +235,11 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
         // [UploadTiming] Diagnostic: phase breakdown of the finalize step (metadata -> commit -> transit enqueue).
         var phaseSw = System.Diagnostics.Stopwatch.StartNew();
 
-        await AddPayloadsToCopyAsync(odinContext);
-
         var (keyHeader, metadata, serverMetadata) = await UnpackMetadata(Package, odinContext);
 
-        // The new file has the source's file key, so with its IV too their contents would be encrypted alike
-        foreach (var payloadToCopy in Package.PayloadsToCopy.Values.Where(_ => metadata.IsEncrypted))
+        if (Package.PayloadsToCopy.Count > 0)
         {
-            KeyHeader.AssertIvRotated(keyHeader.Iv, payloadToCopy.KeyHeaderIv);
+            await AssertMayCopyIntoAsync(keyHeader, metadata, odinContext);
         }
 
         await this.ValidateUploadCoreAsync(Package, keyHeader, metadata, serverMetadata, odinContext);
@@ -418,44 +412,70 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
         }
     }
 
-    private static void AssertNotCopied(UploadManifestPayloadDescriptor descriptor)
+    /// <summary>
+    /// A new file whose payloads, with their thumbnails, are copied on the server from <paramref name="source"/>'s, read
+    /// as <paramref name="sourceContext"/> may read it (V2 <c>files/copy</c>): an upload with no bytes in it, so it passes
+    /// every check an upload does.  Only the owner's own clients copy within the identity.
+    /// </summary>
+    public async Task<UploadResult> CopyToNewFileAsync(Guid driveId, InternalDriveFileId source, List<PayloadCopy> payloads,
+        UploadFileDescriptor descriptor, IOdinContext sourceContext, IOdinContext odinContext)
     {
-        if (descriptor.CopyFrom != null)
+        odinContext.Caller.AssertCallerIsOwner();
+        OdinValidationUtils.AssertNotEmptyGuid(source.DriveId, nameof(source.DriveId));
+        OdinValidationUtils.AssertNotEmptyGuid(source.FileId, nameof(source.FileId));
+        OdinValidationUtils.AssertNotNull(descriptor?.FileMetadata, nameof(UploadFileDescriptor.FileMetadata));
+        if (payloads is not { Count: > 0 } || payloads.Contains(null))
         {
-            throw new OdinClientException(
-                $"Payload {descriptor.PayloadKey} is copied from another file with its thumbnails, so neither can be uploaded too",
-                OdinClientErrorCode.InvalidUpload);
+            throw new OdinClientException("A copy names the payloads it copies", OdinClientErrorCode.InvalidUpload);
         }
+
+        payloads.ForEach(p => p.AssertIsValid());
+
+        var instructionSet = new UploadInstructionSet
+        {
+            TransferIv = ByteArrayUtil.GetRndByteArray(16), // unused: the descriptor comes decrypted
+            Manifest = new UploadManifest
+            {
+                PayloadDescriptors = payloads.Select(p => new UploadManifestPayloadDescriptor
+                {
+                    PayloadUpdateOperationType = PayloadUpdateOperationType.AppendOrOverwrite,
+                    PayloadKey = p.TargetPayloadKey,
+                    DescriptorContent = p.DescriptorContent,
+                    PreviewThumbnail = p.PreviewThumbnail
+                }).ToList()
+            }
+        };
+
+        await StartUpload(driveId, instructionSet, odinContext);
+        await SetDescriptorAsync(descriptor, odinContext);
+        await AddPayloadsToCopyAsync(source, payloads, sourceContext);
+        return await FinalizeUploadAsync(odinContext);
     }
 
     /// <summary>
     /// Adds the payloads to copy to the package as if they had been uploaded, so every check an uploaded payload passes
     /// they pass too. Their bytes are copied as the file is committed.
     /// </summary>
-    private async Task AddPayloadsToCopyAsync(IOdinContext odinContext)
+    private async Task AddPayloadsToCopyAsync(InternalDriveFileId source, List<PayloadCopy> payloads, IOdinContext sourceContext)
     {
-        if (!(Package.InstructionSet.Manifest?.CopiesPayloads() ?? false))
-        {
-            return;
-        }
-
         var bytesToCopy = 0L;
-        foreach (var descriptor in Package.InstructionSet.Manifest.PayloadDescriptors.Where(pd => pd.CopyFrom != null))
+        foreach (var copy in payloads)
         {
-            var payloadToCopy = await FileSystem.Storage.GetPayloadToCopyAsync(descriptor.CopyFrom, Package.InternalFile.DriveId,
-                Package.Descriptor.FileMetadata.IsEncrypted, odinContext);
-            var source = payloadToCopy.Descriptor;
-            await FileSystem.Storage.AssertPayloadHashPresentIfRequiredAsync(Package.InternalFile.DriveId, descriptor.PayloadKey, source.Hash);
+            var descriptor = Package.InstructionSet.Manifest.GetPayloadDescriptor(copy.TargetPayloadKey);
+            var payloadToCopy = await FileSystem.Storage.GetPayloadToCopyAsync(source, copy.SourcePayloadKey,
+                Package.InternalFile.DriveId, Package.Descriptor.FileMetadata.IsEncrypted, sourceContext);
+            var stored = payloadToCopy.Descriptor;
+            await FileSystem.Storage.AssertPayloadHashPresentIfRequiredAsync(Package.InternalFile.DriveId, descriptor.PayloadKey, stored.Hash);
 
-            var payload = descriptor.PackagePayloadDescriptor(source.BytesWritten, source.ContentType);
-            payload.Iv = source.Iv;
-            payload.Hash = source.Hash;
-            payload.DescriptorContent ??= source.DescriptorContent;
-            payload.PreviewThumbnail ??= source.PreviewThumbnail;
+            var payload = descriptor.PackagePayloadDescriptor(stored.BytesWritten, stored.ContentType);
+            payload.Iv = stored.Iv;
+            payload.Hash = stored.Hash;
+            payload.DescriptorContent ??= stored.DescriptorContent;
+            payload.PreviewThumbnail ??= stored.PreviewThumbnail;
             Package.Payloads.Add(payload);
             Package.PayloadsToCopy.Add(descriptor.PayloadKey, payloadToCopy);
 
-            Package.Thumbnails.AddRange((source.Thumbnails ?? []).Select(thumbnail => new PackageThumbnailDescriptor
+            Package.Thumbnails.AddRange((stored.Thumbnails ?? []).Select(thumbnail => new PackageThumbnailDescriptor
             {
                 PayloadKey = descriptor.PayloadKey,
                 PixelWidth = thumbnail.PixelWidth,
@@ -463,10 +483,30 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
                 ContentType = thumbnail.ContentType,
                 BytesWritten = thumbnail.BytesWritten
             }));
-            bytesToCopy += source.BytesWritten + (source.Thumbnails?.Sum(thumbnail => thumbnail.BytesWritten) ?? 0);
+            bytesToCopy += stored.BytesWritten + (stored.Thumbnails?.Sum(thumbnail => thumbnail.BytesWritten) ?? 0);
         }
 
         await QuotaGuard.AssertCanAddPayloadBytesAsync(bytesToCopy);
+    }
+
+    /// <summary>
+    /// A copy has the source's file key, so with its IV too their contents would be encrypted alike.  And the commit
+    /// copies the payloads before it locks the key header, so a caller who may not lock it is refused here, before anything
+    /// is copied.
+    /// </summary>
+    private async Task AssertMayCopyIntoAsync(KeyHeader keyHeader, FileMetadata metadata, IOdinContext odinContext)
+    {
+        if (!metadata.IsEncrypted)
+        {
+            return;
+        }
+
+        foreach (var payloadToCopy in Package.PayloadsToCopy.Values)
+        {
+            KeyHeader.AssertIvRotated(keyHeader.Iv, payloadToCopy.KeyHeaderIv);
+        }
+
+        await FileSystem.Storage.EncryptKeyHeader(Package.InternalFile.DriveId, keyHeader, odinContext);
     }
 
     /// <summary>

@@ -113,16 +113,16 @@ public class PlanQuotaPathTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var drive = await PlanQuotaTests.CreateDriveAsync(owner);
-        var source = await CopyPayloadsOnUploadTests.UploadSource(owner, drive);
+        var source = await CopyFileTests.UploadSource(owner, drive);
         var used = (await owner.RefitFor<IPlanClient>().GetPlan()).Content!.Storage.UsedBytes;
 
         // Not full yet, so an upload, whose size isn't known, would go in
         await TestAdminApi.SetPlanAsync(Host, Identities.Frodo, DevPlan, used + source.Payload.Content.Length - 1);
-        var refused = await CopyPayloadsOnUploadTests.Copy(owner, drive, source);
+        var refused = await CopyFileTests.Copy(owner, drive, source);
         Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.InsufficientStorage), refused.Error?.Content);
 
         await TestAdminApi.SetPlanAsync(Host, Identities.Frodo, DevPlan, RoomyQuota);
-        var copy = await CopyPayloadsOnUploadTests.Copy(owner, drive, source);
+        var copy = await CopyFileTests.Copy(owner, drive, source);
         Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.OK), copy.Error?.Content);
     }
 

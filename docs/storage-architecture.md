@@ -103,6 +103,7 @@ classDiagram
     class LongTermStorageManager {
         +CopyPayloadToLongTermAsync(drive, fileId, desc, src, sourceStore) Task
         +CopyThumbnailToLongTermAsync(drive, fileId, src, desc, thumb, sourceStore) Task
+        +CopyPayloadWithinLongTermAsync(source, target, desc) Task
         +GetPayloadStreamAsync(drive, fileId, desc) Stream
         +SaveFileHeader(header) Task
     }
@@ -180,3 +181,7 @@ classDiagram
 - Promotion is the `IngestFromAsync` edge: the long-term store ingests from the
   staging store, dispatching on both backends (this is the bug fix; the old code
   always read the source from local disk).
+- A copy (`POST /api/v2/drives/{driveId}/files/copy`) stages nothing: its commit
+  copies each payload and thumbnail of the source file within the long-term store
+  (`LongTermStorageManager.CopyPayloadWithinLongTermAsync`), a file copy on disk and
+  a server-side copy on S3, in parts for one over `S3Storage:CopyPartSizeBytes`.

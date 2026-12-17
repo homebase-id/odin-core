@@ -26,7 +26,7 @@ namespace Odin.Hosting.UnifiedV2.Drive.Write
         /// </summary>
         [SwaggerOperation(
             Summary = "Create a new file",
-            Description = "Uploads a new file using multipart/form-data. A payload descriptor with copyFrom copies that payload, with its thumbnails, from another of the owner's files instead of uploading it.",
+            Description = "Uploads a new file using multipart/form-data.",
             Tags = [SwaggerInfo.FileWrite]
         )]
         [Consumes("multipart/form-data")]
@@ -39,18 +39,7 @@ namespace Odin.Hosting.UnifiedV2.Drive.Write
             var driveId = Guid.Parse(RouteData.Values["driveId"]!.ToString()!);
             OdinValidationUtils.AssertNotEmptyGuid(driveId, "missing drive id");
 
-            var v2Result = await ReceiveNewFileStreamV2(driveId);
-            return new CreateFileResult
-            {
-                FileId = v2Result.File.FileId,
-                DriveId = v2Result.File.TargetDrive.Alias.Value,
-                GlobalTransitId = v2Result.GlobalTransitId,
-                RecipientStatus = v2Result.RecipientStatus,
-                NewVersionTag = v2Result.NewVersionTag,
-                Updated = v2Result.Updated,
-                VersionUpdated = v2Result.VersionUpdated,
-                Payloads = v2Result.Payloads
-            };
+            return CreateFileResult.From(await ReceiveNewFileStreamV2(driveId));
         }
     }
 }

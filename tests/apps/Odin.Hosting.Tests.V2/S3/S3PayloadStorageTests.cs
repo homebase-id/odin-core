@@ -109,13 +109,13 @@ public class S3PayloadStorageTests : V2Fixture
     public async Task APayloadIsCopiedToANewFileOnS3()
     {
         var frodo = await LoginAsOwner(Identities.Frodo);
-        var source = await CopyPayloadsOnUploadTests.UploadSource(frodo, await ZkTestFiles.CreateServerShareDriveAsync(frodo));
+        var source = await CopyFileTests.UploadSource(frodo, await ZkTestFiles.CreateServerShareDriveAsync(frodo));
         var target = await ZkTestFiles.CreateServerShareDriveAsync(frodo);
 
-        var copy = await CopyPayloadsOnUploadTests.Copy(frodo, target, source);
+        var copy = await CopyFileTests.Copy(frodo, target, source);
 
         Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.OK), copy.Error?.Content);
-        await CopyPayloadsOnUploadTests.AssertIsCopy(frodo, target, copy.Content!.FileId, source);
+        await CopyFileTests.AssertIsCopy(frodo, target, copy.Content!.FileId, source);
     }
 
     [Test]
