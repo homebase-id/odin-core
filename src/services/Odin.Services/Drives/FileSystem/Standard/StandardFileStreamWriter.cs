@@ -101,22 +101,13 @@ public class StandardFileStreamWriter : FileSystemStreamWriterBase
 
         payloads?.ForEach(p => p.AssertIsValid());
 
-        // No list copies every payload under its own key
-        var toCopy = payloads is { Count: > 0 }
-            ? payloads
-            : null;
-        var stored = await FileSystem.Storage.GetPayloadsToCopyAsync(source, toCopy?.Select(p => p.SourcePayloadKey), driveId,
-            descriptor.FileMetadata.IsEncrypted, sourceContext);
-        if (stored.Count == 0)
-        {
-            throw new OdinClientException("The file to copy has no payloads", OdinClientErrorCode.InvalidUpload);
-        }
-
-        var copies = stored.Select((payloadToCopy, i) => (Stored: payloadToCopy, Descriptor: new UploadManifestPayloadDescriptor
+        var stored = await FileSystem.Storage.GetPayloadsToCopyAsync(source, payloads, driveId, descriptor.FileMetadata.IsEncrypted,
+            sourceContext);
+        var copies = stored.Select(c => (c.Stored, Descriptor: new UploadManifestPayloadDescriptor
         {
             PayloadUpdateOperationType = PayloadUpdateOperationType.AppendOrOverwrite,
-            PayloadKey = toCopy?[i].TargetPayloadKey ?? payloadToCopy.Descriptor.Key,
-            DescriptorContent = toCopy?[i].DescriptorContent
+            PayloadKey = c.Copy.TargetPayloadKey,
+            DescriptorContent = c.Copy.DescriptorContent
         })).ToList();
 
         var instructionSet = new UploadInstructionSet

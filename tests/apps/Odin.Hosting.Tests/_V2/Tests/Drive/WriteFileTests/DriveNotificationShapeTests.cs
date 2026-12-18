@@ -1,3 +1,10 @@
+using Odin.Core.Storage;
+using Odin.Services.Peer.Outgoing.Drive;
+using Odin.Services.Peer.Encryption;
+using Odin.Services.Drives.FileSystem.Base.Upload;
+using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
+using Odin.Core;
+using System.Net;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -119,6 +126,37 @@ public class DriveNotificationShapeTests
         {
             await (full?.DisconnectAsync() ?? Task.CompletedTask);
             await (noContent?.DisconnectAsync() ?? Task.CompletedTask);
+        }
+    }
+
+    [Test]
+    public async Task ACopyIsAddedToItsDrive()
+    {
+        var (owner, source) = await SetupDriveAsync();
+        var (_, target) = await SetupDriveAsync();
+        var writer = _scaffold.CreateOwnerV2ClientCollection(TestIdentities.Pippin).DriveWriter;
+        var payload = SamplePayloadDefinitions.GetPayloadDefinitionWithThumbnail1();
+        payload.Iv = ByteArrayUtil.GetRndByteArray(16);
+        var fileKey = KeyHeader.NewRandom16();
+        var (upload, _, _, _) = await writer.CreateEncryptedFile(source.Alias, SampleMetadataData.CreateWithContent(100, "source"),
+            new TransitOptions(), new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload],
+            keyHeader: fileKey);
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        var socket = await ConnectAsync(owner, target, FileResultShape.Minimal);
+
+        try
+        {
+            var copy = await writer.CopyFile(target.Alias, SampleMetadataData.CreateWithContent(100, "copy"),
+                new CopyFileSourceV2 { DriveId = source.Alias, FileId = upload.Content!.FileId }, null,
+                new KeyHeader { Iv = ByteArrayUtil.GetRndByteArray(16), AesKey = fileKey.AesKey });
+            Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.OK), copy.Error?.Content);
+
+            var added = await socket.NextAsync(ClientNotificationType.FileAdded);
+            Assert.That(added.GetProperty("fileRef").GetProperty("fileId").GetGuid(), Is.EqualTo(copy.Content!.FileId));
+        }
+        finally
+        {
+            await socket.DisconnectAsync();
         }
     }
 

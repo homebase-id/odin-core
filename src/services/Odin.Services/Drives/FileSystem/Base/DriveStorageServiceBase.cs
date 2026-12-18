@@ -884,15 +884,16 @@ namespace Odin.Services.Drives.FileSystem.Base
         }
 
         /// <summary>
-        /// The stored payloads <paramref name="payloadKeys"/> of <paramref name="file"/>, in that order, for a new file on
-        /// <paramref name="targetDriveId"/> to copy (V2 <c>files/copy</c>): read as <paramref name="odinContext"/>, an owner
-        /// caller, since only the owner's own clients copy within the identity, who must be able to read it.  Not from a
-        /// file with a Ttl, whose copy would outlive it, nor one whose payloads another identity stores.  The new file is
-        /// encrypted as the source is, since the bytes are copied as they are, and has its file key: so one a client locked
-        /// is copied only to a zero-knowledge drive, as anywhere else the server would be given that key.
+        /// The stored payloads of <paramref name="file"/> that <paramref name="copies"/> name, each with its copy, in that order;
+        /// null or empty names every payload, under its own key.  For a new file on <paramref name="targetDriveId"/> to copy
+        /// (V2 <c>files/copy</c>): read as <paramref name="odinContext"/>, an owner caller, since only the owner's own clients
+        /// copy within the identity, who must be able to read it.  Not from a file with a Ttl, whose copy would outlive it,
+        /// nor one whose payloads another identity stores, nor one with none.  The new file is encrypted as the source is,
+        /// since the bytes are copied as they are, and has its file key: so one a client locked is copied only to a
+        /// zero-knowledge drive, as anywhere else the server would be given that key.
         /// </summary>
-        public async Task<List<PayloadToCopy>> GetPayloadsToCopyAsync(InternalDriveFileId file, IEnumerable<string> payloadKeys,
-            Guid targetDriveId, bool isEncrypted, IOdinContext odinContext)
+        public async Task<List<(PayloadCopy Copy, PayloadToCopy Stored)>> GetPayloadsToCopyAsync(InternalDriveFileId file,
+            List<PayloadCopy> copies, Guid targetDriveId, bool isEncrypted, IOdinContext odinContext)
         {
             odinContext.Caller.AssertCallerIsOwner();
 
@@ -923,11 +924,20 @@ namespace Odin.Services.Drives.FileSystem.Base
                     OdinClientErrorCode.InvalidUpload);
             }
 
-            payloadKeys ??= (metadata.Payloads ?? []).Select(p => p.Key);
-            var payloads = new List<PayloadToCopy>();
-            foreach (var payloadKey in payloadKeys)
+            if (copies is not { Count: > 0 })
             {
-                var descriptor = metadata.GetPayloadDescriptor(payloadKey)
+                copies = (metadata.Payloads ?? []).Select(p => new PayloadCopy { SourcePayloadKey = p.Key, TargetPayloadKey = p.Key })
+                    .ToList();
+                if (copies.Count == 0)
+                {
+                    throw new OdinClientException("The file to copy has no payloads", OdinClientErrorCode.InvalidUpload);
+                }
+            }
+
+            var payloads = new List<(PayloadCopy, PayloadToCopy)>();
+            foreach (var copy in copies)
+            {
+                var descriptor = metadata.GetPayloadDescriptor(copy.SourcePayloadKey)
                                  ?? throw new OdinClientException("The payload to copy does not exist", OdinClientErrorCode.FileNotFound);
 
                 var isStored = await longTermStorageManager.PayloadExistsOnDiskAsync(drive, file.FileId, descriptor);
@@ -942,7 +952,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                         new OdinFileHeaderHasCorruptPayloadException($"The payload to copy, {descriptor.Key} of {file}, or a thumbnail of it, is not in the store"));
                 }
 
-                payloads.Add(new PayloadToCopy(file, descriptor, header.EncryptedKeyHeader?.Iv));
+                payloads.Add((copy, new PayloadToCopy(file, descriptor, header.EncryptedKeyHeader?.Iv)));
             }
 
             return payloads;

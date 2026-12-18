@@ -170,7 +170,7 @@ public class CopyFileTests : V2Fixture
         var upload = await owner.Drives.Writer.CreateNewUnencryptedFile(drive.Alias, metadata,
             new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload]);
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
-        var source = new Source(drive, upload.Content!.FileId, KeyHeader.Empty(), payload);
+        var source = new Source(drive, upload.Content!.FileId, KeyHeader.Empty(), [payload]);
         var guest = await GuestSession.SetupAsync(owner, drive, DrivePermission.ReadWrite);
         var read = await guest.Drives.Reader.GetPayloadAsync(drive.Alias, source.FileId, payload.Key);
         Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), "precondition: the guest may read what it may not copy");
@@ -220,28 +220,15 @@ public class CopyFileTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
-        var payloads = new List<TestPayloadDefinition>
-        {
-            SamplePayloadDefinitions.GetPayloadDefinitionWithThumbnail1(), SamplePayloadDefinitions.GetPayloadDefinition2()
-        };
-        payloads.ForEach(p => p.Iv = ByteArrayUtil.GetRndByteArray(16));
-        var fileKey = KeyHeader.NewRandom16();
-        var (upload, _, _, _) = await owner.Drives.Writer.CreateEncryptedFile(drive.Alias, Metadata(), new TransitOptions(),
-            new UploadManifest { PayloadDescriptors = payloads.Select(p => p.ToPayloadDescriptor()).ToList() }, payloads,
-            keyHeader: fileKey);
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        var source = await UploadSource(owner, drive,
+            payloads: [SamplePayloadDefinitions.GetPayloadDefinitionWithThumbnail1(), SamplePayloadDefinitions.GetPayloadDefinition2()]);
 
-        var copy = await owner.Drives.Writer.CopyFile(drive.Alias, Metadata(),
-            new CopyFileSourceV2 { DriveId = drive.Alias, FileId = upload.Content!.FileId }, emptyList ? [] : null,
-            ZkTestFiles.WithNewIv(fileKey));
+        var copy = await Copy(owner, drive, source, payloads: emptyList ? [] : null, copyAll: !emptyList);
 
         Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.OK), copy.Error?.Content);
-        foreach (var payload in payloads)
+        foreach (var payload in source.Payloads)
         {
-            var read = await owner.Drives.Reader.GetPayloadAsync(drive.Alias, copy.Content!.FileId, payload.Key);
-            Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), read.Error?.Content);
-            var payloadKey = new KeyHeader { Iv = payload.Iv, AesKey = fileKey.AesKey };
-            Assert.That(payloadKey.Decrypt(await read.Content!.ReadAsByteArrayAsync()), Is.EqualTo(payload.Content), payload.Key);
+            await AssertPayloadIs(owner, drive, copy.Content!.FileId, payload.Key, source.FileKey, payload);
         }
     }
 
@@ -250,15 +237,9 @@ public class CopyFileTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
-        var fileKey = KeyHeader.NewRandom16();
-        var (upload, _, _, _) = await owner.Drives.Writer.CreateEncryptedFile(drive.Alias, Metadata(), new TransitOptions(),
-            keyHeader: fileKey);
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        var source = await UploadSource(owner, drive, payloads: []);
 
-        var copy = await owner.Drives.Writer.CopyFile(drive.Alias, Metadata(),
-            new CopyFileSourceV2 { DriveId = drive.Alias, FileId = upload.Content!.FileId }, null, ZkTestFiles.WithNewIv(fileKey));
-
-        AssertRefused(copy, OdinClientErrorCode.InvalidUpload);
+        AssertRefused(await Copy(owner, drive, source, copyAll: true), OdinClientErrorCode.InvalidUpload);
     }
 
     [Test]
@@ -269,12 +250,10 @@ public class CopyFileTests : V2Fixture
         var source = await UploadSource(owner, drive);
         var uniqueId = Guid.NewGuid();
 
-        var first = await CopyWithUniqueId(owner, drive, source, uniqueId);
+        var first = await Copy(owner, drive, source, uniqueId: uniqueId);
         Assert.That(first.StatusCode, Is.EqualTo(HttpStatusCode.OK), first.Error?.Content);
 
-        var again = await CopyWithUniqueId(owner, drive, source, uniqueId);
-        Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), again.Error?.Content);
-        Assert.That(WebScaffold.GetErrorCode(again.Error!), Is.EqualTo(OdinClientErrorCode.ExistingFileWithUniqueId));
+        AssertRefused(await Copy(owner, drive, source, uniqueId: uniqueId), OdinClientErrorCode.ExistingFileWithUniqueId);
         await AssertIsCopy(owner, drive, first.Content!.FileId, source);
     }
 
@@ -306,25 +285,34 @@ public class CopyFileTests : V2Fixture
 
     // Internal: CopyMomentsIntoPhotosTests, S3PayloadStorageTests and PlanQuotaPathTests copy with them
 
-    internal record Source(TargetDrive Drive, Guid FileId, KeyHeader FileKey, TestPayloadDefinition Payload);
+    internal record Source(TargetDrive Drive, Guid FileId, KeyHeader FileKey, List<TestPayloadDefinition> Payloads)
+    {
+        public TestPayloadDefinition Payload => Payloads.Single();
+    }
 
     private static UploadFileMetadata Metadata() => SampleMetadataData.CreateWithContent(fileType: 100, "a file's content");
 
+    /// <param name="payloads">Default: one with a thumbnail</param>
     internal static async Task<Source> UploadSource(OwnerSession owner, TargetDrive drive, long ttl = FileTtl.Never,
-        byte[]? driveKey = null)
+        byte[]? driveKey = null, List<TestPayloadDefinition>? payloads = null)
     {
-        var payload = SamplePayloadDefinitions.GetPayloadDefinitionWithThumbnail1();
-        payload.Iv = ByteArrayUtil.GetRndByteArray(16);
-        payload.DescriptorContent = "the source's";
+        if (payloads == null)
+        {
+            var payload = SamplePayloadDefinitions.GetPayloadDefinitionWithThumbnail1();
+            payload.DescriptorContent = "the source's";
+            payloads = [payload];
+        }
+
+        payloads.ForEach(p => p.Iv = ByteArrayUtil.GetRndByteArray(16));
         var fileKey = KeyHeader.NewRandom16();
         var metadata = Metadata();
         metadata.Ttl = ttl;
 
         var (upload, _, _, _) = await owner.Drives.Writer.CreateEncryptedFile(drive.Alias, metadata, new TransitOptions(),
-            new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] }, [payload], keyHeader: fileKey,
-            lockedKeyHeader: driveKey == null ? null : ZkBrowser.LockFileKey(fileKey, driveKey));
+            new UploadManifest { PayloadDescriptors = payloads.Select(p => p.ToPayloadDescriptor()).ToList() }, payloads,
+            keyHeader: fileKey, lockedKeyHeader: driveKey == null ? null : ZkBrowser.LockFileKey(fileKey, driveKey));
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
-        return new Source(drive, upload.Content!.FileId, fileKey, payload);
+        return new Source(drive, upload.Content!.FileId, fileKey, payloads);
     }
 
     private static CopyFileSourceV2 SourceOf(Source source) => new() { DriveId = source.Drive.Alias, FileId = source.FileId };
@@ -333,18 +321,15 @@ public class CopyFileTests : V2Fixture
     private static List<PayloadCopy> CopyOf(Source source) =>
         [new PayloadCopy { SourcePayloadKey = source.Payload.Key, TargetPayloadKey = CopyKey }];
 
+    /// <param name="copyAll">Sends no payload list</param>
     internal static Task<ApiResponse<CreateFileResult>> Copy(IV2Caller caller, TargetDrive target, Source source,
-        KeyHeader? fileKey = null, EncryptedKeyHeader? locked = null, List<PayloadCopy>? payloads = null) =>
-        caller.Drives.Writer.CopyFile(target.Alias, Metadata(), SourceOf(source), payloads ?? CopyOf(source),
-            fileKey ?? ZkTestFiles.WithNewIv(source.FileKey), locked);
-
-    private static Task<ApiResponse<CreateFileResult>> CopyWithUniqueId(IV2Caller caller, TargetDrive target, Source source,
-        Guid uniqueId)
+        KeyHeader? fileKey = null, EncryptedKeyHeader? locked = null, List<PayloadCopy>? payloads = null, bool copyAll = false,
+        Guid? uniqueId = null)
     {
         var metadata = Metadata();
         metadata.AppData.UniqueId = uniqueId;
-        return caller.Drives.Writer.CopyFile(target.Alias, metadata, SourceOf(source), CopyOf(source),
-            ZkTestFiles.WithNewIv(source.FileKey));
+        return caller.Drives.Writer.CopyFile(target.Alias, metadata, SourceOf(source), copyAll ? null : payloads ?? CopyOf(source),
+            fileKey ?? ZkTestFiles.WithNewIv(source.FileKey), locked);
     }
 
     private static void AssertRefused(ApiResponse<CreateFileResult> copy, OdinClientErrorCode code)
@@ -355,15 +340,21 @@ public class CopyFileTests : V2Fixture
 
     internal static async Task AssertIsCopy(IV2Caller caller, TargetDrive target, Guid fileId, Source source)
     {
+        await AssertPayloadIs(caller, target, fileId, CopyKey, source.FileKey, source.Payload);
         var payloadKey = new KeyHeader { Iv = source.Payload.Iv, AesKey = source.FileKey.AesKey };
-
-        var payload = await caller.Drives.Reader.GetPayloadAsync(target.Alias, fileId, CopyKey);
-        Assert.That(payload.StatusCode, Is.EqualTo(HttpStatusCode.OK), payload.Error?.Content);
-        Assert.That(payloadKey.Decrypt(await payload.Content!.ReadAsByteArrayAsync()), Is.EqualTo(source.Payload.Content));
 
         var size = source.Payload.Thumbnails.Single();
         var thumbnail = await caller.Drives.Reader.GetThumbnailAsync(target.Alias, fileId, CopyKey, size.PixelWidth, size.PixelHeight, directMatchOnly: true);
         Assert.That(thumbnail.StatusCode, Is.EqualTo(HttpStatusCode.OK), thumbnail.Error?.Content);
         Assert.That(payloadKey.Decrypt(await thumbnail.Content!.ReadAsByteArrayAsync()), Is.EqualTo(size.Content));
+    }
+
+    private static async Task AssertPayloadIs(IV2Caller caller, TargetDrive target, Guid fileId, string key, KeyHeader fileKey,
+        TestPayloadDefinition expected)
+    {
+        var payload = await caller.Drives.Reader.GetPayloadAsync(target.Alias, fileId, key);
+        Assert.That(payload.StatusCode, Is.EqualTo(HttpStatusCode.OK), payload.Error?.Content);
+        var payloadKey = new KeyHeader { Iv = expected.Iv, AesKey = fileKey.AesKey };
+        Assert.That(payloadKey.Decrypt(await payload.Content!.ReadAsByteArrayAsync()), Is.EqualTo(expected.Content), key);
     }
 }
