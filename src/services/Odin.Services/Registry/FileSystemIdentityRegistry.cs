@@ -882,7 +882,7 @@ public class FileSystemIdentityRegistry : IIdentityRegistry
             var identityDatabase = tenantScope.Resolve<IdentityDatabase>();
             await identityDatabase.MigrateDatabaseAsync();
 
-            var (requiresUpgrade, tenantVersion, _) = await tenantScope.Resolve<VersionUpgradeScheduler>().RequiresUpgradeAsync();
+            var (requiresUpgrade, tenantVersion, _) = await tenantScope.Resolve<VersionUpgradeScheduler>().RunsAtOwnerLoginAsync();
             if (requiresUpgrade)
             {
                 _logger.LogDebug("{tenant} is on data-release-version {currentVersion}; latest version is {latestVersion}",

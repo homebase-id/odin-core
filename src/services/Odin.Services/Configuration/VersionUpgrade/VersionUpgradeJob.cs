@@ -58,11 +58,10 @@ public class VersionUpgradeJob(
         return JobExecutionResult.Success();
     }
 
-    public override string? CreateJobHash()
-    {
-        var text = JobType + Data.Tenant;
-        return SHA256.HashData(text.ToUtf8ByteArray()).ToBase64();
-    }
+    public override string? CreateJobHash() => JobHashFor(Data.Tenant);
+
+    /// <summary>One upgrade job per identity.</summary>
+    public static string JobHashFor(OdinId? tenant) => SHA256.HashData((JobTypeId + tenant?.ToString()).ToUtf8ByteArray()).ToBase64();
 
     //
 

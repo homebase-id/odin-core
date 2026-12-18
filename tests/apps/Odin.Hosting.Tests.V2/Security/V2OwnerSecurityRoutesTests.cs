@@ -432,25 +432,37 @@ public class V2OwnerSecurityRoutesTests : V2Fixture
             Does.Contain(OdinClientErrorCode.ShardLinkNoLongerValid.ToString()).IgnoreCase);
     }
 
-    /// <summary>An owner's request on V2 schedules the data upgrade, as one on V1 does.</summary>
-    [Test]
-    public async Task AnOwnerRequestOnV2SchedulesTheUpgrade()
+    /// <summary>
+    /// An owner's request on V2 schedules the data upgrade, as one on V1 does, at every level: an Optional step too, while
+    /// the version info says nothing is needed, so no app is told.
+    /// </summary>
+    [TestCase(DataUpgradeLevel.Optional, false)]
+    [TestCase(DataUpgradeLevel.Nudge, true)]
+    [TestCase(DataUpgradeLevel.Required, true)]
+    public async Task AnOwnerRequestOnV2SchedulesTheUpgrade(DataUpgradeLevel waiting, bool told)
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var scope = Host.GetTenantScope(owner.Identity.DomainName);
         var jobs = scope.Resolve<TableJobs>();
-        var before = (await jobs.GetAllJobsAsync()).Count(IsUpgradeJob);
+        var config = scope.Resolve<TenantConfigService>();
 
-        // Behind the newest step that must run: one that waits only for optional steps counts as up to date
-        var behind = Enumerable.Range(0, Odin.Services.Version.DataVersionNumber).Last(DataUpgradeLevels.MustRun);
-        await scope.Resolve<TenantConfigService>().ForceVersionNumberAsync(behind);
-
-        var info = await owner.RefitFor<IRoutes>().GetVersionInfo();
-        Assert.That(info.StatusCode, Is.EqualTo(HttpStatusCode.OK), info.Error?.Content);
-        Assert.That(info.Content!.RequiresUpgrade, Is.True, "the arrangement: the identity is behind");
-        Assert.That((await jobs.GetAllJobsAsync()).Count(IsUpgradeJob), Is.GreaterThan(before));
-
-        static bool IsUpgradeJob(JobsRecord job) => job.jobType == VersionUpgradeJob.JobTypeId.ToString();
+        // One upgrade job per identity: one another test left would hide this request's.  The V2 host never starts the job
+        // runner, so the job stays scheduled for the assertion
+        var hash = VersionUpgradeJob.JobHashFor(owner.Identity);
+        await jobs.DeleteByHashAsync(hash);
+        await ForceVersionWaitingForAsync(owner, waiting);
+        try
+        {
+            var info = await owner.RefitFor<IRoutes>().GetVersionInfo();
+            Assert.That(info.StatusCode, Is.EqualTo(HttpStatusCode.OK), info.Error?.Content);
+            Assert.That(info.Content!.RequiresUpgrade, Is.EqualTo(told), "what clients are told");
+            Assert.That(await jobs.GetJobByHashAsync(hash), Is.Not.Null, "the request scheduled the upgrade");
+        }
+        finally
+        {
+            await jobs.DeleteByHashAsync(hash);
+            await config.ForceVersionNumberAsync(Odin.Services.Version.DataVersionNumber);
+        }
     }
 }
 

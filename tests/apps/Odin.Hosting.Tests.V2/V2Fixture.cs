@@ -661,12 +661,19 @@ public abstract class V2Fixture
     }
 
     /// <summary>Puts the owner's data at the newest version that only a Nudge step waits for.</summary>
-    protected async Task ForceNudgeOnlyVersionAsync(OwnerSession owner)
+    protected Task ForceNudgeOnlyVersionAsync(OwnerSession owner) => ForceVersionWaitingForAsync(owner, DataUpgradeLevel.Nudge);
+
+    /// <summary>
+    /// Puts the owner's data at the newest version whose waiting steps ask <paramref name="level"/> at most, and returns
+    /// it; inconclusive when the release has none.
+    /// </summary>
+    protected async Task<int> ForceVersionWaitingForAsync(OwnerSession owner, DataUpgradeLevel level)
     {
-        var nudgeOnly = Enumerable.Range(0, Odin.Services.Version.DataVersionNumber)
-            .Where(v => DataUpgradeLevels.Waiting(v) == DataUpgradeLevel.Nudge).ToList();
-        Assume.That(nudgeOnly, Is.Not.Empty, "a step of the release is a Nudge");
-        await Host.GetTenantScope(owner.Identity.DomainName).Resolve<TenantConfigService>().ForceVersionNumberAsync(nudgeOnly.Last());
+        var versions = Enumerable.Range(0, Odin.Services.Version.DataVersionNumber)
+            .Where(v => DataUpgradeLevels.Waiting(v) == level).ToList();
+        Assume.That(versions, Is.Not.Empty, $"a version of the release waits for a {level} step at most");
+        await Host.GetTenantScope(owner.Identity.DomainName).Resolve<TenantConfigService>().ForceVersionNumberAsync(versions.Last());
+        return versions.Last();
     }
 
     /// <summary>Gives a registered app these permission keys in place of those it holds, keeping its drive grants.</summary>
