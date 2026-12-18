@@ -216,13 +216,66 @@ public class CopyFileTests : V2Fixture
     }
 
     [Test]
-    public async Task ACopyOfNoPayloadsIsRefused()
+    public async Task ACopyThatNamesNoPayloadsCopiesEveryOneUnderItsOwnKey([Values] bool emptyList)
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
+        var payloads = new List<TestPayloadDefinition>
+        {
+            SamplePayloadDefinitions.GetPayloadDefinitionWithThumbnail1(), SamplePayloadDefinitions.GetPayloadDefinition2()
+        };
+        payloads.ForEach(p => p.Iv = ByteArrayUtil.GetRndByteArray(16));
+        var fileKey = KeyHeader.NewRandom16();
+        var (upload, _, _, _) = await owner.Drives.Writer.CreateEncryptedFile(drive.Alias, Metadata(), new TransitOptions(),
+            new UploadManifest { PayloadDescriptors = payloads.Select(p => p.ToPayloadDescriptor()).ToList() }, payloads,
+            keyHeader: fileKey);
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+
+        var copy = await owner.Drives.Writer.CopyFile(drive.Alias, Metadata(),
+            new CopyFileSourceV2 { DriveId = drive.Alias, FileId = upload.Content!.FileId }, emptyList ? [] : null,
+            ZkTestFiles.WithNewIv(fileKey));
+
+        Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.OK), copy.Error?.Content);
+        foreach (var payload in payloads)
+        {
+            var read = await owner.Drives.Reader.GetPayloadAsync(drive.Alias, copy.Content!.FileId, payload.Key);
+            Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), read.Error?.Content);
+            var payloadKey = new KeyHeader { Iv = payload.Iv, AesKey = fileKey.AesKey };
+            Assert.That(payloadKey.Decrypt(await read.Content!.ReadAsByteArrayAsync()), Is.EqualTo(payload.Content), payload.Key);
+        }
+    }
+
+    [Test]
+    public async Task ACopyOfAFileWithNoPayloadsIsRefused()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
+        var fileKey = KeyHeader.NewRandom16();
+        var (upload, _, _, _) = await owner.Drives.Writer.CreateEncryptedFile(drive.Alias, Metadata(), new TransitOptions(),
+            keyHeader: fileKey);
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+
+        var copy = await owner.Drives.Writer.CopyFile(drive.Alias, Metadata(),
+            new CopyFileSourceV2 { DriveId = drive.Alias, FileId = upload.Content!.FileId }, null, ZkTestFiles.WithNewIv(fileKey));
+
+        AssertRefused(copy, OdinClientErrorCode.InvalidUpload);
+    }
+
+    [Test]
+    public async Task ACopyAgainWithTheSameUniqueIdIsRefusedAndMakesNoSecondFile()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
         var source = await UploadSource(owner, drive);
+        var uniqueId = Guid.NewGuid();
 
-        AssertRefused(await Copy(owner, drive, source, payloads: []), OdinClientErrorCode.InvalidUpload);
+        var first = await CopyWithUniqueId(owner, drive, source, uniqueId);
+        Assert.That(first.StatusCode, Is.EqualTo(HttpStatusCode.OK), first.Error?.Content);
+
+        var again = await CopyWithUniqueId(owner, drive, source, uniqueId);
+        Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), again.Error?.Content);
+        Assert.That(WebScaffold.GetErrorCode(again.Error!), Is.EqualTo(OdinClientErrorCode.ExistingFileWithUniqueId));
+        await AssertIsCopy(owner, drive, first.Content!.FileId, source);
     }
 
     [Test]
@@ -284,6 +337,15 @@ public class CopyFileTests : V2Fixture
         KeyHeader? fileKey = null, EncryptedKeyHeader? locked = null, List<PayloadCopy>? payloads = null) =>
         caller.Drives.Writer.CopyFile(target.Alias, Metadata(), SourceOf(source), payloads ?? CopyOf(source),
             fileKey ?? ZkTestFiles.WithNewIv(source.FileKey), locked);
+
+    private static Task<ApiResponse<CreateFileResult>> CopyWithUniqueId(IV2Caller caller, TargetDrive target, Source source,
+        Guid uniqueId)
+    {
+        var metadata = Metadata();
+        metadata.AppData.UniqueId = uniqueId;
+        return caller.Drives.Writer.CopyFile(target.Alias, metadata, SourceOf(source), CopyOf(source),
+            ZkTestFiles.WithNewIv(source.FileKey));
+    }
 
     private static void AssertRefused(ApiResponse<CreateFileResult> copy, OdinClientErrorCode code)
     {

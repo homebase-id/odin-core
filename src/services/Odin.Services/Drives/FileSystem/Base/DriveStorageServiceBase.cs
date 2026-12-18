@@ -923,6 +923,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                     OdinClientErrorCode.InvalidUpload);
             }
 
+            payloadKeys ??= (metadata.Payloads ?? []).Select(p => p.Key);
             var payloads = new List<PayloadToCopy>();
             foreach (var payloadKey in payloadKeys)
             {

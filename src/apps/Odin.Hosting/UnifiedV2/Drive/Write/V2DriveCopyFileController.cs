@@ -25,7 +25,7 @@ namespace Odin.Hosting.UnifiedV2.Drive.Write
             Summary = "Create a new file by copying another file's payloads",
             Description = "Creates a new file on this drive whose payloads, with their thumbnails, are copied on the server from a " +
                           "file of the owner's on any drive; no bytes are uploaded. The new file keeps the source file's key, " +
-                          "given with a new IV. sourceToken is the client token of another of the owner's apps that may read " +
+                          "given with a new IV. With no payloads named, every payload is copied under its own key. sourceToken is the client token of another of the owner's apps that may read " +
                           "the source, for a caller that may not.",
             Tags = [SwaggerInfo.FileWrite]
         )]

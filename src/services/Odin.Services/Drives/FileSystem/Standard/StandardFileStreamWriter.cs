@@ -94,18 +94,29 @@ public class StandardFileStreamWriter : FileSystemStreamWriterBase
         OdinValidationUtils.AssertNotEmptyGuid(source.DriveId, nameof(source.DriveId));
         OdinValidationUtils.AssertNotEmptyGuid(source.FileId, nameof(source.FileId));
         OdinValidationUtils.AssertNotNull(descriptor?.FileMetadata, nameof(UploadFileDescriptor.FileMetadata));
-        if (payloads is not { Count: > 0 } || payloads.Contains(null))
+        if (payloads?.Contains(null) == true)
         {
-            throw new OdinClientException("A copy names the payloads it copies", OdinClientErrorCode.InvalidUpload);
+            throw new OdinClientException("A payload to copy is missing", OdinClientErrorCode.InvalidUpload);
         }
 
-        payloads.ForEach(p => p.AssertIsValid());
+        payloads?.ForEach(p => p.AssertIsValid());
 
-        var copies = payloads.Select(p => (Copy: p, Descriptor: new UploadManifestPayloadDescriptor
+        // No list copies every payload under its own key
+        var toCopy = payloads is { Count: > 0 }
+            ? payloads
+            : null;
+        var stored = await FileSystem.Storage.GetPayloadsToCopyAsync(source, toCopy?.Select(p => p.SourcePayloadKey), driveId,
+            descriptor.FileMetadata.IsEncrypted, sourceContext);
+        if (stored.Count == 0)
+        {
+            throw new OdinClientException("The file to copy has no payloads", OdinClientErrorCode.InvalidUpload);
+        }
+
+        var copies = stored.Select((payloadToCopy, i) => (Stored: payloadToCopy, Descriptor: new UploadManifestPayloadDescriptor
         {
             PayloadUpdateOperationType = PayloadUpdateOperationType.AppendOrOverwrite,
-            PayloadKey = p.TargetPayloadKey,
-            DescriptorContent = p.DescriptorContent
+            PayloadKey = toCopy?[i].TargetPayloadKey ?? payloadToCopy.Descriptor.Key,
+            DescriptorContent = toCopy?[i].DescriptorContent
         })).ToList();
 
         var instructionSet = new UploadInstructionSet
@@ -116,7 +127,7 @@ public class StandardFileStreamWriter : FileSystemStreamWriterBase
 
         await StartUpload(driveId, instructionSet, odinContext);
         await SetDescriptorAsync(descriptor, odinContext);
-        await AddPayloadsToCopyAsync(source, copies, sourceContext);
+        await AddPayloadsToCopyAsync(copies);
         return await FinalizeUploadAsync(odinContext);
     }
 
@@ -124,14 +135,10 @@ public class StandardFileStreamWriter : FileSystemStreamWriterBase
     /// Adds the payloads to copy to the package as if they had been uploaded, so every check an uploaded payload passes
     /// they pass too. Their bytes are copied as the file is committed.
     /// </summary>
-    private async Task AddPayloadsToCopyAsync(InternalDriveFileId source,
-        List<(PayloadCopy Copy, UploadManifestPayloadDescriptor Descriptor)> copies, IOdinContext sourceContext)
+    private async Task AddPayloadsToCopyAsync(List<(PayloadToCopy Stored, UploadManifestPayloadDescriptor Descriptor)> copies)
     {
-        var stored = await FileSystem.Storage.GetPayloadsToCopyAsync(source, copies.Select(c => c.Copy.SourcePayloadKey),
-            Package.InternalFile.DriveId, Package.Descriptor.FileMetadata.IsEncrypted, sourceContext);
-
         var bytesToCopy = 0L;
-        foreach (var ((_, descriptor), payloadToCopy) in copies.Zip(stored))
+        foreach (var (payloadToCopy, descriptor) in copies)
         {
             var from = payloadToCopy.Descriptor;
             await FileSystem.Storage.AssertPayloadHashPresentIfRequiredAsync(Package.InternalFile.DriveId, descriptor.PayloadKey, from.Hash);

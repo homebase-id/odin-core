@@ -9,6 +9,7 @@ public class CopyFileRequestV2
 {
     public CopyFileSourceV2 Source { get; set; }
 
+    /// <summary>Null or empty: every payload of the source, each under its own key</summary>
     public List<PayloadCopy> Payloads { get; set; }
 
     /// <summary>The new file's key header and metadata, as a new file's upload gives them</summary>
