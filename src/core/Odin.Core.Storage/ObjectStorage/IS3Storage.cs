@@ -41,10 +41,10 @@ public interface IS3Storage
     /// (sourceKey must already be the full key including the source store's rootPath — do NOT let
     /// this store apply its own rootPath to the source).
     /// <paramref name="destKey"/> is relative; this store applies its own rootPath to it.
-    /// <paramref name="sizeHint"/>, the source's size when the caller knows it: over the copy part size, the source's
-    /// actual size is read and a larger object is copied in parts, so no one request runs into the request timeout or
-    /// S3's 5 GB limit on a single copy. Without it the copy is one request.
-    Task CopyFromBucketAsync(string sourceBucket, string sourceKey, string destKey, long? sizeHint = null,
+    /// <paramref name="sizeHint"/>, the source's stored size: over the copy part size, the source's actual size is read
+    /// and a larger object is copied in parts, so no one request runs into the request timeout or S3's 5 GB limit on a
+    /// single copy. Required, so no caller can fall back to one request by leaving it out.
+    Task CopyFromBucketAsync(string sourceBucket, string sourceKey, string destKey, long sizeHint,
         CancellationToken cancellationToken = default);
 }
 

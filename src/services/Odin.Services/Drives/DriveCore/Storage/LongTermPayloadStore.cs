@@ -20,7 +20,7 @@ public sealed class LongTermPayloadStore(IDriveFileStore inner) : IDriveFileStor
     public Task DeleteSetAsync(string d, Guid f, CancellationToken ct = default) => inner.DeleteSetAsync(d, f, ct);
     public Task EnsureDirectoryAsync(string d, CancellationToken ct = default) => inner.EnsureDirectoryAsync(d, ct);
     public Task DeleteDirectoryAsync(string d, CancellationToken ct = default) => inner.DeleteDirectoryAsync(d, ct);
-    public Task CopyFromAsync(IDriveFileStore src, string s, string d, long? sizeHint = null, CancellationToken ct = default)
+    public Task CopyFromAsync(IDriveFileStore src, string s, string d, long sizeHint, CancellationToken ct = default)
         => inner.CopyFromAsync(src, s, d, sizeHint, ct);
     public (string bucket, string fullKey)? GetS3Location(string relativePath) => inner.GetS3Location(relativePath);
 }

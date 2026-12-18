@@ -13,10 +13,8 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using NUnit.Framework;
 using Odin.Core;
-using Odin.Core.Identity;
 using Odin.Core.Time;
 using Odin.Core.Storage.ObjectStorage;
-using Odin.Services.Base;
 using Odin.Services.Configuration;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
@@ -461,7 +459,7 @@ public class S3FileStoreUnitTests
         public Task DeleteSetAsync(string d, Guid fileId, CancellationToken ct = default) => throw new NotImplementedException();
         public Task EnsureDirectoryAsync(string d, CancellationToken ct = default) => throw new NotImplementedException();
         public Task DeleteDirectoryAsync(string d, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task CopyFromAsync(IDriveFileStore source, string src, string dst, long? sizeHint = null,
+        public Task CopyFromAsync(IDriveFileStore source, string src, string dst, long sizeHint,
             CancellationToken ct = default) => throw new NotImplementedException();
         public (string bucket, string fullKey)? GetS3Location(string relativePath) => s3Location;
     }
@@ -474,7 +472,7 @@ public class S3FileStoreUnitTests
             .Returns(Task.CompletedTask);
 
         var diskSource = new FakeStore(StorageBackendType.Disk);
-        await Sut(storage.Object).CopyFromAsync(diskSource, "/tmp/src.bin", "dest/key.bin");
+        await Sut(storage.Object).CopyFromAsync(diskSource, "/tmp/src.bin", "dest/key.bin", 0);
 
         storage.Verify(x => x.UploadFileAsync("/tmp/src.bin", "dest/key.bin", It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -493,16 +491,16 @@ public class S3FileStoreUnitTests
 
         var storage = new Mock<IS3Storage>();
         storage.Setup(x => x.CopyFromBucketAsync(
-                sourceBucket, sourceFullKey, destRelPath, null, It.IsAny<CancellationToken>()))
+                sourceBucket, sourceFullKey, destRelPath, 7, It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
         var s3Source = new FakeStore(StorageBackendType.S3, (sourceBucket, sourceFullKey));
 
-        await Sut(storage.Object).CopyFromAsync(s3Source, "drives/xyz/abc123.payload", destRelPath);
+        await Sut(storage.Object).CopyFromAsync(s3Source, "drives/xyz/abc123.payload", destRelPath, 7);
 
         // Verify the full source key (including source rootPath) was passed through, not just the relative path.
         storage.Verify(x => x.CopyFromBucketAsync(
-            sourceBucket, sourceFullKey, destRelPath, null, It.IsAny<CancellationToken>()), Times.Once);
+            sourceBucket, sourceFullKey, destRelPath, 7, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Test]
@@ -512,7 +510,7 @@ public class S3FileStoreUnitTests
         var storage = new Mock<IS3Storage>(MockBehavior.Strict);
         var s3Source = new FakeStore(StorageBackendType.S3, s3Location: null);
 
-        var caught = await Capture(() => Sut(storage.Object).CopyFromAsync(s3Source, "src/key", "dst/key"));
+        var caught = await Capture(() => Sut(storage.Object).CopyFromAsync(s3Source, "src/key", "dst/key", 0));
 
         Assert.That(caught, Is.InstanceOf<DriveFileStoreException>());
         // Storage must not be touched.
@@ -528,7 +526,7 @@ public class S3FileStoreUnitTests
             .ThrowsAsync(failure);
 
         var diskSource = new FakeStore(StorageBackendType.Disk);
-        var caught = await Capture(() => Sut(storage.Object).CopyFromAsync(diskSource, "/tmp/f", "k"));
+        var caught = await Capture(() => Sut(storage.Object).CopyFromAsync(diskSource, "/tmp/f", "k", 0));
 
         Assert.That(caught, Is.InstanceOf<DriveFileStoreException>());
         Assert.That(caught!.InnerException, Is.SameAs(failure));
@@ -764,7 +762,7 @@ public class S3FileStoreTests : PayloadReaderWriterBaseTestFixture
         diskSource.SetupGet(x => x.Backend).Returns(StorageBackendType.Disk);
         diskSource.Setup(x => x.GetS3Location(It.IsAny<string>())).Returns((string _) => null);
 
-        await sut.CopyFromAsync(diskSource.Object, srcFile, destKey);
+        await sut.CopyFromAsync(diskSource.Object, srcFile, destKey, 0);
         await Task.Delay(100);
 
         Assert.That(await sut.ExistsAsync(destKey), Is.True);
@@ -822,7 +820,7 @@ public class S3FileStoreTests : PayloadReaderWriterBaseTestFixture
             Assert.That(await srcStore.ExistsAsync(relKey), Is.True, "Source object should exist before copy");
 
             // Perform cross-bucket S3->S3 ingest.
-            await dstStore.CopyFromAsync(srcStore, relKey, relKey);
+            await dstStore.CopyFromAsync(srcStore, relKey, relKey, content.Length);
             await Task.Delay(100);
 
             // Object must now exist in dest bucket at rootPath "payloads" + relKey.
@@ -923,34 +921,33 @@ public class PromoteViaIngestFromTests
         S3Storage = new OdinConfiguration.S3StorageSection { RetryAttempts = 5, RetryInitialBackoffMs = 50 }
     };
 
-    private const string Key = "testkey01";
-
     // One byte past the copy part size, so a copy that knows the size goes in two parts
     private static readonly byte[] LargePayload = ByteArrayUtil.GetRndByteArray((int)S3AwsStorage.MinPartSizeBytes + 1);
+
+    private readonly PayloadDescriptor _largeDescriptor =
+        new() { Key = "testkey01", Uid = UnixTimeUtcUnique.Now(), BytesWritten = LargePayload.Length };
 
     private S3FileStore Store(string bucketName, string rootPath) =>
         new(new S3AwsStorage(TestLogFactory.CreateConsoleLogger<S3AwsStorage>(), _s3Client, bucketName, rootPath,
             S3AwsStorage.MinPartSizeBytes), TestLogFactory.CreateConsoleLogger<S3FileStore>(), Config());
 
-    private (LongTermStorageManager manager, LongTermPayloadStore payloads, TenantPathManager paths) LongTerm()
+    private TenantPathManager _paths = null!;
+
+    private (LongTermStorageManager manager, LongTermPayloadStore payloads, StorageDrive drive) LongTerm()
     {
         var config = new OdinConfiguration
         {
             Host = new OdinConfiguration.HostSection { TenantDataRootPath = "/unused" },
             S3Payload = new OdinConfiguration.S3PayloadSection { Enabled = true }
         };
-        var tenantId = Guid.NewGuid();
-        var tenantContext = new TenantContext(tenantId, new OdinId("frodo.me"), new TenantPathManager(config, tenantId),
-            firstRunToken: null, isPreconfigured: true, markedForDeletionDate: null, email: null);
         var payloads = new LongTermPayloadStore(Store(_payloadBucketName, ""));
-        var manager = new LongTermStorageManager(TestLogFactory.CreateConsoleLogger<LongTermStorageManager>(), payloads,
-            driveQuery: null!, scopedIdentityTransactionFactory: null!, tableDriveTransferHistory: null!, driveMainIndex: null!,
-            tenantContext, forgottenTasks: null!);
-        return (manager, payloads, tenantContext.TenantPathManager);
+        var manager = LongTermStorageManagerTests.CreateManager(payloads, config, out var tenantContext);
+        _paths = tenantContext.TenantPathManager;
+        return (manager, payloads, LongTermStorageManagerTests.NewDrive(_paths));
     }
 
-    private static StorageDrive Drive(TenantPathManager paths) =>
-        new(paths, new StorageDriveData { Id = Guid.NewGuid(), TargetDriveInfo = TargetDrive.NewTargetDrive() });
+    private string PayloadPath(StorageDrive drive, Guid fileId) =>
+        _paths.GetPayloadDirectoryAndFileName(drive.Id, fileId, _largeDescriptor.Key, _largeDescriptor.Uid);
 
     private async Task AssertCopiedInPartsAsync(LongTermPayloadStore payloads, string path)
     {
@@ -962,35 +959,28 @@ public class PromoteViaIngestFromTests
     [Test]
     public async Task APayloadOverThePartSize_CommittedFromTheInbox_IsCopiedInParts()
     {
-        var (manager, payloads, paths) = LongTerm();
-        var drive = Drive(paths);
+        var (manager, payloads, drive) = LongTerm();
         var inbox = new InboxFileStore(Store(_inboxBucketName, "inbox"));
         var sourcePath = $"drives/{Guid.NewGuid():N}.payload";
         await inbox.WriteBytesAsync(sourcePath, LargePayload);
-        var descriptor = new PayloadDescriptor { Key = Key, Uid = UnixTimeUtcUnique.Now(), BytesWritten = LargePayload.Length };
         var targetFileId = Guid.NewGuid();
 
-        await manager.CopyPayloadToLongTermAsync(drive, targetFileId, descriptor, sourcePath, inbox);
+        await manager.CopyPayloadToLongTermAsync(drive, targetFileId, _largeDescriptor, sourcePath, inbox);
 
-        await AssertCopiedInPartsAsync(payloads,
-            paths.GetPayloadDirectoryAndFileName(drive.Id, targetFileId, descriptor.Key, descriptor.Uid));
+        await AssertCopiedInPartsAsync(payloads, PayloadPath(drive, targetFileId));
     }
 
     [Test]
     public async Task APayloadOverThePartSize_MovedWithinLongTerm_IsCopiedInParts()
     {
-        var (manager, payloads, paths) = LongTerm();
-        var drive = Drive(paths);
-        var descriptor = new PayloadDescriptor { Key = Key, Uid = UnixTimeUtcUnique.Now(), BytesWritten = LargePayload.Length };
+        var (manager, payloads, drive) = LongTerm();
         var originFileId = Guid.NewGuid();
         var targetFileId = Guid.NewGuid();
-        await payloads.WriteBytesAsync(
-            paths.GetPayloadDirectoryAndFileName(drive.Id, originFileId, descriptor.Key, descriptor.Uid), LargePayload);
+        await payloads.WriteBytesAsync(PayloadPath(drive, originFileId), LargePayload);
 
-        await manager.MovePayloadWithinLongTermAsync(drive, originFileId, targetFileId, descriptor);
+        await manager.MovePayloadWithinLongTermAsync(drive, originFileId, targetFileId, _largeDescriptor);
 
-        await AssertCopiedInPartsAsync(payloads,
-            paths.GetPayloadDirectoryAndFileName(drive.Id, targetFileId, descriptor.Key, descriptor.Uid));
+        await AssertCopiedInPartsAsync(payloads, PayloadPath(drive, targetFileId));
     }
 }
 

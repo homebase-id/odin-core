@@ -845,7 +845,7 @@ public class S3AwsStorageTests
         var bucket = new S3AwsStorage(_logger, _s3Client, _bucketName, "", S3AwsStorage.MinPartSizeBytes, S3AwsStorage.MinPartSizeBytes);
         await bucket.WriteBytesAsync(srcPath, bytes);
 
-        foreach (var hint in new long?[] { null, 1, S3AwsStorage.MinPartSizeBytes + 1 })
+        foreach (var hint in new long[] { 0, 1, S3AwsStorage.MinPartSizeBytes + 1 })
         {
             await bucket.CopyFromBucketAsync(_bucketName, bucket.GetFullKey(srcPath), $"copy-{hint}", hint);
             Assert.That(await bucket.ReadBytesAsync($"copy-{hint}"), Is.EqualTo(bytes), $"hint {hint}");

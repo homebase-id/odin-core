@@ -453,7 +453,7 @@ public class S3AwsStorage : IS3Storage
 
     //
 
-    public async Task CopyFromBucketAsync(string sourceBucket, string sourceKey, string destKey, long? sizeHint = null,
+    public async Task CopyFromBucketAsync(string sourceBucket, string sourceKey, string destKey, long sizeHint,
         CancellationToken cancellationToken = default)
     {
         S3Path.AssertFileName(destKey);

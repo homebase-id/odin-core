@@ -64,10 +64,10 @@ public interface IDriveFileStore
     /// root-relative keys (the store applies its own bucket and root prefix); for a disk store they are file
     /// system paths.
     ///
-    /// <paramref name="sizeHint"/> is the source's size when the caller knows it, which lets an S3-to-S3 copy of a
-    /// large object go in parts (<c>IS3Storage.CopyFromBucketAsync</c>). Without it that copy is one request.
+    /// <paramref name="sizeHint"/> is the source's stored size, which lets an S3-to-S3 copy of a large object go in
+    /// parts (<c>IS3Storage.CopyFromBucketAsync</c>).
     /// </remarks>
-    Task CopyFromAsync(IDriveFileStore source, string sourcePath, string destPath, long? sizeHint = null,
+    Task CopyFromAsync(IDriveFileStore source, string sourcePath, string destPath, long sizeHint,
         CancellationToken ct = default);
 
     /// <summary>

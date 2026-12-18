@@ -499,7 +499,9 @@ namespace Odin.Services.Drives.DriveCore.Storage
             var source = new PayloadToCopy(new InternalDriveFileId(drive.Id, originFileId), descriptor);
             foreach (var (sourcePath, destPath, bytes) in GetStoredPaths(source, new InternalDriveFileId(drive.Id, targetFileId), descriptor))
             {
-                await MoveOneWithinLongTermAsync(sourcePath, destPath, bytes);
+                await longTermPayloadStore.CopyFromAsync(longTermPayloadStore, sourcePath, destPath, bytes);
+                await longTermPayloadStore.DeleteAsync(sourcePath);
+                logger.LogDebug("Payload moved within long-term: {sourcePath} -> {destPath}", sourcePath, destPath);
             }
         }
 
@@ -537,15 +539,6 @@ namespace Odin.Services.Drives.DriveCore.Storage
                         thumb.PixelWidth, thumb.PixelHeight),
                     thumb.BytesWritten);
             }
-        }
-
-        private async Task MoveOneWithinLongTermAsync(string sourcePath, string destPath, long bytes)
-        {
-            // CopyFromAsync(source: longTermPayloadStore) is a same-store copy (disk File.Copy or S3 server-side
-            // copy); follow it with a delete of the source to make it a move.
-            await longTermPayloadStore.CopyFromAsync(longTermPayloadStore, sourcePath, destPath, bytes);
-            await longTermPayloadStore.DeleteAsync(sourcePath);
-            logger.LogDebug("Payload moved within long-term: {sourcePath} -> {destPath}", sourcePath, destPath);
         }
 
         public async Task CopyThumbnailToLongTermAsync(StorageDrive drive, Guid targetFileId, string sourceThumbnailFilePath,
