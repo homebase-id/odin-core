@@ -929,7 +929,7 @@ public class PromoteViaIngestFromTests
 
     private S3FileStore Store(string bucketName, string rootPath) =>
         new(new S3AwsStorage(TestLogFactory.CreateConsoleLogger<S3AwsStorage>(), _s3Client, bucketName, rootPath,
-            S3AwsStorage.MinPartSizeBytes), TestLogFactory.CreateConsoleLogger<S3FileStore>(), Config());
+            S3AwsStorage.MinPartSizeBytes, S3AwsStorage.MinPartSizeBytes), TestLogFactory.CreateConsoleLogger<S3FileStore>(), Config());
 
     private TenantPathManager _paths = null!;
 
