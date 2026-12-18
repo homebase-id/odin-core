@@ -43,16 +43,6 @@ public class DataUpgradeLevelsTests
         Assert.That(DataUpgradeLevels.IsAnnounced(waiting), Is.EqualTo(announced));
     }
 
-    // Optional isn't optional: the owner's login runs it, as any other waiting step
-    [TestCase(DataUpgradeLevel.None, false)]
-    [TestCase(DataUpgradeLevel.Optional, true)]
-    [TestCase(DataUpgradeLevel.Nudge, true)]
-    [TestCase(DataUpgradeLevel.Required, true)]
-    public void TheOwnersLoginRunsEveryWaitingStep(DataUpgradeLevel waiting, bool runs)
-    {
-        Assert.That(DataUpgradeLevels.RunsAtOwnerLogin(waiting), Is.EqualTo(runs));
-    }
-
     [Test]
     public void NothingWaitsAtTheReleaseVersion()
     {

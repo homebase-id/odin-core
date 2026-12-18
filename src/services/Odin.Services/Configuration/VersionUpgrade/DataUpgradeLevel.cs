@@ -3,8 +3,7 @@ using System.Collections.Generic;
 namespace Odin.Services.Configuration.VersionUpgrade;
 
 /// <summary>
-/// How much the user is told about a waiting upgrade step.  Every level runs at the owner's login; they differ in what the
-/// apps say and in whether the step blocks.
+/// How much the user is told about a waiting upgrade step, and whether it blocks.  Every level runs at the owner's login.
 /// </summary>
 public enum DataUpgradeLevel
 {
@@ -12,19 +11,16 @@ public enum DataUpgradeLevel
     None = 0,
 
     /// <summary>
-    /// <b>NOT AN OPTIONAL UPGRADE, despite its name: read it as "Quiet".</b>  The step always runs, as soon as it can: the
-    /// owner's login starts it, as it starts any other step, and so does the console's run-upgrade button.  Only the
-    /// telling is left out: while only these steps wait the identity counts as up to date, so no app says anything, the
-    /// owner console sends no app sign-in to the upgrade page, X-REQUIRES-UPGRADE isn't sent, and connecting works.  While
-    /// it runs, as for any step, requests get VersionUpgradeMiddleware's 503 and the version info says running.
+    /// <b>NOT AN OPTIONAL UPGRADE, despite its name: read it as "Quiet".</b>  It runs at the owner's login like any step;
+    /// only the clients aren't told: no X-REQUIRES-UPGRADE, no Pending state, and connecting works.  The name stays because
+    /// "optional" is on the wire (X-UPGRADE-LEVEL, upgradeLevel).
     /// </summary>
     /// <remarks>
-    /// The name stays because it is on the wire (X-UPGRADE-LEVEL and the version info's upgradeLevel say "optional"), and
-    /// clients read it.  An identity whose owner never logs in to the console never runs it, so only a step nothing
-    /// depends on is this level: no code may read what it writes without checking the version, connecting mustn't need it
-    /// (as the Connect circles do, #2105), and it mustn't need the pre-passes every upgrade runs first (a new system drive,
-    /// say), which wait with it.  The ladder stops at a step that fails, so one that fails holds back the steps after it;
-    /// one that failed on this build is tried again on the next build's owner login, as a Nudge step is.
+    /// An identity whose owner never logs in never runs it, so only a step nothing depends on is this level: no code may
+    /// read what it writes without checking the version, connecting mustn't need it (as the Connect circles do, #2105), and
+    /// it mustn't need the pre-passes every upgrade runs first (a new system drive, say), which wait with it.  The ladder
+    /// stops at a step that fails, so one that fails holds back the steps after it; the next build's owner login tries it
+    /// again, as for a Nudge step.
     /// </remarks>
     Optional = 1,
 
@@ -60,16 +56,12 @@ public static class DataUpgradeLevels
     };
 
     /// <summary>
-    /// Whether clients are told of the waiting steps for an identity whose data is at <paramref name="tenantVersion"/>:
-    /// X-REQUIRES-UPGRADE, the version info's requiresUpgrade and its Pending state.  Not for an
-    /// <see cref="DataUpgradeLevel.Optional"/> step alone, which runs all the same (<see cref="RunsAtOwnerLogin"/>).
+    /// Whether clients are told of the steps waiting for an identity whose data is at <paramref name="tenantVersion"/>: not
+    /// for <see cref="DataUpgradeLevel.Optional"/> ones alone.
     /// </summary>
     public static bool IsAnnounced(int tenantVersion) => IsAnnounced(Waiting(tenantVersion));
 
     internal static bool IsAnnounced(DataUpgradeLevel waiting) => waiting > DataUpgradeLevel.Optional;
-
-    /// <summary>Whether the owner's login starts an upgrade: when any step waits, an Optional one too.</summary>
-    internal static bool RunsAtOwnerLogin(DataUpgradeLevel waiting) => waiting > DataUpgradeLevel.None;
 
     /// <summary>
     /// Whether a step that blocks, a <see cref="DataUpgradeLevel.Required"/> one, waits: the rule behind

@@ -39,8 +39,7 @@ public sealed class VersionUpgradeScheduler(
             return;
         }
 
-        // Any waiting step, an Optional one too: that level is only kept from the clients (RequiresUpgradeAsync)
-        var (upgradeRequired, currentVersion, failureInfo) = await CheckUpgradeAsync(DataUpgradeLevels.RunsAtOwnerLogin);
+        var (upgradeRequired, currentVersion, failureInfo) = await RunsAtOwnerLoginAsync();
 
         if (force)
         {
@@ -115,8 +114,8 @@ public sealed class VersionUpgradeScheduler(
         // failed on the build that is running, and the wait is then for a new build rather than for a job.  The data is
         // still behind, though, and reporting that as up to date is how a client ends up waiting for something that is
         // over.  Not when only steps that block nothing wait (Optional, Nudge): the owner console sends every app sign-in
-        // to the upgrade page on any other state, so a failed one stays up to date on this build and is pending again on
-        // the next.  Its version settings show the failed version
+        // to the upgrade page on any other state, so a failed one stays up to date on this build, and the next build's
+        // owner login tries it again (a Nudge one is pending again then).  Its version settings show the failed version
         if (failureInfo != null && DataUpgradeLevels.Blocks(tenantVersion))
         {
             return UpgradeState.Failed;
@@ -125,15 +124,16 @@ public sealed class VersionUpgradeScheduler(
         return requiresUpgrade ? UpgradeState.Pending : UpgradeState.UpToDate;
     }
 
-    /// <summary>
-    /// Whether clients are told of an upgrade (<see cref="DataUpgradeLevels.IsAnnounced(int)"/>): not while only Optional
-    /// steps wait, which the owner's login runs all the same (<see cref="EnsureScheduledAsync"/>).
-    /// </summary>
+    /// <summary>Whether clients are told of an upgrade (<see cref="DataUpgradeLevels.IsAnnounced(int)"/>).</summary>
     public Task<(bool requiresUpgrade, int tenantVersion, FailedUpgradeVersionInfo failureInfo)> RequiresUpgradeAsync() =>
-        CheckUpgradeAsync(DataUpgradeLevels.IsAnnounced);
+        CheckUpgradeAsync(announcedOnly: true);
+
+    /// <summary>Whether the owner's login starts an upgrade: when any step waits, an Optional one too.</summary>
+    public Task<(bool requiresUpgrade, int tenantVersion, FailedUpgradeVersionInfo failureInfo)> RunsAtOwnerLoginAsync() =>
+        CheckUpgradeAsync(announcedOnly: false);
 
     private async Task<(bool requiresUpgrade, int tenantVersion, FailedUpgradeVersionInfo failureInfo)> CheckUpgradeAsync(
-        Func<DataUpgradeLevel, bool> counts)
+        bool announcedOnly)
     {
         var currentVersion = (await configService.GetVersionInfoAsync()).DataVersionNumber;
         var failure = await configService.GetVersionFailureInfoAsync();
@@ -146,7 +146,9 @@ public sealed class VersionUpgradeScheduler(
         }
 
         bool upgradeRequired;
-        var versionTooLow = counts(DataUpgradeLevels.Waiting(currentVersion));
+        var versionTooLow = announcedOnly
+            ? DataUpgradeLevels.IsAnnounced(currentVersion)
+            : currentVersion < Version.DataVersionNumber;
         if (failure == null)
         {
             upgradeRequired = versionTooLow;

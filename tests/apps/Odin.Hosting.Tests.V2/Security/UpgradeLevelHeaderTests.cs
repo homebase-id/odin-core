@@ -31,13 +31,8 @@ public class UpgradeLevelHeaderTests : V2Fixture
         var current = await app.Auth.VerifyToken();
         Assert.That(current.Headers.Contains(OdinHeaderNames.UpgradeLevel), Is.False, "up to date");
 
-        // The newest version this level is the most a waiting step asks: one that waits only for optional steps sends
-        // nothing (below)
-        var versions = Enumerable.Range(0, Odin.Services.Version.DataVersionNumber)
-            .Where(v => DataUpgradeLevels.Waiting(v) == waiting).ToList();
-        Assume.That(versions, Is.Not.Empty, $"a version of the release waits for a {waiting} step");
-        var stepBehind = versions.Last();
-        await config.ForceVersionNumberAsync(stepBehind);
+        // One that waits only for optional steps sends nothing (below)
+        var stepBehind = await ForceVersionWaitingForAsync(owner, waiting);
         try
         {
             var behind = await app.Auth.VerifyToken();
@@ -56,15 +51,11 @@ public class UpgradeLevelHeaderTests : V2Fixture
     [Test]
     public async Task AnAppHearsNothingWhileOnlyOptionalStepsWait()
     {
-        var optionalOnly = Enumerable.Range(0, Odin.Services.Version.DataVersionNumber)
-            .Where(v => DataUpgradeLevels.Waiting(v) == DataUpgradeLevel.Optional).ToList();
-        Assume.That(optionalOnly, Is.Not.Empty, "the release's newest steps are optional");
-
         var owner = await LoginAsOwner(Identities.Frodo);
         var app = await AppSession.SetupAsync(owner, new PermissionSetGrantRequest { Drives = [], PermissionSet = new PermissionSet() });
         var config = Host.GetTenantScope(owner.Identity.DomainName).Resolve<TenantConfigService>();
 
-        await config.ForceVersionNumberAsync(optionalOnly.First());
+        await ForceVersionWaitingForAsync(owner, DataUpgradeLevel.Optional);
         try
         {
             var behind = await app.Auth.VerifyToken();
