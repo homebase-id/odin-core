@@ -30,8 +30,8 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version11tov12
     /// </para>
     ///
     /// <para>
-    /// The <see cref="VersionUpgradeScheduler.RequiresUpgradeAsync"/> gate only re-enters
-    /// <see cref="VersionUpgradeService.UpgradeAsync"/> when a step that isn't optional waits (<see cref="DataUpgradeLevels.MustRun"/>),
+    /// The <see cref="VersionUpgradeScheduler.EnsureScheduledAsync"/> gate only re-enters
+    /// <see cref="VersionUpgradeService.UpgradeAsync"/> when a step waits,
     /// so bumping <see cref="Version.DataVersionNumber"/> to 12 is also what makes the unconditional
     /// pre-pass in <see cref="VersionUpgradeService"/> — which backfills
     /// <see cref="Odin.Services.Membership.Connections.PeerKeyStore.WriteOnlyKeyPair"/> for existing

@@ -215,7 +215,8 @@ Later:
     makes is Feed's to post to. Not for the owner console's own drives, an app not registered yet (its registration's
     request grants it) or revoked, a drive the platform's tree gives an app (an install makes and grants it as the
     app's definition says) or a zero-knowledge one. A Feed
-    channel the owner console made before this goes on Feed's grant in the optional v22 → v23 upgrade
+    channel the owner console made before this goes on Feed's grant in the v22 → v23 upgrade, which the owner's login runs
+    without telling the apps (level Optional)
     (`AppDriveService.GrantFeedItsChannelsAsync`), unless Feed holds a grant on it already; one whose grant the owner
     took off, or moved to Feed, gets it too, which the stored data can't tell apart. Not while Feed is revoked; a
     channel whose key doesn't open, or all of them when Feed's doesn't, is logged and stays off Feed's grant until the

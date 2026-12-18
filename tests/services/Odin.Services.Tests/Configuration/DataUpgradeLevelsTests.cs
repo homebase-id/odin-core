@@ -32,22 +32,32 @@ public class DataUpgradeLevelsTests
         Assert.That(DataUpgradeLevels.Blocks(waiting), Is.EqualTo(blocks));
     }
 
-    // What X-REQUIRES-UPGRADE and the owner's login go by; an identity only optional steps wait for hears nothing.  Here
-    // rather than over HTTP alone: UpgradeLevelHeaderTests needs a release whose newest steps are optional
+    // What X-REQUIRES-UPGRADE goes by; an identity only optional steps wait for hears nothing.  Here rather than over
+    // HTTP alone: UpgradeLevelHeaderTests needs a release whose newest steps are optional
     [TestCase(DataUpgradeLevel.None, false)]
     [TestCase(DataUpgradeLevel.Optional, false)]
     [TestCase(DataUpgradeLevel.Nudge, true)]
     [TestCase(DataUpgradeLevel.Required, true)]
-    public void AnOptionalStepAloneMustNotRun(DataUpgradeLevel waiting, bool mustRun)
+    public void AnOptionalStepAloneIsNotAnnounced(DataUpgradeLevel waiting, bool announced)
     {
-        Assert.That(DataUpgradeLevels.MustRun(waiting), Is.EqualTo(mustRun));
+        Assert.That(DataUpgradeLevels.IsAnnounced(waiting), Is.EqualTo(announced));
+    }
+
+    // Optional isn't optional: the owner's login runs it, as any other waiting step
+    [TestCase(DataUpgradeLevel.None, false)]
+    [TestCase(DataUpgradeLevel.Optional, true)]
+    [TestCase(DataUpgradeLevel.Nudge, true)]
+    [TestCase(DataUpgradeLevel.Required, true)]
+    public void TheOwnersLoginRunsEveryWaitingStep(DataUpgradeLevel waiting, bool runs)
+    {
+        Assert.That(DataUpgradeLevels.RunsAtOwnerLogin(waiting), Is.EqualTo(runs));
     }
 
     [Test]
     public void NothingWaitsAtTheReleaseVersion()
     {
         Assert.That(DataUpgradeLevels.Waiting(Version.DataVersionNumber), Is.EqualTo(DataUpgradeLevel.None));
-        Assert.That(DataUpgradeLevels.MustRun(Version.DataVersionNumber), Is.False);
+        Assert.That(DataUpgradeLevels.IsAnnounced(Version.DataVersionNumber), Is.False);
         Assert.That(DataUpgradeLevels.Blocks(Version.DataVersionNumber), Is.False);
     }
 }

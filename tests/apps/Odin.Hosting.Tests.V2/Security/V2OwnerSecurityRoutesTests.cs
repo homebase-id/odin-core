@@ -441,14 +441,57 @@ public class V2OwnerSecurityRoutesTests : V2Fixture
         var jobs = scope.Resolve<TableJobs>();
         var before = (await jobs.GetAllJobsAsync()).Count(IsUpgradeJob);
 
-        // Behind the newest step that must run: one that waits only for optional steps counts as up to date
-        var behind = Enumerable.Range(0, Odin.Services.Version.DataVersionNumber).Last(DataUpgradeLevels.MustRun);
+        // Behind the newest step clients are told of: RequiresUpgrade is false while only optional steps wait
+        var behind = Enumerable.Range(0, Odin.Services.Version.DataVersionNumber).Last(DataUpgradeLevels.IsAnnounced);
         await scope.Resolve<TenantConfigService>().ForceVersionNumberAsync(behind);
 
         var info = await owner.RefitFor<IRoutes>().GetVersionInfo();
         Assert.That(info.StatusCode, Is.EqualTo(HttpStatusCode.OK), info.Error?.Content);
         Assert.That(info.Content!.RequiresUpgrade, Is.True, "the arrangement: the identity is behind");
         Assert.That((await jobs.GetAllJobsAsync()).Count(IsUpgradeJob), Is.GreaterThan(before));
+
+        static bool IsUpgradeJob(JobsRecord job) => job.jobType == VersionUpgradeJob.JobTypeId.ToString();
+    }
+
+    /// <summary>
+    /// Optional isn't optional: the owner's request schedules it too, while the version info stays up to date, so no app
+    /// is told.  Runs once a release's newest steps are optional.
+    /// </summary>
+    [Test]
+    public async Task AnOwnerRequestSchedulesTheUpgrade_WhenOnlyOptionalStepsWait()
+    {
+        var optionalOnly = Enumerable.Range(0, Odin.Services.Version.DataVersionNumber)
+            .Where(v => DataUpgradeLevels.Waiting(v) == DataUpgradeLevel.Optional).ToList();
+        Assume.That(optionalOnly, Is.Not.Empty, "the release's newest steps are optional");
+
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var scope = Host.GetTenantScope(owner.Identity.DomainName);
+        var jobs = scope.Resolve<TableJobs>();
+        var config = scope.Resolve<TenantConfigService>();
+
+        // One upgrade job per identity (its hash): one another test left would hide this request's
+        await DeleteUpgradeJobsAsync();
+        await config.ForceVersionNumberAsync(optionalOnly.Last());
+        try
+        {
+            var info = await owner.RefitFor<IRoutes>().GetVersionInfo();
+            Assert.That(info.StatusCode, Is.EqualTo(HttpStatusCode.OK), info.Error?.Content);
+            Assert.That(info.Content!.RequiresUpgrade, Is.False, "no client is told");
+            Assert.That((await jobs.GetAllJobsAsync()).Count(IsUpgradeJob), Is.EqualTo(1), "the request scheduled the upgrade");
+        }
+        finally
+        {
+            await DeleteUpgradeJobsAsync();
+            await config.ForceVersionNumberAsync(Odin.Services.Version.DataVersionNumber);
+        }
+
+        async Task DeleteUpgradeJobsAsync()
+        {
+            foreach (var job in (await jobs.GetAllJobsAsync()).Where(IsUpgradeJob))
+            {
+                await jobs.DeleteAsync(job.id);
+            }
+        }
 
         static bool IsUpgradeJob(JobsRecord job) => job.jobType == VersionUpgradeJob.JobTypeId.ToString();
     }
