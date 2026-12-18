@@ -455,30 +455,18 @@ public class TenantAdmin(
 
         if (identityRegistry is FileSystemIdentityRegistry fsir)
         {
-            result.RegistrationPath = Path.Combine(fsir.RegistrationRoot, result.Id);
+            result.RegistrationPath = GetRegistrationPath(fsir, identityRegistration.Id);
             result.RegistrationSize = await GetDirectoryByteSizeAsync(result.RegistrationPath);
 
             if (includePayload)
             {
-                // A child scope: the tenant scope is shared with the identity's background services, and its DB
-                // connection is not safe for concurrent use
-                await using var tenantScope = multiTenantContainer
+                // A child scope, as for the metrics above: the tenant scope is shared with background services, and
+                // ScopedConnectionFactory is not safe for concurrent use.
+                await using var scope = multiTenantContainer
                     .GetTenantScope(identityRegistration.PrimaryDomainName)
-                    .BeginLifetimeScope("TenantPayload");
-                var driveMainIndex = tenantScope.Resolve<TableDriveMainIndexCached>();
-                var sizeAllDrives = await driveMainIndex.GetTotalSizeAllDrivesAsync();
-
-                if (config.S3Payload.Enabled)
-                {
-                    result.PayloadPath = Path.Combine(
-                        config.S3Storage.ServiceUrl, config.S3Payload.BucketName, result.Id);
-                }
-                else
-                {
-                    result.PayloadPath = Path.Combine(fsir.PayloadRoot, result.Id);
-                }
-
-                result.PayloadSize = sizeAllDrives;
+                    .BeginLifetimeScope($"TenantPayload:{identityRegistration.Id}");
+                result.PayloadPath = GetPayloadPath(fsir, identityRegistration.Id);
+                result.PayloadSize = await scope.Resolve<TableDriveMainIndexCached>().GetTotalSizeAllDrivesAsync();
             }
         }
 
