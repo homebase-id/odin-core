@@ -61,6 +61,7 @@ public class S3PayloadStorageTests : V2Fixture
                 ["S3Payload:Enabled"] = "true",
                 ["S3Payload:BucketName"] = BucketName,
                 ["S3Storage:CopyPartSizeBytes"] = CopyPartSizeBytes.ToString(),
+                ["S3Storage:MultipartCopyThresholdBytes"] = CopyPartSizeBytes.ToString(),
             };
         }
     }

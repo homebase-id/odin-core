@@ -1214,6 +1214,7 @@ public class OdinConfiguration
         public int RetryAttempts { get; init; } = 5;
         public int RetryInitialBackoffMs { get; init; } = 5000;
         public long CopyPartSizeBytes { get; init; } = S3AwsStorage.DefaultCopyPartSizeBytes;
+        public long MultipartCopyThresholdBytes { get; init; } = S3AwsStorage.DefaultMultipartCopyThresholdBytes;
 
         public S3StorageSection()
         {
@@ -1233,6 +1234,8 @@ public class OdinConfiguration
                 RetryAttempts = config.GetOrDefault("S3Storage:RetryAttempts", 5);
                 RetryInitialBackoffMs = config.GetOrDefault("S3Storage:RetryInitialBackoffMs", 5000);
                 CopyPartSizeBytes = config.GetOrDefault("S3Storage:CopyPartSizeBytes", S3AwsStorage.DefaultCopyPartSizeBytes);
+                MultipartCopyThresholdBytes = config.GetOrDefault("S3Storage:MultipartCopyThresholdBytes",
+                    S3AwsStorage.DefaultMultipartCopyThresholdBytes);
             }
         }
     }

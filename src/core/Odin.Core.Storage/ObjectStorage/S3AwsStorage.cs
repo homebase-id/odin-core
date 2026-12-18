@@ -57,12 +57,17 @@ public class S3AwsStorage : IS3Storage
     public const long MaxPartSizeBytes = 5L * 1024 * 1024 * 1024;
     private const int MaxPartCount = 10_000;
 
-    // A server-side copy larger than this goes in parts of this size, so no one request copies more. Each part has
+    // A copy in parts uses parts of this size, so no one request copies more. Each part has
     // RequestTimeout to finish. Copy speed on the fleet isn't measured; a 60 MB upload took 1.4-2.7 s there, so 64 MB
     // should finish an order of magnitude inside it. A copy over 640 GiB gets larger parts, to stay within MaxPartCount.
     public const long DefaultCopyPartSizeBytes = 64L * 1024 * 1024;
 
     private readonly long _copyPartSizeBytes;
+
+    // S3's largest single copy: anything smaller is copied in one request, as it was before copies in parts
+    public const long DefaultMultipartCopyThresholdBytes = MaxPartSizeBytes;
+
+    private readonly long _multipartCopyThresholdBytes;
 
     // A part the client has given up on is tried again, after the client's own retries, before the whole copy fails
     private const int CopyPartAttempts = 3;
@@ -74,18 +79,21 @@ public class S3AwsStorage : IS3Storage
     public string BucketName { get; }
 
     public S3AwsStorage(ILogger<S3AwsStorage> logger, IAmazonS3 s3Client, string bucketName, string rootPath = "",
-        long copyPartSizeBytes = DefaultCopyPartSizeBytes)
+        long copyPartSizeBytes = DefaultCopyPartSizeBytes, long multipartCopyThresholdBytes = DefaultMultipartCopyThresholdBytes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(bucketName, nameof(bucketName));
         ArgumentNullException.ThrowIfNull(rootPath, nameof(rootPath));
         ArgumentOutOfRangeException.ThrowIfLessThan(copyPartSizeBytes, MinPartSizeBytes, nameof(copyPartSizeBytes));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(copyPartSizeBytes, MaxPartSizeBytes, nameof(copyPartSizeBytes));
+        ArgumentOutOfRangeException.ThrowIfLessThan(multipartCopyThresholdBytes, MinPartSizeBytes, nameof(multipartCopyThresholdBytes));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(multipartCopyThresholdBytes, MaxPartSizeBytes, nameof(multipartCopyThresholdBytes));
 
         _logger = logger;
         _s3Client = s3Client;
         BucketName = bucketName;
         _rootPath = S3Path.Combine(rootPath);
         _copyPartSizeBytes = copyPartSizeBytes;
+        _multipartCopyThresholdBytes = multipartCopyThresholdBytes;
     }
 
     //
@@ -451,11 +459,11 @@ public class S3AwsStorage : IS3Storage
         S3Path.AssertFileName(destKey);
         destKey = S3Path.Combine(_rootPath, destKey);
 
-        if (sizeHint > _copyPartSizeBytes)
+        if (sizeHint > _multipartCopyThresholdBytes)
         {
             // The hint only chooses the way: a range past the object's end fails, and one short of it truncates the copy
             var length = await ObjectLengthAsync(sourceBucket, sourceKey, cancellationToken);
-            if (length > _copyPartSizeBytes)
+            if (length > _multipartCopyThresholdBytes)
             {
                 await CopyInPartsAsync(sourceBucket, sourceKey, destKey, length, cancellationToken);
                 return;

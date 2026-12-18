@@ -811,7 +811,7 @@ public class S3AwsStorageTests
         await CreateBucketAndWaitUntilReadyAsync(destinationBucket, waitForConsistency: false);
         try
         {
-            var destination = new S3AwsStorage(_logger, _s3Client, destinationBucket, "dest/root", S3AwsStorage.MinPartSizeBytes)
+            var destination = new S3AwsStorage(_logger, _s3Client, destinationBucket, "dest/root", S3AwsStorage.MinPartSizeBytes, S3AwsStorage.MinPartSizeBytes)
             {
                 CopyConcurrencyLimit = 3
             };
@@ -842,7 +842,7 @@ public class S3AwsStorageTests
         var bytes = new byte[2 * (int)S3AwsStorage.MinPartSizeBytes + 1];
         Random.Shared.NextBytes(bytes);
 
-        var bucket = new S3AwsStorage(_logger, _s3Client, _bucketName, "", S3AwsStorage.MinPartSizeBytes);
+        var bucket = new S3AwsStorage(_logger, _s3Client, _bucketName, "", S3AwsStorage.MinPartSizeBytes, S3AwsStorage.MinPartSizeBytes);
         await bucket.WriteBytesAsync(srcPath, bytes);
 
         foreach (var hint in new long?[] { null, 1, S3AwsStorage.MinPartSizeBytes + 1 })
@@ -853,6 +853,22 @@ public class S3AwsStorageTests
     }
 
     //
+
+    [Test]
+    public async Task S3AwsStorage_ACopyUnderTheThreshold_IsOneRequestWhateverItsSize()
+    {
+        const string srcPath = "the-src-file";
+        var bytes = new byte[2 * (int)S3AwsStorage.MinPartSizeBytes + 1];
+        Random.Shared.NextBytes(bytes);
+
+        var bucket = new S3AwsStorage(_logger, _s3Client, _bucketName, "", S3AwsStorage.MinPartSizeBytes);
+        await bucket.WriteBytesAsync(srcPath, bytes);
+        await bucket.CopyFromBucketAsync(_bucketName, bucket.GetFullKey(srcPath), "the-copy", bytes.Length);
+
+        var copied = await _s3Client.GetObjectMetadataAsync(_bucketName, bucket.GetFullKey("the-copy"));
+        Assert.That(copied.ETag, Does.Not.Contain("-"), "a copy in parts has an ETag ending -<parts>");
+        Assert.That(await bucket.ReadBytesAsync("the-copy"), Is.EqualTo(bytes));
+    }
 
     [TestCase(false, TestName = "S3AwsStorage_APartThatFailsOnce_IsRetriedWithoutRestartingTheCopy")]
     [TestCase(true, TestName = "S3AwsStorage_APartThatTimesOutOnce_IsRetriedWithoutRestartingTheCopy")]
@@ -865,7 +881,7 @@ public class S3AwsStorageTests
 
         using var client = new FailingCopyPartClient(_accessKey, _secretAccessKey, (AmazonS3Config)_s3Client.Config,
             failAtPart: 2, failures: 1, timesOut: timesOut);
-        var bucket = new S3AwsStorage(_logger, client, _bucketName, "", S3AwsStorage.MinPartSizeBytes);
+        var bucket = new S3AwsStorage(_logger, client, _bucketName, "", S3AwsStorage.MinPartSizeBytes, S3AwsStorage.MinPartSizeBytes);
         await bucket.WriteBytesAsync(srcPath, bytes);
 
         await bucket.CopyFromBucketAsync(_bucketName, bucket.GetFullKey(srcPath), dstPath, bytes.Length);
@@ -916,7 +932,7 @@ public class S3AwsStorageTests
         var bytes = new byte[2 * (int)S3AwsStorage.MinPartSizeBytes + 1];
         Random.Shared.NextBytes(bytes);
 
-        var bucket = new S3AwsStorage(_logger, client, _bucketName, "", S3AwsStorage.MinPartSizeBytes)
+        var bucket = new S3AwsStorage(_logger, client, _bucketName, "", S3AwsStorage.MinPartSizeBytes, S3AwsStorage.MinPartSizeBytes)
         {
             CopyConcurrencyLimit = copyConcurrencyLimit
         };
