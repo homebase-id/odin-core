@@ -59,13 +59,15 @@ public class PlanServiceController(
         return registration == null ? NotFound() : await IdentityFromAsync(registration);
     }
 
-    // What the owner sees on their own plan page (TenantQuotaGuard.GetPlanAsync), asked in the identity's scope: the
-    // same quota rule, the same usage (up to a minute old) and the same "full"
+    // What the owner sees on their own plan page (TenantQuotaGuard.GetPlanAsync): the same quota rule, the same usage
+    // (up to a minute old) and the same "full". Asked in a child of the identity's scope, which its background services
+    // share: their DB work at the same time would otherwise refuse the usage sum (OdinDatabaseException, "Parallelism
+    // detected")
     private async Task<PlanServiceIdentity> IdentityFromAsync(IdentityRegistration registration)
     {
-        var plan = await tenantContainer.GetTenantScope(registration.PrimaryDomainName)
-            .Resolve<TenantQuotaGuard>()
-            .GetPlanAsync();
+        await using var scope = tenantContainer.GetTenantScope(registration.PrimaryDomainName)
+            .BeginLifetimeScope($"PlanService:{registration.PrimaryDomainName}");
+        var plan = await scope.Resolve<TenantQuotaGuard>().GetPlanAsync();
         return new PlanServiceIdentity
         {
             Domain = registration.PrimaryDomainName,
