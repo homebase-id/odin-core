@@ -101,6 +101,8 @@ public class StandardFileStreamWriter : FileSystemStreamWriterBase
 
         payloads?.ForEach(p => p.AssertIsValid());
 
+        // As StartUpload does, before the source is read: a caller that may not write learns nothing of it
+        await FileSystem.Storage.AssertCanWriteToDrive(driveId, odinContext);
         var stored = await FileSystem.Storage.GetPayloadsToCopyAsync(source, payloads, driveId, descriptor.FileMetadata.IsEncrypted,
             sourceContext);
         var copies = stored.Select(c => (c.Stored, Descriptor: new UploadManifestPayloadDescriptor

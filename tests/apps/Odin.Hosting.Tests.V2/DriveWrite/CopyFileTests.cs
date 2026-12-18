@@ -160,6 +160,20 @@ public class CopyFileTests : V2Fixture
     }
 
     [Test]
+    public async Task ACallerThatMayNotWriteTheTargetIsRefusedBeforeTheSourceIsRead()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var drive = await ZkTestFiles.CreateServerShareDriveAsync(owner);
+        var target = await ZkTestFiles.CreateServerShareDriveAsync(owner);
+        var source = await UploadSource(owner, drive);
+        var app = await AppSession.SetupAsync(owner, drive, DrivePermission.Read);
+
+        var copy = await Copy(app, target, source with { FileId = Guid.NewGuid() });
+
+        Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), copy.Error?.Content);
+    }
+
+    [Test]
     public async Task AGuestCopiesNothing()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
