@@ -460,7 +460,11 @@ public class TenantAdmin(
 
             if (includePayload)
             {
-                var tenantScope = multiTenantContainer.GetTenantScope(identityRegistration.PrimaryDomainName);
+                // A child scope: the tenant scope is shared with the identity's background services, and its DB
+                // connection is not safe for concurrent use
+                await using var tenantScope = multiTenantContainer
+                    .GetTenantScope(identityRegistration.PrimaryDomainName)
+                    .BeginLifetimeScope("TenantPayload");
                 var driveMainIndex = tenantScope.Resolve<TableDriveMainIndexCached>();
                 var sizeAllDrives = await driveMainIndex.GetTotalSizeAllDrivesAsync();
 
