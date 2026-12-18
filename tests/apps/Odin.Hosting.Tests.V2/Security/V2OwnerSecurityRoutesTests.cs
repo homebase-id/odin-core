@@ -446,7 +446,8 @@ public class V2OwnerSecurityRoutesTests : V2Fixture
         var jobs = scope.Resolve<TableJobs>();
         var config = scope.Resolve<TenantConfigService>();
 
-        // One upgrade job per identity: one another test left would hide this request's
+        // One upgrade job per identity: one another test left would hide this request's.  The V2 host never starts the job
+        // runner, so the job stays scheduled for the assertion
         var hash = VersionUpgradeJob.JobHashFor(owner.Identity);
         await jobs.DeleteByHashAsync(hash);
         await ForceVersionWaitingForAsync(owner, waiting);

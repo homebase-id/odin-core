@@ -43,6 +43,17 @@ public class DataUpgradeLevelsTests
         Assert.That(DataUpgradeLevels.IsAnnounced(waiting), Is.EqualTo(announced));
     }
 
+    // Optional isn't optional: the owner's login runs it, though no client is told.  On a step table of its own, so it
+    // runs whatever the release's newest step is
+    [TestCase(24, true, false, TestName = "only optional steps wait: told nothing")]
+    [TestCase(24, false, true, TestName = "only optional steps wait: the owner's login runs them")]
+    [TestCase(23, true, true, TestName = "a nudge waits: told")]
+    [TestCase(25, false, false, TestName = "up to date: nothing runs")]
+    public void TheOwnersLoginRunsWhatClientsAreNotToldOf(int tenantVersion, bool announcedOnly, bool due)
+    {
+        Assert.That(DataUpgradeLevels.IsDue(tenantVersion, announcedOnly, 25, Steps), Is.EqualTo(due));
+    }
+
     [Test]
     public void NothingWaitsAtTheReleaseVersion()
     {

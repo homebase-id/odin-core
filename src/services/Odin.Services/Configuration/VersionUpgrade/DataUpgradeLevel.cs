@@ -12,8 +12,9 @@ public enum DataUpgradeLevel
 
     /// <summary>
     /// <b>NOT AN OPTIONAL UPGRADE, despite its name: read it as "Quiet".</b>  It runs at the owner's login like any step;
-    /// only the clients aren't told: no X-REQUIRES-UPGRADE, no Pending state, and connecting works.  The name stays because
-    /// "optional" is on the wire (X-UPGRADE-LEVEL, upgradeLevel).
+    /// only the clients aren't told while it waits: no X-REQUIRES-UPGRADE, no Pending state, and connecting works.  While
+    /// it runs, as at every level, requests get VersionUpgradeMiddleware's 503 (connecting too) and the version info says
+    /// Running.  The name stays because "optional" is on the wire (X-UPGRADE-LEVEL, upgradeLevel).
     /// </summary>
     /// <remarks>
     /// An identity whose owner never logs in never runs it, so only a step nothing depends on is this level: no code may
@@ -62,6 +63,18 @@ public static class DataUpgradeLevels
     public static bool IsAnnounced(int tenantVersion) => IsAnnounced(Waiting(tenantVersion));
 
     internal static bool IsAnnounced(DataUpgradeLevel waiting) => waiting > DataUpgradeLevel.Optional;
+
+    /// <summary>
+    /// Whether an upgrade is due for an identity whose data is at <paramref name="tenantVersion"/>: one clients are told
+    /// of (<paramref name="announcedOnly"/>, <see cref="IsAnnounced(int)"/>), or any, an Optional step included, for the
+    /// owner's login.
+    /// </summary>
+    public static bool IsDue(int tenantVersion, bool announcedOnly) =>
+        IsDue(tenantVersion, announcedOnly, Version.DataVersionNumber, Steps);
+
+    internal static bool IsDue(int tenantVersion, bool announcedOnly, int releaseVersion,
+        IReadOnlyDictionary<int, DataUpgradeLevel> steps) =>
+        announcedOnly ? IsAnnounced(Waiting(tenantVersion, releaseVersion, steps)) : tenantVersion < releaseVersion;
 
     /// <summary>
     /// Whether a step that blocks, a <see cref="DataUpgradeLevel.Required"/> one, waits: the rule behind

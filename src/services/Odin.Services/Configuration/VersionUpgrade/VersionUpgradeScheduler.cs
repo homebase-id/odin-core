@@ -146,9 +146,7 @@ public sealed class VersionUpgradeScheduler(
         }
 
         bool upgradeRequired;
-        var versionTooLow = announcedOnly
-            ? DataUpgradeLevels.IsAnnounced(currentVersion)
-            : currentVersion < Version.DataVersionNumber;
+        var versionTooLow = DataUpgradeLevels.IsDue(currentVersion, announcedOnly);
         if (failure == null)
         {
             upgradeRequired = versionTooLow;
