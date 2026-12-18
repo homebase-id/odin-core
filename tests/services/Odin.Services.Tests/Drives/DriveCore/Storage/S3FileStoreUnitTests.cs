@@ -13,9 +13,14 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using NUnit.Framework;
 using Odin.Core;
+using Odin.Core.Identity;
+using Odin.Core.Time;
 using Odin.Core.Storage.ObjectStorage;
+using Odin.Services.Base;
 using Odin.Services.Configuration;
+using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
+using Odin.Services.Drives.FileSystem.Base;
 using Odin.Test.Helpers.Logging;
 using Odin.Test.Helpers.Secrets;
 using Testcontainers.Minio;
@@ -918,6 +923,75 @@ public class PromoteViaIngestFromTests
         S3Storage = new OdinConfiguration.S3StorageSection { RetryAttempts = 5, RetryInitialBackoffMs = 50 }
     };
 
+    private const string Key = "testkey01";
+
+    // One byte past the copy part size, so a copy that knows the size goes in two parts
+    private static readonly byte[] LargePayload = ByteArrayUtil.GetRndByteArray((int)S3AwsStorage.MinPartSizeBytes + 1);
+
+    private S3FileStore Store(string bucketName, string rootPath) =>
+        new(new S3AwsStorage(TestLogFactory.CreateConsoleLogger<S3AwsStorage>(), _s3Client, bucketName, rootPath,
+            S3AwsStorage.MinPartSizeBytes), TestLogFactory.CreateConsoleLogger<S3FileStore>(), Config());
+
+    private (LongTermStorageManager manager, LongTermPayloadStore payloads, TenantPathManager paths) LongTerm()
+    {
+        var config = new OdinConfiguration
+        {
+            Host = new OdinConfiguration.HostSection { TenantDataRootPath = "/unused" },
+            S3Payload = new OdinConfiguration.S3PayloadSection { Enabled = true }
+        };
+        var tenantId = Guid.NewGuid();
+        var tenantContext = new TenantContext(tenantId, new OdinId("frodo.me"), new TenantPathManager(config, tenantId),
+            firstRunToken: null, isPreconfigured: true, markedForDeletionDate: null, email: null);
+        var payloads = new LongTermPayloadStore(Store(_payloadBucketName, ""));
+        var manager = new LongTermStorageManager(TestLogFactory.CreateConsoleLogger<LongTermStorageManager>(), payloads,
+            driveQuery: null!, scopedIdentityTransactionFactory: null!, tableDriveTransferHistory: null!, driveMainIndex: null!,
+            tenantContext, forgottenTasks: null!);
+        return (manager, payloads, tenantContext.TenantPathManager);
+    }
+
+    private static StorageDrive Drive(TenantPathManager paths) =>
+        new(paths, new StorageDriveData { Id = Guid.NewGuid(), TargetDriveInfo = TargetDrive.NewTargetDrive() });
+
+    private async Task AssertCopiedInPartsAsync(LongTermPayloadStore payloads, string path)
+    {
+        var metadata = await _s3Client.GetObjectMetadataAsync(_payloadBucketName, payloads.GetS3Location(path)!.Value.fullKey);
+        Assert.That(metadata.ETag, Does.EndWith("-2\""), "a multipart object's ETag counts its parts");
+        Assert.That(await payloads.ReadAllBytesAsync(path), Is.EqualTo(LargePayload));
+    }
+
+    [Test]
+    public async Task APayloadOverThePartSize_CommittedFromTheInbox_IsCopiedInParts()
+    {
+        var (manager, payloads, paths) = LongTerm();
+        var drive = Drive(paths);
+        var inbox = new InboxFileStore(Store(_inboxBucketName, "inbox"));
+        var sourcePath = $"drives/{Guid.NewGuid():N}.payload";
+        await inbox.WriteBytesAsync(sourcePath, LargePayload);
+        var descriptor = new PayloadDescriptor { Key = Key, Uid = UnixTimeUtcUnique.Now(), BytesWritten = LargePayload.Length };
+        var targetFileId = Guid.NewGuid();
+
+        await manager.CopyPayloadToLongTermAsync(drive, targetFileId, descriptor, sourcePath, inbox);
+
+        await AssertCopiedInPartsAsync(payloads,
+            paths.GetPayloadDirectoryAndFileName(drive.Id, targetFileId, descriptor.Key, descriptor.Uid));
+    }
+
+    [Test]
+    public async Task APayloadOverThePartSize_MovedWithinLongTerm_IsCopiedInParts()
+    {
+        var (manager, payloads, paths) = LongTerm();
+        var drive = Drive(paths);
+        var descriptor = new PayloadDescriptor { Key = Key, Uid = UnixTimeUtcUnique.Now(), BytesWritten = LargePayload.Length };
+        var originFileId = Guid.NewGuid();
+        var targetFileId = Guid.NewGuid();
+        await payloads.WriteBytesAsync(
+            paths.GetPayloadDirectoryAndFileName(drive.Id, originFileId, descriptor.Key, descriptor.Uid), LargePayload);
+
+        await manager.MovePayloadWithinLongTermAsync(drive, originFileId, targetFileId, descriptor);
+
+        await AssertCopiedInPartsAsync(payloads,
+            paths.GetPayloadDirectoryAndFileName(drive.Id, targetFileId, descriptor.Key, descriptor.Uid));
+    }
 }
 
 #endif
