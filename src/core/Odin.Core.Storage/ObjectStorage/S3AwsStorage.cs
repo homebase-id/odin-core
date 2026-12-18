@@ -543,8 +543,8 @@ public class S3AwsStorage : IS3Storage
                         parts[index] = new PartETag(index + 1, response.ETag);
                         return;
                     }
-                    catch (Exception ex) when (attempt < CopyPartAttempts && ex is not OperationCanceledException &&
-                                               !ct.IsCancellationRequested)
+                    // A timed-out request is a TaskCanceledException too: only the copy's own cancellation stops the retry
+                    catch (Exception ex) when (attempt < CopyPartAttempts && !ct.IsCancellationRequested)
                     {
                         _logger.LogWarning(
                             "Copying part {PartNumber} of {PartCount} to '{BucketName}/{Key}' failed (attempt {Attempt}), retrying: {Error}",

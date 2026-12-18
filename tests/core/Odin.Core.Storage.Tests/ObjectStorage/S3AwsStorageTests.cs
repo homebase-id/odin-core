@@ -854,8 +854,9 @@ public class S3AwsStorageTests
 
     //
 
-    [Test]
-    public async Task S3AwsStorage_APartThatFailsOnce_IsRetriedWithoutRestartingTheCopy()
+    [TestCase(false, TestName = "S3AwsStorage_APartThatFailsOnce_IsRetriedWithoutRestartingTheCopy")]
+    [TestCase(true, TestName = "S3AwsStorage_APartThatTimesOutOnce_IsRetriedWithoutRestartingTheCopy")]
+    public async Task S3AwsStorage_APartThatFailsOnce_IsRetriedWithoutRestartingTheCopy(bool timesOut)
     {
         const string srcPath = "the-src-file";
         const string dstPath = "the-dst-file";
@@ -863,7 +864,7 @@ public class S3AwsStorageTests
         Random.Shared.NextBytes(bytes);
 
         using var client = new FailingCopyPartClient(_accessKey, _secretAccessKey, (AmazonS3Config)_s3Client.Config,
-            failAtPart: 2, failures: 1);
+            failAtPart: 2, failures: 1, timesOut: timesOut);
         var bucket = new S3AwsStorage(_logger, client, _bucketName, "", S3AwsStorage.MinPartSizeBytes);
         await bucket.WriteBytesAsync(srcPath, bytes);
 
@@ -1010,7 +1011,7 @@ public class S3AwsStorageTests
 
     // Fails the copy of one part a number of times, and reports each upload started and part copied, around the real client
     private sealed class FailingCopyPartClient(string accessKey, string secretKey, AmazonS3Config config, int failAtPart = 0,
-        int failures = 0, Action<int> afterPart = null) : AmazonS3Client(accessKey, secretKey, config)
+        int failures = 0, Action<int> afterPart = null, bool timesOut = false) : AmazonS3Client(accessKey, secretKey, config)
     {
         private int _failuresLeft = failures;
         private int _uploadsStarted;
@@ -1029,6 +1030,8 @@ public class S3AwsStorageTests
         {
             if (request.PartNumber == failAtPart && Interlocked.Decrement(ref _failuresLeft) >= 0)
             {
+                // HttpClient reports its own timeout as a TaskCanceledException, with the caller's token not cancelled
+                if (timesOut) throw new TaskCanceledException("injected part timeout");
                 throw new AmazonS3Exception("injected part failure") { StatusCode = System.Net.HttpStatusCode.BadRequest };
             }
 
