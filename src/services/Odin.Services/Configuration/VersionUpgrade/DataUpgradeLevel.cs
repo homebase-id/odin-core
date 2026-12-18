@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace Odin.Services.Configuration.VersionUpgrade;
 
 /// <summary>
-/// How hard an upgrade step asks to be run, so a step can wait until someone starts it without anyone being told.
+/// How much the user is told about a waiting upgrade step, and whether it blocks.  Every level runs at the owner's login.
 /// </summary>
 public enum DataUpgradeLevel
 {
@@ -11,15 +11,17 @@ public enum DataUpgradeLevel
     None = 0,
 
     /// <summary>
-    /// Runs whenever an upgrade runs: one the owner starts (the console's run-upgrade button), or one a step that isn't
-    /// optional starts.  While only optional steps wait the identity counts as up to date: no client says anything, the
-    /// owner's login doesn't start an upgrade, and connecting works.
+    /// <b>NOT AN OPTIONAL UPGRADE, despite its name: read it as "Quiet".</b>  It runs at the owner's login like any step;
+    /// only the clients aren't told while it waits: no X-REQUIRES-UPGRADE, no Pending state, and connecting works.  While
+    /// it runs, as at every level, requests get VersionUpgradeMiddleware's 503 (connecting too) and the version info says
+    /// Running.  The name stays because "optional" is on the wire (X-UPGRADE-LEVEL, upgradeLevel).
     /// </summary>
     /// <remarks>
-    /// It may never run, so only a step nothing depends on is optional: no code may read what it writes without checking
-    /// the version, connecting mustn't need it (as the Connect circles do, #2105), and it mustn't need the pre-passes every
-    /// upgrade runs first (a new system drive, say), which wait with it.  The ladder stops at a step that fails, so an
-    /// optional one that fails holds back the steps after it.
+    /// An identity whose owner never logs in never runs it, so only a step nothing depends on is this level: no code may
+    /// read what it writes without checking the version, connecting mustn't need it (as the Connect circles do, #2105), and
+    /// it mustn't need the pre-passes every upgrade runs first (a new system drive, say), which wait with it.  The ladder
+    /// stops at a step that fails, so one that fails holds back the steps after it; the next build's owner login tries it
+    /// again, as for a Nudge step.
     /// </remarks>
     Optional = 1,
 
@@ -49,16 +51,30 @@ public static class DataUpgradeLevels
         // The pre-installed and core apps get the keys and drive grants their definition gained: until it runs, an app reaches
         // what those open only once the owner adds them on the console's permission page
         [24] = DataUpgradeLevel.Optional,
-        // Chat's circles to Contacts again, at the owner's login: those Chat's client made since the identity ran v24.  As
-        // any step that isn't optional, it takes the optional ones below it along: an identity at v22 or v23 runs v23
-        // and v24 first, v24's grants included
+        // Chat's circles to Contacts again, at the owner's login: those Chat's client made since the identity ran v24.  An
+        // identity at v22 or v23 runs v23 and v24 first, v24's grants included
         [25] = DataUpgradeLevel.Nudge
     };
 
-    /// <summary>Whether a step that isn't optional waits for an identity whose data is at <paramref name="tenantVersion"/>.</summary>
-    public static bool MustRun(int tenantVersion) => MustRun(Waiting(tenantVersion));
+    /// <summary>
+    /// Whether clients are told of the steps waiting for an identity whose data is at <paramref name="tenantVersion"/>: not
+    /// for <see cref="DataUpgradeLevel.Optional"/> ones alone.
+    /// </summary>
+    public static bool IsAnnounced(int tenantVersion) => IsAnnounced(Waiting(tenantVersion));
 
-    internal static bool MustRun(DataUpgradeLevel waiting) => waiting > DataUpgradeLevel.Optional;
+    internal static bool IsAnnounced(DataUpgradeLevel waiting) => waiting > DataUpgradeLevel.Optional;
+
+    /// <summary>
+    /// Whether an upgrade is due for an identity whose data is at <paramref name="tenantVersion"/>: one clients are told
+    /// of (<paramref name="announcedOnly"/>, <see cref="IsAnnounced(int)"/>), or any, an Optional step included, for the
+    /// owner's login.
+    /// </summary>
+    public static bool IsDue(int tenantVersion, bool announcedOnly) =>
+        IsDue(tenantVersion, announcedOnly, Version.DataVersionNumber, Steps);
+
+    internal static bool IsDue(int tenantVersion, bool announcedOnly, int releaseVersion,
+        IReadOnlyDictionary<int, DataUpgradeLevel> steps) =>
+        announcedOnly ? IsAnnounced(Waiting(tenantVersion, releaseVersion, steps)) : tenantVersion < releaseVersion;
 
     /// <summary>
     /// Whether a step that blocks, a <see cref="DataUpgradeLevel.Required"/> one, waits: the rule behind
