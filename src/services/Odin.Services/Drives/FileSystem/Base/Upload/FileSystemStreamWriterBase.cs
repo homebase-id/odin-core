@@ -115,7 +115,13 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
     {
         var encrypted = await BoundedRead.ReadAllBytesAsync(data);
         var decryptedJsonBytes = AesCbc.Decrypt(encrypted, odinContext.PermissionsContext.SharedSecretKey, Package.InstructionSet.TransferIv);
-        Package.Descriptor = OdinSystemSerializer.Deserialize<UploadFileDescriptor>(decryptedJsonBytes.ToStringFromUtf8Bytes());
+        await SetDescriptorAsync(OdinSystemSerializer.Deserialize<UploadFileDescriptor>(decryptedJsonBytes.ToStringFromUtf8Bytes()),
+            odinContext);
+    }
+
+    protected async Task SetDescriptorAsync(UploadFileDescriptor descriptor, IOdinContext odinContext)
+    {
+        Package.Descriptor = descriptor;
 
         // Before any payload is read, so a resent file is refused at once instead of after its whole body.
         // FinalizeUploadAsync checks the uniqueId again for a file committed while this one's body arrived; for the

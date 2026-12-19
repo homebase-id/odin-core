@@ -113,7 +113,7 @@ public class DiskFileStoreTests : PayloadReaderWriterBaseTestFixture
         await sut.EnsureDirectoryAsync(Path.GetDirectoryName(dst)!);
         using (var ms = new MemoryStream("payload"u8.ToArray()))
             await sut.WriteStreamAsync(src, ms);
-        await sut.CopyFromAsync(sut, src, dst);
+        await sut.CopyFromAsync(sut, src, dst, "payload"u8.Length);
         Assert.That(await sut.ReadAllBytesAsync(dst), Is.EqualTo("payload"u8.ToArray()));
     }
 
@@ -124,7 +124,7 @@ public class DiskFileStoreTests : PayloadReaderWriterBaseTestFixture
         var src = Path.Combine(TestRootPath, "src", "a.payload");
         var dst = Path.Combine(TestRootPath, "dst", "b.payload");
         var s3Source = new FakeS3Store();
-        var ex = Assert.CatchAsync<DriveFileStoreException>(() => sut.CopyFromAsync(s3Source, src, dst));
+        var ex = Assert.CatchAsync<DriveFileStoreException>(() => sut.CopyFromAsync(s3Source, src, dst, 0));
         Assert.That(ex, Is.Not.Null);
         Assert.That(ex!.Message, Does.Contain("S3"));
         await Task.CompletedTask;
@@ -204,7 +204,8 @@ public class DiskFileStoreTests : PayloadReaderWriterBaseTestFixture
         public Task DeleteSetAsync(string dir, Guid fileId, CancellationToken ct = default) => throw new NotImplementedException();
         public Task EnsureDirectoryAsync(string dir, CancellationToken ct = default) => throw new NotImplementedException();
         public Task DeleteDirectoryAsync(string dir, CancellationToken ct = default) => throw new NotImplementedException();
-        public Task CopyFromAsync(IDriveFileStore source, string sourcePath, string destPath, CancellationToken ct = default) => throw new NotImplementedException();
+        public Task CopyFromAsync(IDriveFileStore source, string sourcePath, string destPath, long sizeHint,
+            CancellationToken ct = default) => throw new NotImplementedException();
         public (string bucket, string fullKey)? GetS3Location(string relativePath) => throw new NotImplementedException();
     }
 }

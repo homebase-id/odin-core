@@ -64,7 +64,7 @@ classDiagram
         +ReadBytesAsync(path) byte[]
         +DeleteByPrefixAsync(prefix) Task
         +UploadFileAsync(localSrc, dstKey) Task
-        +CopyFromBucketAsync(srcBucket, srcKey, destKey) Task
+        +CopyFromBucketAsync(srcBucket, srcKey, destKey, sizeHint) Task
         +GetFullKey(path) string
     }
     class S3AwsStorage {
@@ -103,6 +103,7 @@ classDiagram
     class LongTermStorageManager {
         +CopyPayloadToLongTermAsync(drive, fileId, desc, src, sourceStore) Task
         +CopyThumbnailToLongTermAsync(drive, fileId, src, desc, thumb, sourceStore) Task
+        +CopyPayloadWithinLongTermAsync(source, target, desc) Task
         +GetPayloadStreamAsync(drive, fileId, desc) Stream
         +SaveFileHeader(header) Task
     }
@@ -159,7 +160,7 @@ classDiagram
     InboxFileStore ..> S3InboxSection : DI binds S3 if Enabled
     LongTermPayloadStore ..> S3PayloadSection : DI binds S3 if Enabled
 
-    note for IDriveFileStore "IngestFromAsync dispatches on (source.Backend, this.Backend): disk to disk copy, disk to S3 upload, S3 to S3 cross-bucket copy, S3 to disk asserts"
+    note for IDriveFileStore "IngestFromAsync dispatches on (source.Backend, this.Backend): disk to disk copy, disk to S3 upload, S3 to S3 cross-bucket copy (in parts of S3Storage:CopyPartSizeBytes when a size hint over it is given), S3 to disk asserts"
     note for DiskFileStore "Backend = Disk; wraps FileReaderWriter"
     note for S3FileStore "Backend = S3; retry + DriveFileStoreException; wraps IS3Storage"
     note for UploadFileStore "always Disk"
@@ -180,3 +181,7 @@ classDiagram
 - Promotion is the `IngestFromAsync` edge: the long-term store ingests from the
   staging store, dispatching on both backends (this is the bug fix; the old code
   always read the source from local disk).
+- A copy (`POST /api/v2/drives/{driveId}/files/copy`) stages nothing: its commit
+  copies each payload and thumbnail of the source file within the long-term store
+  (`LongTermStorageManager.CopyPayloadWithinLongTermAsync`), a file copy on disk and
+  a server-side copy on S3, in parts for one over `S3Storage:CopyPartSizeBytes`.

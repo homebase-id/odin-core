@@ -34,6 +34,9 @@ public interface IDriveWriterHttpClientApiV2
     [Post(UnifiedApiRouteConstants.FilesRoot)]
     Task<ApiResponse<CreateFileResult>> CreateNewFile([AliasAs("driveId:guid")] Guid driveId, StreamPart[] streamdata);
 
+    [Post(UnifiedApiRouteConstants.FilesRoot + "/copy")]
+    Task<ApiResponse<CreateFileResult>> CopyFile([AliasAs("driveId:guid")] Guid driveId, [Body] CopyFileRequestV2 request);
+
     [Multipart]
     [Patch(FileIdEndpoint)]
     Task<ApiResponse<UpdateFileResult>> UpdateFileByFileId(

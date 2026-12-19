@@ -94,6 +94,21 @@ the page comes back short.
 
 - **Upload:** drive `Write` (`StandardFileDriveStorageService.AssertCanWriteToDrive`) **(V)**, then the new ACL's checks
   below.
+- **Copying a file's payloads:** `POST /api/v2/drives/{driveId}/files/copy` makes a new standard file on `driveId` whose
+  payloads, each with its thumbnails, are copied on the server from another of the identity's files, on any drive; no
+  bytes are uploaded, and a payload may take a new key. The new file is otherwise a new file's upload: its key header and
+  metadata as the upload gives them, and every check an upload passes (`StandardFileStreamWriter.CopyToNewFileAsync`)
+  **(V, tested)**. An owner caller only: the owner or one of the owner's apps, with drive `Write` on the target, who
+  must also be able to read the source (drive `Read` and the read rule). Or the caller names another of the owner's
+  apps to read the source with, by its client token (`sourceToken`): only an app's token, found among this identity's
+  apps, and used for reading the source and nothing else (`V2DriveCopyFileController`) **(V, tested)**. Not from a file
+  with a TTL, whose copy would outlive it, nor one whose payloads are remote. The bytes are copied as stored, so the
+  client gives the new file the source's file key, with a new IV for its key header; the server checks only the IV. So
+  a file a client locked (a zero-knowledge drive's) is copied only to a zero-knowledge drive: anywhere else the server
+  would be given its key. The other way is allowed, but **the copy isn't zero knowledge**: the server can open its key
+  on the Server Share drive, and still has it, locked, on the source's tombstone after a delete. Whoever the new file is
+  shared with or sent to also gets the source's file key, with only the server's ACL then keeping them from what else it
+  opens (`DriveStorageServiceBase.GetPayloadsToCopyAsync`) **(V, tested)**.
 - **Update, overwrite, delete:** the drive isn't archived, drive `Write`, then **the existing header is loaded through
   steps 3 to 5**, so the writer must also pass the read rule (`GetServerFileHeaderForWriting`,
   `SoftDeleteLongTermFile`) **(V)**. There is no per-file write permission: drive `Write` plus passing the read rule is

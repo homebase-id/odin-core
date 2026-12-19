@@ -48,7 +48,8 @@ public record HostingProviderInfo(string DisplayName, string? UpgradeUrl);
 /// retry later and keep the item in their outbox; see the outbox retry-later handling.
 ///
 /// A soft limit: an upload's size is not known until it has been read, so this asks "is the identity
-/// already full", not "would this fit". An upload or two can go over.
+/// already full", not "would this fit". An upload or two can go over. A copy's size is known, and costs its caller
+/// nothing to send, so one that wouldn't fit is refused.
 ///
 /// The usage is the identity's last <c>SUM(byteCount)</c> plus the sizes its header writes have written since
 /// (<see cref="IAddedBytesCounter"/>), so an upload doesn't wait for the sum (#2253). That over-counts: an
@@ -93,14 +94,15 @@ public class TenantQuotaGuard(
     public Stream LimitThumbnail(Stream thumbnail) =>
         BoundedRead.Limit(thumbnail, Drives.DriveCore.Storage.ThumbnailDescriptor.MaxThumbnailSize);
 
-    public async Task AssertCanAddPayloadBytesAsync()
+    /// <param name="knownBytes">The size of what is to be added, refused if it doesn't fit; 0 when not known</param>
+    public async Task AssertCanAddPayloadBytesAsync(long knownBytes = 0)
     {
         var registration = Registration();
         var quota = Quota(registration);
 
         // Read usage only when it can matter: not when the status already decides
-        var used = registration?.Status == TenantStatus.OutOfQuota ? 0 : await UsedBytesAsync(sumAgainFrom: quota);
-        if (IsOverQuota(registration, used, quota))
+        var used = registration?.Status == TenantStatus.OutOfQuota ? 0 : await UsedBytesAsync(sumAgainFrom: quota - knownBytes);
+        if (IsOverQuota(registration, used, quota) || used > quota - knownBytes)
         {
             throw new OdinRetryLaterException(
                 $"{tenantContext.HostOdinId.DomainName} is out of storage quota",

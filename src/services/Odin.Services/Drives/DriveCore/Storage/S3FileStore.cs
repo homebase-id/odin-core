@@ -166,7 +166,8 @@ public class S3FileStore(
     /// always S3. Both branches run under the shared retry policy and wrap non-cancellation failures as
     /// <see cref="DriveFileStoreException"/> (cancellation propagates unwrapped).
     /// </summary>
-    public async Task CopyFromAsync(IDriveFileStore source, string sourcePath, string destPath, CancellationToken ct = default)
+    public async Task CopyFromAsync(IDriveFileStore source, string sourcePath, string destPath, long sizeHint,
+        CancellationToken ct = default)
     {
         if (source.Backend == StorageBackendType.S3)
         {
@@ -180,7 +181,7 @@ public class S3FileStore(
             try
             {
                 await TryRetry(async () =>
-                    await s3.CopyFromBucketAsync(loc.bucket, loc.fullKey, destPath, ct), ct);
+                    await s3.CopyFromBucketAsync(loc.bucket, loc.fullKey, destPath, sizeHint, ct), ct);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

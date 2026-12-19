@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NUnit.Framework;
 using Odin.Core.Storage.ObjectStorage;
@@ -797,6 +798,269 @@ public class S3AwsStorageTests
     //
 
     [Test]
+    public async Task S3AwsStorage_ItShouldCopyALargeObjectInParts_AcrossBuckets()
+    {
+        const string srcPath = "the-src-file";
+        const string dstPath = "the-dst-file";
+        var bytes = new byte[(int)S3AwsStorage.MinPartSizeBytes + 1234];
+        Random.Shared.NextBytes(bytes);
+
+        var source = new S3AwsStorage(_logger, _s3Client, _bucketName, "source/root");
+        await source.WriteBytesAsync(srcPath, bytes);
+        var destinationBucket = $"{TestBucketPrefix}-{Guid.NewGuid():N}";
+        await CreateBucketAndWaitUntilReadyAsync(destinationBucket, waitForConsistency: false);
+        try
+        {
+            var destination = new S3AwsStorage(_logger, _s3Client, destinationBucket, "dest/root", S3AwsStorage.MinPartSizeBytes, S3AwsStorage.MinPartSizeBytes)
+            {
+                CopyConcurrencyLimit = 3
+            };
+
+            await destination.CopyFromBucketAsync(_bucketName, source.GetFullKey(srcPath), dstPath, sizeHint: bytes.Length);
+
+            Assert.That(await destination.ReadBytesAsync(dstPath), Is.EqualTo(bytes));
+            var boundary = (int)S3AwsStorage.MinPartSizeBytes;
+            Assert.That(await destination.ReadBytesAsync(dstPath, boundary - 100, 200), Is.EqualTo(bytes[(boundary - 100)..(boundary + 100)]));
+
+            var metadata = await _s3Client.GetObjectMetadataAsync(destinationBucket, destination.GetFullKey(dstPath));
+            Assert.That(metadata.ETag, Does.EndWith("-2\""), "a multipart object's ETag counts its parts");
+            Assert.That(await InProgressUploadsAsync(destinationBucket), Is.Empty);
+        }
+        finally
+        {
+            await DeleteAllObjectsAsync(destinationBucket);
+            await _s3Client.DeleteBucketAsync(new DeleteBucketRequest { BucketName = destinationBucket });
+        }
+    }
+
+    //
+
+    [Test]
+    public async Task S3AwsStorage_ItShouldCopyAnObjectTheHintUnderstates_Whole()
+    {
+        const string srcPath = "the-src-file";
+        var bytes = new byte[2 * (int)S3AwsStorage.MinPartSizeBytes + 1];
+        Random.Shared.NextBytes(bytes);
+
+        var bucket = new S3AwsStorage(_logger, _s3Client, _bucketName, "", S3AwsStorage.MinPartSizeBytes, S3AwsStorage.MinPartSizeBytes);
+        await bucket.WriteBytesAsync(srcPath, bytes);
+
+        foreach (var hint in new long[] { 0, 1, S3AwsStorage.MinPartSizeBytes + 1 })
+        {
+            await bucket.CopyFromBucketAsync(_bucketName, bucket.GetFullKey(srcPath), $"copy-{hint}", hint);
+            Assert.That(await bucket.ReadBytesAsync($"copy-{hint}"), Is.EqualTo(bytes), $"hint {hint}");
+        }
+    }
+
+    //
+
+    [Test]
+    public async Task S3AwsStorage_ACopyUnderTheThreshold_IsOneRequestWhateverItsSize()
+    {
+        const string srcPath = "the-src-file";
+        var bytes = new byte[2 * (int)S3AwsStorage.MinPartSizeBytes + 1];
+        Random.Shared.NextBytes(bytes);
+
+        var bucket = new S3AwsStorage(_logger, _s3Client, _bucketName, "", S3AwsStorage.MinPartSizeBytes);
+        await bucket.WriteBytesAsync(srcPath, bytes);
+        await bucket.CopyFromBucketAsync(_bucketName, bucket.GetFullKey(srcPath), "the-copy", bytes.Length);
+
+        var copied = await _s3Client.GetObjectMetadataAsync(_bucketName, bucket.GetFullKey("the-copy"));
+        Assert.That(copied.ETag, Does.Not.Contain("-"), "a copy in parts has an ETag ending -<parts>");
+        Assert.That(await bucket.ReadBytesAsync("the-copy"), Is.EqualTo(bytes));
+    }
+
+    [TestCase(false, TestName = "S3AwsStorage_APartThatFailsOnce_IsRetriedWithoutRestartingTheCopy")]
+    [TestCase(true, TestName = "S3AwsStorage_APartThatTimesOutOnce_IsRetriedWithoutRestartingTheCopy")]
+    public async Task S3AwsStorage_APartThatFailsOnce_IsRetriedWithoutRestartingTheCopy(bool timesOut)
+    {
+        const string srcPath = "the-src-file";
+        const string dstPath = "the-dst-file";
+        var bytes = new byte[2 * (int)S3AwsStorage.MinPartSizeBytes + 1];
+        Random.Shared.NextBytes(bytes);
+
+        using var client = new FailingCopyPartClient(_accessKey, _secretAccessKey, (AmazonS3Config)_s3Client.Config,
+            failAtPart: 2, failures: 1, timesOut: timesOut);
+        var bucket = new S3AwsStorage(_logger, client, _bucketName, "", S3AwsStorage.MinPartSizeBytes, S3AwsStorage.MinPartSizeBytes);
+        await bucket.WriteBytesAsync(srcPath, bytes);
+
+        await bucket.CopyFromBucketAsync(_bucketName, bucket.GetFullKey(srcPath), dstPath, bytes.Length);
+
+        Assert.That(await bucket.ReadBytesAsync(dstPath), Is.EqualTo(bytes));
+        Assert.That(client.UploadsStarted, Is.EqualTo(1), "the copy was not restarted");
+        Assert.That(client.PartsCopied, Is.EqualTo(3), "each part was copied once");
+        Assert.That(await InProgressUploadsAsync(_bucketName), Is.Empty);
+    }
+
+    //
+
+    [Test]
+    public async Task S3AwsStorage_AFailedCopyInParts_LeavesNoObjectAndNoUploadInProgress()
+    {
+        using var client = new FailingCopyPartClient(_accessKey, _secretAccessKey, (AmazonS3Config)_s3Client.Config,
+            failAtPart: 3, failures: int.MaxValue);
+
+        var exception = await AssertCopyInPartsFailsCleanlyAsync(client, copyConcurrencyLimit: 2, CancellationToken.None);
+
+        Assert.That(exception.InnerException, Is.InstanceOf<AmazonS3Exception>());
+        Assert.That(client.PartsCopied, Is.GreaterThan(0), "parts were copied before the failure");
+    }
+
+    //
+
+    [Test]
+    public async Task S3AwsStorage_ACancelledCopyInParts_LeavesNoObjectAndNoUploadInProgress()
+    {
+        using var cancel = new CancellationTokenSource();
+        using var client = new FailingCopyPartClient(_accessKey, _secretAccessKey, (AmazonS3Config)_s3Client.Config,
+            afterPart: n => { if (n == 2) cancel.Cancel(); });
+
+        var exception = await AssertCopyInPartsFailsCleanlyAsync(client, copyConcurrencyLimit: 1, cancel.Token);
+
+        Assert.That(exception.InnerException, Is.InstanceOf<OperationCanceledException>());
+        Assert.That(client.PartsCopied, Is.EqualTo(2));
+    }
+
+    //
+
+    // Copies a 3-part object through the client, expecting the copy to fail with nothing left behind
+    private async Task<S3StorageException> AssertCopyInPartsFailsCleanlyAsync(FailingCopyPartClient client,
+        int copyConcurrencyLimit, CancellationToken cancellationToken)
+    {
+        const string srcPath = "the-src-file";
+        const string dstPath = "the-dst-file";
+        var bytes = new byte[2 * (int)S3AwsStorage.MinPartSizeBytes + 1];
+        Random.Shared.NextBytes(bytes);
+
+        var bucket = new S3AwsStorage(_logger, client, _bucketName, "", S3AwsStorage.MinPartSizeBytes, S3AwsStorage.MinPartSizeBytes)
+        {
+            CopyConcurrencyLimit = copyConcurrencyLimit
+        };
+        await bucket.WriteBytesAsync(srcPath, bytes);
+
+        var exception = Assert.ThrowsAsync<S3StorageException>(() =>
+            bucket.CopyFromBucketAsync(_bucketName, bucket.GetFullKey(srcPath), dstPath, bytes.Length, cancellationToken));
+
+        Assert.That(await bucket.FileExistsAsync(dstPath), Is.False);
+        Assert.That(await InProgressUploadsAsync(_bucketName), Is.Empty);
+        return exception!;
+    }
+
+    //
+
+    // Copies a real object in parts with the production part size, concurrency and request timeout, and reports the
+    // time. 6 GiB: past S3's 5 GB limit on a single copy.
+    [Test]
+    [Explicit("Copies a 6 GiB object server-side. Slow and needs ~20 GB free disk (the source file, and both objects in " +
+              "the container); run on demand only.")]
+    public async Task S3AwsStorage_ItShouldCopyAMultiGigabyteObjectInParts()
+    {
+        const long fileSize = 6L * 1024 * 1024 * 1024;
+        const string srcPath = "big-src.bin";
+        const string dstPath = "big-dst.bin";
+
+        var config = (AmazonS3Config)_s3Client.Config;
+        await using var services = new ServiceCollection()
+            .AddAmazonS3Client(_accessKey, _secretAccessKey, config.ServiceURL, config.AuthenticationRegion, config.ForcePathStyle)
+            .BuildServiceProvider();
+        var bucket = new S3AwsStorage(_logger, services.GetRequiredService<IAmazonS3>(), _bucketName, "bigcopy");
+        var localPath = Path.Combine(_testRootPath, "big-src.bin");
+
+        try
+        {
+            var srcHash = await WriteBlockFileAsync(localPath, fileSize);
+
+            await bucket.UploadFileAsync(localPath, srcPath);
+            File.Delete(localPath);
+
+            var sw = Stopwatch.StartNew();
+            await bucket.CopyFromBucketAsync(_bucketName, bucket.GetFullKey(srcPath), dstPath, sizeHint: fileSize);
+            sw.Stop();
+            TestContext.Out.WriteLine($"Copied {fileSize:N0} bytes in parts of {S3AwsStorage.DefaultCopyPartSizeBytes:N0} in {sw.Elapsed}");
+
+            Assert.That(await bucket.FileLengthAsync(dstPath), Is.EqualTo(fileSize));
+            byte[] dstHash;
+            await using (var copy = await bucket.OpenReadAsync(dstPath))
+            {
+                dstHash = await SHA256.HashDataAsync(copy);
+            }
+            Assert.That(Convert.ToHexString(dstHash), Is.EqualTo(Convert.ToHexString(srcHash)));
+            Assert.That(await InProgressUploadsAsync(_bucketName), Is.Empty);
+        }
+        finally
+        {
+            await bucket.DeleteFileAsync(srcPath);
+            await bucket.DeleteFileAsync(dstPath);
+            if (File.Exists(localPath)) File.Delete(localPath);
+        }
+    }
+
+    //
+
+    private async Task<List<MultipartUpload>> InProgressUploadsAsync(string bucketName)
+    {
+        var response = await _s3Client.ListMultipartUploadsAsync(new ListMultipartUploadsRequest { BucketName = bucketName });
+        return response.MultipartUploads ?? [];
+    }
+
+    // Writes a file of 64 MiB blocks without buffering it in memory and returns its SHA-256. Each block carries its index
+    // in the first 8 bytes so blocks differ (a misassembled object fails the hash).
+    private static async Task<byte[]> WriteBlockFileAsync(string path, long size)
+    {
+        const int blockSize = 64 * 1024 * 1024;
+        var block = new byte[blockSize];
+        new Random(0xC0FFEE).NextBytes(block);
+
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        await using var fs = new FileStream(
+            path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20, FileOptions.Asynchronous);
+        for (long i = 0; i < size / blockSize; i++)
+        {
+            BitConverter.TryWriteBytes(block, i);
+            await fs.WriteAsync(block.AsMemory(0, blockSize));
+            hasher.AppendData(block, 0, blockSize);
+        }
+        return hasher.GetHashAndReset();
+    }
+
+    //
+
+    // Fails the copy of one part a number of times, and reports each upload started and part copied, around the real client
+    private sealed class FailingCopyPartClient(string accessKey, string secretKey, AmazonS3Config config, int failAtPart = 0,
+        int failures = 0, Action<int> afterPart = null, bool timesOut = false) : AmazonS3Client(accessKey, secretKey, config)
+    {
+        private int _failuresLeft = failures;
+        private int _uploadsStarted;
+        private int _partsCopied;
+        public int UploadsStarted => _uploadsStarted;
+        public int PartsCopied => _partsCopied;
+
+        public override Task<InitiateMultipartUploadResponse> InitiateMultipartUploadAsync(InitiateMultipartUploadRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _uploadsStarted);
+            return base.InitiateMultipartUploadAsync(request, cancellationToken);
+        }
+
+        public override async Task<CopyPartResponse> CopyPartAsync(CopyPartRequest request, CancellationToken cancellationToken = default)
+        {
+            if (request.PartNumber == failAtPart && Interlocked.Decrement(ref _failuresLeft) >= 0)
+            {
+                // HttpClient reports its own timeout as a TaskCanceledException, with the caller's token not cancelled
+                if (timesOut) throw new TaskCanceledException("injected part timeout");
+                throw new AmazonS3Exception("injected part failure") { StatusCode = System.Net.HttpStatusCode.BadRequest };
+            }
+
+            var response = await base.CopyPartAsync(request, cancellationToken);
+            var copied = Interlocked.Increment(ref _partsCopied);
+            afterPart?.Invoke(copied);
+            return response;
+        }
+    }
+
+    //
+
+    [Test]
     public async Task S3AwsStorage_ItShouldUploadFile()
     {
         const string srcPath = "the-src-file";
@@ -848,7 +1112,6 @@ public class S3AwsStorageTests
     public async Task S3AwsStorage_ItShouldRoundTripALargeMultipartFile()
     {
         const long fileSize = 8L * 1024 * 1024 * 1024; // 8 GiB -> far past the 5GB single-PUT limit, forces multipart
-        const int blockSize = 64 * 1024 * 1024;        // 64 MiB; 128 blocks == 8 GiB exactly
         const string key = "big-object.bin";
 
         var bucket = new S3AwsStorage(_logger, _s3Client, _bucketName, "bigfile");
@@ -857,24 +1120,7 @@ public class S3AwsStorageTests
 
         try
         {
-            // Write 8 GiB to disk without buffering it in memory, hashing as we go. Each 64 MiB block
-            // carries its index in the first 8 bytes so blocks differ (a misassembled object fails the hash).
-            var block = new byte[blockSize];
-            new Random(0xC0FFEE).NextBytes(block);
-
-            byte[] srcHash;
-            using (var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
-            {
-                await using var fs = new FileStream(
-                    srcPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20, FileOptions.Asynchronous);
-                for (long i = 0; i < fileSize / blockSize; i++)
-                {
-                    BitConverter.TryWriteBytes(block, i);
-                    await fs.WriteAsync(block.AsMemory(0, blockSize));
-                    hasher.AppendData(block, 0, blockSize);
-                }
-                srcHash = hasher.GetHashAndReset();
-            }
+            var srcHash = await WriteBlockFileAsync(srcPath, fileSize);
             Assert.That(new FileInfo(srcPath).Length, Is.EqualTo(fileSize), "source file should be exactly 8 GiB");
 
             // Upload (multipart via TransferUtility) and download again.

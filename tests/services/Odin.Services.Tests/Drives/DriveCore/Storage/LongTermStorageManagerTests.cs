@@ -48,32 +48,26 @@ public class LongTermStorageManagerTests : PayloadReaderWriterBaseTestFixture
             }
         };
 
-        var tenantId = Guid.NewGuid();
-        _tenantContext = new TenantContext(
-            tenantId,
-            new OdinId("frodo.me"),
-            new TenantPathManager(config, tenantId),
-            firstRunToken: null,
-            isPreconfigured: true,
-            markedForDeletionDate: null,
-            email: null);
-        _tenantPathManager = _tenantContext.TenantPathManager;
-
         var fileReaderWriter = new FileReaderWriter(config, new Mock<ILogger<FileReaderWriter>>().Object);
-        var longTermPayloadStore = new LongTermPayloadStore(new DiskFileStore(fileReaderWriter));
-
-        // Only logger, the payload store, and the tenant context (for TenantPathManager) are exercised by the
-        // methods under test; the DB-facing dependencies are never touched, so null is safe here.
-        _sut = new LongTermStorageManager(
-            new Mock<ILogger<LongTermStorageManager>>().Object,
-            longTermPayloadStore,
-            driveQuery: null!,
-            scopedIdentityTransactionFactory: null!,
-            tableDriveTransferHistory: null!,
-            driveMainIndex: null!,
-            _tenantContext,
-            forgottenTasks: null!);
+        _sut = CreateManager(new LongTermPayloadStore(new DiskFileStore(fileReaderWriter)), config, out _tenantContext);
+        _tenantPathManager = _tenantContext.TenantPathManager;
     }
+
+    // Only the logger, the payload store and the tenant context (for TenantPathManager) are exercised by the methods
+    // tested through this; the DB-facing dependencies are never touched, so null is safe here.
+    internal static LongTermStorageManager CreateManager(LongTermPayloadStore payloadStore, OdinConfiguration config,
+        out TenantContext tenantContext)
+    {
+        var tenantId = Guid.NewGuid();
+        tenantContext = new TenantContext(tenantId, new OdinId("frodo.me"), new TenantPathManager(config, tenantId),
+            firstRunToken: null, isPreconfigured: true, markedForDeletionDate: null, email: null);
+        return new LongTermStorageManager(new Mock<ILogger<LongTermStorageManager>>().Object, payloadStore,
+            driveQuery: null!, scopedIdentityTransactionFactory: null!, tableDriveTransferHistory: null!, driveMainIndex: null!,
+            tenantContext, forgottenTasks: null!);
+    }
+
+    internal static StorageDrive NewDrive(TenantPathManager paths) =>
+        new(paths, new StorageDriveData { Id = Guid.NewGuid(), TargetDriveInfo = TargetDrive.NewTargetDrive() });
 
     [TearDown]
     public void TearDown() => BaseTearDown();
@@ -136,8 +130,7 @@ public class LongTermStorageManagerTests : PayloadReaderWriterBaseTestFixture
 
     //
 
-    private StorageDrive NewDrive() =>
-        new(_tenantPathManager, new StorageDriveData { Id = Guid.NewGuid(), TargetDriveInfo = TargetDrive.NewTargetDrive() });
+    private StorageDrive NewDrive() => NewDrive(_tenantPathManager);
 
     private async Task WriteAsync(StorageDrive drive, Guid fileId, string extension, string content)
     {

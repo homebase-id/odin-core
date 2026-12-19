@@ -51,17 +51,49 @@ public class S3AwsStorage : IS3Storage
     // 5 minutes, which turned one stalled request into a response every caller had given up on.
     internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 
+    // S3's own limits on a multipart upload: every part but the last is at least 5 MiB, none over 5 GiB, at most
+    // 10,000 parts
+    public const long MinPartSizeBytes = 5L * 1024 * 1024;
+    public const long MaxPartSizeBytes = 5L * 1024 * 1024 * 1024;
+    private const int MaxPartCount = 10_000;
+
+    // A copy in parts uses parts of this size, so no one request copies more. Each part has
+    // RequestTimeout to finish. Copy speed on the fleet isn't measured; a 60 MB upload took 1.4-2.7 s there, so 64 MB
+    // should finish an order of magnitude inside it. A copy over 640 GiB gets larger parts, to stay within MaxPartCount.
+    public const long DefaultCopyPartSizeBytes = 64L * 1024 * 1024;
+
+    private readonly long _copyPartSizeBytes;
+
+    // S3's largest single copy: anything smaller is copied in one request, as it was before copies in parts
+    public const long DefaultMultipartCopyThresholdBytes = MaxPartSizeBytes;
+
+    private readonly long _multipartCopyThresholdBytes;
+
+    // A part the client has given up on is tried again, after the client's own retries, before the whole copy fails
+    private const int CopyPartAttempts = 3;
+    private static readonly TimeSpan CopyPartRetryDelay = TimeSpan.FromMilliseconds(500);
+
+    // Parts copied at once. The parallel-upload stall above has no known cause, so a copy is held to the same limit
+    internal int CopyConcurrencyLimit { get; init; } = UploadConcurrencyLimit;
+
     public string BucketName { get; }
 
-    public S3AwsStorage(ILogger<S3AwsStorage> logger, IAmazonS3 s3Client, string bucketName, string rootPath = "")
+    public S3AwsStorage(ILogger<S3AwsStorage> logger, IAmazonS3 s3Client, string bucketName, string rootPath = "",
+        long copyPartSizeBytes = DefaultCopyPartSizeBytes, long multipartCopyThresholdBytes = DefaultMultipartCopyThresholdBytes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(bucketName, nameof(bucketName));
         ArgumentNullException.ThrowIfNull(rootPath, nameof(rootPath));
+        ArgumentOutOfRangeException.ThrowIfLessThan(copyPartSizeBytes, MinPartSizeBytes, nameof(copyPartSizeBytes));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(copyPartSizeBytes, MaxPartSizeBytes, nameof(copyPartSizeBytes));
+        ArgumentOutOfRangeException.ThrowIfLessThan(multipartCopyThresholdBytes, MinPartSizeBytes, nameof(multipartCopyThresholdBytes));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(multipartCopyThresholdBytes, MaxPartSizeBytes, nameof(multipartCopyThresholdBytes));
 
         _logger = logger;
         _s3Client = s3Client;
         BucketName = bucketName;
         _rootPath = S3Path.Combine(rootPath);
+        _copyPartSizeBytes = copyPartSizeBytes;
+        _multipartCopyThresholdBytes = multipartCopyThresholdBytes;
     }
 
     //
@@ -421,10 +453,22 @@ public class S3AwsStorage : IS3Storage
 
     //
 
-    public async Task CopyFromBucketAsync(string sourceBucket, string sourceKey, string destKey, CancellationToken cancellationToken = default)
+    public async Task CopyFromBucketAsync(string sourceBucket, string sourceKey, string destKey, long sizeHint,
+        CancellationToken cancellationToken = default)
     {
         S3Path.AssertFileName(destKey);
         destKey = S3Path.Combine(_rootPath, destKey);
+
+        if (sizeHint > _multipartCopyThresholdBytes)
+        {
+            // The hint only chooses the way: a range past the object's end fails, and one short of it truncates the copy
+            var length = await ObjectLengthAsync(sourceBucket, sourceKey, cancellationToken);
+            if (length > _multipartCopyThresholdBytes)
+            {
+                await CopyInPartsAsync(sourceBucket, sourceKey, destKey, length, cancellationToken);
+                return;
+            }
+        }
 
         var request = new CopyObjectRequest
         {
@@ -445,6 +489,119 @@ public class S3AwsStorage : IS3Storage
         {
             throw CreateS3StorageException(ex,
                 $"Failed to copy object from '{sourceBucket}/{sourceKey}' to '{BucketName}/{destKey}'.");
+        }
+    }
+
+    //
+
+    // A single CopyObject is one request, bound by RequestTimeout and by S3 to 5 GB. Each part here is a request of its
+    // own, retried on its own by the client and then here, so one bad part doesn't redo the others. On any failure,
+    // cancellation included, the upload is aborted so no parts are left billing.
+    private async Task CopyInPartsAsync(string sourceBucket, string sourceKey, string destKey, long length,
+        CancellationToken cancellationToken)
+    {
+        var partSize = Math.Max(_copyPartSizeBytes, (length + MaxPartCount - 1) / MaxPartCount);
+        var partCount = (int)((length + partSize - 1) / partSize);
+        var sw = Stopwatch.StartNew();
+
+        string uploadId;
+        try
+        {
+            var initiated = await _s3Client.InitiateMultipartUploadAsync(new InitiateMultipartUploadRequest
+            {
+                BucketName = BucketName,
+                Key = destKey,
+                ContentType = "application/octet-stream"
+            }, cancellationToken);
+            uploadId = initiated.UploadId;
+        }
+        catch (Exception ex)
+        {
+            throw CreateS3StorageException(ex, $"Failed to start copying '{sourceBucket}/{sourceKey}' to '{BucketName}/{destKey}'.");
+        }
+
+        try
+        {
+            var parts = new PartETag[partCount];
+            var options = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = CopyConcurrencyLimit,
+                CancellationToken = cancellationToken
+            };
+
+            // Returns only once every part under way has finished, so the abort below can't race a part still landing
+            await Parallel.ForEachAsync(Enumerable.Range(0, partCount), options, async (index, ct) =>
+            {
+                var firstByte = index * partSize;
+                for (var attempt = 1;; attempt++)
+                {
+                    try
+                    {
+                        var response = await _s3Client.CopyPartAsync(new CopyPartRequest
+                        {
+                            SourceBucket = sourceBucket,
+                            SourceKey = sourceKey,
+                            DestinationBucket = BucketName,
+                            DestinationKey = destKey,
+                            UploadId = uploadId,
+                            PartNumber = index + 1,
+                            FirstByte = firstByte,
+                            LastByte = Math.Min(firstByte + partSize, length) - 1
+                        }, ct);
+                        parts[index] = new PartETag(index + 1, response.ETag);
+                        return;
+                    }
+                    // A timed-out request is a TaskCanceledException too: only the copy's own cancellation stops the retry
+                    catch (Exception ex) when (attempt < CopyPartAttempts && !ct.IsCancellationRequested)
+                    {
+                        _logger.LogWarning(
+                            "Copying part {PartNumber} of {PartCount} to '{BucketName}/{Key}' failed (attempt {Attempt}), retrying: {Error}",
+                            index + 1, partCount, BucketName, destKey, attempt, DescribeS3Error(ex));
+                        await Task.Delay(CopyPartRetryDelay * attempt, ct);
+                    }
+                }
+            });
+
+            await _s3Client.CompleteMultipartUploadAsync(new CompleteMultipartUploadRequest
+            {
+                BucketName = BucketName,
+                Key = destKey,
+                UploadId = uploadId,
+                PartETags = parts.ToList()
+            }, cancellationToken);
+
+            _logger.LogDebug(
+                "S3AwsStorage:CopyInPartsAsync {elapsed}ms {bytes} bytes in {parts} parts src={sourceBucket}/{sourceKey} dst={BucketName}/{destKey}",
+                sw.ElapsedMilliseconds, length, partCount, sourceBucket, sourceKey, BucketName, destKey);
+        }
+        catch (Exception ex)
+        {
+            await AbortMultipartUploadAsync(destKey, uploadId);
+            throw CreateS3StorageException(ex,
+                $"Failed to copy '{sourceBucket}/{sourceKey}' to '{BucketName}/{destKey}' in {partCount} parts.");
+        }
+    }
+
+    //
+
+    private async Task AbortMultipartUploadAsync(string key, string uploadId)
+    {
+        try
+        {
+            // Not the caller's token: a cancelled copy is exactly the one whose parts must go
+            await _s3Client.AbortMultipartUploadAsync(new AbortMultipartUploadRequest
+            {
+                BucketName = BucketName,
+                Key = key,
+                UploadId = uploadId
+            }, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // The copy's own failure is the one thrown. Left over, the parts are reaped by the abort-incomplete lifecycle rule
+            // where the provider has one (see CreateBucketAsync)
+            _logger.LogWarning("Could not abort the multipart copy to '{BucketName}/{Key}' ({UploadId}): {Error}",
+                BucketName, key, uploadId, DescribeS3Error(ex));
         }
     }
 
@@ -579,24 +736,26 @@ public class S3AwsStorage : IS3Storage
         S3Path.AssertFileName(path);
         path = S3Path.Combine(_rootPath, path);
 
+        return await ObjectLengthAsync(BucketName, path, cancellationToken);
+    }
+
+    //
+
+    private async Task<long> ObjectLengthAsync(string bucket, string fullKey, CancellationToken cancellationToken)
+    {
         try
         {
-            var request = new GetObjectMetadataRequest
-            {
-                BucketName = BucketName,
-                Key = path
-            };
-
-            var metadata = await _s3Client.GetObjectMetadataAsync(request, cancellationToken);
+            var metadata = await _s3Client.GetObjectMetadataAsync(
+                new GetObjectMetadataRequest { BucketName = bucket, Key = fullKey }, cancellationToken);
             return metadata.ContentLength;
         }
         catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
-            throw CreateS3StorageException(ex, $"File '{path}' does not exist in bucket '{BucketName}'.");
+            throw CreateS3StorageException(ex, $"File '{fullKey}' does not exist in bucket '{bucket}'.");
         }
         catch (Exception ex)
         {
-            throw CreateS3StorageException(ex, $"Failed to get file size of '{path}' in bucket '{BucketName}'.");
+            throw CreateS3StorageException(ex, $"Failed to get file size of '{fullKey}' in bucket '{bucket}'.");
         }
     }
 

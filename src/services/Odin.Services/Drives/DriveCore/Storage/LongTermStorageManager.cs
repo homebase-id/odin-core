@@ -433,7 +433,7 @@ namespace Odin.Services.Drives.DriveCore.Storage
                 descriptor.Key,
                 descriptor.Uid);
 
-            await longTermPayloadStore.CopyFromAsync(sourceStore, sourceFile, destinationFile);
+            await longTermPayloadStore.CopyFromAsync(sourceStore, sourceFile, destinationFile, descriptor.BytesWritten);
 
             logger.LogDebug("Payload: copied {sourceFile} to {destinationFile}", sourceFile, destinationFile);
         }
@@ -496,27 +496,49 @@ namespace Odin.Services.Drives.DriveCore.Storage
         public async Task MovePayloadWithinLongTermAsync(StorageDrive drive, Guid originFileId, Guid targetFileId,
             PayloadDescriptor descriptor)
         {
-            await MoveOneWithinLongTermAsync(
-                _tenantPathManager.GetPayloadDirectoryAndFileName(drive.Id, originFileId, descriptor.Key, descriptor.Uid),
-                _tenantPathManager.GetPayloadDirectoryAndFileName(drive.Id, targetFileId, descriptor.Key, descriptor.Uid));
-
-            foreach (var thumb in descriptor.Thumbnails ?? [])
+            var source = new PayloadToCopy(new InternalDriveFileId(drive.Id, originFileId), descriptor);
+            foreach (var (sourcePath, destPath, bytes) in GetStoredPaths(source, new InternalDriveFileId(drive.Id, targetFileId), descriptor))
             {
-                await MoveOneWithinLongTermAsync(
-                    _tenantPathManager.GetThumbnailDirectoryAndFileName(drive.Id, originFileId, descriptor.Key, descriptor.Uid,
-                        thumb.PixelWidth, thumb.PixelHeight),
-                    _tenantPathManager.GetThumbnailDirectoryAndFileName(drive.Id, targetFileId, descriptor.Key, descriptor.Uid,
-                        thumb.PixelWidth, thumb.PixelHeight));
+                await longTermPayloadStore.CopyFromAsync(longTermPayloadStore, sourcePath, destPath, bytes);
+                await longTermPayloadStore.DeleteAsync(sourcePath);
+                logger.LogDebug("Payload moved within long-term: {sourcePath} -> {destPath}", sourcePath, destPath);
             }
         }
 
-        private async Task MoveOneWithinLongTermAsync(string sourcePath, string destPath)
+        /// <summary>
+        /// Copies a stored payload and its thumbnails to another file, on any drive: a local file copy on disk, a
+        /// server-side copy on S3, in parts for a large one. <paramref name="descriptor"/> is the new file's, whose
+        /// thumbnails are the source's.
+        /// </summary>
+        public async Task CopyPayloadWithinLongTermAsync(PayloadToCopy source, InternalDriveFileId target, PayloadDescriptor descriptor)
         {
-            // CopyFromAsync(source: longTermPayloadStore) is a same-store copy (disk File.Copy or S3 server-side
-            // copy); follow it with a delete of the source to make it a move.
-            await longTermPayloadStore.CopyFromAsync(longTermPayloadStore, sourcePath, destPath);
-            await longTermPayloadStore.DeleteAsync(sourcePath);
-            logger.LogDebug("Payload moved within long-term: {sourcePath} -> {destPath}", sourcePath, destPath);
+            foreach (var (sourcePath, destPath, bytes) in GetStoredPaths(source, target, descriptor))
+            {
+                await longTermPayloadStore.CopyFromAsync(longTermPayloadStore, sourcePath, destPath, bytes);
+            }
+        }
+
+        /// <summary>
+        /// Where a stored payload and each of its thumbnails are, their size, and where they go in <paramref name="target"/>
+        /// </summary>
+        private IEnumerable<(string sourcePath, string destPath, long bytes)> GetStoredPaths(PayloadToCopy source, InternalDriveFileId target,
+            PayloadDescriptor descriptor)
+        {
+            var (from, stored, _) = source;
+            yield return (
+                _tenantPathManager.GetPayloadDirectoryAndFileName(from.DriveId, from.FileId, stored.Key, stored.Uid),
+                _tenantPathManager.GetPayloadDirectoryAndFileName(target.DriveId, target.FileId, descriptor.Key, descriptor.Uid),
+                stored.BytesWritten);
+
+            foreach (var thumb in stored.Thumbnails ?? [])
+            {
+                yield return (
+                    _tenantPathManager.GetThumbnailDirectoryAndFileName(from.DriveId, from.FileId, stored.Key, stored.Uid,
+                        thumb.PixelWidth, thumb.PixelHeight),
+                    _tenantPathManager.GetThumbnailDirectoryAndFileName(target.DriveId, target.FileId, descriptor.Key, descriptor.Uid,
+                        thumb.PixelWidth, thumb.PixelHeight),
+                    thumb.BytesWritten);
+            }
         }
 
         public async Task CopyThumbnailToLongTermAsync(StorageDrive drive, Guid targetFileId, string sourceThumbnailFilePath,
@@ -531,7 +553,8 @@ namespace Odin.Services.Drives.DriveCore.Storage
                 payloadDescriptor.Uid,
                 thumbnailDescriptor.PixelWidth, thumbnailDescriptor.PixelHeight);
 
-            await longTermPayloadStore.CopyFromAsync(sourceStore, sourceThumbnailFilePath, destinationFile);
+            await longTermPayloadStore.CopyFromAsync(sourceStore, sourceThumbnailFilePath, destinationFile,
+                thumbnailDescriptor.BytesWritten);
             logger.LogDebug("Thumbnail: moved {sourceThumbnailFilePath} to {destinationFile}",
                 sourceThumbnailFilePath, destinationFile);
 

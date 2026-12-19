@@ -3,13 +3,21 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
+using Amazon.S3;
+using Amazon.S3.Model;
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using Odin.Core.Serialization;
+using Odin.Core.Storage.ObjectStorage;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.V2.Api;
+using Odin.Hosting.Tests.V2.DriveWrite;
 using Odin.Hosting.Tests.V2.Hosting;
+using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Services.Admin.Tenants;
 using Odin.Services.Drives;
 using Testcontainers.Minio;
@@ -31,6 +39,7 @@ namespace Odin.Hosting.Tests.V2.S3;
 public class S3PayloadStorageTests : V2Fixture
 {
     private const string BucketName = "odin-payloads";
+    private const int CopyPartSizeBytes = (int)S3AwsStorage.MinPartSizeBytes;
 
     private MinioContainer? _s3;
 
@@ -51,6 +60,8 @@ public class S3PayloadStorageTests : V2Fixture
                 ["S3Storage:ForcePathStyle"] = "true",
                 ["S3Payload:Enabled"] = "true",
                 ["S3Payload:BucketName"] = BucketName,
+                ["S3Storage:CopyPartSizeBytes"] = CopyPartSizeBytes.ToString(),
+                ["S3Storage:MultipartCopyThresholdBytes"] = CopyPartSizeBytes.ToString(),
             };
         }
     }
@@ -93,6 +104,56 @@ public class S3PayloadStorageTests : V2Fixture
         var tenant = OdinSystemSerializer.Deserialize<TenantModel>(await response.Content.ReadAsStringAsync())!;
 
         Assert.That(tenant.PayloadPath, Is.EqualTo(Path.Combine(_s3!.GetConnectionString(), BucketName, tenant.Id)));
+    }
+
+    [Test]
+    public async Task APayloadIsCopiedToANewFileOnS3()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var source = await CopyFileTests.UploadSource(frodo, await ZkTestFiles.CreateServerShareDriveAsync(frodo));
+        var target = await ZkTestFiles.CreateServerShareDriveAsync(frodo);
+
+        var copy = await CopyFileTests.Copy(frodo, target, source);
+
+        Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.OK), copy.Error?.Content);
+        await CopyFileTests.AssertIsCopy(frodo, target, copy.Content!.FileId, source);
+    }
+
+    [Test]
+    public async Task AMomentIsCopiedIntoPhotosOnS3()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var photosKey = await CopyMomentsIntoPhotosTests.CreatePhotosDriveAsync(frodo, zkMasterKey);
+        var moment = await CopyMomentsIntoPhotosTests.UploadMomentAsync(frodo, [CopyMomentsIntoPhotosTests.Photo()]);
+
+        var copy = await CopyMomentsIntoPhotosTests.CopyIntoPhotosAsync(frodo, moment, photosKey);
+
+        await CopyMomentsIntoPhotosTests.AssertOpensAsCopyAsync(frodo, copy, moment, photosKey);
+    }
+
+    [Test]
+    public async Task AVideoOverTheCopyPartSizeIsCopiedInParts_AndARangeAcrossAPartOpens()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var photosKey = await CopyMomentsIntoPhotosTests.CreatePhotosDriveAsync(frodo, zkMasterKey);
+        var video = CopyMomentsIntoPhotosTests.Video();
+        var moment = await CopyMomentsIntoPhotosTests.UploadMomentAsync(frodo, [video]);
+
+        var copy = await CopyMomentsIntoPhotosTests.CopyIntoPhotosAsync(frodo, moment, photosKey);
+
+        var fileKey = await CopyMomentsIntoPhotosTests.AssertOpensAsCopyAsync(frodo, copy, moment, photosKey);
+
+        // AES-CBC: a range opens from the 16 stored bytes before it
+        const int start = CopyPartSizeBytes - 4096, length = 4096 + 16;
+        var range = await CopyMomentsIntoPhotosTests.ReadRangeAsync(frodo, copy, video.Key, start - 16, length + 16);
+        Assert.That(CopyMomentsIntoPhotosTests.DecryptRange(fileKey, range[16..], range[..16], PaddingMode.None),
+            Is.EqualTo(video.Content[start..(start + length)]));
+
+        var s3 = Host.Server.Services.GetRequiredService<IAmazonS3>();
+        var objects = await s3.ListObjectsV2Async(new ListObjectsV2Request { BucketName = BucketName });
+        Assert.That(objects.S3Objects.Count(o => o.ETag.EndsWith("-2\"")), Is.EqualTo(1), "the copy, in two parts");
+        var uploads = await s3.ListMultipartUploadsAsync(new ListMultipartUploadsRequest { BucketName = BucketName });
+        Assert.That(uploads.MultipartUploads ?? [], Is.Empty);
     }
 }
 #endif

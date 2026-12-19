@@ -320,7 +320,8 @@ public static class SystemServices
             {
                 throw new OdinSystemException("S3Payload is enabled, but S3Storage is not enabled.");
             }
-            services.AddS3AwsPayloadStorage(config.S3Payload.BucketName, config.S3Payload.RootPath);
+            services.AddS3AwsPayloadStorage(config.S3Payload.BucketName, config.S3Payload.RootPath,
+                config.S3Storage.CopyPartSizeBytes, config.S3Storage.MultipartCopyThresholdBytes);
         }
 
         return services;
