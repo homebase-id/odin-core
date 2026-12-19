@@ -42,8 +42,7 @@ public class StalwartMailboxProviderTests
     {
         // config.json skips bootstrap mode; recovery mode = management API only,
         // which is all the provider ever touches
-        _stalwart = new ContainerBuilder()
-            .WithImage("stalwartlabs/stalwart:v0.16")
+        _stalwart = new ContainerBuilder("stalwartlabs/stalwart:v0.16")
             .WithResourceMapping("{\"@type\":\"RocksDb\",\"path\":\"/var/lib/stalwart/\"}"u8.ToArray(), "/etc/stalwart/config.json")
             .WithEnvironment("STALWART_RECOVERY_MODE", "1")
             .WithEnvironment("STALWART_RECOVERY_ADMIN", $"{AdminUser}:{AdminPassword}")
