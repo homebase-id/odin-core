@@ -1495,3 +1495,26 @@ soft-delete batch or how a response is written. The test passed 3 runs of 30 rou
 
 **Cause:** unknown. The assert now checks `IsSuccessful` and prints the status and Refit's error, so the next failure
 says what the client could not read.
+
+---
+
+## `Odin.Hosting.Tests.V2.Notifications.SharedAppSocketTests.ACommandNamingAnAddedApp_RunsAsThatApp`
+
+**Fixed 2026-12-19, on branch `fix-shared-socket-flaky`.**
+
+**Where:** CI, `windows/sqlite/debug` only: runs 48771631407 (`data-upgrade-levels`, 2026-12-11), 49113381314
+(`model-names-in-comments`, 12-13), 49577363710 (`main`, 12-15), 50395586637 (`optional-runs-at-owner-login`, 12-18)
+and 50399642704 (`main`, 12-18). The ubuntu jobs of the same commits passed it.
+
+**Symptom:** `the receipt was processed by the command run as the drive's app`: the transfer history had no
+`ReadByRecipientTimestamp` (line 306).
+
+**Cause:** the arrival of Sam's receipt reaches the socket code through the pub/sub queue, after Frodo's inbox has it,
+so it can be handled after the test added the drive's app to the socket. The drain on arrival
+(`AppNotificationDispatcher.TryDrainInboxForDriveAsync`) then ran as that app and took the receipt. The test's own
+command found the inbox empty, and the history was read before that drain had written the receipt. Confirmed by
+delaying the command 300 ms on a local build: the old test failed with the CI message.
+
+**Fix:** the socket's own app now reads the drive, so the socket hears the arrival. That notice goes out after the drain
+on arrival has run, and the test waits for it before adding the drive's app. It also asserts that nothing processed
+the receipt on arrival. With the same delay the test passed; without it the class passed 3 runs in a row.
