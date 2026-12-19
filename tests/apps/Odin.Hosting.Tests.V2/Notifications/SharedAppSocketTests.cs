@@ -268,6 +268,12 @@ public class SharedAppSocketTests : V2Fixture
     /// A command naming an added app runs as that app: its drive's inbox, which the socket's own app can't process, is
     /// processed.  The receipt arrives before the app is added, so nothing on the socket processed it on arrival.
     /// </summary>
+    /// <remarks>
+    /// The socket's own app reads the drive, so it hears the arrival, which the dispatcher sends after its drain on arrival
+    /// (<c>AppNotificationDispatcher.TryDrainInboxForDriveAsync</c>) has run.  Without that wait, the arrival could be
+    /// handled after the app was added: that drain took the receipt, the command found the inbox empty, and the history
+    /// was read before the drain had written it.
+    /// </remarks>
     [Test]
     public async Task ACommandNamingAnAddedApp_RunsAsThatApp()
     {
@@ -275,7 +281,7 @@ public class SharedAppSocketTests : V2Fixture
         var sam = await LoginAsOwner(Identities.Sam);
         var drive = await PeerFlow.CreatePeerDriveAsync(frodo, sam, DrivePermission.Write, "command as an added app",
             recipientPermissionOnSenderDrive: DrivePermission.Write);
-        var opener = await NewAppAsync(frodo);
+        var opener = await NewAppAsync(frodo, (drive, DrivePermission.Read));
         var drivesApp = await NewAppAsync(frodo, (drive, DrivePermission.ReadWrite));
 
         var metadata = SampleMetadataData.Create(fileType: 111, acl: AccessControlList.Connected, allowDistribution: true);
@@ -284,11 +290,15 @@ public class SharedAppSocketTests : V2Fixture
         Assert.That(sent.IsSuccessStatusCode, Is.True, $"upload failed: {sent.StatusCode}");
         await PeerFlow.DistributeAsync(frodo, sam, drive);
 
-        await using var socket = await AppSocket.OpenAsync(this, opener, []);
+        await using var socket = await AppSocket.OpenAsync(this, opener, [drive]);
         var samsCopy = await TransitScenario.QueryByGlobalTransitIdAsync(sam,
             new GlobalTransitIdFileIdentifier { GlobalTransitId = sent.Content!.GlobalTransitId!.Value, TargetDrive = drive });
         await sam.Drives.Writer.SendReadReceipt(drive.Alias, [samsCopy.Single().FileId]);
         await sam.Sync.DrainOutboxAsync();
+        await socket.FramesUntilAsync(f => f.Type == ClientNotificationType.InboxItemReceived);
+        var waiting = await frodo.Drives.Reader.GetTransferHistoryAsync(drive.Alias, sent.Content.FileId);
+        Assert.That(waiting.Content!.GetHistoryItem(sam.Identity)?.ReadByRecipientTimestamp, Is.Null,
+            "nothing processed the receipt on arrival: the socket's own app only reads the drive");
 
         await socket.AddAppsAsync(socket.Entry(drivesApp, []));
         await socket.SendAsync(new SocketCommand
