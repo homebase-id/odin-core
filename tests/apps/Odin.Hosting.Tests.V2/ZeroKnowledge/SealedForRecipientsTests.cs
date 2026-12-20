@@ -204,7 +204,7 @@ public class SealedForRecipientsTests : V2Fixture
 
         var history = await HistoryAsync(a, sent.FileId);
         Assert.That(StatusOf(history, a.Sam), Is.EqualTo((LatestTransferStatus.Delivered, false)));
-        Assert.That(StatusOf(history, a.Pippin), Is.EqualTo((LatestTransferStatus.RecipientIdentityReturnedInvalidKeyHeader, false)),
+        Assert.That(StatusOf(history, a.Pippin), Is.EqualTo((LatestTransferStatus.RecipientIdentityReturnedSealedToUnknownKey, false)),
             "given up on, with why");
 
         // Frodo's client fetches Pippin's key again, seals the same file key to it and sends the stored file to him alone
