@@ -658,7 +658,8 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
             transitOptions?.RecipientKeyHeaders, odinContext);
 
         // The send opens an unencrypted file with the drive key too (Deposits.OpenWithDriveKey).  An encrypted one is a
-        // deposit, sent on as it came, or is locked with the key below.  An update's send opens nothing
+        // deposit, sent on as it came, or the writer locks it with the key (StandardFileStreamWriter, or EncryptKeyHeader
+        // at commit).  A change sent through the update writer opens nothing.
         if (!metadata.IsEncrypted && transitOptions?.Recipients?.Count > 0)
         {
             odinContext.PermissionsContext.GetDriveStorageKey(drive.Id).Wipe();

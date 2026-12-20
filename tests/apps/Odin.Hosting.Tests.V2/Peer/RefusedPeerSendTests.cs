@@ -167,6 +167,34 @@ public class RefusedPeerSendTests : V2Fixture
         Assert.That(stored.Content.FileMetadata.VersionTag, Is.EqualTo(created.Content.NewVersionTag));
     }
 
+    /// <summary>A change sent through the update writer opens no drive key: an app that may write the drive but not read it
+    /// updates its file and sends the change</summary>
+    [Test]
+    public async Task ALocalUpdateWithRecipientsByAnAppWithoutTheDrivesKeyGoesThrough()
+    {
+        var pippin = await LoginAsOwner(Identities.Pippin);
+        var uniqueId = Guid.NewGuid();
+        var localDrive = TargetDrive.NewTargetDrive();
+        await pippin.Admin.CreateDrive(localDrive, "local drive");
+        var app = await RefusedAppAsync(pippin, localDrive, Refusal.NoDriveKey);
+        var created = await app.Drives.Writer.CreateNewUnencryptedFile(localDrive.Alias, Metadata(uniqueId, "first"), EmptyManifest, []);
+        Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.OK), created.Error?.Content);
+
+        var metadata = Metadata(uniqueId, "updated");
+        metadata.VersionTag = created.Content!.NewVersionTag;
+        var updated = await app.Drives.Writer.UpdateFileByFileId(localDrive.Alias, created.Content.FileId, new FileUpdateInstructionSetV2
+        {
+            Locale = UpdateLocale.Local,
+            TransferIv = ByteArrayUtil.GetRndByteArray(16),
+            Recipients = [new Odin.Core.Identity.OdinId(Identities.Frodo)],
+            Manifest = EmptyManifest
+        }, metadata, []);
+
+        Assert.That(updated.StatusCode, Is.EqualTo(HttpStatusCode.OK), updated.Error?.Content);
+        var stored = await pippin.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, localDrive.Alias);
+        Assert.That(stored.Content!.FileMetadata.AppData.Content, Is.EqualTo("updated"));
+    }
+
     /// <summary>
     /// A peer update to two recipients is queued as one item each, on one transient file: it stays until both are sent.
     /// The outbox counted only queued sends, not updates, so it deleted the file once the first was sent, and a second
