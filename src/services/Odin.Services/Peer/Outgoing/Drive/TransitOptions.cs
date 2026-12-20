@@ -48,6 +48,19 @@ namespace Odin.Services.Peer.Outgoing.Drive
         public Guid? OutboxDependencyFileId { get; set; }
 
         public OutboxPriority Priority { get; set; } = OutboxPriority.Low;
+
+        /// <summary>
+        /// These options as an outbox item keeps them: without the recipient list.  An item is for one recipient, which it
+        /// names itself, and its worker reads no one else's; a copy of the list in every item would grow with the square
+        /// of the recipients.  A shallow copy, which every item of a send shares: the notification options, with their
+        /// own recipient list, are the caller's.
+        /// </summary>
+        public TransitOptions ForOutboxItem()
+        {
+            var kept = (TransitOptions)MemberwiseClone();
+            kept.Recipients = null;
+            return kept;
+        }
     }
     
     [Flags]

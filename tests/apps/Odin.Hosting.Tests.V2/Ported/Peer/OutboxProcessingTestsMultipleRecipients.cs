@@ -1,10 +1,16 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
+using Autofac;
 using NUnit.Framework;
+using Odin.Core;
+using Odin.Core.Serialization;
+using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Time;
 using Odin.Hosting.Tests.V2.Api;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Query;
@@ -12,6 +18,7 @@ using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer;
 using Odin.Services.Peer.Outgoing.Drive;
+using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox;
 
 namespace Odin.Hosting.Tests.V2.Ported.Peer;
 
@@ -41,6 +48,8 @@ namespace Odin.Hosting.Tests.V2.Ported.Peer;
 /// out of the loop here; the per-recipient one stays inside it.</item>
 /// <item>Trailing <c>DeleteScenario</c> calls were cleanup only and are dropped — per-test reset
 /// covers them.</item>
+/// <item><see cref="EachOutboxItemKeepsTheSendsOptionsWithoutTheRecipientList"/> is an addition with no
+/// counterpart in the original.</item>
 /// </list>
 /// </remarks>
 [TestFixture]
@@ -197,6 +206,67 @@ public class OutboxProcessingTestsMultipleRecipients : V2Fixture
             Assert.That(fileInResults, Is.Not.Null, $"recipient: {recipient.Identity}");
 
             Assert.That(fileInResults.ServerMetadata.TransferHistory, Is.Null, $"recipient: {recipient.Identity}");
+        }
+    }
+
+    /// <summary>
+    /// Not a port.  An outbox item keeps the send's options without the recipient list
+    /// (<see cref="TransitOptions.ForOutboxItem"/>), and the send still reaches each recipient.
+    /// </summary>
+    [Test]
+    public async Task EachOutboxItemKeepsTheSendsOptionsWithoutTheRecipientList()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        List<OwnerSession> recipients = [await LoginAsOwner(Identities.Sam), await LoginAsOwner(Identities.Pippin)];
+        var targetDrive = TargetDrive.NewTargetDrive();
+        await PrepareScenarioAsync(frodo, recipients, targetDrive, DrivePermission.Write);
+
+        var fileMetadata = new UploadFileMetadata
+        {
+            AllowDistribution = true,
+            IsEncrypted = true,
+            AppData = new() { Content = "pie" },
+            AccessControlList = AccessControlList.Connected
+        };
+        var remoteGlobalTransitId = Guid.NewGuid();
+        var notification = new AppNotificationOptions { AppId = ChatApp.AppId, TypeId = Guid.NewGuid(), TagId = Guid.NewGuid() };
+        var (uploadResponse, _) = await frodo.V1.Drive.UploadNewEncryptedMetadata(fileMetadata, new StorageOptions { Drive = targetDrive },
+            new TransitOptions
+            {
+                Recipients = recipients.Select(r => r.Identity.DomainName).ToList(),
+                OverrideRemoteGlobalTransitId = remoteGlobalTransitId,
+                UseAppNotification = true,
+                AppNotificationOptions = notification
+            });
+        Assert.That(uploadResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK), uploadResponse.Error?.Content);
+        var file = uploadResponse.Content.File;
+
+        var outbox = Host.GetTenantScope(frodo.Identity.DomainName).Resolve<TableOutbox>();
+        foreach (var recipient in recipients)
+        {
+            var row = await outbox.GetAsync(targetDrive.Alias, file.FileId, recipient.Identity.DomainName);
+            Assert.That(row, Is.Not.Null, $"no outbox item for {recipient.Identity}");
+            var stored = row.value.ToStringFromUtf8Bytes();
+            var state = OdinSystemSerializer.Deserialize<OutboxItemState>(stored);
+            Assert.That(state.OriginalTransitOptions.Recipients, Is.Null, "no recipient list");
+            // This send has no other list of names (no notification recipients), and the row's own column names its recipient
+            Assert.That(recipients.Where(r => stored.Contains(r.Identity.DomainName)), Is.Empty, "no recipient is named in the item's state");
+            var kept = state.OriginalTransitOptions;
+            Assert.That((kept.OverrideRemoteGlobalTransitId, kept.UseAppNotification, kept.AppNotificationOptions?.TagId),
+                Is.EqualTo(((Guid?)remoteGlobalTransitId, true, (Guid?)notification.TagId)), "the options its worker reads are kept");
+        }
+
+        // The send still reaches each of them, under the global transit id the kept options name, with its notification
+        await frodo.Sync.DrainOutboxAsync();
+        foreach (var recipient in recipients)
+        {
+            await recipient.Sync.ProcessInboxAsync(targetDrive);
+            var received = await recipient.V1.Drive.QueryByGlobalTransitId(
+                new GlobalTransitIdFileIdentifier { GlobalTransitId = remoteGlobalTransitId, TargetDrive = targetDrive });
+            Assert.That(received.Content?.SearchResults.Count(), Is.EqualTo(1), $"{recipient.Identity} got the file");
+            var told = await recipient.V1.Notifications.GetList(1000);
+            Assert.That(told.Content?.Results.Count(n => n.Options.TagId == notification.TagId), Is.EqualTo(1),
+                $"{recipient.Identity} got the notification");
         }
     }
 
