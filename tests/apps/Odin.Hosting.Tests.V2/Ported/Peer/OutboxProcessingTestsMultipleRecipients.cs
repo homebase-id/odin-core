@@ -1,8 +1,13 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
+using Autofac;
 using NUnit.Framework;
+using Odin.Core;
+using Odin.Core.Serialization;
+using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Time;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Authorization.Acl;
@@ -12,6 +17,7 @@ using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer;
 using Odin.Services.Peer.Outgoing.Drive;
+using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox;
 
 namespace Odin.Hosting.Tests.V2.Ported.Peer;
 
@@ -197,6 +203,60 @@ public class OutboxProcessingTestsMultipleRecipients : V2Fixture
             Assert.That(fileInResults, Is.Not.Null, $"recipient: {recipient.Identity}");
 
             Assert.That(fileInResults.ServerMetadata.TransferHistory, Is.Null, $"recipient: {recipient.Identity}");
+        }
+    }
+
+    /// <summary>
+    /// Not a port.  An outbox item is for one recipient: it keeps the send's options without the recipient list, which
+    /// its worker doesn't read.  A copy of the list in every item grew with the square of the recipients.
+    /// </summary>
+    [Test]
+    public async Task EachOutboxItemKeepsTheSendsOptionsWithoutTheRecipientList()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        List<OwnerSession> recipients = [await LoginAsOwner(Identities.Sam), await LoginAsOwner(Identities.Pippin)];
+        var targetDrive = TargetDrive.NewTargetDrive();
+        await PrepareScenarioAsync(frodo, recipients, targetDrive, DrivePermission.Write);
+
+        var fileMetadata = new UploadFileMetadata
+        {
+            AllowDistribution = true,
+            IsEncrypted = true,
+            AppData = new() { Content = "pie", FileType = 1012 },
+            AccessControlList = AccessControlList.Connected
+        };
+        var remoteGlobalTransitId = Guid.NewGuid();
+        var (uploadResponse, _) = await frodo.V1.Drive.UploadNewEncryptedMetadata(fileMetadata, new StorageOptions { Drive = targetDrive },
+            new TransitOptions
+            {
+                Recipients = recipients.Select(r => r.Identity.DomainName).ToList(),
+                OverrideRemoteGlobalTransitId = remoteGlobalTransitId
+            });
+        Assert.That(uploadResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK), uploadResponse.Error?.Content);
+        var file = uploadResponse.Content.File;
+
+        var outbox = Host.GetTenantScope(frodo.Identity.DomainName).Resolve<TableOutbox>();
+        foreach (var recipient in recipients)
+        {
+            var row = await outbox.GetAsync(targetDrive.Alias, file.FileId, recipient.Identity.DomainName);
+            Assert.That(row, Is.Not.Null, $"no outbox item for {recipient.Identity}");
+            var stored = row.value.ToStringFromUtf8Bytes();
+            var state = OdinSystemSerializer.Deserialize<OutboxItemState>(stored);
+            Assert.That(state.OriginalTransitOptions.Recipients, Is.Null, "no recipient list");
+            Assert.That(recipients.Where(r => stored.Contains(r.Identity.DomainName)), Is.Empty,
+                "nor any recipient's name elsewhere in what the item stores: the row's own column names its recipient");
+            Assert.That(state.OriginalTransitOptions.OverrideRemoteGlobalTransitId, Is.EqualTo(remoteGlobalTransitId),
+                "the options its worker reads are kept");
+        }
+
+        // The send still reaches each of them, under the global transit id the kept options name
+        await frodo.Sync.DrainOutboxAsync();
+        foreach (var recipient in recipients)
+        {
+            await recipient.Sync.ProcessInboxAsync(targetDrive);
+            var received = await recipient.V1.Drive.QueryByGlobalTransitId(
+                new GlobalTransitIdFileIdentifier { GlobalTransitId = remoteGlobalTransitId, TargetDrive = targetDrive });
+            Assert.That(received.Content?.SearchResults.Count(), Is.EqualTo(1), $"{recipient.Identity} got the file");
         }
     }
 

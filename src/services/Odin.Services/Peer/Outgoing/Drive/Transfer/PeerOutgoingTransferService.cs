@@ -789,6 +789,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
             // Sending needs the drive key, except for a deposit: its key header goes on sealed, as it was
             // written, and the recipient's browser opens it
             var keyHeader = Deposits.OpenWithDriveKey(header, odinContext);
+            var keptOptions = options.ForOutboxItem();
 
             foreach (var r in options.Recipients!)
             {
@@ -811,7 +812,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                         {
                             IsTransientFile = options.IsTransient,
                             Attempts = { },
-                            OriginalTransitOptions = options,
+                            OriginalTransitOptions = keptOptions,
                             EncryptedClientAuthToken = encryptedClientAccessToken,
                             TransferInstructionSet = CreateTransferInstructionSet(
                                 keyHeader,
