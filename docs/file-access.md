@@ -316,7 +316,7 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
   Write on the drive, and either way of locking the key above. A recipient whose server refused the file shows so in
   the file's transfer history; sending again puts that recipient's entry back in the outbox, and the outcome
   replaces it. It goes to the recipient's drive of the file's own target drive, under the file's own global transit
-  id; not a file that doesn't allow distribution, has no global transit id, or is on the transient drive.
+  id, at the outbox's lowest priority; not a file that doesn't allow distribution, has no global transit id, or is on the transient drive.
 
 ## Special cases
 
@@ -546,8 +546,8 @@ opens that, pages Frodo's drive with the query batch over the Peer API. Nothing 
 reads, writes, sync and socket events): [selective-share-pr3-plan.md](selective-share-pr3-plan.md).
 
 **Is the community channel attribute still needed?** On a Private Share drive, no. Its edit rules (1 and 2
-above) are what a share row's `Write` bit says, per file; its other effects (3 to 5) move copies, and a
-zero-knowledge drive sends none. Private Share drives refuse the attribute so the two can't mix; the community
+above) are what a share row's `Write` bit says, per file; its other effects (3 to 5) move copies the server
+makes, and a zero-knowledge drive's server makes none. Private Share drives refuse the attribute so the two can't mix; the community
 app's and feed channels' drives, which work by copies, keep it.
 
 ## Kept, retiring, retired

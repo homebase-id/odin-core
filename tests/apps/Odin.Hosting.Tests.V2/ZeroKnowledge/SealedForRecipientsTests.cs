@@ -138,8 +138,9 @@ public class SealedForRecipientsTests : V2Fixture
     [Test]
     public async Task TheSendersUpdateOfOneRecipientsCopyAloneGoesUnderTheKeyHeaderSealedForThem()
     {
-        // The route that updates a file on a peer's drive, staged on the sender's transient drive: its own key header is
-        // locked with the sender's shared secret here, and the recipient is sent the one sealed for them
+        // The route that updates a file on a peer's drive, staged on the sender's transient drive.  Its own key header is
+        // sealed too, so the server never sees the file key; to no one's key here, so only the one sealed for the
+        // recipient can land
         var a = await ArrangeAsync(DriveSharingModel.Private);
         var uniqueId = Guid.NewGuid();
         var (sent, fileKey) = await SendAsync(a, uniqueId, a.Pippin);
@@ -149,14 +150,13 @@ public class SealedForRecipientsTests : V2Fixture
         var metadata = SendableMetadata(uniqueId);
         metadata.AppData.Content = newKey.EncryptDataAes("updated".ToUtf8ByteArray()).ToBase64();
         metadata.IsEncrypted = true;
-        var secret = a.Frodo.Owner.SharedSecret;
         var update = await a.Frodo.Owner.Drives.Writer.UpdatePeerFileByGlobalTransitId(a.Pippin.Owner.Identity, a.Drive.Alias,
             sent.GlobalTransitId!.Value, new FileUpdateInstructionSetV2
             {
                 TransferIv = ByteArrayUtil.GetRndByteArray(16),
                 Manifest = new UploadManifest { PayloadDescriptors = [] },
                 RecipientKeyHeaders = SealFor(newKey, a.Pippin)
-            }, metadata, [], EncryptedKeyHeader.EncryptKeyHeaderAes(newKey, newKey.Iv, ref secret));
+            }, metadata, [], EncryptedKeyHeader.SealedTo(newKey, ZkBrowser.MakeKeyPair().PublicKeyJwk));
         Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
 
@@ -232,6 +232,11 @@ public class SealedForRecipientsTests : V2Fixture
         var a = await ArrangeAsync(DriveSharingModel.Collaborative);
         var uniqueId = Guid.NewGuid();
         var stored = await UploadAsync(a, uniqueId, KeyHeader.NewRandom16(), null, null);
+
+        // Not by an app that may read and write the drive but may not send to peers
+        var app = await AppSession.SetupAsync(a.Frodo.Owner, a.Drive, DrivePermission.ReadWrite);
+        var withoutTransit = await app.Drives.Writer.SendFile(a.Drive.Alias, stored.FileId, new SendFileRequestV2 { Recipients = [a.Sam.Name] });
+        Assert.That(withoutTransit.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), withoutTransit.Error?.Content);
 
         var send = await a.Frodo.Owner.Drives.Writer.SendFile(a.Drive.Alias, stored.FileId, new SendFileRequestV2 { Recipients = [a.Sam.Name] });
         Assert.That(send.StatusCode, Is.EqualTo(HttpStatusCode.OK), send.Error?.Content);
@@ -370,6 +375,28 @@ public class SealedForRecipientsTests : V2Fixture
         Assert.That(e?.Message, Does.EndWith(nameof(OdinClientErrorCode.InvalidKeyHeader)));
         var read = await a.Frodo.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
         Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nothing was stored");
+    }
+
+    [Test]
+    public async Task AFilesOwnKeyHeaderWithNoIvIsRefusedWithItsSealedKeyHeaders()
+    {
+        // Staged on the transient drive, where a sealed key header's shape isn't checked: the rule compares IVs
+        var a = await ArrangeAsync(DriveSharingModel.Collaborative);
+        var fileKey = KeyHeader.NewRandom16();
+        var own = EncryptedKeyHeader.SealedTo(fileKey, a.Sam.PublicKeyJwk);
+        own.Iv = null;
+
+        var e = Assert.ThrowsAsync<Exception>(() => a.Frodo.Owner.Drives.Writer.CreateEncryptedFile(
+            SystemDriveConstants.TransientTempDrive.Alias, SendableMetadata(Guid.NewGuid()),
+            new TransitOptions
+            {
+                IsTransient = true,
+                Recipients = [a.Sam.Name],
+                RemoteTargetDrive = a.Drive,
+                RecipientKeyHeaders = SealFor(fileKey, a.Sam)
+            }, keyHeader: fileKey, lockedKeyHeader: own));
+
+        Assert.That(e?.Message, Does.EndWith(nameof(OdinClientErrorCode.InvalidKeyHeader)));
     }
 
     [Test]

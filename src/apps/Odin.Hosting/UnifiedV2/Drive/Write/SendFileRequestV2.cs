@@ -10,7 +10,7 @@ namespace Odin.Hosting.UnifiedV2.Drive.Write;
 /// to: the parts of an upload's <see cref="TransitOptions"/> that fit a stored file.  It goes to the recipient's drive
 /// of the file's own target drive, under the file's own global transit id: a send that named another of either
 /// (<see cref="TransitOptions.RemoteTargetDrive"/>, <see cref="TransitOptions.OverrideRemoteGlobalTransitId"/>) is not
-/// repeated here.
+/// repeated here.  It is queued at the outbox's lowest priority.
 /// </summary>
 public class SendFileRequestV2
 {

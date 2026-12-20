@@ -495,7 +495,7 @@ public static class ZkDriveFiles
             }
 
             keyHeader.AssertValidSealed();
-            if (!ByteArrayUtil.EquiByteArrayCompare(keyHeader.Iv, iv))
+            if (iv == null || !ByteArrayUtil.EquiByteArrayCompare(keyHeader.Iv, iv))
             {
                 throw new OdinClientException($"The key header sealed for {recipient} keeps the IV of the file's own, which the " +
                                               "content was encrypted under", OdinClientErrorCode.InvalidKeyHeader);
