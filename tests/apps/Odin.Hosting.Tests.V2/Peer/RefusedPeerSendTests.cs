@@ -114,38 +114,46 @@ public class RefusedPeerSendTests : V2Fixture
         Assert.That(delivered.Content!.FileMetadata.AppData.Content, Is.EqualTo("sent"));
     }
 
+    /// <summary>
+    /// Why a local write's send is refused: its app may not send (no <c>UseTransitWrite</c>), or may write the drive but
+    /// not read it, and sending opens the file with the drive's key, even an unencrypted one
+    /// </summary>
+    public enum Refusal { NoUseTransitWrite, NoDriveKey }
+
     /// <summary>A local upload that names recipients is refused whole: before, the local file was stored, then the send refused</summary>
-    [Test]
-    public async Task ARefusedLocalUploadWithRecipientsStoresNothing()
+    [TestCase(Refusal.NoUseTransitWrite)]
+    [TestCase(Refusal.NoDriveKey)]
+    public async Task ARefusedLocalUploadWithRecipientsStoresNothing(Refusal refusal)
     {
         var pippin = await LoginAsOwner(Identities.Pippin);
         var uniqueId = Guid.NewGuid();
         var localDrive = TargetDrive.NewTargetDrive();
         await pippin.Admin.CreateDrive(localDrive, "local drive");
-        var readOnlyApp = await ReadOnlyAppAsync(pippin, localDrive);
+        var app = await RefusedAppAsync(pippin, localDrive, refusal);
 
-        var refused = await readOnlyApp.Drives.Writer.CreateNewUnencryptedFile(localDrive.Alias, Metadata(uniqueId, "refused"),
+        var refused = await app.Drives.Writer.CreateNewUnencryptedFile(localDrive.Alias, Metadata(uniqueId, "refused"),
             EmptyManifest, [], new TransitOptions { Recipients = [Identities.Frodo], RemoteTargetDrive = TargetDrive.NewTargetDrive() });
 
-        AssertRefusedForSending(refused);
+        AssertRefused(refused, refusal);
         await AssertNothingStoredAsync(pippin, localDrive.Alias, uniqueId);
     }
 
     /// <summary>A local update that names recipients is refused whole: before, the local file was changed, then the send refused</summary>
-    [Test]
-    public async Task ARefusedLocalUpdateWithRecipientsChangesNothing()
+    [TestCase(Refusal.NoUseTransitWrite)]
+    [TestCase(Refusal.NoDriveKey)]
+    public async Task ARefusedLocalUpdateWithRecipientsChangesNothing(Refusal refusal)
     {
         var pippin = await LoginAsOwner(Identities.Pippin);
         var uniqueId = Guid.NewGuid();
         var localDrive = TargetDrive.NewTargetDrive();
         await pippin.Admin.CreateDrive(localDrive, "local drive");
-        var readOnlyApp = await ReadOnlyAppAsync(pippin, localDrive);
-        var created = await readOnlyApp.Drives.Writer.CreateNewUnencryptedFile(localDrive.Alias, Metadata(uniqueId, "first"), EmptyManifest, []);
+        var app = await RefusedAppAsync(pippin, localDrive, refusal);
+        var created = await app.Drives.Writer.CreateNewUnencryptedFile(localDrive.Alias, Metadata(uniqueId, "first"), EmptyManifest, []);
         Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.OK), created.Error?.Content);
 
         var metadata = Metadata(uniqueId, "refused");
         metadata.VersionTag = created.Content!.NewVersionTag;
-        var refused = await readOnlyApp.Drives.Writer.UpdateFileByFileId(localDrive.Alias, created.Content.FileId, new FileUpdateInstructionSetV2
+        var refused = await app.Drives.Writer.UpdateFileByFileId(localDrive.Alias, created.Content.FileId, new FileUpdateInstructionSetV2
         {
             Locale = UpdateLocale.Local,
             TransferIv = ByteArrayUtil.GetRndByteArray(16),
@@ -153,50 +161,10 @@ public class RefusedPeerSendTests : V2Fixture
             Manifest = EmptyManifest
         }, metadata, []);
 
-        AssertRefusedForSending(refused);
+        AssertRefused(refused, refusal);
         var stored = await pippin.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, localDrive.Alias);
         Assert.That(stored.Content!.FileMetadata.AppData.Content, Is.EqualTo("first"));
         Assert.That(stored.Content.FileMetadata.VersionTag, Is.EqualTo(created.Content.NewVersionTag));
-    }
-
-    /// <summary>
-    /// An app that may write a Server Share drive but not read it, sending a file it writes there: sending opens the file
-    /// with the drive's key, even an unencrypted one, so it is refused whole.  Before, the file was stored or changed, then
-    /// the send refused
-    /// </summary>
-    [Test]
-    public async Task AWriteWithRecipientsByAnAppWithoutTheDrivesKeyStoresNothing()
-    {
-        var pippin = await LoginAsOwner(Identities.Pippin);
-        var localDrive = TargetDrive.NewTargetDrive();
-        await pippin.Admin.CreateDrive(localDrive, "local drive");
-        var writeOnlyApp = await AppSession.SetupAsync(pippin, localDrive, DrivePermission.Write, [PermissionKeys.UseTransitWrite]);
-        var frodo = new Odin.Core.Identity.OdinId(Identities.Frodo);
-
-        var uniqueId = Guid.NewGuid();
-        var upload = await writeOnlyApp.Drives.Writer.CreateNewUnencryptedFile(localDrive.Alias, Metadata(uniqueId, "refused"),
-            EmptyManifest, [], new TransitOptions { Recipients = [frodo.DomainName] });
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), upload.Error?.Content);
-        await AssertNothingStoredAsync(pippin, localDrive.Alias, uniqueId);
-
-        // The same app's update, of a file it wrote without sending it
-        var firstId = Guid.NewGuid();
-        var created = await writeOnlyApp.Drives.Writer.CreateNewUnencryptedFile(localDrive.Alias, Metadata(firstId, "first"),
-            EmptyManifest, []);
-        Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.OK), created.Error?.Content);
-        var metadata = Metadata(firstId, "refused");
-        metadata.VersionTag = created.Content!.NewVersionTag;
-        var update = await writeOnlyApp.Drives.Writer.UpdateFileByFileId(localDrive.Alias, created.Content.FileId, new FileUpdateInstructionSetV2
-        {
-            Locale = UpdateLocale.Local,
-            TransferIv = ByteArrayUtil.GetRndByteArray(16),
-            Recipients = [frodo],
-            Manifest = EmptyManifest
-        }, metadata, []);
-        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), update.Error?.Content);
-        var after = await AppFileUploads.HeaderAsync(pippin, localDrive, created.Content.FileId);
-        Assert.That(after.FileMetadata.AppData.Content, Is.EqualTo("first"));
-        Assert.That(after.FileMetadata.VersionTag, Is.EqualTo(created.Content.NewVersionTag));
     }
 
     /// <summary>
@@ -300,6 +268,23 @@ public class RefusedPeerSendTests : V2Fixture
     /// <summary>An app of <paramref name="owner"/>'s that writes <paramref name="drive"/> and reads peers, but may not send to them</summary>
     private static Task<AppSession> ReadOnlyAppAsync(OwnerSession owner, TargetDrive drive) =>
         AppSession.SetupAsync(owner, drive, DrivePermission.ReadWrite, [PermissionKeys.UseTransitRead]);
+
+    /// <summary>An app of <paramref name="owner"/>'s that writes <paramref name="drive"/>, and is refused a send for <paramref name="refusal"/></summary>
+    private static Task<AppSession> RefusedAppAsync(OwnerSession owner, TargetDrive drive, Refusal refusal) => refusal == Refusal.NoDriveKey
+        ? AppSession.SetupAsync(owner, drive, DrivePermission.Write, [PermissionKeys.UseTransitWrite])
+        : ReadOnlyAppAsync(owner, drive);
+
+    private static void AssertRefused(IApiResponse response, Refusal refusal)
+    {
+        if (refusal == Refusal.NoUseTransitWrite)
+        {
+            AssertRefusedForSending(response);
+            return;
+        }
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), response.Error?.Content);
+        Assert.That(response.Error?.Content, Does.Contain("No access permitted to drive"));
+    }
 
     /// <summary>Refused by the send's own check: a 403 from the drive's Write check would store nothing either</summary>
     private static void AssertRefusedForSending(IApiResponse response)

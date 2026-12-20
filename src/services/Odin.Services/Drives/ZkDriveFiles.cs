@@ -441,7 +441,9 @@ public static class ZkDriveFiles
     /// again, for a send that follows no write (a stored file sent again).
     /// <list type="bullet">
     /// <item>With no key headers sealed for them (<paramref name="sealedFor"/>), the server locks the file's key for each
-    /// recipient itself.  A zero-knowledge drive's can't: it holds no key that opens the file's.</item>
+    /// recipient itself.  A zero-knowledge drive's can't: it holds no key that opens the file's.  An unencrypted file
+    /// takes the drive's key too (<see cref="Deposits.OpenWithDriveKey"/>); an encrypted one is a deposit, sent on as
+    /// it came, or was locked with the key when it was written.</item>
     /// <item>With them (<see cref="Peer.Outgoing.Drive.TransitOptions.RecipientKeyHeaders"/>), from any drive, each
     /// recipient is sent their own as it came, a deposit on their drive, which refuses it where it takes none
     /// (<see cref="Deposits.AssertCanHold"/>).  One for every recipient, each named once, and for no one else; each
@@ -455,16 +457,19 @@ public static class ZkDriveFiles
     {
         if (sealedFor is not { Count: > 0 })
         {
-            if (drive.IsZeroKnowledge && recipients?.Count > 0)
+            if (recipients is not { Count: > 0 })
+            {
+                return;
+            }
+
+            if (drive.IsZeroKnowledge)
             {
                 throw new OdinClientException(isEncrypted
                     ? "A zero-knowledge drive's file is sent only with its key sealed for each recipient"
                     : "An unencrypted file on a zero-knowledge drive can't be sent", OdinClientErrorCode.ZkDriveFileCannotBeSent);
             }
 
-            // Sending opens an unencrypted file with the drive key too (Deposits.OpenWithDriveKey); asked here, before a write
-            // stores anything.  An encrypted one is a deposit, sent on as it came, or was locked with the key at upload
-            if (!isEncrypted && recipients?.Count > 0 && !odinContext.PermissionsContext.HoldsDriveStorageKey(drive.Id))
+            if (!isEncrypted && !odinContext.PermissionsContext.HoldsDriveStorageKey(drive.Id))
             {
                 ThrowNoAccess(drive.Id);
             }
