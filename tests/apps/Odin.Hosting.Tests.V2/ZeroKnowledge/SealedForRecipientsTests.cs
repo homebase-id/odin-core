@@ -372,7 +372,9 @@ public class SealedForRecipientsTests : V2Fixture
         // The upload client throws on any 400 rather than returning it
         var e = Assert.ThrowsAsync<Exception>(() => UploadAsync(a, uniqueId, fileKey, sealedFor, null, recipients));
 
-        Assert.That(e?.Message, Does.EndWith(nameof(OdinClientErrorCode.InvalidKeyHeader)));
+        // A recipient named twice is refused by the send's own recipient check (PeerOutgoingTransferService.AssertValidRecipients)
+        var namedTwice = wrong is Wrong.ARecipientNamedTwice or Wrong.SomeoneElseBesideARecipientNamedTwice;
+        Assert.That(e?.Message, Does.EndWith((namedTwice ? OdinClientErrorCode.ArgumentError : OdinClientErrorCode.InvalidKeyHeader).ToString()));
         var read = await a.Frodo.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
         Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nothing was stored");
     }
