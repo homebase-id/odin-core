@@ -462,6 +462,13 @@ public static class ZkDriveFiles
                     : "An unencrypted file on a zero-knowledge drive can't be sent", OdinClientErrorCode.ZkDriveFileCannotBeSent);
             }
 
+            // Sending opens an unencrypted file with the drive key too (Deposits.OpenWithDriveKey); asked here, before a write
+            // stores anything.  An encrypted one is a deposit, sent on as it came, or was locked with the key at upload
+            if (!isEncrypted && recipients?.Count > 0 && !odinContext.PermissionsContext.HoldsDriveStorageKey(drive.Id))
+            {
+                ThrowNoAccess(drive.Id);
+            }
+
             return;
         }
 

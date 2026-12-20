@@ -160,6 +160,46 @@ public class RefusedPeerSendTests : V2Fixture
     }
 
     /// <summary>
+    /// An app that may write a Server Share drive but not read it, sending a file it writes there: sending opens the file
+    /// with the drive's key, even an unencrypted one, so it is refused whole.  Before, the file was stored or changed, then
+    /// the send refused
+    /// </summary>
+    [Test]
+    public async Task AWriteWithRecipientsByAnAppWithoutTheDrivesKeyStoresNothing()
+    {
+        var pippin = await LoginAsOwner(Identities.Pippin);
+        var localDrive = TargetDrive.NewTargetDrive();
+        await pippin.Admin.CreateDrive(localDrive, "local drive");
+        var writeOnlyApp = await AppSession.SetupAsync(pippin, localDrive, DrivePermission.Write, [PermissionKeys.UseTransitWrite]);
+        var frodo = new Odin.Core.Identity.OdinId(Identities.Frodo);
+
+        var uniqueId = Guid.NewGuid();
+        var upload = await writeOnlyApp.Drives.Writer.CreateNewUnencryptedFile(localDrive.Alias, Metadata(uniqueId, "refused"),
+            EmptyManifest, [], new TransitOptions { Recipients = [frodo.DomainName] });
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), upload.Error?.Content);
+        await AssertNothingStoredAsync(pippin, localDrive.Alias, uniqueId);
+
+        // The same app's update, of a file it wrote without sending it
+        var firstId = Guid.NewGuid();
+        var created = await writeOnlyApp.Drives.Writer.CreateNewUnencryptedFile(localDrive.Alias, Metadata(firstId, "first"),
+            EmptyManifest, []);
+        Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.OK), created.Error?.Content);
+        var metadata = Metadata(firstId, "refused");
+        metadata.VersionTag = created.Content!.NewVersionTag;
+        var update = await writeOnlyApp.Drives.Writer.UpdateFileByFileId(localDrive.Alias, created.Content.FileId, new FileUpdateInstructionSetV2
+        {
+            Locale = UpdateLocale.Local,
+            TransferIv = ByteArrayUtil.GetRndByteArray(16),
+            Recipients = [frodo],
+            Manifest = EmptyManifest
+        }, metadata, []);
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), update.Error?.Content);
+        var after = await AppFileUploads.HeaderAsync(pippin, localDrive, created.Content.FileId);
+        Assert.That(after.FileMetadata.AppData.Content, Is.EqualTo("first"));
+        Assert.That(after.FileMetadata.VersionTag, Is.EqualTo(created.Content.NewVersionTag));
+    }
+
+    /// <summary>
     /// A peer update to two recipients is queued as one item each, on one transient file: it stays until both are sent.
     /// The outbox counted only queued sends, not updates, so it deleted the file once the first was sent, and a second
     /// still waiting (here Sam's, tried again after a 500) had nothing left to send
