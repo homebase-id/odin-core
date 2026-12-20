@@ -115,19 +115,27 @@ public class RefusedPeerSendTests : V2Fixture
         Assert.That(delivered.Content!.FileMetadata.AppData.Content, Is.EqualTo("sent"));
     }
 
+    /// <summary>
+    /// Why a local upload's send is refused: its app may not send (no <c>UseTransitWrite</c>), or may write the drive but
+    /// not read it, and the send opens the file with the drive's key, even an unencrypted one.  An update's send opens
+    /// nothing, so it needs no drive key
+    /// </summary>
+    public enum Refusal { NoUseTransitWrite, NoDriveKey }
+
     /// <summary>A local upload that names recipients is refused whole: before, the local file was stored, then the send refused</summary>
-    [Test]
-    public async Task ARefusedLocalUploadWithRecipientsStoresNothing()
+    [TestCase(Refusal.NoUseTransitWrite)]
+    [TestCase(Refusal.NoDriveKey)]
+    public async Task ARefusedLocalUploadWithRecipientsStoresNothing(Refusal refusal)
     {
         var pippin = await LoginAsOwner(Identities.Pippin);
         var uniqueId = Guid.NewGuid();
         var localDrive = await NewLocalDriveAsync(pippin);
-        var readOnlyApp = await ReadOnlyAppAsync(pippin, localDrive);
+        var app = await RefusedAppAsync(pippin, localDrive, refusal);
 
-        var refused = await readOnlyApp.Drives.Writer.CreateNewUnencryptedFile(localDrive.Alias, Metadata(uniqueId, "refused"),
+        var refused = await app.Drives.Writer.CreateNewUnencryptedFile(localDrive.Alias, Metadata(uniqueId, "refused"),
             EmptyManifest, [], new TransitOptions { Recipients = [Identities.Frodo], RemoteTargetDrive = TargetDrive.NewTargetDrive() });
 
-        AssertRefusedForSending(refused);
+        AssertRefused(refused, refusal);
         await AssertNothingStoredAsync(pippin, localDrive.Alias, uniqueId);
     }
 
@@ -150,6 +158,27 @@ public class RefusedPeerSendTests : V2Fixture
         var stored = await pippin.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, localDrive.Alias);
         Assert.That(stored.Content!.FileMetadata.AppData.Content, Is.EqualTo("first"));
         Assert.That(stored.Content.FileMetadata.VersionTag, Is.EqualTo(created.Content.NewVersionTag));
+    }
+
+    /// <summary>A change sent through the update writer opens no drive key: an app that may write the drive but not read it
+    /// updates its file and sends the change</summary>
+    [Test]
+    public async Task ALocalUpdateWithRecipientsByAnAppWithoutTheDrivesKeyGoesThrough()
+    {
+        var pippin = await LoginAsOwner(Identities.Pippin);
+        var uniqueId = Guid.NewGuid();
+        var localDrive = await NewLocalDriveAsync(pippin);
+        var app = await RefusedAppAsync(pippin, localDrive, Refusal.NoDriveKey);
+        var created = await app.Drives.Writer.CreateNewUnencryptedFile(localDrive.Alias, Metadata(uniqueId, "first"), EmptyManifest, []);
+        Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.OK), created.Error?.Content);
+
+        var metadata = Metadata(uniqueId, "updated");
+        metadata.VersionTag = created.Content!.NewVersionTag;
+        var updated = await LocalUpdateAsync(app, localDrive, created.Content.FileId, metadata, [Frodo]);
+
+        Assert.That(updated.StatusCode, Is.EqualTo(HttpStatusCode.OK), updated.Error?.Content);
+        var stored = await pippin.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, localDrive.Alias);
+        Assert.That(stored.Content!.FileMetadata.AppData.Content, Is.EqualTo("updated"));
     }
 
     /// <summary>An upload naming a recipient twice is refused whole: before, the file was stored, then the send answered 500</summary>
@@ -300,6 +329,14 @@ public class RefusedPeerSendTests : V2Fixture
     /// <summary>An app of <paramref name="owner"/>'s that writes <paramref name="drive"/> and reads peers, but may not send to them</summary>
     private static Task<AppSession> ReadOnlyAppAsync(OwnerSession owner, TargetDrive drive) =>
         AppSession.SetupAsync(owner, drive, DrivePermission.ReadWrite, [PermissionKeys.UseTransitRead]);
+
+    /// <summary>An app of <paramref name="owner"/>'s that writes <paramref name="drive"/>, and is refused a send for <paramref name="refusal"/></summary>
+    private static Task<AppSession> RefusedAppAsync(OwnerSession owner, TargetDrive drive, Refusal refusal) => refusal == Refusal.NoDriveKey
+        ? AppSession.SetupAsync(owner, drive, DrivePermission.Write, [PermissionKeys.UseTransitWrite])
+        : ReadOnlyAppAsync(owner, drive);
+
+    private static void AssertRefused(IApiResponse response, Refusal refusal) => AssertRefused(response, HttpStatusCode.Forbidden,
+        refusal == Refusal.NoUseTransitWrite ? "requires UseTransitWrite" : "No access permitted to drive");
 
     /// <summary>Refused by the send's own check: a 403 from the drive's Write check would store nothing either</summary>
     private static void AssertRefusedForSending(IApiResponse response) =>

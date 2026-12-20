@@ -304,11 +304,13 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
 - **A file is sent with its key locked for each recipient**, in one of two ways (`ZkDriveFiles.AssertMayBeSent`) **(V, tested)**:
   - *By the sender's server:* it opens the file's key with the drive's storage key and locks it with each
     connection's shared secret. Only a Server Share drive's server can. The recipient's drive must be Server Share too.
+    Sending a new or stored file takes the drive's key even when the file is unencrypted; an upload, one that
+    overwrites a file included, asks for it before it stores anything (`FileSystemStreamWriterBase`). A change sent
+    through the update route doesn't open it (`FileSystemUpdateWriterBase`).
   - *By the sender's client:* the upload or update carries `RecipientKeyHeaders`, the file's key sealed to each
     recipient's drive public key. Each recipient is sent theirs as it came, a deposit on their drive, whatever kind
     the sender's drive is. The recipient's drive refuses it where it takes no deposit: a community channel, and a
-    comment on any drive. A zero-knowledge drive's file is sent only so. The caller holds the drive's key, as for any
-    send. One for every recipient, each named once by domain name in lower case, and for no one else; each `sealed`,
+    comment on any drive. A zero-knowledge drive's file is sent only so. The caller holds the drive's key. One for every recipient, each named once by domain name in lower case, and for no one else; each `sealed`,
     under the IV of the file's own key header. API version 2 only, on an upload, an update and `…/send`; the route
     that sends a file without storing it (`TransitInstructionSet`) takes none, and sends the file's own key header.
 - **A stored file is sent again, or to someone it was not sent to,** with `POST …/files/{fileId}/send`

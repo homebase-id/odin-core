@@ -657,6 +657,14 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
         ZkDriveFiles.AssertMayBeSent(drive, metadata.IsEncrypted, keyHeader.Iv, transitOptions?.Recipients?.ToOdinIdList(),
             transitOptions?.RecipientKeyHeaders, odinContext);
 
+        // The send opens an unencrypted file with the drive key too (Deposits.OpenWithDriveKey).  An encrypted one is a
+        // deposit, sent on as it came, or the writer locks it with the key (StandardFileStreamWriter, or EncryptKeyHeader
+        // at commit).  A change sent through the update writer opens nothing.
+        if (!metadata.IsEncrypted && transitOptions?.Recipients?.Count > 0)
+        {
+            odinContext.PermissionsContext.GetDriveStorageKey(drive.Id).Wipe();
+        }
+
         if (null == serverMetadata.AccessControlList)
         {
             throw new OdinClientException("Access control list must be specified", OdinClientErrorCode.MissingUploadData);
