@@ -89,6 +89,7 @@ public abstract class OutboxWorkerBase(
             case LatestTransferStatus.RecipientIdentityReturnedBadRequest:
             case LatestTransferStatus.RecipientIdentityReturnedVersionTagMismatch:
             case LatestTransferStatus.RecipientIdentityReturnedInvalidKeyHeader:
+            case LatestTransferStatus.RecipientIdentityReturnedSealedToUnknownKey:
             case LatestTransferStatus.SendingServerTooManyAttempts:
                 return await GiveUpAsync(odinContext, e);
 
@@ -192,7 +193,8 @@ public abstract class OutboxWorkerBase(
             return response.ErrorCode() switch
             {
                 OdinClientErrorCode.VersionTagMismatch => LatestTransferStatus.RecipientIdentityReturnedVersionTagMismatch,
-                OdinClientErrorCode.InvalidKeyHeader or OdinClientErrorCode.SealedToUnknownKey or OdinClientErrorCode.NotSealed or
+                OdinClientErrorCode.SealedToUnknownKey => LatestTransferStatus.RecipientIdentityReturnedSealedToUnknownKey,
+                OdinClientErrorCode.InvalidKeyHeader or OdinClientErrorCode.NotSealed or
                     OdinClientErrorCode.DepositCannotBeUpdated or OdinClientErrorCode.MustRotateKeyHeaderIvWhenUpdating =>
                     LatestTransferStatus.RecipientIdentityReturnedInvalidKeyHeader,
                 _ => LatestTransferStatus.RecipientIdentityReturnedBadRequest

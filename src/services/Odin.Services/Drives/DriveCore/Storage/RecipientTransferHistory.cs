@@ -98,6 +98,10 @@ public enum LatestTransferStatus
     /// </summary>
     RecipientIdentityOutOfStorage = 85,
 
+    // 90 to 99: the recipient's server refused it, and sending the same again won't help.  90 says no more; each value
+    // above it says why, for a refusal the sender's client can fix and then send again.  The unused ones are kept for
+    // further reasons.
+
     /// <summary>
     /// Indicates the recipient server detected a bad request from the sending server
     /// </summary>
@@ -110,10 +114,17 @@ public enum LatestTransferStatus
     RecipientIdentityReturnedVersionTagMismatch = 91,
 
     /// <summary>
-    /// The recipient refused the file's key header: sealed to a key its drive doesn't hold, or not one it takes there
-    /// (a sealed one replacing another's, an update without a new IV)
+    /// The recipient refused the file's key header: malformed, or not one it takes there (a sealed one replacing another's,
+    /// an update without a new IV).  One sealed to a key its drive doesn't hold is
+    /// <see cref="RecipientIdentityReturnedSealedToUnknownKey"/>.
     /// </summary>
     RecipientIdentityReturnedInvalidKeyHeader = 92,
+
+    /// <summary>
+    /// The recipient refused the file's key header because it is sealed to a public key its drive doesn't hold: the drive's
+    /// key changed since the sender fetched it.  Fetch the drive's public key again, seal to it and send again.
+    /// </summary>
+    RecipientIdentityReturnedSealedToUnknownKey = 93,
 
     /// <summary>
     /// Something bad happened on the server
