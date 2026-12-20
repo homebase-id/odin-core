@@ -16,13 +16,16 @@ using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Peer;
 using Odin.Hosting.Tests.V2.Ported.Transit;
+using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Hosting.UnifiedV2;
 using Odin.Services.AppNotifications.WebSocket;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authentication.Owner;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
 using Odin.Services.Drives;
+using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Incoming.Drive.Transfer;
 using Odin.Services.Peer.Outgoing.Drive;
 
@@ -223,6 +226,30 @@ public class SharedAppSocketTests : V2Fixture
         var frame = (await socket.FramesUntilAsync(f => f.FileId == uploaded.UploadResult.File.FileId)).Last();
         Assert.That(frame.AppIds, Is.EqualTo(new[] { keyHolder.AppId }));
         Assert.That(frame.Notification.Header?.SharedSecretEncryptedKeyHeader, Is.Not.Null);
+    }
+
+    /// <summary>
+    /// A friend's sealed message on the Chat drive, which the server wrote at once and hasn't made its own file yet: the
+    /// Chat app's socket gets the event with the key header opened for it, under the socket's secret, as any message's.
+    /// </summary>
+    [Test]
+    public async Task AFriendsSealedMessageOnTheChatDrive_ComesOpenedForTheChatApp()
+    {
+        const string content = "Sam's, sealed to Frodo's Chat drive";
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        var publicKeyJwk = await ZkTestFiles.ConnectForChatAsync(sam, frodo);
+        var chatApp = await AppSession.ForRegisteredAppAsync(frodo, ChatApp.AppId);
+        await using var socket = await AppSocket.OpenAsync(this, chatApp, [ChatApp.ChatDrive]);
+        var uniqueId = Guid.NewGuid();
+
+        await ZkTestFiles.SendDepositAsync(sam, sam, frodo, publicKeyJwk, uniqueId, content, remoteDrive: ChatApp.ChatDrive);
+
+        var added = (await socket.FramesUntilAsync(f => f.Type == ClientNotificationType.FileAdded &&
+                                                        f.Notification.Header?.FileMetadata.AppData.UniqueId == uniqueId)).Last();
+        var header = added.Notification.Header!;
+        Assert.That(header.SharedSecretEncryptedKeyHeader.Type, Is.EqualTo(EncryptionType.Aes), "locked with the socket's secret");
+        Assert.That(ZkTestFiles.ContentWith(chatApp.SharedSecret.ToSensitiveByteArray(), header), Is.EqualTo(content));
     }
 
     /// <summary>
