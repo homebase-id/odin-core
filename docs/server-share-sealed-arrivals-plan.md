@@ -225,8 +225,8 @@ two ways to send: the old one and the sealed one. Removing the inbox (step 3) is
   knowledge, its sharing model and whether the caller may write.
 - **Nothing seals per recipient yet:** chat-kmp's upload can seal to one drive (`DriveUploadProvider.sealedTo`) with no
   caller in the app; odin-js seals only Shamir shards, each its own file.
-- **The transfer history keeps a status per recipient, not the refusal's code** (`UpdateTransferHistoryData`): a refused
-  seal shows as `RecipientIdentityReturnedBadRequest`, like any other 400.
+- **The transfer history keeps a status per recipient, not the refusal's code** (`UpdateTransferHistoryData`): a seal
+  to a key the drive doesn't hold shows as `RecipientIdentityReturnedSealedToUnknownKey`, its own status.
 
 ### The API (proposed)
 

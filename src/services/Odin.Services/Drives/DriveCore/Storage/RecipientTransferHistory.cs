@@ -119,8 +119,9 @@ public enum LatestTransferStatus
     RecipientIdentityReturnedInvalidKeyHeader = 92,
 
     /// <summary>
-    /// The recipient refused the file's key header because it is sealed to a public key its drive doesn't hold: the drive's
-    /// key changed since the sender fetched it.  Fetch the drive's public key again, seal to it and send again.
+    /// The recipient refused the file's key header because it is sealed to a public key that isn't its drive's: the
+    /// drive's key changed since the sender fetched it, or the seal was made for another drive.  Fetch the drive's public
+    /// key again, seal to it and send again, once: a second refusal is a failure.
     /// </summary>
     RecipientIdentityReturnedSealedToUnknownKey = 93,
 
