@@ -51,8 +51,8 @@ namespace Odin.Services.Peer.Outgoing.Drive
 
         /// <summary>
         /// These options as an outbox item keeps them: without the recipient list.  An item is for one recipient, which it
-        /// names itself, and its worker reads no one else's; a copy of the list in every item grew with the square of the
-        /// recipients.
+        /// names itself, and its worker reads no one else's; a copy of the list in every item would grow with the square
+        /// of the recipients.
         /// </summary>
         public TransitOptions ForOutboxItem()
         {

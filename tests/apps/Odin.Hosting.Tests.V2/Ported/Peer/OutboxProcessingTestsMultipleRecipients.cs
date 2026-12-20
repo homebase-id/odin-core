@@ -207,8 +207,8 @@ public class OutboxProcessingTestsMultipleRecipients : V2Fixture
     }
 
     /// <summary>
-    /// Not a port.  An outbox item is for one recipient: it keeps the send's options without the recipient list, which
-    /// its worker doesn't read.  A copy of the list in every item grew with the square of the recipients.
+    /// Not a port.  An outbox item keeps the send's options without the recipient list
+    /// (<see cref="TransitOptions.ForOutboxItem"/>), and the send still reaches each recipient.
     /// </summary>
     [Test]
     public async Task EachOutboxItemKeepsTheSendsOptionsWithoutTheRecipientList()
@@ -222,7 +222,7 @@ public class OutboxProcessingTestsMultipleRecipients : V2Fixture
         {
             AllowDistribution = true,
             IsEncrypted = true,
-            AppData = new() { Content = "pie", FileType = 1012 },
+            AppData = new() { Content = "pie" },
             AccessControlList = AccessControlList.Connected
         };
         var remoteGlobalTransitId = Guid.NewGuid();
