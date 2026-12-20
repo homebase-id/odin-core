@@ -435,15 +435,61 @@ public static class ZkDriveFiles
     }
 
     /// <summary>
-    /// A zero-knowledge drive sends nothing: its own files need the drive's key, and the server holds no
-    /// storage key to re-lock anything else for a recipient.  Writes refuse recipients before they store
-    /// anything; Chat will send through deposits (docs/zero-knowledge-drive-api-plan.md, step 2).
+    /// What sending a file on <paramref name="drive"/> to <paramref name="recipients"/> takes of its key, asked before a
+    /// write stores anything.
+    /// <list type="bullet">
+    /// <item>With no key headers sealed for them (<paramref name="sealedFor"/>), the server locks the file's key for each
+    /// recipient itself.  A zero-knowledge drive's can't: it holds no key that opens the file's.</item>
+    /// <item>With them (<see cref="Peer.Outgoing.Drive.TransitOptions.RecipientKeyHeaders"/>), from any drive, each
+    /// recipient is sent their own as it came, a deposit on their drive.  One for every recipient and for no one else;
+    /// each sealed, under <paramref name="iv"/>, the IV of the file's own key header; and on a zero-knowledge drive from a
+    /// caller holding the drive's key.  Nobody here can open one, so nothing more is checked.</item>
+    /// </list>
     /// </summary>
-    public static void AssertNotSent<T>(StorageDrive drive, IEnumerable<T>? recipients)
+    public static void AssertMayBeSent(StorageDrive drive, bool isEncrypted, byte[]? iv, IReadOnlyCollection<OdinId>? recipients,
+        IReadOnlyDictionary<string, EncryptedKeyHeader>? sealedFor, IOdinContext odinContext)
     {
-        if (drive.IsZeroKnowledge && recipients?.Any() == true)
+        if (sealedFor is not { Count: > 0 })
         {
-            ThrowCannotBeSent();
+            if (drive.IsZeroKnowledge && recipients?.Count > 0)
+            {
+                throw new OdinClientException("A zero-knowledge drive's file is sent only with its key sealed for each recipient",
+                    OdinClientErrorCode.ZkDriveFileCannotBeSent);
+            }
+
+            return;
+        }
+
+        if (!isEncrypted)
+        {
+            throw new OdinClientException("Only an encrypted file has a key to seal for its recipients",
+                OdinClientErrorCode.InvalidKeyHeader);
+        }
+
+        if (drive.IsZeroKnowledge)
+        {
+            AssertCallerHoldsDriveKey(drive.Id, odinContext);
+        }
+
+        if (sealedFor.Count != (recipients?.Count ?? 0) || !recipients!.All(r => sealedFor.ContainsKey(r.DomainName)))
+        {
+            throw new OdinClientException("A key header is sealed for every recipient, named by its domain name in lower case, " +
+                                          "and for no one else", OdinClientErrorCode.InvalidKeyHeader);
+        }
+
+        foreach (var (recipient, keyHeader) in sealedFor)
+        {
+            if (keyHeader?.IsSealed() != true)
+            {
+                throw new OdinClientException($"The key header for {recipient} is not sealed", OdinClientErrorCode.InvalidKeyHeader);
+            }
+
+            keyHeader.AssertValidSealed();
+            if (!ByteArrayUtil.EquiByteArrayCompare(keyHeader.Iv, iv))
+            {
+                throw new OdinClientException($"The key header sealed for {recipient} keeps the IV of the file's own, which the " +
+                                              "content was encrypted under", OdinClientErrorCode.InvalidKeyHeader);
+            }
         }
     }
 
@@ -454,9 +500,6 @@ public static class ZkDriveFiles
     /// </summary>
     private static OdinId? WriterIn(IOdinContext odinContext, InternalDriveFileId file) =>
         SendersOwnFile.SenderOf(odinContext, file) ?? (PeerDirectWrites.IsPeerToken(odinContext) ? odinContext.Caller?.OdinId : null);
-
-    private static void ThrowCannotBeSent() =>
-        throw new OdinClientException("A zero-knowledge drive's file can't be sent", OdinClientErrorCode.ZkDriveFileCannotBeSent);
 
     private static void ThrowNotItsOwnKeyHeader() =>
         throw new OdinClientException("A zero-knowledge drive takes only key headers locked with its own key",

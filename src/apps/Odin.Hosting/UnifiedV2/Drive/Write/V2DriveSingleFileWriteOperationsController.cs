@@ -86,6 +86,23 @@ namespace Odin.Hosting.UnifiedV2.Drive.Write
         }
 
         [SwaggerOperation(
+            Summary = "Send a stored file",
+            Description = "Sends a file already on the drive to recipients: again to one whose server refused it " +
+                          "(see its status in the file's transfer history), or to one it was not sent to.",
+            Tags = [SwaggerInfo.FileWrite]
+        )]
+        [HttpPost("send")]
+        public async Task<SendFileResultV2> SendFile(Guid driveId, Guid fileId, [FromBody] SendFileRequestV2 request)
+        {
+            OdinValidationUtils.AssertNotNull(request, nameof(request));
+            return new SendFileResultV2
+            {
+                RecipientStatus = await PeerOutgoingTransferService.SendStoredFileAsync(new InternalDriveFileId(driveId, fileId),
+                    request.ToTransitOptions(), this.GetFileSystem(), WebOdinContext)
+            };
+        }
+
+        [SwaggerOperation(
             Summary = "Delete file payload",
             Description = "Deletes a payload associated with a file without removing the file entry itself.",
             Tags = [SwaggerInfo.FileWrite]

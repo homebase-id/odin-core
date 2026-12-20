@@ -87,7 +87,7 @@ namespace Odin.Services.DataSubscription
 
             if (drive.IsZeroKnowledge)
             {
-                // A zero-knowledge drive sends nothing (ZkDriveFiles.AssertNotSent)
+                // A zero-knowledge drive sends nothing the server locks (ZkDriveFiles.AssertMayBeSent)
                 return;
             }
 

@@ -205,8 +205,9 @@ two ways to send: the old one and the sealed one. Removing the inbox (step 3) is
 
 ### Why the client
 
-- **A zero-knowledge drive's file can't be sent today:** writes refuse recipients (`ZkDriveFiles.AssertNotSent`) **(V)**,
-  since the server holds neither the file key nor anything to lock it with. Chat going private needs to send from one
+- **A zero-knowledge drive's server can't lock a file's key for a recipient:** it holds neither the file key nor
+  anything to lock it with, so such a file is sent only with its key sealed for each recipient by the client
+  (`ZkDriveFiles.AssertMayBeSent`) **(V)**. Chat going private needs to send from one
   (drive-public-keys-plan.md, "Not in this work"). Only a client that holds the file key can seal it, so this is the code
   a zero-knowledge drive needs anyway; one path for every drive.
 - **No key in the server's hands:** the upload answers at once, the sealed key header waits in the outbox item like any

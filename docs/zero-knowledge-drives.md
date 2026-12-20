@@ -42,8 +42,9 @@ The model in short; the reasons, alternatives and work are in
   sender's own converted one** while no one else has changed the file since their last write
   (`ZkDriveFiles.AssertMayReplace`): never one the owner or another member wrote, so a file a key holder took
   over keeps its key. Updates and overwrites go through their usual version-tag and IV checks.
-  Nothing else changes a client-locked key header, and a zero-knowledge drive sends nothing (no recipients,
-  feeds or CDN) (`ZkDriveFiles.AssertNotSent`) **(V)**.
+  Nothing else changes a client-locked key header. A zero-knowledge drive has no feeds or CDN, and its file is sent
+  only with its key sealed for each recipient by a client holding the drive's key (`RecipientKeyHeaders`,
+  `ZkDriveFiles.AssertMayBeSent`; [file-access.md](file-access.md)) **(V, tested)**.
 - **One "may a peer write directly" check** for new files and updates (`PeerDirectWrites.CanWriteAtOnce`): at once
   unless the file is encrypted, on a Server Share drive, with a key header the server must re-lock, and the caller
   lacks the drive's key. A key header passed on as sent (`sealed`, `share`, `fileKey`) needs no key; a comment that
@@ -182,9 +183,15 @@ Naming notes:
 - **Who holds the drive key:** the owner's devices and apps only.
 - **Others:** deposit by locking to the drive's public key (`WriteOnlyKeyPair`, private half
   escrowed under the storage key, `StorageDrive.cs`) **(V)**. They can write but never read.
-- **Chat (to build):** the sending client locks each message key to every recipient's chat drive public key,
-  and the recipient's server stores each as a deposit, as received. How the sender's own copy on a Private drive
-  goes out is **Not decided**: a zero-knowledge drive sends nothing today (`ZkDriveFiles.AssertNotSent`) **(V)**.
+- **Sending:** the sending client seals the file's key to every recipient's drive public key and sends them with
+  the file (`RecipientKeyHeaders`). The sender's server passes each recipient theirs, unopened, and each outbox
+  item keeps only its own recipient's. The recipient's server stores it as a deposit, as received
+  (`ZkDriveFiles.AssertMayBeSent`) **(V, tested)**. The sender's update and delete reach the recipients the same
+  way, and a read receipt lands on the sender's file through the inbox **(V, tested)**.
+- **A seal to a key the recipient's drive no longer holds** is refused by the recipient's server, for that recipient
+  alone, and the sender's file says so in its transfer history. The client fetches the key again, seals the same file
+  key to it and sends the stored file to that recipient again (`…/files/{fileId}/send`) **(V, tested)**.
+- **Chat (to build):** chat-kmp sends its messages so.
 
 ### Private Share
 

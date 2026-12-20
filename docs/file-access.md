@@ -301,7 +301,19 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
   file on a Private Share drive keeps the file's own ACL (`PeerFileUpdateWriter`) **(V)**. On a Private Share drive a
   member's update never creates a file: one with no stored file to update, standard or comment, is refused
   (`PeerFileUpdateWriter`) **(V)**.
-- **A zero-knowledge drive sends nothing** (`ZkDriveFiles.AssertNotSent`) **(V)**.
+- **A file is sent with its key locked for each recipient**, in one of two ways (`ZkDriveFiles.AssertMayBeSent`) **(V, tested)**:
+  - *By the sender's server:* it opens the file's key with the drive's storage key and locks it with each
+    connection's shared secret. Only a Server Share drive's server can. The recipient's drive must be Server Share too.
+  - *By the sender's client:* the upload or update carries `RecipientKeyHeaders`, the file's key sealed to each
+    recipient's drive public key. Each recipient is sent theirs as it came, a deposit on their drive, whatever kind
+    the sender's drive and theirs are. A zero-knowledge drive's file is sent only so, and only by a caller holding
+    the drive's key. One for every recipient and for no one else, named by domain name in lower case; each `sealed`,
+    under the IV of the file's own key header. API version 2 only.
+- **A stored file is sent again, or to someone it was not sent to,** with `POST …/files/{fileId}/send`
+  (`PeerOutgoingTransferService.SendStoredFileAsync`) **(V, tested)**. It asks what the upload that sends is asked:
+  Write on the drive, and either way of locking the key above. A recipient whose server refused the file shows so in
+  the file's transfer history; sending again puts that recipient's entry back in the outbox, and the outcome
+  replaces it.
 
 ## Special cases
 

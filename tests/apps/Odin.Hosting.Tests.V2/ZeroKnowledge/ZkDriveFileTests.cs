@@ -279,7 +279,7 @@ public class ZkDriveFileTests : V2Fixture
     [Test]
     public async Task AnUnencryptedFileWithRecipientsIsRefusedBeforeItIsStored()
     {
-        // A zero-knowledge drive sends nothing, encrypted or not
+        // A zero-knowledge drive sends nothing without a key sealed for each recipient, which an unencrypted file doesn't have
         var (frodo, _) = await ZeroKnowledgeDriveAsync();
         var metadata = SampleMetadataData.Create(fileType: 100, acl: AccessControlList.OwnerOnly, allowDistribution: true);
         metadata.AppData.UniqueId = Guid.NewGuid();

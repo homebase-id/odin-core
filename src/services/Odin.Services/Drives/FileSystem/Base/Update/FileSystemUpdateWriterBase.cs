@@ -452,7 +452,8 @@ public abstract class FileSystemUpdateWriterBase : IUploadPartWriter
                 package.InstructionSet.Locale,
                 odinContext,
                 overrideDataSource: null,
-                expectedVersionTag: expectedVersionTag);
+                expectedVersionTag: expectedVersionTag,
+                sealedFor: package.InstructionSet.RecipientKeyHeaders);
         }
 
         return recipientStatus;
@@ -515,7 +516,8 @@ public abstract class FileSystemUpdateWriterBase : IUploadPartWriter
         // The final descriptors: uploaded payloads, or the manifest's when the payloads are remote
         PayloadHash.AssertValid(metadata.Payloads, metadata.IsEncrypted);
 
-        ZkDriveFiles.AssertNotSent(drive, package.InstructionSet.Recipients);
+        ZkDriveFiles.AssertMayBeSent(drive, metadata.IsEncrypted, keyHeader.Iv, package.InstructionSet.Recipients,
+            package.InstructionSet.RecipientKeyHeaders, odinContext);
 
         if (package.InstructionSet.Locale == UpdateLocale.Local)
         {

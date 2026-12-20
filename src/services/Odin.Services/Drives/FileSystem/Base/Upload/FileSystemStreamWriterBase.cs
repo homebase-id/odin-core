@@ -653,7 +653,9 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
         var drive = await _driveManager.GetDriveAsync(package.InternalFile.DriveId, true);
 
         // Before anything is stored, whatever the storage intent
-        ZkDriveFiles.AssertNotSent(drive, package.InstructionSet.TransitOptions?.Recipients);
+        var transitOptions = package.InstructionSet.TransitOptions;
+        ZkDriveFiles.AssertMayBeSent(drive, metadata.IsEncrypted, keyHeader.Iv, transitOptions?.Recipients?.ToOdinIdList(),
+            transitOptions?.RecipientKeyHeaders, odinContext);
 
         if (null == serverMetadata.AccessControlList)
         {
