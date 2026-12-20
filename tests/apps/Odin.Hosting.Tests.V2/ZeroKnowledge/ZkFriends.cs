@@ -119,14 +119,8 @@ internal static class ZkFriends
     public static Task<DrivePublicKeyResponse> GetShardRecoveryPublicKeyAsync(OwnerSession dealer, OwnerSession holder) =>
         GetShardRecoveryPublicKeyAsync(dealer, holder.Identity);
 
-    private static async Task<DrivePublicKeyResponse> GetShardRecoveryPublicKeyAsync(OwnerSession dealer, OdinId holder)
-    {
-        var (client, ss) = dealer.NewAdminHttpClient();
-        var response = await RefitCreator.RestServiceFor<IPeerAppDriveHttpClientApiV2>(client, ss)
-            .GetDriveWriteOnlyPublicKey(holder.DomainName, RecoveryApp.AppSlug.ToString(), RecoveryApp.ShardRecoveryDriveSlug.ToString());
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
-        return response.Content!;
-    }
+    private static Task<DrivePublicKeyResponse> GetShardRecoveryPublicKeyAsync(OwnerSession dealer, OdinId holder) =>
+        ZkTestFiles.PeerDrivePublicKeyAsync(dealer, holder, RecoveryApp.AppSlug, RecoveryApp.ShardRecoveryDriveSlug);
 
     /// <summary>
     /// A gated friend approving in their console: their browser opens the deposit with their Shard

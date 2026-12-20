@@ -17,11 +17,13 @@ using Odin.Hosting.Tests.V2.Auth;
 using Odin.Hosting.Tests.V2.Peer;
 using Odin.Hosting.UnifiedV2.Drive.Write;
 using Odin.Services.Apps;
+using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Drives;
 using Odin.Services.Drives.FileSystem.Base.Update;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer.Encryption;
+using Odin.Services.Peer.Outgoing.Drive;
 
 using static Odin.Hosting.Tests.V2.ZeroKnowledge.ZkTestFiles;
 
@@ -366,6 +368,63 @@ public class ServerShareDepositTests : V2Fixture
             versionTag: frodos.FileMetadata.VersionTag);
         Assert.That((await HeaderByUniqueIdAsync(frodo, uniqueId, drive)).FileMetadata.VersionTag,
             Is.EqualTo(frodos.FileMetadata.VersionTag), "refused: someone else changed the file since Sam's last write");
+    }
+
+    /// <summary>
+    /// The Chat drive as every identity has it: a friend whose own Chat drive is Private can only send a message sealed
+    /// (docs/zero-knowledge-drives.md, "Work for Chat").  On a Chat drive that is still Server Share it is written at
+    /// once, with no inbox item for an app to process, and the Chat app reads it as any message.
+    /// </summary>
+    [Test]
+    public async Task AFriendsSealedMessageOnTheChatDriveIsWrittenAtOnceAndTheChatAppReadsItAsAnyMessage()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        var publicKeyJwk = await ConnectForChatAsync(sam, frodo);
+        var chatApp = await AppSession.ForRegisteredAppAsync(frodo, ChatApp.AppId);
+        var uniqueId = Guid.NewGuid();
+
+        await SendDepositAsync(sam, sam, frodo, publicKeyJwk, uniqueId, Content, remoteDrive: ChatApp.ChatDrive);
+
+        Assert.That(await InboxCountAsync(frodo, ChatApp.ChatDrive), Is.EqualTo(0), "written at once, not queued");
+        var stored = (await StoredKeyHeadersAsync(frodo, ChatApp.ChatDrive)).Single();
+        Assert.That(stored.KeyHeader.Type, Is.EqualTo(EncryptionType.Sealed), "stored as sent until read");
+
+        var query = await chatApp.Drives.Reader.GetBatchAsync(ChatApp.ChatDrive.Alias, QueryFor(uniqueId));
+        Assert.That(query.StatusCode, Is.EqualTo(HttpStatusCode.OK), query.Error?.Content);
+        var read = query.Content!.SearchResults.Single();
+        Assert.That(read.SharedSecretEncryptedKeyHeader.Type, Is.EqualTo(EncryptionType.Aes), "locked with the app's shared secret");
+        Assert.That(ContentWith(chatApp.SharedSecret.ToSensitiveByteArray(), read), Is.EqualTo(Content), "which opens it, as any message");
+
+        var after = (await StoredKeyHeadersAsync(frodo, ChatApp.ChatDrive)).Single();
+        Assert.That((after.KeyHeader.Type, after.VersionTag), Is.EqualTo((EncryptionType.Aes, stored.VersionTag)),
+            "the query made it the server's own file, and its version tag didn't move");
+    }
+
+    [Test]
+    public async Task AFriendsSealedMessageOnTheChatDriveSendsItsPushNotification()
+    {
+        // The notification is queued as the message arrives, which the direct write doesn't skip
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        var publicKeyJwk = await ConnectForChatAsync(sam, frodo);
+        var notification = new AppNotificationOptions
+        {
+            AppId = ChatApp.AppId,
+            TypeId = Guid.NewGuid(),
+            TagId = Guid.NewGuid(),
+            UnEncryptedMessage = "Sam sent you a message"
+        };
+
+        await SendDepositAsync(sam, sam, frodo, publicKeyJwk, Guid.NewGuid(), Content, remoteDrive: ChatApp.ChatDrive,
+            notification: notification);
+
+        Assert.That(await InboxCountAsync(frodo, ChatApp.ChatDrive), Is.EqualTo(0), "written at once, not queued");
+        var list = await frodo.V1.Notifications.GetList(1000);
+        Assert.That(list.StatusCode, Is.EqualTo(HttpStatusCode.OK), list.Error?.Content);
+        Assert.That(list.Content!.Results.Where(n => n.Options.TagId == notification.TagId)
+                .Select(n => (n.SenderId, n.Options.AppId, n.Options.TypeId)),
+            Is.EqualTo(new[] { ((string)sam.Identity, ChatApp.AppId, notification.TypeId) }), "Frodo is told once, of Sam's message");
     }
 
     /// <summary>

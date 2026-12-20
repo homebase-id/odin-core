@@ -1,12 +1,15 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Net;
 using Odin.Core;
 using Odin.Core.Identity;
 using Odin.Hosting.Tests._Universal.DriveTests;
+using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.V2.Api;
+using Odin.Hosting.Tests.V2.Peer;
 using Odin.Hosting.UnifiedV2.Drive.Write;
 using Odin.Services.Apps;
 using Odin.Services.Authorization.Acl;
@@ -16,6 +19,7 @@ using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.FileSystem.Base.Update;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer.Encryption;
+using Odin.Services.Peer.Incoming.Drive.Query;
 using Odin.Services.Peer.Outgoing.Drive;
 using NUnit.Framework;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
@@ -81,12 +85,14 @@ internal static class ZkTestFiles
     /// drive and sends it to <paramref name="recipient"/>'s <paramref name="remoteDrive"/>, the Shard Recovery drive unless
     /// named.  Sending it again names <paramref name="versionTag"/>, the one the recipient's copy has (docs/file-access.md,
     /// "Changing a file you sent").  Under <paramref name="fileKey"/> when given, which shares sent with it lock; with the
-    /// <paramref name="globalTransitId"/> the sender picked, when given, which they may be bound to.
+    /// <paramref name="globalTransitId"/> the sender picked, when given, which they may be bound to; with a push
+    /// <paramref name="notification"/> for the recipient, when given.
     /// </summary>
     public static async Task<(KeyHeader FileKey, EncryptedKeyHeader Sealed)> SendDepositAsync(IV2Caller sender,
         OwnerSession sendersOwner, OwnerSession recipient, string publicKeyJwk, Guid uniqueId, string content,
         TestPayloadDefinition? payload = null, TargetDrive? remoteDrive = null, Guid? groupId = null, List<ShareRequest>? shares = null,
-        int fileType = 100, Guid? versionTag = null, KeyHeader? fileKey = null, Guid? globalTransitId = null)
+        int fileType = 100, Guid? versionTag = null, KeyHeader? fileKey = null, Guid? globalTransitId = null,
+        AppNotificationOptions? notification = null)
     {
         fileKey ??= KeyHeader.NewRandom16();
         var sealedKeyHeader = EncryptedKeyHeader.SealedTo(fileKey, publicKeyJwk);
@@ -100,7 +106,7 @@ internal static class ZkTestFiles
         }
 
         await SendFromTransientAsync(sender, sendersOwner, recipient, remoteDrive ?? Drive, metadata, manifest, payload == null ? null : [payload],
-            fileKey, sealedKeyHeader, shares, globalTransitId);
+            fileKey, sealedKeyHeader, shares, globalTransitId, notification);
         return (fileKey, sealedKeyHeader);
     }
 
@@ -114,7 +120,7 @@ internal static class ZkTestFiles
     {
         fileKey ??= KeyHeader.NewRandom16();
         await SendFromTransientAsync(sender, sender, recipient, drive, Metadata(uniqueId, content, versionTag), null, null, fileKey,
-            null, null, null);
+            null, null, null, null);
         return fileKey;
     }
 
@@ -128,17 +134,49 @@ internal static class ZkTestFiles
         return drive;
     }
 
-    /// <summary>The content of <paramref name="header"/>, as its owner's client opens it with their shared secret.</summary>
-    public static string ContentAsOwner(OwnerSession owner, SharedSecretEncryptedFileHeader header)
+    /// <summary>
+    /// Connects <paramref name="sender"/> and <paramref name="recipient"/> with no circle of the test's: the Chat circle,
+    /// granted on connect, is what lets a connection write to the Chat drive.  Returns that drive's write-only public key
+    /// on <paramref name="recipient"/>'s identity, as <paramref name="sender"/>'s client fetches it to seal a message.
+    /// </summary>
+    public static async Task<string> ConnectForChatAsync(OwnerSession sender, OwnerSession recipient)
     {
-        var sharedSecret = owner.SharedSecret;
+        await PeerFlow.ConnectAsync(sender, recipient);
+        var chatDrive = ChatApp.Definition.Drives.Single(d => d.TargetDrive == ChatApp.ChatDrive);
+        var key = await PeerDrivePublicKeyAsync(sender, recipient.Identity, ChatApp.Definition.AppSlug, chatDrive.DriveSlug);
+        Assert.That((key.SharingModel, key.IsZeroKnowledge, key.CallerMayWrite), Is.EqualTo((DriveSharingModel.Collaborative, false, true)),
+            "the Chat drive is Server Share, and a connection may write to it");
+        return key.PublicKeyJwk;
+    }
+
+    /// <summary>
+    /// The write-only public key of <paramref name="owner"/>'s <c>/apps/{appSlug}/drives/{driveSlug}</c>, as
+    /// <paramref name="asker"/>'s client fetches it through their own server.
+    /// </summary>
+    public static async Task<DrivePublicKeyResponse> PeerDrivePublicKeyAsync(OwnerSession asker, OdinId owner, OdinSlug appSlug,
+        OdinSlug driveSlug)
+    {
+        var (client, sharedSecret) = asker.NewAdminHttpClient();
+        var response = await RefitCreator.RestServiceFor<IPeerAppDriveHttpClientApiV2>(client, sharedSecret)
+            .GetDriveWriteOnlyPublicKey(owner.DomainName, appSlug.ToString(), driveSlug.ToString());
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
+        return response.Content!;
+    }
+
+    /// <summary>The content of <paramref name="header"/>, as its owner's client opens it with their shared secret.</summary>
+    public static string ContentAsOwner(OwnerSession owner, SharedSecretEncryptedFileHeader header) =>
+        ContentWith(owner.SharedSecret, header);
+
+    /// <summary>The content of <paramref name="header"/>, as the client it was read for opens it with its shared secret.</summary>
+    public static string ContentWith(SensitiveByteArray sharedSecret, SharedSecretEncryptedFileHeader header)
+    {
         return header.SharedSecretEncryptedKeyHeader.DecryptAesToKeyHeader(ref sharedSecret)
             .Decrypt(header.FileMetadata.AppData.Content.FromBase64()).ToStringFromUtf8Bytes();
     }
 
     private static async Task SendFromTransientAsync(IV2Caller sender, OwnerSession sendersOwner, OwnerSession recipient,
         TargetDrive drive, UploadFileMetadata metadata, UploadManifest? manifest, List<TestPayloadDefinition>? payloads, KeyHeader fileKey,
-        EncryptedKeyHeader? lockedKeyHeader, List<ShareRequest>? shares, Guid? globalTransitId)
+        EncryptedKeyHeader? lockedKeyHeader, List<ShareRequest>? shares, Guid? globalTransitId, AppNotificationOptions? notification)
     {
         metadata.AllowDistribution = true;
         var (upload, _, _, _) = await sender.Drives.Writer.CreateEncryptedFile(SystemDriveConstants.TransientTempDrive.Alias, metadata,
@@ -146,7 +184,9 @@ internal static class ZkTestFiles
             {
                 IsTransient = true,
                 Recipients = [recipient.Identity.DomainName],
-                RemoteTargetDrive = drive
+                RemoteTargetDrive = drive,
+                UseAppNotification = notification != null,
+                AppNotificationOptions = notification
             }, manifest, payloads, keyHeader: fileKey, lockedKeyHeader: lockedKeyHeader, shares: shares, globalTransitId: globalTransitId);
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
         await sendersOwner.Sync.DrainOutboxAsync();
