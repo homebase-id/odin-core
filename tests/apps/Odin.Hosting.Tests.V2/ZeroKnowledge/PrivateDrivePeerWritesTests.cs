@@ -122,7 +122,7 @@ public class PrivateDrivePeerWritesTests : V2Fixture
     {
         // The group reaction route (PeerIncomingGroupReactionInboxRouterService) reacts to the sender's own copy and sends
         // the reaction on, so Sam needs a copy with the file's global transit id.  A deposit leaves him none (it is sent
-        // from his transient drive) and a zero-knowledge drive sends nothing, so Sam sends an unencrypted file from his
+        // from his transient drive), so Sam sends an unencrypted file from his
         // Server Share drive to Frodo's Private one.  Then Frodo narrows Sam's grant to React alone, and Sam's reaction
         // on his copy is applied on Frodo's at once
         var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();

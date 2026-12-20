@@ -475,6 +475,14 @@ public class DriveWriterV2Client(OdinId identity, IApiClientFactory factory, Fil
         }
     }
 
+    /// <summary>Sends a file already on the drive to recipients, with its key sealed for each when given.</summary>
+    public async Task<ApiResponse<SendFileResultV2>> SendFile(Guid driveId, Guid fileId, SendFileRequestV2 request)
+    {
+        var client = factory.CreateHttpClient(identity, out var sharedSecret, fileSystemType);
+        var svc = RefitCreator.RestServiceFor<IDriveWriterHttpClientApiV2>(client, sharedSecret);
+        return await svc.SendFile(driveId, fileId, request);
+    }
+
     public async Task<ApiResponse<DeleteFileResultV2>> SoftDeleteFile(Guid driveId, Guid fileId, List<string> recipients = null,
         Guid? versionTag = null, TombstoneOptions tombstone = null)
     {

@@ -301,7 +301,22 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
   file on a Private Share drive keeps the file's own ACL (`PeerFileUpdateWriter`) **(V)**. On a Private Share drive a
   member's update never creates a file: one with no stored file to update, standard or comment, is refused
   (`PeerFileUpdateWriter`) **(V)**.
-- **A zero-knowledge drive sends nothing** (`ZkDriveFiles.AssertNotSent`) **(V)**.
+- **A file is sent with its key locked for each recipient**, in one of two ways (`ZkDriveFiles.AssertMayBeSent`) **(V, tested)**:
+  - *By the sender's server:* it opens the file's key with the drive's storage key and locks it with each
+    connection's shared secret. Only a Server Share drive's server can. The recipient's drive must be Server Share too.
+  - *By the sender's client:* the upload or update carries `RecipientKeyHeaders`, the file's key sealed to each
+    recipient's drive public key. Each recipient is sent theirs as it came, a deposit on their drive, whatever kind
+    the sender's drive is. The recipient's drive refuses it where it takes no deposit: a community channel, and a
+    comment on any drive. A zero-knowledge drive's file is sent only so. The caller holds the drive's key, as for any
+    send. One for every recipient, each named once by domain name in lower case, and for no one else; each `sealed`,
+    under the IV of the file's own key header. API version 2 only, on an upload, an update and `…/send`; the route
+    that sends a file without storing it (`TransitInstructionSet`) takes none, and sends the file's own key header.
+- **A stored file is sent again, or to someone it was not sent to,** with `POST …/files/{fileId}/send`
+  (`PeerOutgoingTransferService.SendStoredFileAsync`) **(V, tested)**. It asks what the upload that sends is asked:
+  Write on the drive, and either way of locking the key above. A recipient whose server refused the file shows so in
+  the file's transfer history; sending again puts that recipient's entry back in the outbox, and the outcome
+  replaces it. It goes to the recipient's drive of the file's own target drive, under the file's own global transit
+  id, at the outbox's lowest priority; not a file that doesn't allow distribution, has no global transit id, or is on the transient drive.
 
 ## Special cases
 
@@ -531,8 +546,8 @@ opens that, pages Frodo's drive with the query batch over the Peer API. Nothing 
 reads, writes, sync and socket events): [selective-share-pr3-plan.md](selective-share-pr3-plan.md).
 
 **Is the community channel attribute still needed?** On a Private Share drive, no. Its edit rules (1 and 2
-above) are what a share row's `Write` bit says, per file; its other effects (3 to 5) move copies, and a
-zero-knowledge drive sends none. Private Share drives refuse the attribute so the two can't mix; the community
+above) are what a share row's `Write` bit says, per file; its other effects (3 to 5) move copies the server
+makes, and a zero-knowledge drive's server makes none. Private Share drives refuse the attribute so the two can't mix; the community
 app's and feed channels' drives, which work by copies, keep it.
 
 ## Kept, retiring, retired

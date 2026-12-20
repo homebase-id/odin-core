@@ -35,8 +35,8 @@ namespace Odin.Services.Apps.Platform;
 /// </para>
 /// <para>
 /// A channel drive is one of channel type owned by the Feed app, the only drives its circle may grant
-/// (the app definitions (<see cref="PlatformApps"/>)).  A zero-knowledge one is left out: the server sends nothing from it and has no key
-/// to give.
+/// (the app definitions (<see cref="PlatformApps"/>)).  A zero-knowledge one is left out: the server sends nothing from it to a feed and has
+/// no key to give.
 /// </para>
 /// </remarks>
 public class FeedCircleChannelReadGrants(
