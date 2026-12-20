@@ -249,21 +249,6 @@ public class RefusedPeerSendTests : V2Fixture
 
     //
 
-    /// <summary>
-    /// Every upload gets a global transit id now, so the file is made as an older one stored without one: its row's
-    /// id is cleared in the table
-    /// </summary>
-    private async Task DropGlobalTransitIdAsync(OwnerSession owner, TargetDrive drive, Guid fileId)
-    {
-        var row = await HeaderRowAsync(owner, drive.Alias, fileId);
-        row.globalTransitId = null;
-        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
-        await scope.Resolve<TableDriveMainIndexCached>().RawUpdateAsync(row);
-
-        var header = await AppFileUploads.HeaderAsync(owner, drive, fileId);
-        Assert.That(header.FileMetadata.GlobalTransitId, Is.Null, "precondition: the file has no global transit id");
-    }
-
     private static UploadFileMetadata Metadata(Guid uniqueId, string content)
     {
         var metadata = SampleMetadataData.Create(fileType: 100, acl: AccessControlList.Connected, allowDistribution: true);

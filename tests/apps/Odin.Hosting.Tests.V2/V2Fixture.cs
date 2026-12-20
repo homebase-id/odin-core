@@ -426,7 +426,6 @@ public abstract class V2Fixture
         return TenantPaths(owner).GetPayloadDirectoryAndFileName(drive.Alias, fileId, key, descriptor.Uid);
     }
 
-    /// <summary>The stored row of a file's header as it is now: for <see cref="ServeStaleHeaderRowAsync"/> after a later write</summary>
     /// <summary>How many items wait in <paramref name="owner"/>'s inbox for <paramref name="drive"/>.</summary>
     protected Task<int> InboxCountAsync(OwnerSession owner, TargetDrive drive) =>
         Host.GetTenantScope(owner.Identity.DomainName).Resolve<TableInbox>().GetReadyCountAsync(drive.Alias);
@@ -445,6 +444,23 @@ public abstract class V2Fixture
         return (OdinSystemSerializer.Deserialize<OutboxItemState>(stored)!, stored);
     }
 
+    /// <summary>
+    /// Every upload gets a global transit id now, so the file is made as an older one stored without one: its row's
+    /// id is cleared in the table
+    /// </summary>
+    protected async Task DropGlobalTransitIdAsync(OwnerSession owner, TargetDrive drive, Guid fileId)
+    {
+        var row = await HeaderRowAsync(owner, drive.Alias, fileId);
+        row.globalTransitId = null;
+        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
+        await scope.Resolve<TableDriveMainIndexCached>().RawUpdateAsync(row);
+
+        var header = await owner.Drives.Reader.GetFileHeaderAsync(drive.Alias, fileId);
+        Assert.That((header.StatusCode, header.Content?.FileMetadata.GlobalTransitId), Is.EqualTo((System.Net.HttpStatusCode.OK, (Guid?)null)),
+            "precondition: the file has no global transit id");
+    }
+
+    /// <summary>The stored row of a file's header as it is now: for <see cref="ServeStaleHeaderRowAsync"/> after a later write</summary>
     protected async Task<DriveMainIndexRecord> HeaderRowAsync(OwnerSession owner, Guid driveId, Guid fileId)
     {
         await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();

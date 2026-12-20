@@ -473,7 +473,7 @@ public static class ZkDriveFiles
             AssertCallerHoldsDriveKey(drive.Id, odinContext);
         }
 
-        if (sealedFor.Count != (recipients?.Count ?? 0) || !recipients!.All(r => sealedFor.ContainsKey(r.DomainName)))
+        if (recipients == null || !sealedFor.Keys.ToHashSet().SetEquals(recipients.Select(r => r.DomainName)))
         {
             throw new OdinClientException("A key header is sealed for every recipient, named by its domain name in lower case, " +
                                           "and for no one else", OdinClientErrorCode.InvalidKeyHeader);

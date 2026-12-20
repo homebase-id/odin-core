@@ -189,6 +189,13 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                 throw new OdinClientException("The file does not allow distribution", OdinClientErrorCode.InvalidFile);
             }
 
+            // A recipient knows a file it is sent by its global transit id, which one stored before every upload got one
+            // lacks; an update that sends refuses it too (#2160)
+            if (header.FileMetadata.GlobalTransitId == null)
+            {
+                throw new OdinClientException("A file with no global transit id can't be sent", OdinClientErrorCode.InvalidFile);
+            }
+
             return await SendFile(file, options, TransferFileType.Normal, header.ServerMetadata.FileSystemType, odinContext);
         }
 

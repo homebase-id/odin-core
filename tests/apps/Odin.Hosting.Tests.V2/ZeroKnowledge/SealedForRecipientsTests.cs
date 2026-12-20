@@ -16,8 +16,10 @@ using Odin.Hosting.Tests.V2.Peer;
 using Odin.Hosting.UnifiedV2.Drive.Read;
 using Odin.Hosting.UnifiedV2.Drive.Write;
 using Odin.Services.Apps;
+using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
+using Odin.Services.Drives.FileSystem.Base.Update;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Peer;
 using Odin.Services.Peer.Encryption;
@@ -123,6 +125,34 @@ public class SealedForRecipientsTests : V2Fixture
 
         Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo("updated"), "over the copy Sam's server made its own");
         Assert.That(await PippinsContentAsync(a, uniqueId), Is.EqualTo("updated"), "over the copy still sealed");
+    }
+
+    [Test]
+    public async Task TheSendersUpdateOfOneRecipientsCopyAloneGoesUnderTheKeyHeaderSealedForThem()
+    {
+        // The route that updates a file on a peer's drive, staged on the sender's transient drive: its own key header is
+        // locked with the sender's shared secret here, and the recipient is sent the one sealed for them
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var uniqueId = Guid.NewGuid();
+        var (sent, fileKey) = await SendAsync(a, uniqueId, a.Pippin);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        var newKey = WithNewIv(fileKey);
+        var metadata = SendableMetadata(uniqueId);
+        metadata.AppData.Content = newKey.EncryptDataAes("updated".ToUtf8ByteArray()).ToBase64();
+        metadata.IsEncrypted = true;
+        var secret = a.Frodo.Owner.SharedSecret;
+        var update = await a.Frodo.Owner.Drives.Writer.UpdatePeerFileByGlobalTransitId(a.Pippin.Owner.Identity, a.Drive.Alias,
+            sent.GlobalTransitId!.Value, new FileUpdateInstructionSetV2
+            {
+                TransferIv = ByteArrayUtil.GetRndByteArray(16),
+                Manifest = new UploadManifest { PayloadDescriptors = [] },
+                RecipientKeyHeaders = SealFor(newKey, a.Pippin)
+            }, metadata, [], EncryptedKeyHeader.EncryptKeyHeaderAes(newKey, newKey.Iv, ref secret));
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        Assert.That(await PippinsContentAsync(a, uniqueId), Is.EqualTo("updated"));
     }
 
     [Test]
@@ -242,6 +272,16 @@ public class SealedForRecipientsTests : V2Fixture
         });
         Assert.That(withoutWrite.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), withoutWrite.Error?.Content);
 
+        // A file stored before every upload got a global transit id, by which a recipient knows what it is sent
+        var old = await UploadAsync(a, Guid.NewGuid(), fileKey, null, null);
+        await DropGlobalTransitIdAsync(a.Frodo.Owner, a.Drive, old.FileId);
+        var noGlobalTransitId = await writer.SendFile(a.Drive.Alias, old.FileId, new SendFileRequestV2
+        {
+            Recipients = [a.Sam.Name],
+            RecipientKeyHeaders = SealFor(fileKey, a.Sam)
+        });
+        Assert.That(noGlobalTransitId.ErrorCode(), Is.EqualTo(OdinClientErrorCode.InvalidFile), noGlobalTransitId.Error?.Content);
+
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
         var sams = await a.Sam.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
         Assert.That(sams.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nothing was sent");
@@ -251,6 +291,7 @@ public class SealedForRecipientsTests : V2Fixture
     {
         OneRecipientLeftOut,
         SomeoneWhoIsNotARecipient,
+        SomeoneElseBesideARecipientNamedTwice,
         NamedInUpperCase,
         LockedNotSealed,
         AnotherIv
@@ -264,6 +305,7 @@ public class SealedForRecipientsTests : V2Fixture
         var uniqueId = Guid.NewGuid();
         var fileKey = KeyHeader.NewRandom16();
         var sealedFor = SealFor(fileKey, a.Sam, a.Pippin);
+        Party[] recipients = [a.Sam, a.Pippin];
         switch (wrong)
         {
             case Wrong.OneRecipientLeftOut:
@@ -271,6 +313,12 @@ public class SealedForRecipientsTests : V2Fixture
                 break;
             case Wrong.SomeoneWhoIsNotARecipient:
                 sealedFor[Identities.Merry] = sealedFor[a.Pippin.Name];
+                break;
+            case Wrong.SomeoneElseBesideARecipientNamedTwice:
+                // As many key headers as recipients, and one for each of them
+                recipients = [a.Sam, a.Sam];
+                sealedFor = SealFor(fileKey, a.Sam);
+                sealedFor[Identities.Merry] = sealedFor[a.Sam.Name];
                 break;
             case Wrong.NamedInUpperCase:
                 sealedFor.Remove(a.Pippin.Name, out var pippins);
@@ -286,7 +334,7 @@ public class SealedForRecipientsTests : V2Fixture
         }
 
         // The upload client throws on any 400 rather than returning it
-        var e = Assert.ThrowsAsync<Exception>(() => UploadAsync(a, uniqueId, fileKey, sealedFor, null, a.Sam, a.Pippin));
+        var e = Assert.ThrowsAsync<Exception>(() => UploadAsync(a, uniqueId, fileKey, sealedFor, null, recipients));
 
         Assert.That(e?.Message, Does.EndWith(nameof(OdinClientErrorCode.InvalidKeyHeader)));
         var read = await a.Frodo.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
@@ -337,6 +385,19 @@ public class SealedForRecipientsTests : V2Fixture
             new TransitOptions { Recipients = [a.Sam.Name], RecipientKeyHeaders = SealFor(KeyHeader.NewRandom16(), a.Sam) });
 
         Assert.That(upload.ErrorCode(), Is.EqualTo(OdinClientErrorCode.InvalidKeyHeader), upload.Error?.Content);
+
+        // Nor does its update
+        var stored = await UploadAsync(a, Guid.NewGuid(), KeyHeader.NewRandom16(), null, null);
+        var update = await a.Frodo.Owner.V1.Drive.UpdateFile(new FileUpdateInstructionSet
+        {
+            TransferIv = ByteArrayUtil.GetRndByteArray(16),
+            File = new FileIdentifier { FileId = stored.FileId, TargetDrive = a.Drive },
+            Locale = UpdateLocale.Local,
+            Recipients = [a.Sam.Owner.Identity],
+            Manifest = new UploadManifest { PayloadDescriptors = [] },
+            RecipientKeyHeaders = SealFor(KeyHeader.NewRandom16(), a.Sam)
+        }, SendableMetadata(Guid.NewGuid()), []);
+        Assert.That(update.ErrorCode(), Is.EqualTo(OdinClientErrorCode.InvalidKeyHeader), update.Error?.Content);
     }
 
     // ---------------------------------------------------------------------------------------------

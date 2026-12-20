@@ -138,7 +138,8 @@ namespace Odin.Hosting.Controllers.Base.Drive
                         Recipients = [recipient],
                         Manifest = instructionSet.Manifest,
                         UseAppNotification = instructionSet.UseAppNotification,
-                        AppNotificationOptions = instructionSet.AppNotificationOptions
+                        AppNotificationOptions = instructionSet.AppNotificationOptions,
+                        RecipientKeyHeaders = instructionSet.RecipientKeyHeaders
                     };
                     fileSystemType = this.GetHttpFileSystemResolver().GetFileSystemType();
                     updateWriter = this.GetHttpFileSystemResolver().ResolveFileSystemUpdateWriter();
