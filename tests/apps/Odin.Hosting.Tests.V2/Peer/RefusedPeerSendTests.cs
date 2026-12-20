@@ -115,8 +115,9 @@ public class RefusedPeerSendTests : V2Fixture
     }
 
     /// <summary>
-    /// Why a local write's send is refused: its app may not send (no <c>UseTransitWrite</c>), or may write the drive but
-    /// not read it, and sending opens the file with the drive's key, even an unencrypted one
+    /// Why a local upload's send is refused: its app may not send (no <c>UseTransitWrite</c>), or may write the drive but
+    /// not read it, and the send opens the file with the drive's key, even an unencrypted one.  An update's send opens
+    /// nothing, so it needs no drive key
     /// </summary>
     public enum Refusal { NoUseTransitWrite, NoDriveKey }
 
@@ -139,15 +140,14 @@ public class RefusedPeerSendTests : V2Fixture
     }
 
     /// <summary>A local update that names recipients is refused whole: before, the local file was changed, then the send refused</summary>
-    [TestCase(Refusal.NoUseTransitWrite)]
-    [TestCase(Refusal.NoDriveKey)]
-    public async Task ARefusedLocalUpdateWithRecipientsChangesNothing(Refusal refusal)
+    [Test]
+    public async Task ARefusedLocalUpdateWithRecipientsChangesNothing()
     {
         var pippin = await LoginAsOwner(Identities.Pippin);
         var uniqueId = Guid.NewGuid();
         var localDrive = TargetDrive.NewTargetDrive();
         await pippin.Admin.CreateDrive(localDrive, "local drive");
-        var app = await RefusedAppAsync(pippin, localDrive, refusal);
+        var app = await ReadOnlyAppAsync(pippin, localDrive);
         var created = await app.Drives.Writer.CreateNewUnencryptedFile(localDrive.Alias, Metadata(uniqueId, "first"), EmptyManifest, []);
         Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.OK), created.Error?.Content);
 
@@ -161,7 +161,7 @@ public class RefusedPeerSendTests : V2Fixture
             Manifest = EmptyManifest
         }, metadata, []);
 
-        AssertRefused(refused, refusal);
+        AssertRefusedForSending(refused);
         var stored = await pippin.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, localDrive.Alias);
         Assert.That(stored.Content!.FileMetadata.AppData.Content, Is.EqualTo("first"));
         Assert.That(stored.Content.FileMetadata.VersionTag, Is.EqualTo(created.Content.NewVersionTag));

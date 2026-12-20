@@ -304,6 +304,8 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
 - **A file is sent with its key locked for each recipient**, in one of two ways (`ZkDriveFiles.AssertMayBeSent`) **(V, tested)**:
   - *By the sender's server:* it opens the file's key with the drive's storage key and locks it with each
     connection's shared secret. Only a Server Share drive's server can. The recipient's drive must be Server Share too.
+    Sending a new or stored file takes the drive's key even when the file is unencrypted; an upload asks for it before
+    it stores anything (`FileSystemStreamWriterBase`). Sending an update doesn't.
   - *By the sender's client:* the upload or update carries `RecipientKeyHeaders`, the file's key sealed to each
     recipient's drive public key. Each recipient is sent theirs as it came, a deposit on their drive, whatever kind
     the sender's drive is. The recipient's drive refuses it where it takes no deposit: a community channel, and a
