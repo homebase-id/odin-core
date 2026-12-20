@@ -300,7 +300,8 @@ The rules from selective-share-plan.md, "Who may write" and "A member adds a fil
   server's outbox, sent from its transient drive, which keeps no transfer history the client could read. Each outcome
   goes to the sockets of the app that sent it as a `PeerSendResult` event (file-access.md, "Changing a file you sent"):
   delivered with the version tag of the owner's copy, refused with why (`RecipientIdentityReturnedVersionTagMismatch`,
-  `RecipientIdentityReturnedInvalidKeyHeader`, `RecipientIdentityReturnedSealedToUnknownKey`), or retrying. A client not connected at the time reads the owner's copy.
+  `RecipientIdentityReturnedInvalidKeyHeader`, `RecipientIdentityReturnedSealedToUnknownKey`), or retrying. A client
+  not connected at the time reads the owner's copy.
 - **Which key header a member's update sends:** their header carries a `share` key header either way, so it says beside
   it whether the stored one is still sealed (`storedKeyHeaderSealed`, on a file, not a comment): their client sends a
   new sealed key header when it is, and keeps the key when it isn't **(V, tested: `SelectiveShareTests.MemberWrites`)**.
