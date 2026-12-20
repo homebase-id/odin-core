@@ -241,13 +241,9 @@ public class OutboxProcessingTestsMultipleRecipients : V2Fixture
         Assert.That(uploadResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK), uploadResponse.Error?.Content);
         var file = uploadResponse.Content.File;
 
-        var outbox = Host.GetTenantScope(frodo.Identity.DomainName).Resolve<TableOutbox>();
         foreach (var recipient in recipients)
         {
-            var row = await outbox.GetAsync(targetDrive.Alias, file.FileId, recipient.Identity.DomainName);
-            Assert.That(row, Is.Not.Null, $"no outbox item for {recipient.Identity}");
-            var stored = row.value.ToStringFromUtf8Bytes();
-            var state = OdinSystemSerializer.Deserialize<OutboxItemState>(stored);
+            var (state, stored) = await OutboxItemAsync(frodo, targetDrive.Alias, file.FileId, recipient.Identity);
             Assert.That(state.OriginalTransitOptions.Recipients, Is.Null, "no recipient list");
             // This send has no other list of names (no notification recipients), and the row's own column names its recipient
             Assert.That(recipients.Where(r => stored.Contains(r.Identity.DomainName)), Is.Empty, "no recipient is named in the item's state");

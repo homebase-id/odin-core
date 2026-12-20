@@ -7,6 +7,8 @@ using System.Threading.Tasks;
 using Autofac;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using Odin.Core;
+using Odin.Core.Serialization;
 using Odin.Core.Storage.Database;
 using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Storage.Database.Identity.Table;
@@ -29,6 +31,7 @@ using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
+using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox;
 using Odin.Test.Helpers;
 using Serilog.Events;
 
@@ -424,6 +427,24 @@ public abstract class V2Fixture
     }
 
     /// <summary>The stored row of a file's header as it is now: for <see cref="ServeStaleHeaderRowAsync"/> after a later write</summary>
+    /// <summary>How many items wait in <paramref name="owner"/>'s inbox for <paramref name="drive"/>.</summary>
+    protected Task<int> InboxCountAsync(OwnerSession owner, TargetDrive drive) =>
+        Host.GetTenantScope(owner.Identity.DomainName).Resolve<TableInbox>().GetReadyCountAsync(drive.Alias);
+
+    /// <summary>
+    /// <paramref name="sender"/>'s outbox item for <paramref name="fileId"/> and <paramref name="recipient"/>, which must be
+    /// there: its state, and that state as the row stores it.
+    /// </summary>
+    protected async Task<(OutboxItemState State, string Stored)> OutboxItemAsync(OwnerSession sender, Guid driveId, Guid fileId,
+        OdinId recipient)
+    {
+        var row = await Host.GetTenantScope(sender.Identity.DomainName).Resolve<TableOutbox>()
+            .GetAsync(driveId, fileId, recipient.DomainName);
+        Assert.That(row, Is.Not.Null, $"no outbox item for {recipient}");
+        var stored = row.value.ToStringFromUtf8Bytes();
+        return (OdinSystemSerializer.Deserialize<OutboxItemState>(stored)!, stored);
+    }
+
     protected async Task<DriveMainIndexRecord> HeaderRowAsync(OwnerSession owner, Guid driveId, Guid fileId)
     {
         await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();

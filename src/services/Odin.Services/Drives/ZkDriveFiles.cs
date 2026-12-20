@@ -22,7 +22,8 @@ namespace Odin.Services.Drives;
 /// device locked the key header with the drive's key (<see cref="EncryptionType.ZkDrive"/>), or someone
 /// without it sealed the key header to the drive's write-only public key (<see cref="EncryptionType.Sealed"/>,
 /// a deposit).  The server stores either as received and returns it as stored; it never opens or re-locks
-/// one (docs/zero-knowledge-drive-api-plan.md, steps 1 and 2).  These are the rules for both.
+/// one (docs/zero-knowledge-drive-api-plan.md, steps 1 and 2).  These are the rules for both, and for the sealed key
+/// headers a file is sent with from any drive (<see cref="AssertMayBeSent"/>).
 /// </summary>
 public static class ZkDriveFiles
 {
@@ -435,8 +436,9 @@ public static class ZkDriveFiles
     }
 
     /// <summary>
-    /// What sending a file on <paramref name="drive"/> to <paramref name="recipients"/> takes of its key, asked before a
-    /// write stores anything.
+    /// What sending a file on <paramref name="drive"/> to <paramref name="recipients"/> takes of its key.  A write asks
+    /// before it stores anything; <see cref="Peer.Outgoing.Drive.Transfer.PeerOutgoingTransferService.SendFile"/> asks
+    /// again, for a send that follows no write (a stored file sent again).
     /// <list type="bullet">
     /// <item>With no key headers sealed for them (<paramref name="sealedFor"/>), the server locks the file's key for each
     /// recipient itself.  A zero-knowledge drive's can't: it holds no key that opens the file's.</item>

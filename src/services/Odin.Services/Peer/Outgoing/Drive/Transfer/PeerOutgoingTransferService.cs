@@ -164,11 +164,11 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
         }
 
         /// <summary>
-        /// Sends <paramref name="file"/>, already stored on a drive, to <paramref name="options"/>' recipients, as the write
-        /// that stored it sends it: again to a recipient whose server refused it (its key sealed to an out-of-date public
-        /// key, say), or to one it was not sent to.  It asks what that write is asked, Write on the drive and all that
-        /// <see cref="SendFile"/> asks, and each recipient's transfer history goes back to "in the outbox".  Never a file on
-        /// the transient drive, which the outbox removes once the write that staged it has sent it.
+        /// Sends <paramref name="file"/>, already stored on a drive, to <paramref name="options"/>' recipients, through the
+        /// send its upload goes through (<see cref="SendFile"/>): again to a recipient whose server refused it (its key
+        /// sealed to an out-of-date public key, say), or to one it was not sent to.  It asks what that upload is asked, Write
+        /// on the drive and all that <see cref="SendFile"/> asks, and each recipient's transfer history goes back to "in the
+        /// outbox".  Never a file on the transient drive, which the outbox removes once the write that staged it has sent it.
         /// </summary>
         public async Task<Dictionary<string, TransferStatus>> SendStoredFileAsync(InternalDriveFileId file, TransitOptions options,
             IDriveFileSystem fileSystem, IOdinContext odinContext)
@@ -793,9 +793,8 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
         }
 
         /// <summary>
-        /// The key header <paramref name="recipient"/> is sent: the one the sender's client sealed for them, when it sealed one
-        /// for each recipient (<see cref="ZkDriveFiles.AssertMayBeSent"/>), passed on as it came; else the file's own, to lock
-        /// with their shared secret.
+        /// The key header <paramref name="recipient"/> is sent: the one the sender's client sealed for them, passed on as it
+        /// came, or else the file's own, to lock with their shared secret.
         /// </summary>
         private static KeyHeader KeyHeaderFor(OdinId recipient, IReadOnlyDictionary<string, EncryptedKeyHeader> sealedFor, KeyHeader own) =>
             sealedFor is { Count: > 0 } ? new ClientLockedKeyHeader(sealedFor[recipient.DomainName]) : own;
@@ -825,17 +824,16 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
             var header = await fs.Storage.GetServerFileHeader(internalFile, odinContext, confirmAMiss: true)
                          ?? throw new OdinClientException($"No such file {internalFile.FileId}", OdinClientErrorCode.FileNotFound);
             var sealedFor = options.RecipientKeyHeaders;
-            ZkDriveFiles.AssertMayBeSent(drive, header.FileMetadata.IsEncrypted, header.EncryptedKeyHeader?.Iv,
-                options.Recipients?.ToOdinIdList(), sealedFor, odinContext);
+            var recipients = options.Recipients!.ToOdinIdList();
+            ZkDriveFiles.AssertMayBeSent(drive, header.FileMetadata.IsEncrypted, header.EncryptedKeyHeader?.Iv, recipients, sealedFor,
+                odinContext);
             // Sending needs the drive key, except for a deposit: its key header goes on sealed, as it was
-            // written, and the recipient's browser opens it.  A zero-knowledge drive has none for the server to hold: its
-            // file goes only with the key headers its client sealed (asked above)
+            // written, and the recipient's browser opens it.  A zero-knowledge drive has none: its file goes with sealedFor
             var keyHeader = drive.IsZeroKnowledge ? null : Deposits.OpenWithDriveKey(header, odinContext);
             var keptOptions = options.ForOutboxItem();
 
-            foreach (var r in options.Recipients!)
+            foreach (var recipient in recipients)
             {
-                var recipient = (OdinId)r;
                 try
                 {
                     //TODO: i need to resolve the token outside of transit, pass it in as options instead

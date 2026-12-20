@@ -110,12 +110,13 @@ internal static class ZkOwnerSteps
 
     /// <summary>
     /// A new drive of <paramref name="model"/> (Private or SelectiveShare), created with keys the browser makes under
-    /// <paramref name="zkMasterKey"/>, and owned by <paramref name="appId"/> when given.  Returns the drive and its keys.
+    /// <paramref name="zkMasterKey"/>, and owned by <paramref name="appId"/> when given: <paramref name="drive"/>, for a
+    /// drive several identities each have, or a new one.  Returns the drive and its keys.
     /// </summary>
     public static async Task<(TargetDrive Drive, ZkBrowser.DriveKeys Keys)> CreateZeroKnowledgeDriveAsync(OwnerSession owner,
-        byte[] zkMasterKey, DriveSharingModel model, Guid? appId = null, string name = "Shared")
+        byte[] zkMasterKey, DriveSharingModel model, Guid? appId = null, string name = "Shared", TargetDrive? drive = null)
     {
-        var drive = TargetDrive.NewTargetDrive();
+        drive ??= TargetDrive.NewTargetDrive();
         var keys = ZkBrowser.MakeDriveKeys(drive.Alias, zkMasterKey);
         await owner.Admin.CreateDrive(drive, name, allowAnonymousReads: false, appId: appId, sharingModel: model, zkKeys: keys.Request);
         return (drive, keys);

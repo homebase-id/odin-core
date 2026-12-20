@@ -462,9 +462,6 @@ public class ServerShareDepositTests : V2Fixture
         Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
     }
 
-    private Task<int> InboxCountAsync(OwnerSession owner, TargetDrive drive) =>
-        Host.GetTenantScope(owner.Identity.DomainName).Resolve<TableInbox>().GetReadyCountAsync(drive.Alias);
-
     private async Task<List<(Guid FileId, Guid VersionTag, EncryptedKeyHeader KeyHeader)>> StoredKeyHeadersAsync(OwnerSession owner,
         TargetDrive drive) =>
         (await Host.GetTenantScope(owner.Identity.DomainName).Resolve<TableDriveMainIndexCached>().GetKeyHeadersByDriveIdAsync(drive.Alias))

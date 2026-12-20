@@ -430,13 +430,17 @@ public class ZkDriveFileTests : V2Fixture
     {
         var (frodo, driveKey) = await ZeroKnowledgeDriveAsync();
         var fileKey = KeyHeader.NewRandom16();
-        var metadata = Metadata(Guid.NewGuid());
+        var uniqueId = Guid.NewGuid();
+        var metadata = Metadata(uniqueId);
         metadata.AllowDistribution = true;
 
+        // With no key header sealed for its recipient (SealedForRecipientsTests sends one that has them)
         var e = Assert.ThrowsAsync<Exception>(() => frodo.Drives.Writer.CreateEncryptedFile(Drive.Alias, metadata,
             new TransitOptions { Recipients = [Identities.Sam] }, keyHeader: fileKey,
             lockedKeyHeader: ZkBrowser.LockFileKey(fileKey, driveKey)));
         Assert.That(e!.Message, Does.EndWith(nameof(OdinClientErrorCode.ZkDriveFileCannotBeSent)));
+        var read = await frodo.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, Drive.Alias);
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nothing was stored");
     }
 
     // ---------------------------------------------------------------------------------------------

@@ -6,8 +6,8 @@ using Odin.Services.Peer.Outgoing.Drive;
 namespace Odin.Hosting.UnifiedV2.Drive.Write;
 
 /// <summary>
-/// Who a file already on the drive is sent to, as the write that stored it names them
-/// (<see cref="TransitOptions"/>): again to a recipient whose server refused it, or to one it was not sent to.
+/// Who a file already on the drive is sent to, again to a recipient whose server refused it or to one it was not sent
+/// to: the parts of an upload's <see cref="TransitOptions"/> that fit a stored file.
 /// </summary>
 public class SendFileRequestV2
 {
