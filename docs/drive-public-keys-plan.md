@@ -57,8 +57,8 @@ Decided 2026-10-28: build the cache and the key check now, and **leave retired k
      isn't kept, so a grant made since is seen at once. One that it may is served until it expires, even
      after a revoke; the deposit is then refused at the transfer.
    - The file outbox workers forget a recipient's keys when a deposit is refused with
-     `SealedToUnknownKey`. The sending device learns of it through its outbox failure, and seals again
-     with the key it fetches next.
+     `SealedToUnknownKey`. The sending device learns of it through its send result
+     (`RecipientIdentityReturnedSealedToUnknownKey`), and seals again with the key it fetches next.
    - Shamir dealing forgets the holder's copy before it checks the key, so a browser that sealed with a
      copy is told at dealing time.
 

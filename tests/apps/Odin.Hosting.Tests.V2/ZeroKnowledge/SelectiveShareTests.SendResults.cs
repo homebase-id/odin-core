@@ -96,6 +96,24 @@ public partial class SelectiveShareTests
     }
 
     [Test]
+    public async Task AMembersAppHearsThatItSealedToAKeyTheFolderNoLongerHolds()
+    {
+        var s = await ArrangeAsync();
+        var samsApp = await SamsSendingAppAsync(s);
+        await using var sockets = await SenderSockets.OpenAsync(s, samsApp.AppId);
+        var gtid = Guid.NewGuid();
+
+        // Sealed to another key, as with a copy of the drive's public key from before it changed
+        await SendDepositAsync(samsApp, s.Sam, s.Frodo, ZkBrowser.MakeKeyPair().PublicKeyJwk, Guid.NewGuid(), "Sam's file",
+            remoteDrive: s.Drive, globalTransitId: gtid);
+
+        // Its own status, apart from the other key header refusals
+        await sockets.App.WaitForAsync("sealed to a key the drive doesn't hold", r => r.Matches(s, gtid, isUpdate: false) &&
+                                                                                    r.Status == LatestTransferStatus.RecipientIdentityReturnedSealedToUnknownKey &&
+                                                                                    !r.WillRetry && r.VersionTag == null);
+    }
+
+    [Test]
     public async Task AMembersAppHearsASendToTheOwnersFolderIsTriedAgain()
     {
         var s = await ArrangeAsync();
