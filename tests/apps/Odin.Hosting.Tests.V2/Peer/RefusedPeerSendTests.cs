@@ -159,6 +159,64 @@ public class RefusedPeerSendTests : V2Fixture
         Assert.That(stored.Content.FileMetadata.VersionTag, Is.EqualTo(created.Content.NewVersionTag));
     }
 
+    /// <summary>An upload naming a recipient twice is refused whole: before, the file was stored, then the send answered 500</summary>
+    [Test]
+    public async Task AnUploadNamingARecipientTwiceStoresNothing()
+    {
+        var pippin = await LoginAsOwner(Identities.Pippin);
+        var uniqueId = Guid.NewGuid();
+        var localDrive = TargetDrive.NewTargetDrive();
+        await pippin.Admin.CreateDrive(localDrive, "local drive");
+
+        var refused = await pippin.Drives.Writer.CreateNewUnencryptedFile(localDrive.Alias, Metadata(uniqueId, "refused"),
+            EmptyManifest, [], new TransitOptions { Recipients = [Identities.Frodo, Identities.Frodo] });
+
+        AssertRefusedForNamingTwice(refused);
+        await AssertNothingStoredAsync(pippin, localDrive.Alias, uniqueId);
+    }
+
+    /// <summary>An update naming a recipient twice is refused whole: before, the file was changed, then the send answered 500</summary>
+    [TestCase(UpdateLocale.Local)]
+    [TestCase(UpdateLocale.Peer)]
+    public async Task AnUpdateNamingARecipientTwiceChangesNothing(UpdateLocale locale)
+    {
+        var (pippin, frodo, drive) = await ArrangeAsync();
+        var gtid = await V2PeerUpdateByGtidTests.TransferAsync(pippin, frodo, drive, Metadata(Guid.NewGuid(), "first"), []);
+        var twice = new List<Odin.Core.Identity.OdinId> { frodo.Identity, frodo.Identity };
+        var uniqueId = Guid.NewGuid();
+
+        IApiResponse refused;
+        if (locale == UpdateLocale.Peer)
+        {
+            refused = await pippin.V1.Drive.UpdateFile(new FileUpdateInstructionSet
+            {
+                Locale = UpdateLocale.Peer,
+                TransferIv = ByteArrayUtil.GetRndByteArray(16),
+                File = new FileIdentifier { TargetDrive = drive, GlobalTransitId = gtid },
+                Recipients = twice,
+                Manifest = EmptyManifest
+            }, Metadata(uniqueId, "refused"), []);
+        }
+        else
+        {
+            drive = TargetDrive.NewTargetDrive();
+            await pippin.Admin.CreateDrive(drive, "local drive");
+            var created = await AppFileUploads.SeedTextFileAsync(pippin, drive, "first");
+            var metadata = Metadata(uniqueId, "refused");
+            metadata.VersionTag = created.NewVersionTag;
+            refused = await pippin.Drives.Writer.UpdateFileByFileId(drive.Alias, created.FileId, new FileUpdateInstructionSetV2
+            {
+                Locale = UpdateLocale.Local,
+                TransferIv = ByteArrayUtil.GetRndByteArray(16),
+                Recipients = twice,
+                Manifest = EmptyManifest
+            }, metadata, []);
+        }
+
+        AssertRefusedForNamingTwice(refused);
+        await AssertNothingStoredAsync(pippin, locale == UpdateLocale.Peer ? TransientDrive : drive.Alias, uniqueId);
+    }
+
     /// <summary>
     /// A peer update to two recipients is queued as one item each, on one transient file: it stays until both are sent.
     /// The outbox counted only queued sends, not updates, so it deleted the file once the first was sent, and a second
@@ -281,6 +339,12 @@ public class RefusedPeerSendTests : V2Fixture
     {
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), response.Error?.Content);
         Assert.That(response.Error?.Content, Does.Contain("requires UseTransitWrite"));
+    }
+
+    private static void AssertRefusedForNamingTwice(IApiResponse response)
+    {
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), response.Error?.Content);
+        Assert.That(response.Error?.Content, Does.Contain("named twice"));
     }
 
     /// <summary>Answered 200, with Merry's send not queued: she isn't connected to Pippin</summary>

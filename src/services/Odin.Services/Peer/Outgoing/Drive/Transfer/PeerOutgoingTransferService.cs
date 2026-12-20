@@ -66,6 +66,8 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
             odinContext.PermissionsContext.AssertCanUsePeer(PeerAccess.Write);
             OdinValidationUtils.AssertValidRecipientList(recipients, allowEmpty: true, tenant: tenant);
             AssertRecipientCount(recipients.Count);
+            // Each recipient gets one outbox item and one answer: one named twice failed after the file was stored
+            OdinValidationUtils.AssertIsTrue(recipients.Distinct().Count() == recipients.Count, "a recipient is named twice");
         }
 
         /// <summary>
