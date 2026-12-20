@@ -7,7 +7,10 @@ namespace Odin.Hosting.UnifiedV2.Drive.Write;
 
 /// <summary>
 /// Who a file already on the drive is sent to, again to a recipient whose server refused it or to one it was not sent
-/// to: the parts of an upload's <see cref="TransitOptions"/> that fit a stored file.
+/// to: the parts of an upload's <see cref="TransitOptions"/> that fit a stored file.  It goes to the recipient's drive
+/// of the file's own target drive, under the file's own global transit id: a send that named another of either
+/// (<see cref="TransitOptions.RemoteTargetDrive"/>, <see cref="TransitOptions.OverrideRemoteGlobalTransitId"/>) is not
+/// repeated here.
 /// </summary>
 public class SendFileRequestV2
 {

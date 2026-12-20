@@ -443,9 +443,11 @@ public static class ZkDriveFiles
     /// <item>With no key headers sealed for them (<paramref name="sealedFor"/>), the server locks the file's key for each
     /// recipient itself.  A zero-knowledge drive's can't: it holds no key that opens the file's.</item>
     /// <item>With them (<see cref="Peer.Outgoing.Drive.TransitOptions.RecipientKeyHeaders"/>), from any drive, each
-    /// recipient is sent their own as it came, a deposit on their drive.  One for every recipient and for no one else;
-    /// each sealed, under <paramref name="iv"/>, the IV of the file's own key header; and on a zero-knowledge drive from a
-    /// caller holding the drive's key.  Nobody here can open one, so nothing more is checked.</item>
+    /// recipient is sent their own as it came, a deposit on their drive, which refuses it where it takes none
+    /// (<see cref="Deposits.AssertCanHold"/>).  One for every recipient, each named once, and for no one else; each
+    /// sealed, under <paramref name="iv"/>, the IV of the file's own key header; and from a caller holding the drive's
+    /// key, as any send needs it, but for a file only staged on the transient drive.  Nobody here can open one, so
+    /// nothing more is checked.</item>
     /// </list>
     /// </summary>
     public static void AssertMayBeSent(StorageDrive drive, bool isEncrypted, byte[]? iv, IReadOnlyCollection<OdinId>? recipients,
@@ -455,8 +457,9 @@ public static class ZkDriveFiles
         {
             if (drive.IsZeroKnowledge && recipients?.Count > 0)
             {
-                throw new OdinClientException("A zero-knowledge drive's file is sent only with its key sealed for each recipient",
-                    OdinClientErrorCode.ZkDriveFileCannotBeSent);
+                throw new OdinClientException(isEncrypted
+                    ? "A zero-knowledge drive's file is sent only with its key sealed for each recipient"
+                    : "An unencrypted file on a zero-knowledge drive can't be sent", OdinClientErrorCode.ZkDriveFileCannotBeSent);
             }
 
             return;
@@ -468,12 +471,17 @@ public static class ZkDriveFiles
                 OdinClientErrorCode.InvalidKeyHeader);
         }
 
-        if (drive.IsZeroKnowledge)
+        // Here, before a write stores anything: the send finds out only once it reads the file
+        var holdsDriveKey = drive.IsZeroKnowledge
+            ? CallerHoldsDriveKey(drive.Id, odinContext)
+            : SystemDriveConstants.IsTransientTempDrive(drive.Id) || odinContext.PermissionsContext.HoldsDriveStorageKey(drive.Id);
+        if (!holdsDriveKey)
         {
-            AssertCallerHoldsDriveKey(drive.Id, odinContext);
+            ThrowNoAccess(drive.Id);
         }
 
-        if (recipients == null || !sealedFor.Keys.ToHashSet().SetEquals(recipients.Select(r => r.DomainName)))
+        // The count too: a recipient named twice is one name in the set
+        if (recipients?.Count != sealedFor.Count || !sealedFor.Keys.ToHashSet().SetEquals(recipients.Select(r => r.DomainName)))
         {
             throw new OdinClientException("A key header is sealed for every recipient, named by its domain name in lower case, " +
                                           "and for no one else", OdinClientErrorCode.InvalidKeyHeader);

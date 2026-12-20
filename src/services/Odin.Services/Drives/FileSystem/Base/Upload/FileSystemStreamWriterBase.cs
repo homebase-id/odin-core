@@ -438,8 +438,8 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
 
     /// <summary>
     /// A client names a new file's global transit id only where nothing of it reaches a feed, whose copies are found by
-    /// global transit id alone: on a Private Share drive (zero knowledge, so never sent), or a deposit sent from the
-    /// transient drive, which the drives that distribute to feeds don't take.  And it is the id the recipient's copy
+    /// global transit id alone: on a Private Share drive (zero knowledge, so sent only as a deposit), or a deposit sent
+    /// from the transient drive: the drives that distribute to feeds take no deposit.  And it is the id the recipient's copy
     /// gets: not with another one for it (<see cref="TransitOptions.OverrideRemoteGlobalTransitId"/>).
     /// </summary>
     private async Task AssertMayNameGlobalTransitIdAsync(Guid gtid, FileUploadPackage package, EncryptedKeyHeader keyHeader)

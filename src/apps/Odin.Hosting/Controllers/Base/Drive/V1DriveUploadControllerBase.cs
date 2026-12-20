@@ -231,7 +231,7 @@ namespace Odin.Hosting.Controllers.Base.Drive
         /// <summary>A key header sealed for each recipient is version 2's: version 1 is being retired, and takes nothing new.</summary>
         private static void AssertNoRecipientKeyHeadersOnV1(Dictionary<string, EncryptedKeyHeader> recipientKeyHeaders)
         {
-            if (recipientKeyHeaders != null)
+            if (recipientKeyHeaders is { Count: > 0 })
             {
                 throw new OdinClientException("Key headers sealed for recipients are sent with version 2 of the API",
                     OdinClientErrorCode.InvalidKeyHeader);

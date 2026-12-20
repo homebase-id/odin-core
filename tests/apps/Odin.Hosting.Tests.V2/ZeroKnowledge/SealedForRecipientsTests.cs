@@ -125,6 +125,14 @@ public class SealedForRecipientsTests : V2Fixture
 
         Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo("updated"), "over the copy Sam's server made its own");
         Assert.That(await PippinsContentAsync(a, uniqueId), Is.EqualTo("updated"), "over the copy still sealed");
+
+        // An update whose key headers don't fit its recipients is refused before the stored file changes
+        var before = (await HeaderByUniqueIdAsync(a.Frodo.Owner, uniqueId, a.Drive)).FileMetadata.VersionTag;
+        var again = WithNewIv(newKey);
+        var refused = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, again, a.Frodo.Lock(again)!, before,
+            recipients: [a.Sam.Owner.Identity, a.Pippin.Owner.Identity], drive: a.Drive, sealedFor: SealFor(again, a.Sam));
+        Assert.That(refused.ErrorCode(), Is.EqualTo(OdinClientErrorCode.InvalidKeyHeader), refused.Error?.Content);
+        Assert.That((await HeaderByUniqueIdAsync(a.Frodo.Owner, uniqueId, a.Drive)).FileMetadata.VersionTag, Is.EqualTo(before));
     }
 
     [Test]
@@ -282,6 +290,24 @@ public class SealedForRecipientsTests : V2Fixture
         });
         Assert.That(noGlobalTransitId.ErrorCode(), Is.EqualTo(OdinClientErrorCode.InvalidFile), noGlobalTransitId.Error?.Content);
 
+        var toSam = new SendFileRequestV2 { Recipients = [a.Sam.Name], RecipientKeyHeaders = SealFor(fileKey, a.Sam) };
+
+        // A file that doesn't allow distribution
+        var keptId = Guid.NewGuid();
+        var (kept, _, _, _) = await writer.CreateEncryptedFile(a.Drive.Alias, Metadata(keptId, Content), new TransitOptions(),
+            keyHeader: fileKey, lockedKeyHeader: a.Frodo.Lock(fileKey));
+        Assert.That(kept.StatusCode, Is.EqualTo(HttpStatusCode.OK), kept.Error?.Content);
+        var notToBeSent = await writer.SendFile(a.Drive.Alias, kept.Content!.FileId, toSam);
+        Assert.That(notToBeSent.ErrorCode(), Is.EqualTo(OdinClientErrorCode.InvalidFile), notToBeSent.Error?.Content);
+
+        // A deleted file, and one on the transient drive, which the write that stages it sends
+        var delete = await writer.SoftDeleteFile(a.Drive.Alias, kept.Content.FileId);
+        Assert.That(delete.StatusCode, Is.EqualTo(HttpStatusCode.OK), delete.Error?.Content);
+        var deleted = await writer.SendFile(a.Drive.Alias, kept.Content.FileId, toSam);
+        Assert.That(deleted.ErrorCode(), Is.EqualTo(OdinClientErrorCode.FileNotFound), deleted.Error?.Content);
+        var staged = await writer.SendFile(SystemDriveConstants.TransientTempDrive.Alias, Guid.NewGuid(), toSam);
+        Assert.That(staged.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), staged.Error?.Content);
+
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
         var sams = await a.Sam.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
         Assert.That(sams.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nothing was sent");
@@ -292,6 +318,7 @@ public class SealedForRecipientsTests : V2Fixture
         OneRecipientLeftOut,
         SomeoneWhoIsNotARecipient,
         SomeoneElseBesideARecipientNamedTwice,
+        ARecipientNamedTwice,
         NamedInUpperCase,
         LockedNotSealed,
         AnotherIv
@@ -320,6 +347,10 @@ public class SealedForRecipientsTests : V2Fixture
                 sealedFor = SealFor(fileKey, a.Sam);
                 sealedFor[Identities.Merry] = sealedFor[a.Sam.Name];
                 break;
+            case Wrong.ARecipientNamedTwice:
+                recipients = [a.Sam, a.Sam];
+                sealedFor = SealFor(fileKey, a.Sam);
+                break;
             case Wrong.NamedInUpperCase:
                 sealedFor.Remove(a.Pippin.Name, out var pippins);
                 sealedFor[a.Pippin.Name.ToUpperInvariant()] = pippins!;
@@ -339,6 +370,45 @@ public class SealedForRecipientsTests : V2Fixture
         Assert.That(e?.Message, Does.EndWith(nameof(OdinClientErrorCode.InvalidKeyHeader)));
         var read = await a.Frodo.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
         Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nothing was stored");
+    }
+
+    [Test]
+    public async Task AnUnencryptedFileHasNoKeyToSealForItsRecipients()
+    {
+        var a = await ArrangeAsync(DriveSharingModel.Collaborative);
+        var metadata = SendableMetadata(Guid.NewGuid());
+
+        var upload = await a.Frodo.Owner.Drives.Writer.CreateNewUnencryptedFile(a.Drive.Alias, metadata, null, [],
+            new TransitOptions { Recipients = [a.Sam.Name], RecipientKeyHeaders = SealFor(KeyHeader.NewRandom16(), a.Sam) });
+
+        Assert.That(upload.ErrorCode(), Is.EqualTo(OdinClientErrorCode.InvalidKeyHeader), upload.Error?.Content);
+        var read = await a.Frodo.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(metadata.AppData.UniqueId!.Value, a.Drive.Alias);
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nothing was stored");
+    }
+
+    [Test]
+    public async Task ACallerWithoutTheServerShareDrivesKeyCannotSendFromItEither()
+    {
+        // It may write there but not read, so it deposits; sending takes the drive's key, on every kind of drive, and is
+        // refused before the deposit is stored
+        var a = await ArrangeAsync(DriveSharingModel.Collaborative);
+        var app = await AppSession.SetupAsync(a.Frodo.Owner, a.Drive, DrivePermission.Write,
+            permissionKeys: [Odin.Services.Authorization.Permissions.PermissionKeys.UseTransitWrite]);
+        var fileKey = KeyHeader.NewRandom16();
+        var uniqueId = Guid.NewGuid();
+
+        var (upload, _, _, _) = await app.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, SendableMetadata(uniqueId),
+            new TransitOptions { Recipients = [a.Sam.Name], RecipientKeyHeaders = SealFor(fileKey, a.Sam) },
+            keyHeader: fileKey, lockedKeyHeader: EncryptedKeyHeader.SealedTo(fileKey, a.Frodo.PublicKeyJwk));
+
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), upload.Error?.Content);
+        var read = await a.Frodo.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nothing was stored");
+
+        // The control: the same deposit, sent to no one, lands
+        var (deposit, _, _, _) = await app.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, SendableMetadata(uniqueId), new TransitOptions(),
+            keyHeader: fileKey, lockedKeyHeader: EncryptedKeyHeader.SealedTo(fileKey, a.Frodo.PublicKeyJwk));
+        Assert.That(deposit.StatusCode, Is.EqualTo(HttpStatusCode.OK), deposit.Error?.Content);
     }
 
     [Test]

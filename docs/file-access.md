@@ -306,14 +306,17 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
     connection's shared secret. Only a Server Share drive's server can. The recipient's drive must be Server Share too.
   - *By the sender's client:* the upload or update carries `RecipientKeyHeaders`, the file's key sealed to each
     recipient's drive public key. Each recipient is sent theirs as it came, a deposit on their drive, whatever kind
-    the sender's drive and theirs are. A zero-knowledge drive's file is sent only so, and only by a caller holding
-    the drive's key. One for every recipient and for no one else, named by domain name in lower case; each `sealed`,
-    under the IV of the file's own key header. API version 2 only.
+    the sender's drive is. The recipient's drive refuses it where it takes no deposit: a community channel, and a
+    comment on any drive. A zero-knowledge drive's file is sent only so. The caller holds the drive's key, as for any
+    send. One for every recipient, each named once by domain name in lower case, and for no one else; each `sealed`,
+    under the IV of the file's own key header. API version 2 only, on an upload, an update and `…/send`; the route
+    that sends a file without storing it (`TransitInstructionSet`) takes none, and sends the file's own key header.
 - **A stored file is sent again, or to someone it was not sent to,** with `POST …/files/{fileId}/send`
   (`PeerOutgoingTransferService.SendStoredFileAsync`) **(V, tested)**. It asks what the upload that sends is asked:
   Write on the drive, and either way of locking the key above. A recipient whose server refused the file shows so in
   the file's transfer history; sending again puts that recipient's entry back in the outbox, and the outcome
-  replaces it.
+  replaces it. It goes to the recipient's drive of the file's own target drive, under the file's own global transit
+  id; not a file that doesn't allow distribution, has no global transit id, or is on the transient drive.
 
 ## Special cases
 
