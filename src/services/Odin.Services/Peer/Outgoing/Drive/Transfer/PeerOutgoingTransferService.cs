@@ -64,8 +64,18 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
         public static void AssertMaySendTo(IReadOnlyCollection<OdinId> recipients, OdinId tenant, IOdinContext odinContext)
         {
             odinContext.PermissionsContext.AssertCanUsePeer(PeerAccess.Write);
+            AssertValidRecipients(recipients, tenant);
+        }
+
+        /// <summary>
+        /// A list of recipients for one file: valid, not the sender, at most <see cref="MaxRecipientCount"/>, and each named
+        /// once, as each gets one outbox item and one answer
+        /// </summary>
+        public static void AssertValidRecipients(IReadOnlyCollection<OdinId> recipients, OdinId tenant)
+        {
             OdinValidationUtils.AssertValidRecipientList(recipients, allowEmpty: true, tenant: tenant);
             AssertRecipientCount(recipients.Count);
+            OdinValidationUtils.AssertIsTrue(recipients.Distinct().Count() == recipients.Count, "a recipient is named twice");
         }
 
         /// <summary>

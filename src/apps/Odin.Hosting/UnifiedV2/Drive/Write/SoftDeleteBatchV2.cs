@@ -44,10 +44,7 @@ public class SoftDeleteBatchRequestV2
         foreach (var f in Files.Where(f => f.Recipients != null))
         {
             OdinValidationUtils.AssertIsTrue(f.Recipients.All(r => r != null), "a recipient cannot be null");
-            PeerOutgoingTransferService.AssertRecipientCount(f.Recipients.Count);
-            OdinValidationUtils.AssertValidRecipientList(f.Recipients, allowEmpty: true, tenant);
-            OdinValidationUtils.AssertIsTrue(f.Recipients.ToOdinIdList().Distinct().Count() == f.Recipients.Count,
-                "a recipient may appear only once per file");
+            PeerOutgoingTransferService.AssertValidRecipients(f.Recipients.ToOdinIdList(), tenant);
         }
     }
 }
