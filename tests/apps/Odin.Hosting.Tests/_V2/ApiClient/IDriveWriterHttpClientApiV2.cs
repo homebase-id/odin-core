@@ -26,6 +26,10 @@ public interface IDriveWriterHttpClientApiV2
     Task<ApiResponse<DeleteFileResultV2>> SoftDeleteFile([AliasAs("driveId:guid")] Guid driveId,
         [AliasAs("fileId:guid")] Guid fileId, [Body] DeleteFileOptionsV2 options);
 
+    [Post(FileIdEndpoint + "/send")]
+    Task<ApiResponse<SendFileResultV2>> SendFile([AliasAs("driveId:guid")] Guid driveId,
+        [AliasAs("fileId:guid")] Guid fileId, [Body] SendFileRequestV2 request);
+
     [Post(FileIdEndpoint + "/delete-payload")]
     Task<ApiResponse<DeletePayloadResult>> DeletePayload([AliasAs("driveId:guid")] Guid driveId,
         [AliasAs("fileId:guid")] Guid fileId, [Body] DeletePayloadRequestV2 request);

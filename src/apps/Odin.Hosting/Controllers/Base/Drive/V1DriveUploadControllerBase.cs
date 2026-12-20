@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http.Headers;
@@ -17,6 +18,7 @@ using Odin.Services.Drives.FileSystem.Base.Update;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Drives.FileSystem.Base.Upload.Attachments;
 using Odin.Services.Drives.Management;
+using Odin.Services.Peer.Encryption;
 using Odin.Services.Util;
 using Odin.Core.Util;
 
@@ -136,7 +138,8 @@ namespace Odin.Hosting.Controllers.Base.Drive
                         Recipients = [recipient],
                         Manifest = instructionSet.Manifest,
                         UseAppNotification = instructionSet.UseAppNotification,
-                        AppNotificationOptions = instructionSet.AppNotificationOptions
+                        AppNotificationOptions = instructionSet.AppNotificationOptions,
+                        RecipientKeyHeaders = instructionSet.RecipientKeyHeaders
                     };
                     fileSystemType = this.GetHttpFileSystemResolver().GetFileSystemType();
                     updateWriter = this.GetHttpFileSystemResolver().ResolveFileSystemUpdateWriter();
@@ -194,6 +197,7 @@ namespace Odin.Hosting.Controllers.Base.Drive
                 else
                 {
                     // old way
+                    AssertNoRecipientKeyHeadersOnV1(instructionSet.RecipientKeyHeaders);
                     fileSystemType = this.GetHttpFileSystemResolver().GetFileSystemType();
                     updateWriter = this.GetHttpFileSystemResolver().ResolveFileSystemUpdateWriter();
                 }
@@ -224,6 +228,16 @@ namespace Odin.Hosting.Controllers.Base.Drive
             }
         }
 
+        /// <summary>A key header sealed for each recipient is version 2's: version 1 is being retired, and takes nothing new.</summary>
+        private static void AssertNoRecipientKeyHeadersOnV1(Dictionary<string, EncryptedKeyHeader> recipientKeyHeaders)
+        {
+            if (recipientKeyHeaders is { Count: > 0 })
+            {
+                throw new OdinClientException("Key headers sealed for recipients are sent with version 2 of the API",
+                    OdinClientErrorCode.InvalidKeyHeader);
+            }
+        }
+
         private async Task<UploadResult> ProcessNewFileUpload(MultipartReader reader,
             FileSystemStreamWriterBase driveUploadService,
             Guid? driveIdForV2 = null)
@@ -247,6 +261,7 @@ namespace Odin.Hosting.Controllers.Base.Drive
                 }
                 else
                 {
+                    AssertNoRecipientKeyHeadersOnV1(instructionSet.TransitOptions?.RecipientKeyHeaders);
                     driveId = instructionSet.StorageOptions.Drive.Alias.Value;
                 }
 

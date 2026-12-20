@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Odin.Core.Identity;
 using Odin.Services.Base;
 using Odin.Services.Drives.FileSystem.Base.Upload;
+using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Outgoing.Drive;
 using Odin.Services.Util;
 
@@ -40,6 +41,12 @@ public class FileUpdateInstructionSet
     public bool UseAppNotification { get; init; }
 
     public AppNotificationOptions AppNotificationOptions { get; init; }
+
+    /// <summary>
+    /// The file's key sealed for each recipient by the sender's client, as <see cref="TransitOptions.RecipientKeyHeaders"/>:
+    /// under the IV of the update's own key header.
+    /// </summary>
+    public Dictionary<string, EncryptedKeyHeader> RecipientKeyHeaders { get; init; }
 
     public bool AssertIsValid(bool encrypted = false)
     {

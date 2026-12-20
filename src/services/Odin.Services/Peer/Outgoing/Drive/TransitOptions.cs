@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
+using Odin.Services.Peer.Encryption;
 
 namespace Odin.Services.Peer.Outgoing.Drive
 {
@@ -50,15 +51,25 @@ namespace Odin.Services.Peer.Outgoing.Drive
         public OutboxPriority Priority { get; set; } = OutboxPriority.Low;
 
         /// <summary>
-        /// These options as an outbox item keeps them: without the recipient list.  An item is for one recipient, which it
-        /// names itself, and its worker reads no one else's; a copy of the list in every item would grow with the square
-        /// of the recipients.  A shallow copy, which every item of a send shares: the notification options, with their
-        /// own recipient list, are the caller's.
+        /// The file's key sealed for each recipient by the sender's client: the recipient's domain name, in lower case, and
+        /// the key header sealed to the public key of their drive the file goes to (<see cref="EncryptionType.Sealed"/>),
+        /// under the IV of the file's own key header.  Each recipient is sent theirs as it came, in place of the file's key
+        /// locked for them by this server (<see cref="ZkDriveFiles.AssertMayBeSent"/>).
+        /// </summary>
+        public Dictionary<string, EncryptedKeyHeader> RecipientKeyHeaders { get; set; }
+
+        /// <summary>
+        /// These options as an outbox item keeps them: without the recipient list and the recipients' key headers.  An item
+        /// is for one recipient, which it names itself, with that recipient's key header in its instruction set, and its
+        /// worker reads no one else's; a copy of either in every item would grow with the square of the recipients.  A
+        /// shallow copy, which every item of a send shares: the notification options, with their own recipient list, are
+        /// the caller's.
         /// </summary>
         public TransitOptions ForOutboxItem()
         {
             var kept = (TransitOptions)MemberwiseClone();
             kept.Recipients = null;
+            kept.RecipientKeyHeaders = null;
             return kept;
         }
     }
