@@ -22,6 +22,7 @@ namespace Odin.Hosting.UnifiedV2.Connections;
 public class V2ContactsController(
     ContactService contactService,
     ContactEnrichmentService contactEnrichmentService,
+    ContactKeysService contactKeysService,
     IAppRegistrationService appRegistrationService
 ) : OdinControllerBase
 {
@@ -218,6 +219,7 @@ public class V2ContactsController(
         // from the identity's profile (best-effort; merges contact data only).
         await contactService.EnsureExistsAsync(id, WebOdinContext);
         await contactEnrichmentService.EnrichAsync(id, WebOdinContext);
+        await contactKeysService.TryRefreshAsync(id, WebOdinContext);
         return Accepted();
     }
 }

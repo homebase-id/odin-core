@@ -41,7 +41,8 @@ public class ContactService(
     ILogger<ContactService> logger,
     StandardFileSystem fileSystem,
     IDriveManager driveManager,
-    TenantQuotaGuard quotaGuard)
+    TenantQuotaGuard quotaGuard,
+    ContactKeysService contactKeysService)
 {
     public const int ContactFileType = 100;
 
@@ -256,6 +257,7 @@ public class ContactService(
         }
 
         await fileSystem.Storage.SoftDeleteLongTermFile(existing.FileMetadata.File, writeContext, null);
+        await contactKeysService.DeleteForContactAsync(uniqueId, odinContext);
         return true;
     }
 

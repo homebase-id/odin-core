@@ -16,6 +16,7 @@ using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Background.BackgroundServices;
 using Odin.Services.Base;
+using Odin.Services.Contacts;
 using Odin.Services.Certificate;
 using Odin.Services.Configuration;
 using Odin.Services.Drives.DriveCore.Storage;
@@ -404,6 +405,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox
                 odinConfiguration,
                 odinHttpClientFactory,
                 childScope.Resolve<PeerDriveQueryService>(),
+                childScope.Resolve<ContactKeysService>(),
                 childScope.Resolve<IMediator>()
             );
 
@@ -425,6 +427,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox
                 odinConfiguration,
                 odinHttpClientFactory,
                 childScope.Resolve<PeerDriveQueryService>(),
+                childScope.Resolve<ContactKeysService>(),
                 childScope.Resolve<IMediator>()
             );
 

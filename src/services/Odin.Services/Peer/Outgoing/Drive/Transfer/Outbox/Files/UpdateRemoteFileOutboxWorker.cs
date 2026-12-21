@@ -14,6 +14,7 @@ using Odin.Core.Time;
 using Odin.Core.Util;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
+using Odin.Services.Contacts;
 using Odin.Services.Configuration;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base;
@@ -30,6 +31,7 @@ public class UpdateRemoteFileOutboxWorker(
     OdinConfiguration odinConfiguration,
     IOdinHttpClientFactory odinHttpClientFactory,
     PeerDriveQueryService peerDriveQueryService,
+    ContactKeysService contactKeysService,
     IMediator mediator) : OutboxWorkerBase(fileItem, logger, fileSystemResolver, odinConfiguration, mediator)
 {
     public async Task<OutboxProcessingResult> Send(IOdinContext odinContext,
@@ -176,7 +178,8 @@ public class UpdateRemoteFileOutboxWorker(
                 .WithCancellation(cancellationToken)
                 .ExecuteAsync(async () => { response = await TrySendFile(); });
 
-            await ForgetOutOfDateDriveKeysAsync(response, peerDriveQueryService, recipient);
+            await RenewOutOfDateDriveKeysAsync(response, peerDriveQueryService, contactKeysService, recipient, clientAuthToken,
+                odinContext);
             if (response.IsSuccessStatusCode)
             {
                 // The recipient's copy takes the update's new version tag

@@ -1,0 +1,52 @@
+#nullable enable
+using System.Collections.Generic;
+using Odin.Services.Drives;
+
+namespace Odin.Services.Peer.Keys;
+
+/// <summary>
+/// A connected identity's public keys, as it gives them to the caller: its identity keys and the write-only key of each
+/// drive the caller may write to (docs/contact-keys.md).  Readers ignore fields they don't know; new fields join
+/// format 1, and only a change an old reader would misread raises it.
+/// </summary>
+public class PeerKeysAnswer
+{
+    public const int CurrentFormat = 1;
+
+    public int Format { get; init; } = CurrentFormat;
+
+    public List<PeerPublicKey> Keys { get; init; } = [];
+}
+
+/// <summary>One public key.  The drive fields are set only on a <see cref="PeerKeyKinds.DriveWriteOnly"/> key.</summary>
+public class PeerPublicKey
+{
+    /// <summary>One of <see cref="PeerKeyKinds"/></summary>
+    public string Kind { get; init; } = "";
+
+    /// <summary>The curve: <c>P-384</c></summary>
+    public string Alg { get; init; } = "";
+
+    /// <summary>Base64 of the raw public key: for P-384 the uncompressed point, <c>0x04 ‖ x ‖ y</c></summary>
+    public string Key { get; init; } = "";
+
+    /// <summary>
+    /// Opaque; equal ids are the same key.  A drive key's is <c>zkseal1:</c> and the id a value sealed to it carries;
+    /// an identity key's is <c>crc32c:</c> and its CRC.
+    /// </summary>
+    public string KeyId { get; init; } = "";
+
+    public string? AppSlug { get; init; }
+    public string? DriveSlug { get; init; }
+    public bool? IsZeroKnowledge { get; init; }
+    public DriveSharingModel? SharingModel { get; init; }
+    public bool? CallerMayWrite { get; init; }
+}
+
+public static class PeerKeyKinds
+{
+    public const string IdentitySigning = "identitySigning";
+    public const string IdentityOnline = "identityOnline";
+    public const string IdentityOffline = "identityOffline";
+    public const string DriveWriteOnly = "driveWriteOnly";
+}

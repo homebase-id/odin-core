@@ -370,6 +370,8 @@ public static class TenantServices
 
         cb.RegisterType<ContactService>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<ContactEnrichmentService>().AsSelf().InstancePerLifetimeScope();
+        cb.RegisterType<ContactKeysService>().AsSelf().InstancePerLifetimeScope();
+        cb.RegisterType<Odin.Services.Peer.Keys.PeerKeysService>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<ProfileAttributeService>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<ProfilePublishService>()
             .As<INotificationHandler<DriveFileAddedNotification>>()

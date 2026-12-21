@@ -1,0 +1,63 @@
+# Contact keys: a connected identity's public keys, kept beside its contact
+
+An app that sends to a friend seals to the friend's keys: a drive's write-only key for a file's key header
+(`TransitOptions.RecipientKeyHeaders`), and the identity's keys. The server keeps each connected identity's
+public keys in a **keys file** on the Contacts drive, so apps read them like any other file, and
+keep a copy, instead of asking the friend first.
+
+## Asking an identity for its keys
+
+`POST /api/peer/v1/host/keys` (`PeerKeysController`), server to server, with the connection's token. The body is
+empty. The answer is the caller's own view (`PeerKeysService`):
+
+- the identity's keys: `identitySigning`, `identityOnline`, `identityOffline`;
+- `driveWriteOnly`: the write-only key of every drive the caller may write to, named by the slugs
+  `/apps/{appSlug}/drives/{driveSlug}` names it by. A drive without an app has no slug and isn't listed.
+
+```json
+{
+  "format": 1,
+  "keys": [
+    { "kind": "identityOnline", "alg": "P-384", "key": "BAx…", "keyId": "crc32c:714933981" },
+    { "kind": "driveWriteOnly", "alg": "P-384", "key": "BPq…", "keyId": "zkseal1:1931782891",
+      "appSlug": "recovery", "driveSlug": "shard-recovery", "isZeroKnowledge": true, "sharingModel": "private",
+      "callerMayWrite": true }
+  ]
+}
+```
+
+- `key` is base64 of the raw public key; for P-384 the uncompressed point `0x04 ‖ x ‖ y`, 97 bytes.
+- `keyId` is opaque, and two equal ids are the same key. A drive key's id is the one a value sealed to it
+  carries (`ZkSeal.KeyId`).
+- Readers ignore fields they don't know. New fields join format 1. Only a change an old reader would misread
+  raises the format.
+
+## The keys file
+
+One per connected identity, on the Contacts drive (`ContactKeysService`):
+
+| | |
+|---|---|
+| File type | `101` |
+| Unique id | `md5("keys:" + domain)`, written as a guid like the contact's id |
+| Group id | the contact's unique id, `md5(domain)` |
+| Content | `{"format": 1, "odinId": "<domain>"}`, not encrypted |
+| Payload `pub_keys` | `application/json`, not encrypted: `{"format": 1, "keys": [...]}`, each key as the answer gives it, plus `retired` |
+| Access | owner only; never sent to anyone |
+
+- **Not encrypted:** the keys are public. That's also why the server can write the file without the
+  drive's key, from a background worker too.
+- **Retired keys:** a key the identity stops giving stays in the file, with `retired` set to when it was
+  first missed. It's dropped 30 days later. A value sealed to it may still be opened; don't seal a new one to it.
+- **Only the server writes it.** Apps read it with the ordinary drive reads (query by file type 101, or
+  fetch it by its unique id). Deleting the contact (`DELETE /api/v2/contacts/{uniqueId}`) deletes its keys file.
+
+## When the server asks
+
+Each time is best effort: a failure leaves the file as it was.
+
+- **A contact sync**, `POST /api/v2/contacts/sync/{odinId}`, when connected.
+- **Accepting a connection** (the accepting side), and **when a connection completes** (the requesting
+  side).
+- **After a refused send:** a deposit refused for being sealed to a key the drive doesn't hold
+  (`recipientIdentityReturnedSealedToUnknownKey`, 93). The outbox asks with the item's own token.

@@ -12,7 +12,9 @@ using Odin.Core.Identity;
 using Odin.Core.Serialization;
 using Odin.Core.Time;
 using Odin.Core.Util;
+using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
+using Odin.Services.Contacts;
 using Odin.Services.Configuration;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
@@ -166,15 +168,19 @@ public abstract class OutboxWorkerBase(
         IOdinContext odinContext);
 
     /// <summary>
-    /// Forgets this identity's copies of <paramref name="recipient"/>'s drive public keys when the file's deposit was
-    /// refused for being sealed to a key the drive doesn't hold (docs/drive-public-keys-plan.md)
+    /// When the file's deposit was refused for being sealed to a key the drive doesn't hold: forgets this identity's
+    /// copies of <paramref name="recipient"/>'s drive public keys (docs/drive-public-keys-plan.md), and asks the
+    /// recipient for its keys again with the item's <paramref name="token"/>, for the contact's keys file
+    /// (docs/contact-keys.md)
     /// </summary>
-    protected static async Task ForgetOutOfDateDriveKeysAsync(ApiResponse<PeerTransferResponse> response,
-        PeerDriveQueryService peerDriveQueryService, OdinId recipient)
+    protected static async Task RenewOutOfDateDriveKeysAsync(ApiResponse<PeerTransferResponse> response,
+        PeerDriveQueryService peerDriveQueryService, ContactKeysService contactKeysService, OdinId recipient,
+        ClientAuthenticationToken token, IOdinContext odinContext)
     {
         if (response.ErrorCode() == OdinClientErrorCode.SealedToUnknownKey)
         {
             await peerDriveQueryService.ForgetDriveKeysAsync(recipient);
+            await contactKeysService.TryRefreshAsync(recipient, token, odinContext);
         }
     }
 
