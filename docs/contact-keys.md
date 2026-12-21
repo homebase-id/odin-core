@@ -30,11 +30,13 @@ empty. The answer is the caller's own view (`PeerKeysService`):
 - `keyId` is opaque, and two equal ids are the same key. A drive key's id is the one a value sealed to it
   carries (`ZkSeal.KeyId`).
 - Readers ignore fields they don't know. New fields join format 1. Only a change an old reader would misread
-  raises the format.
+  raises the format; a server keeps the file as it was when an answer comes in a format it doesn't know.
+- The file's keys are sorted by `keyId`, and the file holds at most 1 MB of them; a bigger answer is refused.
 
 ## The keys file
 
-One per connected identity, on the Contacts drive (`ContactKeysService`):
+One per connected identity, on the Contacts drive (`ContactKeysService`). It stays when the connection ends,
+as the contact does, and its keys aren't retired then: nothing refreshes it until the identity is connected again.
 
 | | |
 |---|---|

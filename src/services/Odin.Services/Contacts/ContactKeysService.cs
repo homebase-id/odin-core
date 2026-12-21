@@ -41,7 +41,8 @@ public class ContactKeysService(
     ILogger<ContactKeysService> logger,
     StandardFileSystem fileSystem,
     CircleNetworkService circleNetworkService,
-    IOdinHttpClientFactory odinHttpClientFactory)
+    IOdinHttpClientFactory odinHttpClientFactory,
+    TenantQuotaGuard quotaGuard)
 {
     public const int KeysFileType = 101;
 
@@ -140,6 +141,12 @@ public class ContactKeysService(
             throw new OdinClientException($"{odinId} gave no keys ({response.StatusCode})");
         }
 
+        // A newer format is one this server would misread
+        if (response.Content.Format != PeerKeysAnswer.CurrentFormat)
+        {
+            throw new OdinClientException($"{odinId} gave its keys in format {response.Content.Format}");
+        }
+
         var writeContext = WriteContext(odinContext);
         var existing = await fileSystem.Query.GetServerFileHeaderByClientUniqueIdSkippingFileAcl(DriveId, ToKeysUniqueId(odinId),
             writeContext, confirmAMiss: true);
@@ -150,7 +157,15 @@ public class ContactKeysService(
             return;
         }
 
-        await WriteAsync(odinId, existing, OdinSystemSerializer.Serialize(merged).ToUtf8ByteArray(), writeContext);
+        // Kept readable: an answer too big to read back would be written again on every refresh
+        var bytes = OdinSystemSerializer.Serialize(merged).ToUtf8ByteArray();
+        if (bytes.Length > MaxKeysPayloadBytes)
+        {
+            throw new OdinClientException($"{odinId} gave {merged.Keys.Count} keys, more than a keys file holds");
+        }
+
+        await quotaGuard.AssertCanAddPayloadBytesAsync(bytes.Length);
+        await WriteAsync(odinId, existing, bytes, writeContext);
     }
 
     /// <summary>
@@ -179,26 +194,27 @@ public class ContactKeysService(
             }
         }
 
-        return new StoredKeys { Keys = keys };
+        // In one order, so the same keys in another order from the identity aren't a change
+        return new StoredKeys { Keys = keys.OrderBy(k => k.KeyId, StringComparer.Ordinal).ToList() };
     }
 
     private async Task<StoredKeys?> ReadStoredKeysAsync(ServerFileHeader header, IOdinContext writeContext)
     {
-        using var stream = await fileSystem.Storage.GetPayloadStreamAsync(header.FileMetadata.File, KeysPayloadKey, null,
-            writeContext);
-        if (stream == null)
-        {
-            return null;
-        }
-
         try
         {
+            using var stream = await fileSystem.Storage.GetPayloadStreamAsync(header.FileMetadata.File, KeysPayloadKey, null,
+                writeContext);
+            if (stream == null)
+            {
+                return null;
+            }
+
             var bytes = await stream.ReadAllBytesAsync(MaxKeysPayloadBytes);
             return OdinSystemSerializer.Deserialize<StoredKeys>(bytes.ToStringFromUtf8Bytes());
         }
         catch (Exception e)
         {
-            // Overwritten with the fresh answer rather than left stuck
+            // Missing, too big or unreadable: overwritten with the fresh answer rather than left stuck
             logger.LogInformation(e, "The keys file {file} could not be read; it is written again", header.FileMetadata.File);
             return null;
         }
