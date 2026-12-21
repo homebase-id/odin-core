@@ -1,0 +1,38 @@
+{
+    "design": "links",
+    "data": {
+        "odinId": "frodo.dotyou.cloud",
+        "links": [
+            {
+                "id": "1",
+                "text": "Shire Weekly",
+                "target": "https://shire.example/weekly",
+                "style": "thumb",
+                "thumb": {
+                    "src": "data:image/png;base64,iVBORw0KGgo="
+                }
+            },
+            {
+                "id": "2",
+                "text": "Code",
+                "target": "https://github.com/frodo"
+            },
+            {
+                "id": "3",
+                "text": "Red Book",
+                "target": "https://bree.example/red-book",
+                "style": "icon",
+                "icon": "book",
+                "featured": true
+            },
+            {
+                "id": "4",
+                "text": "Plain",
+                "target": "https://plain.example",
+                "style": "none"
+            }
+        ],
+        "socials": [],
+        "posts": []
+    }
+}

@@ -1,0 +1,13 @@
+{
+    "type": "9832dc5dd4ba12dd60acb853e7588f49",
+    "visibility": "anonymous",
+    "data": {
+        "design": "links",
+        "overrides": {
+            "fields": {
+                "featured": "bbbbbbbb-0000-4000-8000-000000000004"
+            }
+        }
+    },
+    "priority": 1000
+}
