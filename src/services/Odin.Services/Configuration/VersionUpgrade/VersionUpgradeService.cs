@@ -941,8 +941,8 @@ public class VersionUpgradeService(
                 runState.SetRunning(true);
                 logger.LogInformation(LogTag + " Upgrading from v{currentVersion}", currentVersion);
 
-                await RunPhaseAsync("v25->v26 require-defined-payload-hashes",
-                    ct => v26.RequireDefinedPayloadHashesAsync(odinContext, ct), cancellationToken);
+                await RunPhaseAsync("v25->v26 require-filesync-payload-hashes",
+                    ct => v26.RequireFilesyncPayloadHashesAsync(odinContext, ct), cancellationToken);
 
                 await using var versionTx = await db.BeginStackedTransactionAsync(cancellationToken: cancellationToken);
 

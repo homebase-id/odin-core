@@ -1,37 +1,26 @@
 #nullable enable
-using System.Linq;
-using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Autofac;
 using NUnit.Framework;
-using Odin.Hosting.Tests._Universal.ApiClient.Owner.DriveManagement;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Configuration.VersionUpgrade.Version25tov26;
 
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
 /// <summary>
-/// Filesync's drive requires payload hashes: its clients always send them.  A drive made now has the setting however it is
-/// made (<see cref="Reserved.SystemDriveRequiresPayloadHashes"/>); one made before gets it from the v25 → v26 upgrade.
+/// Filesync's drive requires payload hashes: its clients always send them.  A drive made now has the setting from its
+/// definition; one made before gets it from the v25 → v26 upgrade.
 /// </summary>
 [TestFixture]
 public class FilesyncPayloadHashesTests : V2Fixture
 {
     [Test]
-    public async Task TheFilesyncDriveRequiresPayloadHashes_EvenWhenTheRequestThatMakesItLeavesThatOut()
+    public async Task ANewIdentitysFilesyncDriveRequiresPayloadHashes()
     {
+        // The owner's browser makes it at the first password login, with the settings missing-drives gives
         var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
-
-        // The owner's browser, or a console from before the setting, makes it from missing-drives without passing it on
-        var missing = await ZkOwnerSteps.Client(frodo).GetMissingDrives();
-        Assert.That(missing.StatusCode, Is.EqualTo(HttpStatusCode.OK), missing.Error?.Content);
-        var request = missing.Content!.Single(d => d.TargetDrive == FilesyncApp.FilesyncDrive);
-        Assert.That(request.RequirePayloadHashes, Is.True, "missing-drives gives the definition's setting");
-        request.RequirePayloadHashes = false;
-        request.ZkKeys = ZkBrowser.MakeDriveKeys(request.TargetDrive.Alias, zkMasterKey).Request;
-        var created = await frodo.RefitFor<IRefitDriveManagement>().CreateDrive(request);
-        Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.OK), created.Error?.Content);
+        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
 
         Assert.That((await frodo.Admin.GetDrive(FilesyncApp.FilesyncDrive)).RequirePayloadHashes, Is.True);
     }
@@ -50,8 +39,8 @@ public class FilesyncPayloadHashesTests : V2Fixture
         Assert.ThrowsAsync<Odin.Core.Exceptions.OdinSystemException>(() => migration.ValidateUpgradeAsync(ctx, CancellationToken.None),
             "the check before the step finds the drive without it");
 
-        await migration.RequireDefinedPayloadHashesAsync(ctx, CancellationToken.None);
-        await migration.RequireDefinedPayloadHashesAsync(ctx, CancellationToken.None);
+        await migration.RequireFilesyncPayloadHashesAsync(ctx, CancellationToken.None);
+        await migration.RequireFilesyncPayloadHashesAsync(ctx, CancellationToken.None);
         await migration.ValidateUpgradeAsync(ctx, CancellationToken.None);
 
         Assert.That((await frodo.Admin.GetDrive(FilesyncApp.FilesyncDrive)).RequirePayloadHashes, Is.True);
@@ -61,11 +50,11 @@ public class FilesyncPayloadHashesTests : V2Fixture
     public async Task TheUpgrade_PassesOnAnIdentityWithoutTheFilesyncDrive()
     {
         // Before the owner's first password login the browser hasn't made it
-        var (frodo, _) = await ZeroKnowledgeFrodoAsync();
+        var frodo = await LoginAsOwner();
         var (scope, ctx) = await MigrationContextAsync(frodo);
         var migration = scope.Resolve<V25ToV26VersionMigrationService>();
 
-        await migration.RequireDefinedPayloadHashesAsync(ctx, CancellationToken.None);
+        await migration.RequireFilesyncPayloadHashesAsync(ctx, CancellationToken.None);
         await migration.ValidateUpgradeAsync(ctx, CancellationToken.None);
     }
 }

@@ -1,5 +1,4 @@
-using System.Collections.Generic;
-using System.Linq;
+#nullable enable
 using System.Threading;
 using System.Threading.Tasks;
 using Odin.Core.Exceptions;
@@ -11,17 +10,19 @@ using Odin.Services.Drives.Management;
 namespace Odin.Services.Configuration.VersionUpgrade.Version25tov26
 {
     /// <summary>
-    /// v25 → v26, optional (<see cref="DataUpgradeLevels"/>): each system drive whose definition requires payload hashes
-    /// (Filesync's) gets the setting, on an identity that has the drive.  One made since is created with it
-    /// (<see cref="Reserved.SystemDriveRequiresPayloadHashes"/>).
+    /// v25 → v26, optional (<see cref="DataUpgradeLevels"/>): Filesync's drive requires payload hashes, where the identity
+    /// has it.  One made since gets the setting from its definition, which the owner's browser passes on.
     /// </summary>
     public class V25ToV26VersionMigrationService(IDriveManager driveManager)
     {
-        public async Task RequireDefinedPayloadHashesAsync(IOdinContext odinContext, CancellationToken cancellationToken)
+        // A frozen copy: the drive this version changes, whatever the app definitions say later
+        private static readonly TargetDrive FilesyncDrive = FilesyncApp.FilesyncDrive;
+
+        public async Task RequireFilesyncPayloadHashesAsync(IOdinContext odinContext, CancellationToken cancellationToken)
         {
-            foreach (var drive in await DrivesStillWithoutAsync())
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await DriveStillWithoutAsync() is { } drive)
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 await driveManager.SetDriveRequirePayloadHashesAsync(drive.Id, true, odinContext);
             }
         }
@@ -31,27 +32,16 @@ namespace Odin.Services.Configuration.VersionUpgrade.Version25tov26
             odinContext.Caller.AssertHasMasterKey();
             cancellationToken.ThrowIfCancellationRequested();
 
-            var left = await DrivesStillWithoutAsync();
-            if (left.Count > 0)
+            if (await DriveStillWithoutAsync() != null)
             {
-                throw new OdinSystemException(
-                    $"Drive(s) {string.Join(", ", left.Select(d => d.Id))} still don't require payload hashes");
+                throw new OdinSystemException("Filesync's drive still doesn't require payload hashes");
             }
         }
 
-        private async Task<List<StorageDrive>> DrivesStillWithoutAsync()
-        {
-            var drives = new List<StorageDrive>();
-            foreach (var definition in PlatformApps.SeededDrives.Where(d => d.RequirePayloadHashes))
-            {
-                var drive = await driveManager.GetDriveAsync(definition.TargetDrive.Alias);
-                if (drive is { RequirePayloadHashes: false })
-                {
-                    drives.Add(drive);
-                }
-            }
-
-            return drives;
-        }
+        private async Task<StorageDrive?> DriveStillWithoutAsync() =>
+            await driveManager.GetDriveAsync(FilesyncDrive.Alias) is { RequirePayloadHashes: false } drive &&
+            drive.TargetDriveInfo == FilesyncDrive
+                ? drive
+                : null;
     }
 }
