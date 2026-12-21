@@ -6,6 +6,7 @@ using Odin.Core.Storage.Cache;
 using Odin.Core.Storage.Factory;
 using Odin.Services.AppNotifications.ClientNotifications;
 using Odin.Services.Contacts;
+using Odin.Services.Peer.Keys;
 using Odin.Services.Profile;
 using Odin.Services.AppNotifications.Data;
 using Odin.Services.AppNotifications.Push;
@@ -371,7 +372,7 @@ public static class TenantServices
         cb.RegisterType<ContactService>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<ContactEnrichmentService>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<ContactKeysService>().AsSelf().InstancePerLifetimeScope();
-        cb.RegisterType<Odin.Services.Peer.Keys.PeerKeysService>().AsSelf().InstancePerLifetimeScope();
+        cb.RegisterType<PeerKeysService>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<ProfileAttributeService>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<ProfilePublishService>()
             .As<INotificationHandler<DriveFileAddedNotification>>()

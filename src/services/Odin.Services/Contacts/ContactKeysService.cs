@@ -58,30 +58,25 @@ public class ContactKeysService(
 
     public static Guid ToKeysUniqueId(OdinId odinId) => ContactGuid.ToGuidId("keys:" + odinId.DomainName);
 
-    /// <summary>Asks <paramref name="odinId"/> through this identity's connection with it, when there is one</summary>
-    public async Task TryRefreshAsync(OdinId odinId, IOdinContext odinContext)
+    /// <summary>
+    /// Asks <paramref name="odinId"/> for its keys with <paramref name="token"/>, the connection's own, or else with
+    /// one made from this identity's connection with it, when there is one
+    /// </summary>
+    public async Task TryRefreshAsync(OdinId odinId, IOdinContext odinContext, ClientAuthenticationToken? token = null)
     {
         try
         {
-            var icr = await circleNetworkService.GetIcrAsync(odinId, odinContext, overrideHack: true);
-            if (!icr.IsConnected())
+            if (token == null)
             {
-                return;
+                var icr = await circleNetworkService.GetIcrAsync(odinId, odinContext, overrideHack: true);
+                if (!icr.IsConnected())
+                {
+                    return;
+                }
+
+                token = icr.CreateClientAuthToken(odinContext.PermissionsContext.GetIcrKey());
             }
 
-            await RefreshAsync(odinId, icr.CreateClientAuthToken(odinContext.PermissionsContext.GetIcrKey()), odinContext);
-        }
-        catch (Exception e)
-        {
-            logger.LogDebug(e, "Refreshing the keys of {odinId} failed; the keys file stays as it was", odinId);
-        }
-    }
-
-    /// <summary>Asks <paramref name="odinId"/> with <paramref name="token"/>, the connection's own</summary>
-    public async Task TryRefreshAsync(OdinId odinId, ClientAuthenticationToken token, IOdinContext odinContext)
-    {
-        try
-        {
             await RefreshAsync(odinId, token, odinContext);
         }
         catch (Exception e)
@@ -115,17 +110,16 @@ public class ContactKeysService(
         }
 
         var writeContext = WriteContext(odinContext);
-        var existing = await GetForWritingAsync(odinId, writeContext);
+        var existing = await fileSystem.Query.GetServerFileHeaderByClientUniqueIdSkippingFileAcl(DriveId, ToKeysUniqueId(odinId),
+            writeContext, confirmAMiss: true);
         var stored = existing == null ? null : await ReadStoredKeysAsync(existing, writeContext);
         var merged = Merge(stored, response.Content, UnixTimeUtc.Now());
-
-        var bytes = OdinSystemSerializer.Serialize(merged).ToUtf8ByteArray();
-        if (stored != null && bytes.SequenceEqual(OdinSystemSerializer.Serialize(stored).ToUtf8ByteArray()))
+        if (stored != null && merged.Keys.SequenceEqual(stored.Keys))
         {
             return;
         }
 
-        await WriteAsync(odinId, existing, bytes, writeContext);
+        await WriteAsync(odinId, existing, OdinSystemSerializer.Serialize(merged).ToUtf8ByteArray(), writeContext);
     }
 
     /// <summary>
@@ -134,7 +128,7 @@ public class ContactKeysService(
     /// </summary>
     public static StoredKeys Merge(StoredKeys? stored, PeerKeysAnswer answer, UnixTimeUtc now)
     {
-        var keys = answer.Keys.Select(StoredKey.From).ToList();
+        var keys = answer.Keys.Select(key => new StoredKey(key)).ToList();
         var given = keys.Select(k => k.KeyId).ToHashSet();
 
         foreach (var old in stored?.Keys ?? [])
@@ -144,23 +138,17 @@ public class ContactKeysService(
                 continue;
             }
 
-            var retired = old.Retired ?? now;
-            if (now.milliseconds - retired.milliseconds < (long)RetiredKeysKept.TotalMilliseconds)
+            if (old.Retired == null)
             {
-                keys.Add(old.RetiredAt(retired));
+                keys.Add(old with { Retired = now });
+            }
+            else if (now - old.Retired.Value < RetiredKeysKept)
+            {
+                keys.Add(old);
             }
         }
 
         return new StoredKeys { Keys = keys };
-    }
-
-    private async Task<ServerFileHeader?> GetForWritingAsync(OdinId odinId, IOdinContext writeContext)
-    {
-        var match = await fileSystem.Query.GetFileByClientUniqueIdForWriting(DriveId, ToKeysUniqueId(odinId), writeContext,
-            confirmAMiss: true);
-        return match == null
-            ? null
-            : await fileSystem.Storage.GetServerFileHeaderForWriting(new InternalDriveFileId(DriveId, match.FileId), writeContext);
     }
 
     private async Task<StoredKeys?> ReadStoredKeysAsync(ServerFileHeader header, IOdinContext writeContext)
@@ -264,20 +252,16 @@ public class StoredKeys
 }
 
 /// <summary>A key as the identity gave it, and when it stopped giving it</summary>
-public class StoredKey : PeerPublicKey
+public record StoredKey : PeerPublicKey
 {
+    public StoredKey()
+    {
+    }
+
+    public StoredKey(PeerPublicKey given) : base(given)
+    {
+    }
+
     /// <summary>Set once the identity no longer gives the key: a value sealed to it may still be opened, a new one shouldn't be</summary>
     public UnixTimeUtc? Retired { get; init; }
-
-    public static StoredKey From(PeerPublicKey key) => new()
-    {
-        Kind = key.Kind, Alg = key.Alg, Key = key.Key, KeyId = key.KeyId, AppSlug = key.AppSlug, DriveSlug = key.DriveSlug,
-        IsZeroKnowledge = key.IsZeroKnowledge, SharingModel = key.SharingModel, CallerMayWrite = key.CallerMayWrite
-    };
-
-    public StoredKey RetiredAt(UnixTimeUtc retired) => new()
-    {
-        Kind = Kind, Alg = Alg, Key = Key, KeyId = KeyId, AppSlug = AppSlug, DriveSlug = DriveSlug,
-        IsZeroKnowledge = IsZeroKnowledge, SharingModel = SharingModel, CallerMayWrite = CallerMayWrite, Retired = retired
-    };
 }

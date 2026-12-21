@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Odin.Core;
@@ -30,6 +31,8 @@ public class PeerKeysService(
         AddIdentityKey(keys, PeerKeyKinds.IdentityOnline, await identityKeys.GetOnlineEccPublicKeyAsync());
         AddIdentityKey(keys, PeerKeyKinds.IdentityOffline, await identityKeys.GetOfflineEccPublicKeyAsync());
 
+        // Many drives share an app: one lookup each
+        var apps = new Dictionary<Guid, RedactedAppRegistration?>();
         foreach (var drive in (await driveManager.GetDrivesAsync(PageOptions.All, odinContext)).Results)
         {
             // A drive without an app has no slug to be named by
@@ -39,19 +42,23 @@ public class PeerKeysService(
                 continue;
             }
 
-            var app = await appRegistrationService.GetAppRegistration(drive.AppId, odinContext);
+            if (!apps.TryGetValue(drive.AppId, out var app))
+            {
+                app = apps[drive.AppId] = await appRegistrationService.GetAppRegistration(drive.AppId, odinContext);
+            }
+
             if (app == null || !app.AppSlug.HasValue)
             {
                 continue;
             }
 
-            var jwk = drive.WriteOnlyKeyPair.PublicKeyJwk();
+            var rawKey = ZkSeal.RawPublicKey(drive.WriteOnlyKeyPair.PublicKeyJwk());
             keys.Add(new PeerPublicKey
             {
                 Kind = PeerKeyKinds.DriveWriteOnly,
-                Alg = "P-384",
-                Key = ZkSeal.RawPublicKey(jwk).ToBase64(),
-                KeyId = $"zkseal1:{ZkSeal.KeyId(jwk)}",
+                Alg = PeerPublicKey.P384,
+                Key = rawKey.ToBase64(),
+                KeyId = DriveKeyId(rawKey),
                 AppSlug = app.AppSlug.ToString(),
                 DriveSlug = drive.DriveSlug.ToString(),
                 IsZeroKnowledge = drive.IsZeroKnowledge,
@@ -63,6 +70,9 @@ public class PeerKeysService(
         return new PeerKeysAnswer { Keys = keys };
     }
 
+    /// <summary>A drive key's id: the one a value sealed to it carries</summary>
+    public static string DriveKeyId(byte[] rawPublicKey) => $"zkseal1:{ZkSeal.KeyId(rawPublicKey)}";
+
     private static void AddIdentityKey(List<PeerPublicKey> keys, string kind, EccPublicKeyData? key)
     {
         if (key == null)
@@ -73,7 +83,7 @@ public class PeerKeysService(
         keys.Add(new PeerPublicKey
         {
             Kind = kind,
-            Alg = "P-384",
+            Alg = PeerPublicKey.P384,
             Key = ZkSeal.RawPublicKey(key.PublicKeyJwk()).ToBase64(),
             KeyId = $"crc32c:{key.crc32c}"
         });

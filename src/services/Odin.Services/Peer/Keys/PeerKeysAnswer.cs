@@ -19,12 +19,14 @@ public class PeerKeysAnswer
 }
 
 /// <summary>One public key.  The drive fields are set only on a <see cref="PeerKeyKinds.DriveWriteOnly"/> key.</summary>
-public class PeerPublicKey
+public record PeerPublicKey
 {
+    public const string P384 = "P-384";
+
     /// <summary>One of <see cref="PeerKeyKinds"/></summary>
     public string Kind { get; init; } = "";
 
-    /// <summary>The curve: <c>P-384</c></summary>
+    /// <summary>The curve: <see cref="P384"/></summary>
     public string Alg { get; init; } = "";
 
     /// <summary>Base64 of the raw public key: for P-384 the uncompressed point, <c>0x04 ‖ x ‖ y</c></summary>

@@ -1008,7 +1008,7 @@ namespace Odin.Services.Membership.Connections.Requests
             // Materialize a contact for the now-connected sender from the card they sent (best-effort).
             await TryUpsertConnectionContactAsync(senderOdinId, CardFromRequestData(incomingRequest.ContactData),
                 odinContext, enrichFromPublicIfNoName: false);
-            await contactKeysService.TryRefreshAsync(senderOdinId, odinContext);
+            await contactKeysService.TryRefreshAsync(senderOdinId, odinContext, remoteClientAccessToken.ToAuthenticationToken());
 
             // Fetching the new contact's channels is not this request's work. Inline it meant two
             // retry-wrapped peer calls on a user-facing accept -- three attempts each against a 100s
@@ -1316,8 +1316,8 @@ namespace Odin.Services.Membership.Connections.Requests
             await _cns.AnnounceConnectionFinalizedAsync((OdinId)reply.SenderOdinId, odinContext);
 
             // This side has no drive key here, and needs none: the keys file isn't encrypted
-            await contactKeysService.TryRefreshAsync((OdinId)reply.SenderOdinId, remoteClientAccessToken.ToAuthenticationToken(),
-                odinContext);
+            await contactKeysService.TryRefreshAsync((OdinId)reply.SenderOdinId, odinContext,
+                remoteClientAccessToken.ToAuthenticationToken());
 
             // The sender's half of the review.  An IdentityOwner-origin request is one the owner sent
             // deliberately, naming the circles this connection is about to be enrolled in -- so by the time

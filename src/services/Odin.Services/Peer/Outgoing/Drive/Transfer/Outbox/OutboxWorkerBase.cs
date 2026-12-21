@@ -180,7 +180,7 @@ public abstract class OutboxWorkerBase(
         if (response.ErrorCode() == OdinClientErrorCode.SealedToUnknownKey)
         {
             await peerDriveQueryService.ForgetDriveKeysAsync(recipient);
-            await contactKeysService.TryRefreshAsync(recipient, token, odinContext);
+            await contactKeysService.TryRefreshAsync(recipient, odinContext, token);
         }
     }
 

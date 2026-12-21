@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
@@ -42,9 +43,11 @@ public class ContactKeysTests : V2Fixture
         await PeerFlow.ConnectAsync(frodo, sam);
 
         // Frodo's when the connection completed, Sam's when he accepted it
+        StoredKeys? frodosFile = null;
         foreach (var (owner, other) in new[] { (frodo, sam), (sam, frodo) })
         {
             var (header, keys) = await KeysFileAsync(owner, other);
+            frodosFile ??= keys;
             Assert.That(header, Is.Not.Null, $"{owner.Identity} has no keys file of {other.Identity}");
             Assert.That(header!.FileMetadata.IsEncrypted, Is.False);
             Assert.That(header.FileMetadata.AppData.FileType, Is.EqualTo(ContactKeysService.KeysFileType));
@@ -57,13 +60,12 @@ public class ContactKeysTests : V2Fixture
                 $"{owner.Identity}'s file of {other.Identity}: {Kinds(keys)}");
             foreach (var key in keys.Keys)
             {
-                Assert.That((key.Alg, Convert.FromBase64String(key.Key).Length), Is.EqualTo(("P-384", ZkSeal.PublicKeyLength)), key.KeyId);
+                Assert.That((key.Alg, Convert.FromBase64String(key.Key).Length), Is.EqualTo((PeerPublicKey.P384, ZkSeal.PublicKeyLength)), key.KeyId);
                 Assert.That(key.Retired, Is.Null, key.KeyId);
             }
         }
 
         var shardDrivesKey = (await ZkOwnerSteps.GetShardRecoveryDriveAsync(sam)).WriteOnlyPublicKeyJwk;
-        var (_, frodosFile) = await KeysFileAsync(frodo, sam);
         var driveKey = frodosFile!.Keys.SingleOrDefault(k => k.KeyId == SealKeyId(shardDrivesKey));
         Assert.That(driveKey, Is.Not.Null, $"Sam's Shard Recovery drive's key, Frodo's file has: {Kinds(frodosFile)}");
         Assert.That((driveKey!.Kind, driveKey.AppSlug, driveKey.DriveSlug, driveKey.CallerMayWrite, driveKey.SharingModel),
@@ -131,7 +133,7 @@ public class ContactKeysTests : V2Fixture
     public void ARetiredKeyIsDroppedOnceItHasBeenRetiredForThirtyDays()
     {
         var now = UnixTimeUtc.Now();
-        static StoredKey Key(string id) => StoredKey.From(new PeerPublicKey { Kind = PeerKeyKinds.DriveWriteOnly, KeyId = id });
+        static StoredKey Key(string id) => new() { Kind = PeerKeyKinds.DriveWriteOnly, KeyId = id };
 
         var stored = new StoredKeys
         {
@@ -139,15 +141,15 @@ public class ContactKeysTests : V2Fixture
             [
                 Key("kept"),
                 Key("just-replaced"),
-                Key("retired-a-day-ago").RetiredAt(now.AddDays(-1)),
-                Key("retired-long-ago").RetiredAt(now.AddDays(-31))
+                Key("retired-a-day-ago") with { Retired = now.AddDays(-1) },
+                Key("retired-long-ago") with { Retired = now.AddDays(-31) }
             ]
         };
         var answer = new PeerKeysAnswer { Keys = [new PeerPublicKey { Kind = PeerKeyKinds.DriveWriteOnly, KeyId = "kept" }] };
 
         var merged = ContactKeysService.Merge(stored, answer, now).Keys.ToDictionary(k => k.KeyId, k => k.Retired);
 
-        Assert.That(merged, Is.EquivalentTo(new System.Collections.Generic.Dictionary<string, UnixTimeUtc?>
+        Assert.That(merged, Is.EquivalentTo(new Dictionary<string, UnixTimeUtc?>
         {
             ["kept"] = null,
             ["just-replaced"] = now,
@@ -171,10 +173,8 @@ public class ContactKeysTests : V2Fixture
         return (header.Content, OdinSystemSerializer.Deserialize<StoredKeys>(await payload.Content!.ReadAsStringAsync()));
     }
 
-    private static string SealKeyId(string publicKeyJwk) => $"zkseal1:{ZkSeal.KeyId(publicKeyJwk)}";
+    private static string SealKeyId(string publicKeyJwk) => PeerKeysService.DriveKeyId(ZkSeal.RawPublicKey(publicKeyJwk));
 
-    private static string Kinds(StoredKeys keys) => Kinds(keys.Keys);
-
-    private static string Kinds(System.Collections.Generic.IEnumerable<StoredKey> keys) =>
-        string.Join(", ", keys.Select(k => $"{k.Kind} {k.KeyId}{(k.Retired == null ? "" : " retired")}"));
+    private static string Kinds(StoredKeys keys) =>
+        string.Join(", ", keys.Keys.Select(k => $"{k.Kind} {k.KeyId}{(k.Retired == null ? "" : " retired")}"));
 }
