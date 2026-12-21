@@ -45,12 +45,14 @@ public static class FilesyncApp
         Drives:
         [
             // SelectiveShare, as the app creates it: the owner's browser makes it with its keys at a password login
-            // (PlatformApps.BrowserMadeDrives), never the server
+            // (PlatformApps.BrowserMadeDrives), never the server.  Every payload with its hashes: Filesync's clients
+            // always send them, and the server verifies the bytes against them
             new CreateDriveRequest
             {
                 Name = "Filesync", TargetDrive = FilesyncDrive, Metadata = "Files synced with your computers by Homebase Filesync",
                 AppId = AppId, DriveSlug = (OdinSlug)"filesync", DriveTypeSlug = (OdinSlug)"filesync",
-                AllowAnonymousReads = false, OwnerOnly = false, SharingModel = DriveSharingModel.SelectiveShare
+                AllowAnonymousReads = false, OwnerOnly = false, SharingModel = DriveSharingModel.SelectiveShare,
+                RequirePayloadHashes = true
             }
         ],
         Circles: [FilesyncCircle],

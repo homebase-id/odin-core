@@ -61,6 +61,12 @@ public static class Reserved
     public static DriveSharingModel? SystemDriveSharingModel(Guid driveId) =>
         SystemDriveSharingModels.TryGetValue(driveId, out var model) ? model : null;
 
+    /// <summary>
+    /// Whether a system drive's definition requires payload hashes: then it does however it is created, whatever the
+    /// request says (the owner's browser and an install link send no such setting).
+    /// </summary>
+    public static bool SystemDriveRequiresPayloadHashes(Guid driveId) => SystemDrivesRequiringPayloadHashes.Contains(driveId);
+
     //
     // Circles
     //
@@ -120,6 +126,9 @@ public static class Reserved
 
     private static readonly Dictionary<Guid, DriveSharingModel> SystemDriveSharingModels =
         PlatformApps.SeededDrives.DistinctBy(d => d.TargetDrive.Alias.Value).ToDictionary(d => d.TargetDrive.Alias.Value, d => d.SharingModel);
+
+    private static readonly HashSet<Guid> SystemDrivesRequiringPayloadHashes =
+        PlatformApps.SeededDrives.Where(d => d.RequirePayloadHashes).Select(d => d.TargetDrive.Alias.Value).ToHashSet();
 
     // Throws while the type is made when the tree names an app twice, or gives one no valid slug: past this, a slug is
     // written to rows other identities resolve against

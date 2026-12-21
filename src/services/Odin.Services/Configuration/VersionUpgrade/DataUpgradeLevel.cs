@@ -53,7 +53,9 @@ public static class DataUpgradeLevels
         [24] = DataUpgradeLevel.Optional,
         // Chat's circles to Contacts again, at the owner's login: those Chat's client made since the identity ran v24.  An
         // identity at v22 or v23 runs v23 and v24 first, v24's grants included
-        [25] = DataUpgradeLevel.Nudge
+        [25] = DataUpgradeLevel.Nudge,
+        // Filesync's drive requires payload hashes: until it runs, a payload without them is taken there, as before
+        [26] = DataUpgradeLevel.Optional
     };
 
     /// <summary>

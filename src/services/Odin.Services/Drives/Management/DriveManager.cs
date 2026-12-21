@@ -253,7 +253,7 @@ public class DriveManager : IDriveManager
             AllowAnonymousReads = request.AllowAnonymousReads,
             AllowSubscriptions = request.AllowSubscriptions,
             AllowCdn = request.AllowCdn,
-            RequirePayloadHashes = request.RequirePayloadHashes,
+            RequirePayloadHashes = request.RequirePayloadHashes || Reserved.SystemDriveRequiresPayloadHashes(id),
             BlockEnumeration = request.BlockEnumeration,
             OwnerOnly = request.OwnerOnly,
             Attributes = request.Attributes,
