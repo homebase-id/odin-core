@@ -10,6 +10,7 @@ using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.UnifiedV2.Drive.Write;
+using Odin.Services.Apps;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Query;
@@ -114,11 +115,17 @@ public class PayloadHashPeerTests : V2Fixture
         DriveAsserts.AssertSameHash(received?.Hash, hashedPayload.Hash);
     }
 
-    [Test]
-    public async Task ADeferredHashArrivesOverAWriteOverPeer()
+    /// <summary>
+    /// files/send: the sender keeps no copy, so the upload is staged on its transient drive and sent from there.  To a drive
+    /// that requires hashes too (Filesync's): the sender's server stores the real values from the part after the bytes,
+    /// and sends those on, not the placeholders
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ADeferredHashArrivesOverAWriteOverPeer(bool requireHashes)
     {
-        // files/send: the sender keeps no copy, so the upload is staged on its transient drive and sent from there
         var (frodo, sam, drive) = await ConnectAsync();
+        await sam.Admin.SetRequirePayloadHashes(drive, requireHashes);
 
         var payload = SamplePayloadDefinitions.GetPayloadDefinition1().WithHash(ContentHashAlgorithm.Blake3);
         payload.HashTrailer = HashTrailer.AfterPayload;
@@ -129,6 +136,49 @@ public class PayloadHashPeerTests : V2Fixture
 
         var received = await ReceivedDescriptor(sam, drive, send.Content!.RemoteGlobalTransitIdFileIdentifier.GlobalTransitId, payload.Key);
         DriveAsserts.AssertSameHash(received?.Hash, payload.Hash);
+    }
+
+    /// <summary>
+    /// As above, for a member's update of that file (append or overwrite), sent with deferred hashes to a drive that
+    /// requires hashes: the requirement is met, and the real values are stored
+    /// </summary>
+    [Test]
+    public async Task ADeferredHashArrivesInAPeerUpdateToADriveThatRequiresHashes()
+    {
+        var (frodo, sam, drive, globalTransitId, first) = await SamHoldsFrodosHashedFileAsync();
+
+        var added = SamplePayloadDefinitions.GetPayloadDefinition2().WithHash(ContentHashAlgorithm.Blake3);
+        added.HashTrailer = HashTrailer.AfterPayload;
+        var update = await UpdateOverPeer(frodo, sam, drive, globalTransitId, added);
+        Assert.That(update.IsSuccessStatusCode, Is.True, $"actual {update.StatusCode}: {update.Error?.Content}");
+
+        await PeerFlow.DistributeAsync(frodo, sam, drive);
+
+        DriveAsserts.AssertSameHash((await ReceivedDescriptor(sam, drive, globalTransitId, added.Key))?.Hash, added.Hash);
+        DriveAsserts.AssertSameHash((await ReceivedDescriptor(sam, drive, globalTransitId, first.Key))?.Hash, first.Hash);
+    }
+
+    /// <summary>
+    /// The requirement covers a member's update too: one whose payload has no hash is refused, and nothing is stored.  The
+    /// same update lands where the drive doesn't require hashes
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task APeerUpdateWithoutAHashLandsOnlyWhereTheDriveDoesNotRequireHashes(bool requireHashes)
+    {
+        var (frodo, sam, drive, globalTransitId, first) = await SamHoldsFrodosHashedFileAsync();
+        await sam.Admin.SetRequirePayloadHashes(drive, requireHashes);
+
+        var unhashed = SamplePayloadDefinitions.GetPayloadDefinition2();
+        var update = await UpdateOverPeer(frodo, sam, drive, globalTransitId, unhashed);
+        Assert.That(update.IsSuccessStatusCode, Is.True, $"its own server takes it: actual {update.StatusCode}: {update.Error?.Content}");
+
+        await PeerFlow.DistributeAsync(frodo, sam, drive);
+
+        var stored = await StoredFile(sam, drive, globalTransitId);
+        Assert.That(stored, Is.Not.Null, $"Sam has no file {globalTransitId}");
+        Assert.That(stored!.FileMetadata.Payloads.Select(p => p.Key).ToList(),
+            Is.EqualTo(requireHashes ? new[] { first.Key } : new[] { first.Key, unhashed.Key }));
     }
 
     [Test]
@@ -198,6 +248,30 @@ public class PayloadHashPeerTests : V2Fixture
             SampleMetadataData.Create(fileType: 100, acl: AccessControlList.Connected, allowDistribution: true), [payload],
             new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] });
 
+    /// <summary>Frodo's file, with one hashed payload, on Sam's drive that requires hashes</summary>
+    private async Task<(OwnerSession frodo, OwnerSession sam, TargetDrive drive, System.Guid globalTransitId, TestPayloadDefinition first)>
+        SamHoldsFrodosHashedFileAsync()
+    {
+        var (frodo, sam, drive) = await ConnectAsync();
+        await sam.Admin.SetRequirePayloadHashes(drive, true);
+
+        var first = SamplePayloadDefinitions.GetPayloadDefinition1().WithHash(ContentHashAlgorithm.Blake3);
+        var send = await WriteOverPeer(frodo, sam, drive, first);
+        Assert.That(send.IsSuccessStatusCode, Is.True, $"actual {send.StatusCode}: {send.Error?.Content}");
+        await PeerFlow.DistributeAsync(frodo, sam, drive);
+        return (frodo, sam, drive, send.Content!.RemoteGlobalTransitIdFileIdentifier.GlobalTransitId, first);
+    }
+
+    /// <summary>Frodo's update of his file on Sam's drive, adding <paramref name="payload"/></summary>
+    private static Task<Refit.ApiResponse<UpdateFileResult>> UpdateOverPeer(OwnerSession frodo, OwnerSession sam, TargetDrive drive,
+        System.Guid globalTransitId, TestPayloadDefinition payload) =>
+        frodo.Drives.Writer.UpdatePeerFileByGlobalTransitId(sam.Identity, drive.Alias, globalTransitId,
+            new FileUpdateInstructionSetV2
+            {
+                TransferIv = ByteArrayUtil.GetRndByteArray(16),
+                Manifest = new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor(PayloadUpdateOperationType.AppendOrOverwrite)] }
+            }, SampleMetadataData.Create(fileType: 100, acl: AccessControlList.Connected, allowDistribution: true), [payload]);
+
     private static ExternalFileIdentifier FileOf(CreateFileResult result, TargetDrive drive) =>
         new() { FileId = result.FileId, TargetDrive = drive };
 
@@ -215,7 +289,11 @@ public class PayloadHashPeerTests : V2Fixture
     }
 
     private static async Task<PayloadDescriptor?> ReceivedDescriptor(OwnerSession sam, TargetDrive drive,
-        System.Guid globalTransitId, string key)
+        System.Guid globalTransitId, string key) =>
+        (await StoredFile(sam, drive, globalTransitId))?.FileMetadata.Payloads.SingleOrDefault(p => p.Key == key);
+
+    private static async Task<SharedSecretEncryptedFileHeader?> StoredFile(OwnerSession sam, TargetDrive drive,
+        System.Guid globalTransitId)
     {
         var query = await sam.Drives.Reader.GetBatchAsync(drive.Alias, new QueryBatchRequest
         {
@@ -223,6 +301,6 @@ public class PayloadHashPeerTests : V2Fixture
             ResultOptionsRequest = new QueryBatchResultOptionsRequest { MaxRecords = 10, IncludeMetadataHeader = true }
         });
         Assert.That(query.IsSuccessStatusCode, Is.True, $"Sam query failed: {query.StatusCode}");
-        return query.Content!.SearchResults.SingleOrDefault()?.FileMetadata.Payloads.SingleOrDefault(p => p.Key == key);
+        return query.Content!.SearchResults.SingleOrDefault();
     }
 }
