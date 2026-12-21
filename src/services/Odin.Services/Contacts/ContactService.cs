@@ -249,6 +249,9 @@ public class ContactService(
     {
         odinContext.PermissionsContext.AssertHasPermission(PermissionKeys.ManageContacts);
 
+        // Its keys file first, and also when the contact is already gone: one left by an earlier failed delete
+        await contactKeysService.TryDeleteForContactAsync(uniqueId, odinContext);
+
         var writeContext = GetWriteContext(odinContext);
         var existing = await GetForWritingAsync(uniqueId, writeContext);
         if (existing == null)
@@ -257,7 +260,6 @@ public class ContactService(
         }
 
         await fileSystem.Storage.SoftDeleteLongTermFile(existing.FileMetadata.File, writeContext, null);
-        await contactKeysService.DeleteForContactAsync(uniqueId, odinContext);
         return true;
     }
 

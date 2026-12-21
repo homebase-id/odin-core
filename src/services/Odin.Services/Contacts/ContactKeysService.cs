@@ -51,6 +51,13 @@ public class ContactKeysService(
     /// <summary>How long a key the identity no longer gives stays in the file, marked retired</summary>
     public static readonly TimeSpan RetiredKeysKept = TimeSpan.FromDays(30);
 
+    /// <summary>
+    /// How long the key request waits.  Short, because two refreshes run inside a connection's handshake, while the
+    /// other side waits for this one's answer: a request left to the default timeout could outlast that wait, and the
+    /// other side would undo the connection this side has kept.  It also bounds an outbox worker's wait after a 93.
+    /// </summary>
+    private static readonly TimeSpan KeysRequestTimeout = TimeSpan.FromSeconds(10);
+
     private const int MaxKeysPayloadBytes = 1024 * 1024;
 
     private static readonly TargetDrive Drive = ContactsApp.ContactDrive;
@@ -74,23 +81,46 @@ public class ContactKeysService(
                     return;
                 }
 
-                token = icr.CreateClientAuthToken(odinContext.PermissionsContext.GetIcrKey());
+                // An app without a transit permission holds no connection key, and can't ask
+                var icrKey = odinContext.PermissionsContext.GetIcrKey(failIfNotFound: false);
+                if (icrKey == null)
+                {
+                    logger.LogDebug("Not refreshing the keys of {odinId}: the caller holds no connection key", odinId);
+                    return;
+                }
+
+                token = icr.CreateClientAuthToken(icrKey);
             }
 
             await RefreshAsync(odinId, token, odinContext);
         }
         catch (Exception e)
         {
-            logger.LogDebug(e, "Refreshing the keys of {odinId} failed; the keys file stays as it was", odinId);
+            logger.LogInformation(e, "Refreshing the keys of {odinId} failed; the keys file stays as it was", odinId);
         }
     }
 
-    /// <summary>Deletes the keys file of the contact <paramref name="contactUniqueId"/>, if it has one</summary>
-    public async Task DeleteForContactAsync(Guid contactUniqueId, IOdinContext odinContext)
+    /// <summary>
+    /// Deletes the keys file of the contact <paramref name="contactUniqueId"/>, if it has one.  Best effort: a later
+    /// refresh writes the file again anyway.
+    /// </summary>
+    public async Task TryDeleteForContactAsync(Guid contactUniqueId, IOdinContext odinContext)
+    {
+        try
+        {
+            await DeleteForContactAsync(contactUniqueId, odinContext);
+        }
+        catch (Exception e)
+        {
+            logger.LogInformation(e, "Deleting the keys file of contact {contact} failed", contactUniqueId);
+        }
+    }
+
+    private async Task DeleteForContactAsync(Guid contactUniqueId, IOdinContext odinContext)
     {
         var writeContext = WriteContext(odinContext);
         var found = await fileSystem.Query.GetBatch(DriveId,
-            new FileQueryParams { FileType = [KeysFileType], GroupId = [contactUniqueId] },
+            new FileQueryParams { FileType = [KeysFileType], GroupId = [contactUniqueId], FileState = [FileState.Active] },
             new QueryBatchResultOptions { MaxRecords = 10, IncludeHeaderContent = false, ExcludePreviewThumbnail = true },
             writeContext);
 
@@ -102,7 +132,8 @@ public class ContactKeysService(
 
     private async Task RefreshAsync(OdinId odinId, ClientAuthenticationToken token, IOdinContext odinContext)
     {
-        var client = await odinHttpClientFactory.CreateClientUsingAccessTokenAsync<IPeerKeysHttpClient>(odinId, token);
+        var client = await odinHttpClientFactory.CreateClientUsingAccessTokenAsync<IPeerKeysHttpClient>(odinId, token,
+            timeout: KeysRequestTimeout);
         var response = await client.GetKeys();
         if (!response.IsSuccessStatusCode || response.Content == null)
         {
@@ -160,8 +191,17 @@ public class ContactKeysService(
             return null;
         }
 
-        var bytes = await stream.ReadAllBytesAsync(MaxKeysPayloadBytes);
-        return OdinSystemSerializer.Deserialize<StoredKeys>(bytes.ToStringFromUtf8Bytes());
+        try
+        {
+            var bytes = await stream.ReadAllBytesAsync(MaxKeysPayloadBytes);
+            return OdinSystemSerializer.Deserialize<StoredKeys>(bytes.ToStringFromUtf8Bytes());
+        }
+        catch (Exception e)
+        {
+            // Overwritten with the fresh answer rather than left stuck
+            logger.LogInformation(e, "The keys file {file} could not be read; it is written again", header.FileMetadata.File);
+            return null;
+        }
     }
 
     private async Task WriteAsync(OdinId odinId, ServerFileHeader? existing, byte[] keysJson, IOdinContext writeContext)

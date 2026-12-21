@@ -51,12 +51,16 @@ One per connected identity, on the Contacts drive (`ContactKeysService`):
   first missed. It's dropped 30 days later. A value sealed to it may still be opened; don't seal a new one to it.
 - **Only the server writes it.** Apps read it with the ordinary drive reads (query by file type 101, or
   fetch it by its unique id). Deleting the contact (`DELETE /api/v2/contacts/{uniqueId}`) deletes its keys file.
+  A later refresh (a refused send, say) writes it again while the identity is still connected, so a keys file
+  can be there without its contact.
 
 ## When the server asks
 
-Each time is best effort: a failure leaves the file as it was.
+Each time is best effort: a failure leaves the file as it was. The request gives up after 10 seconds, so a
+refresh inside a connection's handshake can't outlast the other side's wait for it.
 
-- **A contact sync**, `POST /api/v2/contacts/sync/{odinId}`, when connected.
+- **A contact sync**, `POST /api/v2/contacts/sync/{odinId}`, when connected and the caller holds the
+  connection's key: the owner, or an app with a transit permission (`UseTransitRead` or `UseTransitWrite`).
 - **Accepting a connection** (the accepting side), and **when a connection completes** (the requesting
   side).
 - **After a refused send:** a deposit refused for being sealed to a key the drive doesn't hold
