@@ -158,11 +158,16 @@ public class PayloadHashPeerTests : V2Fixture
         DriveAsserts.AssertSameHash((await ReceivedDescriptor(sam, drive, globalTransitId, first.Key))?.Hash, first.Hash);
     }
 
-    /// <summary>The requirement covers a member's update too: one whose payload has no hash is refused, and nothing is stored</summary>
-    [Test]
-    public async Task APeerUpdateWithoutAHashIsRefusedByADriveThatRequiresHashes()
+    /// <summary>
+    /// The requirement covers a member's update too: one whose payload has no hash is refused, and nothing is stored.  The
+    /// same update lands where the drive doesn't require hashes
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task APeerUpdateWithoutAHashLandsOnlyWhereTheDriveDoesNotRequireHashes(bool requireHashes)
     {
         var (frodo, sam, drive, globalTransitId, first) = await SamHoldsFrodosHashedFileAsync();
+        await sam.Admin.SetRequirePayloadHashes(drive, requireHashes);
 
         var unhashed = SamplePayloadDefinitions.GetPayloadDefinition2();
         var update = await UpdateOverPeer(frodo, sam, drive, globalTransitId, unhashed);
@@ -172,7 +177,8 @@ public class PayloadHashPeerTests : V2Fixture
 
         var stored = await StoredFile(sam, drive, globalTransitId);
         Assert.That(stored, Is.Not.Null, $"Sam has no file {globalTransitId}");
-        Assert.That(stored!.FileMetadata.Payloads.Select(p => p.Key).ToList(), Is.EqualTo(new[] { first.Key }), "the update didn't land");
+        Assert.That(stored!.FileMetadata.Payloads.Select(p => p.Key).ToList(),
+            Is.EqualTo(requireHashes ? new[] { first.Key } : new[] { first.Key, unhashed.Key }));
     }
 
     [Test]

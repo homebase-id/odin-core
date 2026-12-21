@@ -5,6 +5,7 @@ using Autofac;
 using NUnit.Framework;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Configuration.VersionUpgrade.Version25tov26;
+using Odin.Services.Drives.Management;
 
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
@@ -52,6 +53,7 @@ public class FilesyncPayloadHashesTests : V2Fixture
         // Before the owner's first password login the browser hasn't made it
         var frodo = await LoginAsOwner();
         var (scope, ctx) = await MigrationContextAsync(frodo);
+        Assert.That(await scope.Resolve<IDriveManager>().GetDriveAsync(FilesyncApp.FilesyncDrive.Alias), Is.Null, "precondition");
         var migration = scope.Resolve<V25ToV26VersionMigrationService>();
 
         await migration.RequireFilesyncPayloadHashesAsync(ctx, CancellationToken.None);
