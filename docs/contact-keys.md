@@ -29,10 +29,11 @@ its circles, and any other caller is answered as the public is.
 ```
 
 - `key` is base64 of the raw public key; for P-384 the uncompressed point `0x04 ‖ x ‖ y`, 97 bytes.
-- A drive key also carries `publicKeyCrc32`, the CRC the per-drive public-key answer gives: it is taken over the
-  server's own encoding of the key, so a reader can't compute it from `key`.
-- `keyId` is opaque, and two equal ids are the same key. A drive key's id is the one a value sealed to it
-  carries (`ZkSeal.KeyId`).
+- `keyId` is opaque, and two equal ids are the same key: **compare `keyId` to tell whether a key changed.** A drive
+  key's id is the one a value sealed to it carries (`ZkSeal.KeyId`).
+- A drive key also carries `publicKeyCrc32`, only so the per-drive public-key answer can be given from the file: it
+  is taken over the server's own encoding of the key, so a reader can't compute it from `key`. Don't use it to
+  compare keys.
 - Readers ignore fields they don't know. New fields join format 1. Only a change an old reader would misread
   raises the format; a server keeps the file as it was when an answer comes in a format it doesn't know.
 - The file's keys are sorted by `keyId`, and the file holds at most 1 MB of them; a bigger answer is refused.
@@ -55,6 +56,8 @@ contact does. Only a refused send still queued from before the disconnect refres
   drive's key, from a background worker too.
 - **Retired keys:** a key the identity stops giving stays in the file, with `retired` set to when it was
   first missed. It's dropped 30 days later. A value sealed to it may still be opened; don't seal a new one to it.
+  A drive whose keys are all retired (the caller lost write access, or the drive went) has no current key: read it
+  as not listed.
 - **Only the server writes it.** Apps read it with `GET /api/v2/contacts/{odinId}/keys` (below), or with the
   ordinary drive reads (query by file type 101, or fetch it by its unique id). Deleting the contact (`DELETE /api/v2/contacts/{uniqueId}`) deletes its keys file.
   A later refresh (a refused send, say) writes it again, so a keys file can be there without its contact.
@@ -78,8 +81,9 @@ refresh inside a connection's handshake can't outlast the other side's wait for 
 ## Reading the keys
 
 **`GET /api/v2/contacts/{odinId}/keys`** gives an app a connected identity's keys file: `{"format": 1, "keys":
-[...]}`, asked of the identity first when there is no file. 404 when not connected, and when there is no file and
-the identity couldn't be asked (unreachable, or its answer was refused). Needs a transit permission
+[...]}`, asked of the identity first when there is no file. A 404 says why in its error code:
+`NotAConnectedIdentity`, or `RemoteServerOfflineOrUnavailable` when there is no file and the identity couldn't be asked
+(unreachable, or its answer was refused), which may pass. Needs a transit permission
 (`UseTransitRead` or `UseTransitWrite`), as fetching one drive's key does.
 
 **The server's own lookup of a drive key** (`PeerDriveQueryService.GetRemoteDriveWriteOnlyPublicKeyAsync`: the

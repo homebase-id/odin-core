@@ -154,7 +154,8 @@ public class ContactKeysTests : V2Fixture
         var file = (await KeysFileAsync(frodo, sam)).Keys!;
         Assert.That(answer.Content!.Keys.Select(k => k.KeyId), Is.EqualTo(file.Keys.Select(k => k.KeyId)), "the keys file's keys");
 
-        Assert.That((await owners.GetKeysAsync(Identities.Merry)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "not connected");
+        DriveAsserts.AssertNotFound(await owners.GetKeysAsync(Identities.Merry), Odin.Core.Exceptions.OdinClientErrorCode.NotAConnectedIdentity,
+            "not connected, and the 404 says so");
 
         var withTransit = await AppSession.SetupAsync(frodo, ContactsApp.ContactDrive, DrivePermission.Read,
             [PermissionKeys.UseTransitWrite]);

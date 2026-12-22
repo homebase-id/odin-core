@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
+using Odin.Core.Exceptions;
 using Odin.Hosting.Controllers.Base;
+using Odin.Hosting.ApiExceptions.Client;
 using Odin.Hosting.UnifiedV2.Authentication.Policy;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.Permissions;
@@ -210,7 +212,8 @@ public class V2ContactsController(
     }
 
     // GET /api/v2/contacts/{odinId}/keys  — a connected identity's public keys, from its keys file (docs/contact-keys.md);
-    // 404 when not connected.  Needs a transit permission, as fetching one drive's key does.
+    // 404 with its error code: NotAConnectedIdentity, or RemoteServerOfflineOrUnavailable when there are no keys yet
+    // and the identity couldn't be asked (may pass).  Needs a transit permission, as fetching one drive's key does.
     [SwaggerOperation(Tags = [SwaggerInfo.Contacts])]
     [HttpGet("{odinId}/keys")]
     [ProducesResponseType(typeof(StoredKeys), 200)]
@@ -219,8 +222,14 @@ public class V2ContactsController(
         AssertIsValidOdinId(odinId, out var id);
         WebOdinContext.PermissionsContext.AssertHasAtLeastOnePermission(PermissionKeys.UseTransitWrite, PermissionKeys.UseTransitRead);
 
-        var keys = await contactKeysService.GetConnectedAsync(id, WebOdinContext);
-        return keys == null ? NotFound() : Ok(keys);
+        if (!await contactKeysService.IsConnectedAsync(id, WebOdinContext))
+        {
+            throw new NotFoundException($"Not connected to {id}", OdinClientErrorCode.NotAConnectedIdentity);
+        }
+
+        return Ok(await contactKeysService.GetConnectedAsync(id, WebOdinContext) ??
+                  throw new NotFoundException($"No keys of {id} yet, and it couldn't be asked",
+                      OdinClientErrorCode.RemoteServerOfflineOrUnavailable));
     }
 
     // POST /api/v2/contacts/sync/{odinId}

@@ -89,6 +89,10 @@ public class ContactKeysService(
         return await TryRefreshAsync(odinId, odinContext, token: null, icr);
     }
 
+    /// <summary>Whether this identity is connected to <paramref name="odinId"/></summary>
+    public async Task<bool> IsConnectedAsync(OdinId odinId, IOdinContext odinContext) =>
+        (await circleNetworkService.GetIcrAsync(odinId, odinContext, overrideHack: true)).IsConnected();
+
     /// <summary>
     /// The keys in <paramref name="odinId"/>'s keys file, asking no one; null when there is none or it can't be read,
     /// so a lookup asks the identity rather than failing
