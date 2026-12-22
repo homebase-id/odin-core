@@ -1,0 +1,10 @@
+{
+    "link_text": "Red Book",
+    "link_target": "https://bree.example/red-book",
+    "link_style": "thumb",
+    "link_icon": "book",
+    "link_thumb": {
+        "fileId": "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b",
+        "key": "lnk_thm0"
+    }
+}
