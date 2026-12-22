@@ -250,6 +250,32 @@ public class QuickPostPageTests : V2Fixture
     }
 
     [Test]
+    public async Task PostThatFailsToRender_IsNotTakenOutOfTheIndex()
+    {
+        await Upload(PostFileType, null, ToGuidId("broken"), "not json");
+        ExpectErrorLogEvent("Failed deserializing post content from header");
+        ExpectErrorLogEvent("Failed to parse post");
+
+        var page = await PublicPage($"/posts/{ChannelSlug}/broken");
+        Assert.That(page, Does.Contain("<meta name='robots' content='index, follow' />"));
+    }
+
+    [Test]
+    public async Task PostsPage_WithAnUnreadableChannel_KeepsItsHead()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        _channelDrive = new TargetDrive { Alias = Guid.NewGuid(), Type = SystemDriveConstants.ChannelDriveType };
+        await owner.Admin.CreateDrive(_channelDrive, "Broken", allowAnonymousReads: true);
+        await Upload(ChannelDefinitionFileType, null, null, "not json");
+        ExpectErrorLogEvent("Failed loading the channels for the posts page", count: 2);
+
+        foreach (var html in new[] { await PublicPage("/posts"), await Get("/ssr/posts") })
+        {
+            Assert.That(html, Does.Contain($"<title>{Identities.Frodo} | Posts</title>"));
+        }
+    }
+
+    [Test]
     public async Task PostsPage_ListsTheChannels()
     {
         foreach (var html in new[] { await PublicPage("/posts"), await Get("/ssr/posts") })

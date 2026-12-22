@@ -363,7 +363,11 @@ public class HomebasePublicPageService(
         string siteType = "profile";
         // the browser app owns every other path, so it is served there too, but it isn't a page to index
         var path = SsrUrlHelper.CanonicalPath(context.Request.Path.Value);
-        string robotsTag = IndexedPages.Contains(path, StringComparer.OrdinalIgnoreCase) ? "index, follow" : "noindex, nofollow";
+        // a post or channel that isn't a 404 is a real page that failed to render: noindex would drop it from the index
+        var isFailedPost = IsPostPath() && context.Response.StatusCode != StatusCodes.Status404NotFound;
+        string robotsTag = isFailedPost || IndexedPages.Contains(path, StringComparer.OrdinalIgnoreCase)
+            ? "index, follow"
+            : "noindex, nofollow";
         var description = DataOrNull(person?.BioSummary) ?? DataOrNull(person?.Bio) ?? LinkPreviewDefaults.DefaultDescription;
 
         StringBuilder noScriptContentBuilder = new StringBuilder();

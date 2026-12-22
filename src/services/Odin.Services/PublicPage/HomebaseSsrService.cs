@@ -292,8 +292,7 @@ public class HomebaseSsrService(
             foreach (var channel in channels)
             {
                 var channelKey = channel.Slug;
-                // by drive alias, as a slug would scan every channel drive again
-                var (idList, _) = await channelContentService.GetChannelPostIds(channel.DriveAlias.ToString(), odinContext, 1000);
+                var (idList, _) = await channelContentService.GetChannelPostIds(channelKey, odinContext, 1000);
                 DateTime? channelLatest = idList.Count == 0 ? null : idList.Max(p => p.modified.ToDateTime());
                 latestPost = new[] { latestPost, channelLatest }.Max();
                 channelEntries.AppendLine(Template(Page(ChannelPath(channelKey)), channelLatest));
@@ -326,7 +325,16 @@ public class HomebaseSsrService(
     /// <summary>The list of channels, for /posts</summary>
     public async Task WriteChannelListBody(StringBuilder contentBuilder, IOdinContext odinContext)
     {
-        var channels = await channelContentService.GetChannels(odinContext);
+        // as the feed: a failure leaves an empty list, not an error
+        List<ChannelDefinition> channels = [];
+        try
+        {
+            channels = await channelContentService.GetChannels(odinContext);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogError(e, "Failed loading the channels for the posts page");
+        }
 
         foreach (var channel in channels)
         {
