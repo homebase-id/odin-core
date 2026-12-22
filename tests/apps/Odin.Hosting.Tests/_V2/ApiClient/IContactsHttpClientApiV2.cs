@@ -44,7 +44,4 @@ public interface IContactsHttpClientApiV2
 
     [Post(Root + "/sync/{odinId}")]
     Task<ApiResponse<HttpContent>> Sync(string odinId);
-
-    [Get(Root + "/{odinId}/keys")]
-    Task<ApiResponse<StoredKeys>> GetKeys(string odinId);
 }

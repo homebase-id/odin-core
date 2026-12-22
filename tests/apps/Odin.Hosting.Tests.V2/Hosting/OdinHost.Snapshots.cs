@@ -71,28 +71,21 @@ public sealed partial class OdinHost
             var snapshot = new DbSnapshot(identity, dbPath);
             await snapshot.TakeAsync();
             _snapshots.Add(snapshot);
-
-            // The payloads of files the warm-up wrote (a connection writes a keys file with one), so a test
-            // doesn't start with files whose header names a payload that isn't there
-            CopyDirectory(paths.PayloadsPath, BaselinePayloadsPath(paths));
         }
     }
-
-    private static string BaselinePayloadsPath(TenantPathManager paths) =>
-        Path.TrimEndingDirectorySeparator(paths.PayloadsPath) + ".baseline";
 
     /// <summary>
     /// Reset every snapshotted tenant to its baseline. For each snapshotted tenant: drain its
     /// connection pool, restore the snapshot into the live identity DB through SQLite (correct even
     /// if a request from the previous test still holds a connection), wipe the non-DB tenant
-    /// directories (payloads / temp / inbox), put back the payloads the baseline had, and drain
+    /// directories (payloads / temp / inbox), and drain
     /// the tenant's <see cref="PeerInboxDriveQueue"/> channel. The tenant scope stays alive — the
     /// next request resolves a fresh connection from the now-empty pool against the restored file.
     /// Process-wide: the shared FusionCache singleton is cleared (every fixture has its own host,
     /// so this only affects this fixture).
     /// </summary>
     /// <remarks>
-    /// <para><b>What this DOES reset:</b> identity DB, payload tree (to the baseline's), upload tree, inbox dir,
+    /// <para><b>What this DOES reset:</b> identity DB, payload tree, upload tree, inbox dir,
     /// <see cref="PeerInboxDriveQueue"/> channel, the entire FusionCache for this host and
     /// <see cref="LastSeenService"/>'s buffer of unsaved sightings (saved, then emptied),
     /// <see cref="TenantContext"/>'s cached <see cref="TenantSettings"/> (re-read from disk after
@@ -159,7 +152,7 @@ public sealed partial class OdinHost
 
             var registration = registry.ResolveIdentityRegistration(snapshot.Domain, out _);
             var paths = new TenantPathManager(config, registration.Id);
-            CopyDirectory(BaselinePayloadsPath(paths), paths.PayloadsPath);
+            ResetDirectory(paths.PayloadsPath);
             ResetDirectory(paths.UploadPath);
             ResetDirectory(paths.InboxPath);
 
@@ -211,24 +204,7 @@ public sealed partial class OdinHost
         await pool.ClearAllAsync();
     }
 
-    /// <summary>Copies <paramref name="from"/> into <paramref name="to"/>, replacing what <paramref name="to"/> held</summary>
-    private static void CopyDirectory(string from, string to)
-    {
-        ResetDirectory(to);
-        if (string.IsNullOrEmpty(from) || !Directory.Exists(from))
-        {
-            return;
-        }
-
-        foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
-        {
-            var target = Path.Combine(to, Path.GetRelativePath(from, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target);
-        }
-    }
-
-        private static void ResetDirectory(string path)
+    private static void ResetDirectory(string path)
     {
         if (string.IsNullOrEmpty(path))
         {

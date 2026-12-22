@@ -18,7 +18,6 @@ public static class PeerApiPathConstants
     public const string NetworkV1 = HostV1 + "/network";
     public const string CirclesV1 = HostV1 + "/circles";
     public const string EncryptionV1 = HostV1 + "/encryption";
-    public const string KeysV1 = HostV1 + "/keys";
 
     public const string PasswordRecoveryV1 = HostV1 + "/passwd";
 }

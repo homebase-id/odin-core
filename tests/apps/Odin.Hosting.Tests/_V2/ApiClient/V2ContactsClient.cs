@@ -80,11 +80,4 @@ public class V2ContactsClient(OdinId identity, IApiClientFactory factory)
         var svc = RefitCreator.RestServiceFor<IContactsHttpClientApiV2>(client, sharedSecret);
         return await svc.Sync(odinId);
     }
-
-    public async Task<ApiResponse<StoredKeys>> GetKeysAsync(string odinId)
-    {
-        var client = factory.CreateHttpClient(identity, out var sharedSecret);
-        var svc = RefitCreator.RestServiceFor<IContactsHttpClientApiV2>(client, sharedSecret);
-        return await svc.GetKeys(odinId);
-    }
 }
