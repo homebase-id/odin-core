@@ -91,6 +91,15 @@ public class HomebaseChannelContentService(
         return results;
     }
 
+    /// <summary>The channel with this slug or drive alias, as <see cref="GetPost"/> takes them; null when there is none</summary>
+    public async Task<ChannelDefinition> GetChannel(string channelKey, IOdinContext odinContext)
+    {
+        var channels = await GetChannels(odinContext);
+        return Guid.TryParse(channelKey, out var driveAlias)
+            ? channels.FirstOrDefault(c => c.DriveAlias == driveAlias)
+            : channels.FirstOrDefault(c => string.Equals(c.Slug, channelKey, StringComparison.InvariantCultureIgnoreCase));
+    }
+
     /// <param name="dataType">Only posts with this appData.dataType, e.g. <see cref="ArticleDataType"/>; null for all</param>
     /// <param name="includePayloadBody">
     /// When true, each post's full-text body is loaded from its payload (an extra storage read per post).

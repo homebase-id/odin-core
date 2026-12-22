@@ -61,7 +61,7 @@ public class HomebaseSsrService(
                 contentBuilder.AppendLine("<li>");
                 contentBuilder.AppendLine($"<img src=\"{E(imageUrl)}\" alt=\"Status\" width=\"24\" height=\"24\"" +
                                           $" style=\"vertical-align: middle; margin-right: 8px;\"/>");
-                contentBuilder.AppendLine($"<a href='{E($"https://{odinId}/ssr")}'>{E(odinId)}</a>");
+                contentBuilder.AppendLine($"<a href='{E($"https://{odinId}/")}'>{E(odinId)}</a>");
 
                 contentBuilder.AppendLine("  </li>");
             }
@@ -83,7 +83,7 @@ public class HomebaseSsrService(
 
                 contentBuilder.AppendLine($"<img src=\"{E(imageUrl)}\" alt=\"Status\" width=\"24\" " +
                                           $"height=\"24\" style=\"vertical-align: middle; margin-right: 8px;\"/>");
-                contentBuilder.AppendLine($"<a href='{E($"https://{odinId}/ssr")}'>{E(odinId)}</a>");
+                contentBuilder.AppendLine($"<a href='{E($"https://{odinId}/")}'>{E(odinId)}</a>");
                 contentBuilder.AppendLine("  </li>");
             }
 
@@ -263,13 +263,15 @@ public class HomebaseSsrService(
         // AbsoluteUri keeps an escaped segment escaped, which a <loc> needs (ToString() would unescape a slug's '&')
         string Page(string path) => new UriBuilder { Scheme = "https", Host = odinContext.Tenant, Path = path }.Uri.AbsoluteUri;
 
-        string Template(string loc, DateTime lastModified, string freq = "weekly")
+        string Template(string loc, DateTime? lastModified = null, string freq = "weekly")
         {
-            var lastmod = lastModified.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+            // left out when the date isn't known: a made-up one teaches crawlers to ignore them all
+            var lastmod = lastModified == null
+                ? ""
+                : $"\n                <lastmod>{lastModified.Value.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)}</lastmod>";
             var s = $@"
             <url>
-                <loc>{loc}</loc>
-                <lastmod>{lastmod}</lastmod>
+                <loc>{loc}</loc>{lastmod}
                 <changefreq>{freq}</changefreq>
                 <priority>1.0</priority>
               </url>";
@@ -279,8 +281,7 @@ public class HomebaseSsrService(
         contentBuilder.AppendLine("<?xml version='1.0' encoding='UTF-8'?>");
         contentBuilder.AppendLine("<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'>");
 
-        var lastModified = DateTime.UtcNow;
-        // the home and channel pages list posts, so they change when their latest post does
+        // the home, posts and channel pages list posts, so they change when their latest post does
         var channelEntries = new StringBuilder();
         DateTime? latestPost = null;
 
@@ -294,7 +295,7 @@ public class HomebaseSsrService(
                 var (idList, _) = await channelContentService.GetChannelPostIds(channelKey, odinContext, 1000);
                 DateTime? channelLatest = idList.Count == 0 ? null : idList.Max(p => p.modified.ToDateTime());
                 latestPost = new[] { latestPost, channelLatest }.Max();
-                channelEntries.AppendLine(Template(Page(ChannelPath(channelKey)), channelLatest ?? lastModified));
+                channelEntries.AppendLine(Template(Page(ChannelPath(channelKey)), channelLatest));
 
                 foreach (var (id, modified) in idList)
                 {
@@ -311,14 +312,38 @@ public class HomebaseSsrService(
             logger.LogError(e, "Failed rendering posts in sitemap");
         }
 
-        contentBuilder.AppendLine(Template(Page("/"), latestPost ?? lastModified));
-        contentBuilder.AppendLine(Template(Page("/connections"), lastModified));
-        contentBuilder.AppendLine(Template(Page("/links"), lastModified));
-        contentBuilder.AppendLine(Template(Page("/about"), lastModified));
-        contentBuilder.AppendLine(Template(Page("/posts"), lastModified));
+        contentBuilder.AppendLine(Template(Page("/"), latestPost));
+        contentBuilder.AppendLine(Template(Page("/connections")));
+        contentBuilder.AppendLine(Template(Page("/links")));
+        contentBuilder.AppendLine(Template(Page("/about")));
+        contentBuilder.AppendLine(Template(Page("/posts"), latestPost));
         contentBuilder.Append(channelEntries);
 
         contentBuilder.AppendLine("</urlset>");
+    }
+
+    /// <summary>The list of channels, for /posts</summary>
+    public async Task WriteChannelListBody(StringBuilder contentBuilder, IOdinContext odinContext)
+    {
+        var channels = await channelContentService.GetChannels(odinContext);
+
+        foreach (var channel in channels)
+        {
+            contentBuilder.AppendLine("<div>");
+
+            // Channel name with link to /posts/{slug}
+            contentBuilder.AppendLine($"<h1><a href='{E(ChannelPath(channel.Slug))}'>{E(channel.Name ?? "")}</a></h1>");
+
+            if (!string.IsNullOrWhiteSpace(channel.Description))
+            {
+                contentBuilder.AppendLine($"  <p>{E(channel.Description)}</p>");
+            }
+
+            contentBuilder.AppendLine("</div>");
+            contentBuilder.AppendLine("<hr/>");
+        }
+
+        CreateMenu(contentBuilder);
     }
 
     public void WriteChannelPostListBody(string channelKey, ChannelDefinition thisChannel, StringBuilder contentBuilder,
@@ -378,13 +403,15 @@ public class HomebaseSsrService(
     {
         WritePostArticle(channelKey, post, contentBuilder);
 
-        var (otherPosts, _) = await channelContentService.GetChannelPosts(
+        var (posts, _) = await channelContentService.GetChannelPosts(
             channelKey,
             odinContext,
             post.Content.UserDate,
             maxPosts: 10,
             includePayloadBody: false, // "See More" list only needs caption/slug/date from the header
             cancellationToken: cancellationToken);
+
+        var otherPosts = posts.Where(p => p.FileId != post.FileId).ToList();
 
         contentBuilder.AppendLine($"<hr/>");
         contentBuilder.AppendLine($"<h3>See More ({otherPosts.Count} posts)</h3>");
@@ -531,13 +558,10 @@ public class HomebaseSsrService(
     internal static string Link(string url, string text) =>
         HtmlSafe.SafeUrl(url, allowMailto: true) is { } safe ? $"<a href='{E(safe)}'>{E(text)}</a>" : E(text);
 
-    /// <summary>A channel's page, its client-written slug escaped as a path segment</summary>
-    internal static string ChannelLink(string channelKey) => SsrUrlHelper.ToSsrUrl(ChannelPath(channelKey));
-
     /// <summary>A post's page: the channel and the client-written slug escaped as path segments</summary>
-    internal static string PostLink(string channelKey, string slug) =>
-        SsrUrlHelper.ToSsrUrl($"{ChannelPath(channelKey)}/{Segment(slug)}");
+    internal static string PostLink(string channelKey, string slug) => $"{ChannelPath(channelKey)}/{Segment(slug)}";
 
+    /// <summary>A channel's page, its client-written slug escaped as a path segment</summary>
     private static string ChannelPath(string channelKey) => $"/posts/{Segment(channelKey)}";
 
     /// <summary>A path segment, escaped; "." and ".." too, which EscapeDataString leaves for a browser to resolve upwards</summary>
@@ -548,13 +572,13 @@ public class HomebaseSsrService(
         var v => Uri.EscapeDataString(v)
     };
 
-    internal static void CreateMenu(StringBuilder contentBuilder)
+    private static void CreateMenu(StringBuilder contentBuilder)
     {
         contentBuilder.AppendLine($"<ul>");
-        contentBuilder.AppendLine($"<li><a href='{SsrUrlHelper.ToSsrUrl("posts")}'>See my Posts</a></li>");
-        contentBuilder.AppendLine($"<li><a href='{SsrUrlHelper.ToSsrUrl("connections")}'>See my connections</a></li>");
-        contentBuilder.AppendLine($"<li><a href='{SsrUrlHelper.ToSsrUrl("about")}'>About me</a></li>");
-        contentBuilder.AppendLine($"<li><a href='{SsrUrlHelper.ToSsrUrl("links")}'>See my links</a></li>");
+        contentBuilder.AppendLine($"<li><a href='/posts'>See my Posts</a></li>");
+        contentBuilder.AppendLine($"<li><a href='/connections'>See my connections</a></li>");
+        contentBuilder.AppendLine($"<li><a href='/about'>About me</a></li>");
+        contentBuilder.AppendLine($"<li><a href='/links'>See my links</a></li>");
         contentBuilder.AppendLine($"</ul>");
     }
 }

@@ -171,9 +171,9 @@ public class HomebasePublicPageService(
             string odinId = context.Request.Host.Host;
             var person = await GeneratePersonSchema();
 
-            if (title == null)
+            if (string.IsNullOrEmpty(title))
             {
-                title = $"{person?.Name ?? odinId} | Posts";
+                title = $"{person?.Name ?? odinId} | {DataOrNull(postContent.ChannelName) ?? "Posts"}";
             }
 
             var image = string.IsNullOrEmpty(imageUrl)
@@ -235,8 +235,18 @@ public class HomebasePublicPageService(
         if (segments is { Length: 3 }) // we have the channel key
         {
             string channelKey = segments[2];
-            var (posts, _) = await channelContentService.GetChannelPosts(channelKey, odinContext, includePayloadBody: false);
-            var thisChannel = (await channelContentService.GetChannels(odinContext)).FirstOrDefault(c => c.Slug == channelKey);
+            var thisChannel = await channelContentService.GetChannel(channelKey, odinContext);
+            if (thisChannel == null)
+            {
+                // as an unknown post: the app shell is still served
+                logger.LogDebug("No channel [{ChannelKey}]", channelKey);
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return (false, null, null, null);
+            }
+
+            // by drive alias, as a slug would scan every channel drive again
+            var (posts, _) = await channelContentService.GetChannelPosts(
+                thisChannel.DriveAlias.ToString(), odinContext, includePayloadBody: false);
 
             return (true, channelKey, thisChannel, posts);
         }
@@ -339,7 +349,7 @@ public class HomebasePublicPageService(
         ArticleSeo article)
     {
         return new StringBuilder(PageSeo.BuildMetaTags(title, description, siteName, siteType,
-            GetHumanReadableVersion(httpContextAccessor.HttpContext), image, article));
+            SsrUrlHelper.CanonicalUrl(httpContextAccessor.HttpContext.Request), image, article));
     }
 
     private async Task<string> PrepareGenericPreview(string indexFilePath, IOdinContext odinContext)
@@ -351,7 +361,9 @@ public class HomebasePublicPageService(
 
         string suffix = LinkPreviewDefaults.DefaultTitle;
         string siteType = "profile";
-        string robotsTag = "index, follow";
+        // the browser app owns every other path, so it is served there too, but it isn't a page to index
+        var path = SsrUrlHelper.CanonicalPath(context.Request.Path.Value);
+        string robotsTag = IndexedPages.Contains(path, StringComparer.OrdinalIgnoreCase) ? "index, follow" : "noindex, nofollow";
         var description = DataOrNull(person?.BioSummary) ?? DataOrNull(person?.Bio) ?? LinkPreviewDefaults.DefaultDescription;
 
         StringBuilder noScriptContentBuilder = new StringBuilder();
@@ -378,13 +390,14 @@ public class HomebasePublicPageService(
             await ssrService.WriteConnectionsBodyContent(noScriptContentBuilder, person, odinContext);
         }
 
-        if (IsPath("/preview"))
+        if (path.Equals("/posts", StringComparison.OrdinalIgnoreCase))
         {
-            robotsTag = "noindex, nofollow";
+            suffix = "Posts";
+            await ssrService.WriteChannelListBody(noScriptContentBuilder, odinContext);
         }
 
         var title = $"{person?.Name ?? odinId} | {suffix}";
-        noScriptContentBuilder.AppendLine($"<a href='{HttpUtility.HtmlEncode(GetDisplayUrlWithSsr(httpContextAccessor.HttpContext))}'>");
+        noScriptContentBuilder.AppendLine($"<a href='{HttpUtility.HtmlEncode(SsrUrlHelper.CanonicalUrl(context.Request))}'>");
         noScriptContentBuilder.AppendLine(HttpUtility.HtmlEncode(title));
         noScriptContentBuilder.AppendLine("</a>");
 
@@ -408,8 +421,7 @@ public class HomebasePublicPageService(
     {
         var siteName = DataOrNull(person?.Name) ?? httpContextAccessor.HttpContext.Request.Host.Host;
         var builder = PrepareHeadBuilder(title, description, siteType, siteName, image, article);
-        builder.Append($"<link rel='alternate' href='{HttpUtility.HtmlEncode(GetDisplayUrlWithSsr(httpContextAccessor.HttpContext))}' />\n");
-        builder.Append($"<link rel='canonical' href='{HttpUtility.HtmlEncode(GetHumanReadableVersion(httpContextAccessor.HttpContext))}' />\n");
+        builder.Append($"<link rel='canonical' href='{HttpUtility.HtmlEncode(SsrUrlHelper.CanonicalUrl(httpContextAccessor.HttpContext.Request))}' />\n");
         builder.AppendLine($"<meta name='robots' content='{robotsTag}' />");
 
         builder.Append(PrepareIdentityContent(person));
@@ -450,35 +462,6 @@ public class HomebasePublicPageService(
         return b.ToString();
     }
 
-    private static string GetHumanReadableVersion(HttpContext httpContext)
-    {
-        var request = httpContext.Request;
-        var path = request.Path.HasValue ? request.Path.Value : "";
-        return new UriBuilder(request.Scheme, request.Host.Host)
-        {
-            Path = path.Replace($"/{LinkPreviewDefaults.SsrPath}", "", StringComparison.OrdinalIgnoreCase),
-            Query = request.QueryString.Value ?? ""
-        }.ToString();
-    }
-
-    private static string GetDisplayUrlWithSsr(HttpContext httpContext)
-    {
-        var request = httpContext.Request;
-        var originalPath = request.Path.Value ?? "";
-
-        // Avoid double /ssr prefix
-        var ssrPrefix = $"/{LinkPreviewDefaults.SsrPath}";
-        var pathWithSsr = originalPath.StartsWith(ssrPrefix, StringComparison.OrdinalIgnoreCase)
-            ? originalPath
-            : $"{ssrPrefix}{originalPath}";
-
-        return new UriBuilder(request.Scheme, request.Host.Host)
-        {
-            Path = pathWithSsr,
-            Query = request.QueryString.Value ?? ""
-        }.ToString();
-    }
-
     private async Task<PersonSchema> GeneratePersonSchema()
     {
         return await profileContentService.LoadPersonSchema();
@@ -507,6 +490,9 @@ public class HomebasePublicPageService(
             // ignore - cancelled
         }
     }
+
+    /// <summary>The pages without a post or channel of their own that belong in a search index</summary>
+    private static readonly string[] IndexedPages = ["/", "/about", "/links", "/posts", "/connections"];
 
     private static readonly string[] AllowedPaths =
     [

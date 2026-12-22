@@ -46,14 +46,7 @@ public static class LayoutBuilder
     {
         var siteName = string.IsNullOrWhiteSpace(person?.Name) ? odinContext.Tenant.DomainName : person.Name;
 
-        // var request = HttpContext.Request;
-        // var canonical = new UriBuilder(request.Scheme, request.Host.Host)
-        // {
-        //     Path = request.Path.Value.Replace($"/{LinkPreviewDefaults.SsrPath}", "", StringComparison.OrdinalIgnoreCase),
-        //     Query = request.QueryString.Value
-        // }.ToString();
-        //
-        var humanReadableVersion = GetHumanReadableVersion(httpContext);
+        var humanReadableVersion = SsrUrlHelper.CanonicalUrl(httpContext.Request);
 
         var b = new StringBuilder(1024);
 
@@ -63,7 +56,6 @@ public static class LayoutBuilder
         b.AppendLine($"<link rel='alternate' type='application/rss+xml' title='{HttpUtility.HtmlEncode(siteName)}' " +
                      $"href='https://{odinContext.Tenant.DomainName}/feed.xml' />");
 
-        b.AppendLine($"<link rel='alternate' href='{HttpUtility.HtmlEncode(GetDisplayUrlWithSsr(httpContext))}' />");
         b.AppendLine($"<link rel='canonical' href='{HttpUtility.HtmlEncode(humanReadableVersion)}' />");
         b.AppendLine(PrepareIdentityContent(person, odinContext));
 
@@ -93,33 +85,5 @@ public static class LayoutBuilder
         b.Append("</script>");
 
         return b.ToString();
-    }
-
-    private static string GetHumanReadableVersion(HttpContext httpContext)
-    {
-        var request = httpContext.Request;
-        // the page itself, without its query
-        return new UriBuilder(request.Scheme, request.Host.Host)
-        {
-            Path = SsrUrlHelper.FromSsrPath(request.Path.Value)
-        }.ToString();
-    }
-
-    private static string GetDisplayUrlWithSsr(HttpContext httpContext)
-    {
-        var request = httpContext.Request;
-        var originalPath = request.Path.Value ?? "";
-
-        // Avoid double /ssr prefix
-        var ssrPrefix = $"/{LinkPreviewDefaults.SsrPath}";
-        var pathWithSsr = originalPath.StartsWith(ssrPrefix, StringComparison.OrdinalIgnoreCase)
-            ? originalPath
-            : $"{ssrPrefix}{originalPath}";
-
-        return new UriBuilder(request.Scheme, request.Host.Host)
-        {
-            Path = pathWithSsr,
-            Query = request.QueryString.Value ?? ""
-        }.ToString();
     }
 }

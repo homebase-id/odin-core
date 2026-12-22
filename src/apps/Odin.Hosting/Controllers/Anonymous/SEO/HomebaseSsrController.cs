@@ -1,7 +1,5 @@
-using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using System.Web;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -74,29 +72,8 @@ public class HomebaseSsrController(
     {
         var (head, _) = await BuildHeadSection(suffix: "Posts", siteType: "website");
 
-        // get a list of channels
-
-        var channels = await channelContentService.GetChannels(WebOdinContext);
-
         var contentBuilder = new StringBuilder();
-        foreach (var channel in channels)
-        {
-            contentBuilder.AppendLine("<div>");
-
-            // Channel name with link to /posts/{slug}
-            contentBuilder.AppendLine($"<h1><a href='{HttpUtility.HtmlEncode(HomebaseSsrService.ChannelLink(channel.Slug))}'>" +
-                                      $"{HttpUtility.HtmlEncode(channel.Name ?? "")}</a></h1>");
-
-            if (!string.IsNullOrWhiteSpace(channel.Description))
-            {
-                contentBuilder.AppendLine($"  <p>{HttpUtility.HtmlEncode(channel.Description ?? "")}</p>");
-            }
-
-            contentBuilder.AppendLine("</div>");
-            contentBuilder.AppendLine("<hr/>");
-        }
-
-        HomebaseSsrService.CreateMenu(contentBuilder);
+        await ssrService.WriteChannelListBody(contentBuilder, WebOdinContext);
         await WriteContent(head, contentBuilder.ToString());
     }
 
@@ -108,10 +85,18 @@ public class HomebaseSsrController(
             throw new OdinClientException("Missing channel key");
         }
 
-        var (head, _) = await BuildHeadSection(suffix: "Posts", siteType: "website");
-        var (posts, _) = await channelContentService.GetChannelPosts(channelKey, WebOdinContext, includePayloadBody: false);
+        var thisChannel = await channelContentService.GetChannel(channelKey, WebOdinContext);
+        if (thisChannel == null)
+        {
+            logger.LogDebug("No channel [{ChannelKey}]", channelKey);
+            Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
 
-        var thisChannel = (await channelContentService.GetChannels(WebOdinContext)).FirstOrDefault(c => c.Slug == channelKey);
+        var (head, _) = await BuildHeadSection(suffix: "Posts", siteType: "website");
+        // by drive alias, as a slug would scan every channel drive again
+        var (posts, _) = await channelContentService.GetChannelPosts(
+            thisChannel.DriveAlias.ToString(), WebOdinContext, includePayloadBody: false);
 
         var contentBuilder = new StringBuilder();
         ssrService.WriteChannelPostListBody(channelKey, thisChannel, contentBuilder, posts);
@@ -149,7 +134,7 @@ public class HomebaseSsrController(
 
         // We need the post title in the tab title xxx
         var caption = MarkdownText.ToTitle(post.Content.Caption);
-        string suffix = string.IsNullOrEmpty(caption) ? "Posts" : caption;
+        string suffix = DataOrNull(caption) ?? DataOrNull(post.ChannelName) ?? "Posts";
         var (head, _) = await BuildHeadSection(suffix: suffix, siteType: "article", post: post);
 
         var contentBuilder = new StringBuilder();

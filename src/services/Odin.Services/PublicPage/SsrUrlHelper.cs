@@ -1,35 +1,25 @@
 
 using System;
+using Microsoft.AspNetCore.Http;
 
 namespace Odin.Services.PublicPage;
 
 public static class SsrUrlHelper
 {
-    public static string ToSsrUrl(string relativePath)
+    /// <summary>The URL of the page itself, for canonical and og:url: no /ssr, query or trailing slash</summary>
+    public static string CanonicalUrl(HttpRequest request) =>
+        new UriBuilder(request.Scheme, request.Host.Host) { Path = CanonicalPath(request.Path.Value) }.ToString();
+
+    /// <summary>
+    /// The path without a leading /ssr segment or a trailing slash: /ssr/posts/blog/ssr-tips/ is /posts/blog/ssr-tips
+    /// </summary>
+    public static string CanonicalPath(string path)
     {
-        if (string.IsNullOrWhiteSpace(relativePath))
-            return "/" + LinkPreviewDefaults.SsrPath;
-
-        var trimmed = relativePath.Trim();
-
-        // Ensure it starts with a slash
-        if (!trimmed.StartsWith("/"))
-            trimmed = "/" + trimmed;
-
-        var prefix = "/" + LinkPreviewDefaults.SsrPath;
-
-        // Already under /ssr
-        if (trimmed.StartsWith(prefix + "/") || trimmed.Equals(prefix, StringComparison.OrdinalIgnoreCase))
-            return trimmed;
-
-        return prefix + trimmed;
-    }
-
-    /// <summary>The path without a leading /ssr segment: /ssr/posts/blog/ssr-tips is /posts/blog/ssr-tips</summary>
-    public static string FromSsrPath(string path)
-    {
-        var prefix = "/" + LinkPreviewDefaults.SsrPath;
-        if (string.IsNullOrEmpty(path) || path.Equals(prefix, StringComparison.OrdinalIgnoreCase)) return "/";
-        return path.StartsWith(prefix + "/", StringComparison.OrdinalIgnoreCase) ? path[prefix.Length..] : path;
+        const string prefix = "/" + LinkPreviewDefaults.SsrPath;
+        path = (path ?? "").TrimEnd('/');
+        // /ssr/home is the home page too
+        if (path.Equals(prefix + "/home", StringComparison.OrdinalIgnoreCase)) return "/";
+        if (path.StartsWith(prefix + "/", StringComparison.OrdinalIgnoreCase)) return path[prefix.Length..];
+        return path == "" || path.Equals(prefix, StringComparison.OrdinalIgnoreCase) ? "/" : path;
     }
 }
