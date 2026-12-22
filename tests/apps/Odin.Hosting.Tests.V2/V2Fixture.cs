@@ -40,7 +40,7 @@ namespace Odin.Hosting.Tests.V2;
 /// <summary>
 /// Base fixture for fast V2 tests. Boots one in-process <see cref="OdinHost"/> per test class with
 /// the identities declared by <see cref="HostIdentities"/>; tears it down once at the end. Every
-/// <c>[Test]</c> starts against a freshly-restored identity DB and an empty payload tree
+/// <c>[Test]</c> starts against a freshly-restored identity DB and the baseline's payload tree
 /// (see <see cref="OdinHost.ResetAsync"/>) — opt out with <see cref="ResetBetweenTests"/> for
 /// pure-read fixtures. Fixtures run in parallel; <see cref="OdinHost"/> isolates per-host config
 /// via in-memory providers, so different fixtures' data roots / preconfigured domains never collide.
@@ -55,7 +55,7 @@ public abstract class V2Fixture
 
     /// <summary>
     /// When true (default), each <c>[Test]</c> starts against a freshly-restored copy of the
-    /// identity DB and an empty payload tree — see <see cref="OdinHost.ResetAsync"/>. Opt out
+    /// identity DB and the baseline's payload tree — see <see cref="OdinHost.ResetAsync"/>. Opt out
     /// for fixtures that don't write state (e.g. smoke / ping tests) to skip the reset cost.
     /// </summary>
     protected virtual bool ResetBetweenTests => true;
@@ -277,7 +277,7 @@ public abstract class V2Fixture
             await Host.ResetAsync();
         }
 
-        // Clear AFTER the reset — restoring the DB and wiping the payload tree can itself log.
+        // Clear AFTER the reset — restoring the DB and the payload tree can itself log.
         // One host serves the whole fixture, so without this an error in test #1 fails test #2.
         LogStore?.Clear();
     }

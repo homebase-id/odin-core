@@ -176,7 +176,7 @@ public class UpdateRemoteFileOutboxWorker(
                 .WithCancellation(cancellationToken)
                 .ExecuteAsync(async () => { response = await TrySendFile(); });
 
-            await ForgetOutOfDateDriveKeysAsync(response, peerDriveQueryService, recipient);
+            await peerDriveQueryService.RenewDriveKeysAfterRefusalAsync(response, recipient, clientAuthToken, odinContext);
             if (response.IsSuccessStatusCode)
             {
                 // The recipient's copy takes the update's new version tag
