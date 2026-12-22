@@ -96,7 +96,8 @@ public static class ZkSeal
     /// <summary>The key id of <paramref name="publicKeyJwk"/>, as a value sealed to it carries.</summary>
     public static uint KeyId(string publicKeyJwk) => KeyId(RawPublicKey(publicKeyJwk));
 
-    private static uint KeyId(byte[] rawPublicKey) => CRC32C.CalculateCRC32C(0, rawPublicKey);
+    /// <summary>The key id of the raw public key <paramref name="rawPublicKey"/>, its uncompressed point</summary>
+    public static uint KeyId(byte[] rawPublicKey) => CRC32C.CalculateCRC32C(0, rawPublicKey);
 
     /// <summary>Whether <paramref name="sealedValue"/> has the shape of a version 1 sealed value.</summary>
     public static bool IsSealed(byte[] sealedValue) =>
@@ -122,6 +123,13 @@ public static class ZkSeal
     /// <summary>The hkdf key both sides derive; public so test code opens what this seals.</summary>
     public static byte[] DeriveKey(ECDiffieHellman mine, ECDiffieHellmanPublicKey theirs) =>
         HKDF.DeriveKey(HashAlgorithmName.SHA256, mine.DeriveRawSecretAgreement(theirs), 16, [], Info);
+
+    /// <summary>The P-384 public key whose uncompressed point is <paramref name="rawPublicKey"/>, as a JWK: <see cref="RawPublicKey"/> undone.</summary>
+    public static string PublicKeyJwk(byte[] rawPublicKey)
+    {
+        var q = PublicPoint(rawPublicKey).Q;
+        return JsonSerializer.Serialize(new { kty = "EC", crv = "P-384", x = Base64UrlEncoder.Encode(q.X!), y = Base64UrlEncoder.Encode(q.Y!) });
+    }
 
     /// <summary>The uncompressed point of a P-384 public key given as a JWK.</summary>
     public static byte[] RawPublicKey(string publicKeyJwk)
