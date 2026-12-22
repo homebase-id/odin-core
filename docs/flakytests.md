@@ -1460,6 +1460,11 @@ on the same tree, and on a clean tree (`git stash`).
 **Cause:** unknown. A guess, not verified: `MarkdownText` or the Markdown library initialises something shared lazily,
 and a parallel test saw it half-made.
 
+**Seen again:** 2026-12-22, macOS, Debug, `MarkdownTextTests.ToPlain("__bold__ and _italic_", …)`: the input came back as
+it was, after 164 ms, on `origin/main`'s source, while `Odin.Hosting.Tests.V2` ran beside it. It passed on the next run.
+Likely (not verified): `MarkdownText.Convert` returns its input when a regex passes its 100 ms match timeout, which a
+loaded machine can cause.
+
 ---
 
 ## `Odin.Hosting.Tests.V2.Ported.Feed.AppAcceptedConnectionFeedSyncTests.AppAcceptedConnection_BackPopulatesTheFeedWithTheNewContactsSecuredPosts`
