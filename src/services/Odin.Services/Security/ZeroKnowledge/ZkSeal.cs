@@ -124,6 +124,13 @@ public static class ZkSeal
     public static byte[] DeriveKey(ECDiffieHellman mine, ECDiffieHellmanPublicKey theirs) =>
         HKDF.DeriveKey(HashAlgorithmName.SHA256, mine.DeriveRawSecretAgreement(theirs), 16, [], Info);
 
+    /// <summary>The P-384 public key whose uncompressed point is <paramref name="rawPublicKey"/>, as a JWK: <see cref="RawPublicKey"/> undone.</summary>
+    public static string PublicKeyJwk(byte[] rawPublicKey)
+    {
+        var q = PublicPoint(rawPublicKey).Q;
+        return JsonSerializer.Serialize(new { kty = "EC", crv = "P-384", x = Base64UrlEncoder.Encode(q.X!), y = Base64UrlEncoder.Encode(q.Y!) });
+    }
+
     /// <summary>The uncompressed point of a P-384 public key given as a JWK.</summary>
     public static byte[] RawPublicKey(string publicKeyJwk)
     {

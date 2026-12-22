@@ -38,6 +38,12 @@ public record PeerPublicKey
     /// </summary>
     public string KeyId { get; init; } = "";
 
+    /// <summary>
+    /// A drive key's CRC as the per-drive public-key answer gives it (<c>DrivePublicKeyResponse.PublicKeyCrc32</c>),
+    /// which is taken over the server's own encoding of the key, so can't be computed from <see cref="Key"/>
+    /// </summary>
+    public uint? PublicKeyCrc32 { get; init; }
+
     public string? AppSlug { get; init; }
     public string? DriveSlug { get; init; }
     public bool? IsZeroKnowledge { get; init; }

@@ -59,6 +59,7 @@ public class PeerKeysService(
                 Alg = PeerPublicKey.P384,
                 Key = rawKey.ToBase64(),
                 KeyId = DriveKeyId(rawKey),
+                PublicKeyCrc32 = drive.WriteOnlyKeyPair.crc32c,
                 AppSlug = app.AppSlug.ToString(),
                 DriveSlug = drive.DriveSlug.ToString(),
                 IsZeroKnowledge = drive.IsZeroKnowledge,

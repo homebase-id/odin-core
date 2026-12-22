@@ -3,11 +3,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core;
-using Odin.Core.Cryptography.Data;
 using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Core.Serialization;
@@ -24,18 +22,17 @@ using Odin.Services.Drives.FileSystem.Base;
 using Odin.Services.Drives.FileSystem.Standard;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Peer.Encryption;
-using Odin.Services.Peer.Incoming.Drive.Query;
 using Odin.Services.Peer.Keys;
 using Odin.Services.Registry;
-using Odin.Services.Security.ZeroKnowledge;
 
 namespace Odin.Services.Contacts;
 
 /// <summary>
 /// A connected identity's public keys, kept on the Contacts drive in a keys file beside its contact (docs/contact-keys.md),
-/// so apps seal to them without asking the identity first.  Only the server writes the file: it asks the identity
-/// (<see cref="PeerKeysService"/>) on a contact sync, when a connection completes, and when a send was refused for being
-/// sealed to a key the identity's drive doesn't hold.  Every refresh is best effort: a failure leaves the file as it was.
+/// so this identity and its apps seal to them without asking the identity first.  Only the server writes the file: it
+/// asks the identity (<see cref="PeerKeysService"/>) on a contact sync, when a connection is accepted or completes, when a
+/// send was refused (sealed to a key the drive doesn't hold, or for access), and when a drive-key lookup finds an answer
+/// no send would correct.  Every refresh is best effort: a failure leaves the file as it was.
 /// </summary>
 /// <remarks>
 /// The file is not encrypted (the keys are public), so the server writes it with no drive key, from a background
@@ -71,55 +68,29 @@ public class ContactKeysService(
     public static Guid ToKeysUniqueId(OdinId odinId) => ContactGuid.ToGuidId("keys:" + odinId.DomainName);
 
     /// <summary>
-    /// A connected identity's keys, from its keys file, asked of the identity first when there is none.  Null when
-    /// <paramref name="odinId"/> isn't connected, or nothing could be had.
+    /// A connected identity's keys, from its keys file: asked of the identity first when there is none, or when
+    /// <paramref name="usable"/> says the stored keys won't do.  Null when <paramref name="odinId"/> isn't connected, or
+    /// nothing could be had.
     /// </summary>
-    public async Task<StoredKeys?> GetConnectedAsync(OdinId odinId, IOdinContext odinContext)
+    public async Task<StoredKeys?> GetConnectedAsync(OdinId odinId, IOdinContext odinContext, Func<StoredKeys, bool>? usable = null)
     {
-        if (!await IsConnectedAsync(odinId, odinContext))
-        {
-            return null;
-        }
-
-        if (await ReadAsync(odinId, odinContext) is { } stored)
-        {
-            return stored;
-        }
-
-        await TryRefreshAsync(odinId, odinContext);
-        return await ReadAsync(odinId, odinContext);
-    }
-
-    /// <summary>
-    /// The live key of a connected identity's drive at <c>/apps/{appSlug}/drives/{driveSlug}</c>, from its keys file.  An
-    /// entry saying the drive is zero knowledge and the caller may write is used as it is: if that has changed, the
-    /// identity refuses the next send (93 or 40), and the refusal refreshes the file.  Any other answer is one no send
-    /// would correct, so the file is refreshed first.  Null when <paramref name="odinId"/> isn't connected, or the
-    /// fresh file doesn't list the drive: none by that address, or one the caller may not write.
-    /// </summary>
-    public async Task<StoredKey?> GetDriveKeyAsync(OdinId odinId, OdinSlug appSlug, OdinSlug driveSlug, IOdinContext odinContext)
-    {
-        if (!await IsConnectedAsync(odinId, odinContext))
+        var icr = await circleNetworkService.GetIcrAsync(odinId, odinContext, overrideHack: true);
+        if (!icr.IsConnected())
         {
             return null;
         }
 
         var stored = await ReadAsync(odinId, odinContext);
-        if (stored != null && StoredKey.DriveKey(stored, appSlug, driveSlug) is { IsZeroKnowledge: true, CallerMayWrite: true } key)
+        if (stored != null && usable?.Invoke(stored) != false)
         {
-            return key;
+            return stored;
         }
 
-        await TryRefreshAsync(odinId, odinContext);
-        var fresh = await ReadAsync(odinId, odinContext);
-        return fresh == null ? null : StoredKey.DriveKey(fresh, appSlug, driveSlug);
+        return await TryRefreshAsync(odinId, odinContext, token: null, icr);
     }
 
-    private async Task<bool> IsConnectedAsync(OdinId odinId, IOdinContext odinContext) =>
-        (await circleNetworkService.GetIcrAsync(odinId, odinContext, overrideHack: true)).IsConnected();
-
     /// <summary>The keys in <paramref name="odinId"/>'s keys file, asking no one; null when there is none</summary>
-    public async Task<StoredKeys?> ReadAsync(OdinId odinId, IOdinContext odinContext)
+    private async Task<StoredKeys?> ReadAsync(OdinId odinId, IOdinContext odinContext)
     {
         var readContext = WriteContext(odinContext);
         var header = await fileSystem.Query.GetServerFileHeaderByClientUniqueIdSkippingFileAcl(DriveId, ToKeysUniqueId(odinId),
@@ -129,18 +100,23 @@ public class ContactKeysService(
 
     /// <summary>
     /// Asks <paramref name="odinId"/> for its keys with <paramref name="token"/>, the connection's own, or else with
-    /// one made from this identity's connection with it, when there is one
+    /// one made from this identity's connection with it, when there is one.  The keys file as it is afterwards; null
+    /// when nothing could be asked or the answer was refused.
     /// </summary>
-    public async Task TryRefreshAsync(OdinId odinId, IOdinContext odinContext, ClientAuthenticationToken? token = null)
+    public Task<StoredKeys?> TryRefreshAsync(OdinId odinId, IOdinContext odinContext, ClientAuthenticationToken? token = null) =>
+        TryRefreshAsync(odinId, odinContext, token, icr: null);
+
+    private async Task<StoredKeys?> TryRefreshAsync(OdinId odinId, IOdinContext odinContext, ClientAuthenticationToken? token,
+        IdentityConnectionRegistration? icr)
     {
         try
         {
             if (token == null)
             {
-                var icr = await circleNetworkService.GetIcrAsync(odinId, odinContext, overrideHack: true);
+                icr ??= await circleNetworkService.GetIcrAsync(odinId, odinContext, overrideHack: true);
                 if (!icr.IsConnected())
                 {
-                    return;
+                    return null;
                 }
 
                 // An app without a transit permission holds no connection key, and can't ask
@@ -148,17 +124,18 @@ public class ContactKeysService(
                 if (icrKey == null)
                 {
                     logger.LogDebug("Not refreshing the keys of {odinId}: the caller holds no connection key", odinId);
-                    return;
+                    return null;
                 }
 
                 token = icr.CreateClientAuthToken(icrKey);
             }
 
-            await RefreshAsync(odinId, token, odinContext);
+            return await RefreshAsync(odinId, token, odinContext);
         }
         catch (Exception e)
         {
             logger.LogInformation(e, "Refreshing the keys of {odinId} failed; the keys file stays as it was", odinId);
+            return null;
         }
     }
 
@@ -192,7 +169,7 @@ public class ContactKeysService(
         }
     }
 
-    private async Task RefreshAsync(OdinId odinId, ClientAuthenticationToken token, IOdinContext odinContext)
+    private async Task<StoredKeys> RefreshAsync(OdinId odinId, ClientAuthenticationToken token, IOdinContext odinContext)
     {
         var client = await odinHttpClientFactory.CreateClientUsingAccessTokenAsync<IPeerKeysHttpClient>(odinId, token,
             timeout: KeysRequestTimeout);
@@ -215,7 +192,7 @@ public class ContactKeysService(
         var merged = Merge(stored, response.Content, UnixTimeUtc.Now());
         if (stored != null && merged.Keys.SequenceEqual(stored.Keys))
         {
-            return;
+            return stored;
         }
 
         // Kept readable: an answer too big to read back would be written again on every refresh
@@ -227,6 +204,7 @@ public class ContactKeysService(
 
         await quotaGuard.AssertCanAddPayloadBytesAsync(bytes.Length);
         await WriteAsync(odinId, existing, bytes, writeContext);
+        return merged;
     }
 
     /// <summary>
@@ -386,21 +364,4 @@ public record StoredKey : PeerPublicKey
     public static StoredKey? DriveKey(StoredKeys keys, OdinSlug appSlug, OdinSlug driveSlug) =>
         keys.Keys.FirstOrDefault(k => k.Kind == PeerKeyKinds.DriveWriteOnly && k.Retired == null &&
                                       k.AppSlug == appSlug.ToString() && k.DriveSlug == driveSlug.ToString());
-
-    /// <summary>A drive key as the per-drive public-key answer gives it</summary>
-    public DrivePublicKeyResponse ToDrivePublicKeyResponse()
-    {
-        var raw = Convert.FromBase64String(Key);
-        var x = Base64UrlEncoder.Encode(raw[1..(1 + ZkSeal.CoordinateLength)]);
-        var y = Base64UrlEncoder.Encode(raw[(1 + ZkSeal.CoordinateLength)..]);
-        var key = EccPublicKeyData.FromJwkPublicKey(JsonSerializer.Serialize(new { kty = "EC", crv = Alg, x, y }));
-        return new DrivePublicKeyResponse
-        {
-            PublicKeyJwk = key.PublicKeyJwk(),
-            PublicKeyCrc32 = key.crc32c,
-            IsZeroKnowledge = IsZeroKnowledge ?? false,
-            SharingModel = SharingModel ?? default,
-            CallerMayWrite = CallerMayWrite ?? false
-        };
-    }
 }

@@ -14,6 +14,7 @@ using Odin.Hosting.Tests.V2.Auth;
 using Odin.Hosting.Tests.V2.Peer;
 using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
+using Odin.Services.Authorization.Permissions;
 using Odin.Services.Contacts;
 using Odin.Services.Drives;
 using Odin.Services.Peer.Keys;
@@ -155,7 +156,7 @@ public class ContactKeysTests : V2Fixture
         Assert.That((await owners.GetKeysAsync(Identities.Merry)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "not connected");
 
         var withTransit = await AppSession.SetupAsync(frodo, ContactsApp.ContactDrive, DrivePermission.Read,
-            [Odin.Services.Authorization.Permissions.PermissionKeys.UseTransitWrite]);
+            [PermissionKeys.UseTransitWrite]);
         Assert.That((await new V2ContactsClient(withTransit.Identity, withTransit.Factory).GetKeysAsync(sam.Identity.DomainName)).StatusCode,
             Is.EqualTo(HttpStatusCode.OK), "an app that may send");
 

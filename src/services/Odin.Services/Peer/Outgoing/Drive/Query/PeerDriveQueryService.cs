@@ -14,6 +14,7 @@ using Odin.Core.Storage.Cache;
 using Odin.Core.Time;
 using Odin.Core.Util;
 using Odin.Services.Apps;
+using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Contacts;
@@ -24,6 +25,7 @@ using Odin.Services.Drives.FileSystem.Base;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Incoming.Drive.Query;
+using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.Util;
 using Refit;
 
@@ -117,16 +119,20 @@ public class PeerDriveQueryService(
     /// <summary>
     /// The write-only public key of <paramref name="odinId"/>'s <c>/apps/{appSlug}/drives/{driveSlug}</c>, so this
     /// identity can seal a deposit to a drive it may write but never read, or a key for that identity to open (a
-    /// Private Share circle key).
+    /// Private Share circle key).  <paramref name="fresh"/> for a check that must not go by a copy.
     /// </summary>
     /// <remarks>
-    /// Cached for <c>Host:PeerDriveKeyCacheSeconds</c> (docs/drive-public-keys-plan.md), and only for a
-    /// zero-knowledge drive: one that isn't yet takes no deposits, and becomes one at its owner's next login.  A
-    /// drive whose key changed refuses a deposit sealed to the old one (<c>SealedToUnknownKey</c>), and the outbox
-    /// then forgets the copy (<see cref="ForgetDriveKeysAsync"/>).
+    /// <para>
+    /// A connected identity's comes from its keys file (docs/contact-keys.md), anyone else's from the identity.
+    /// </para>
+    /// <para>
+    /// An answer is kept, and a keys file's used as it is, only when a later send would correct it
+    /// (<see cref="IsCorrectedBySend"/>).  For any other answer the keys file is refreshed first.  The copy is kept for
+    /// <c>Host:PeerDriveKeyCacheSeconds</c> (docs/drive-public-keys-plan.md).
+    /// </para>
     /// </remarks>
     public async Task<DrivePublicKeyResponse> GetRemoteDriveWriteOnlyPublicKeyAsync(OdinId odinId, OdinSlug appSlug,
-        OdinSlug driveSlug, IOdinContext odinContext)
+        OdinSlug driveSlug, IOdinContext odinContext, bool fresh = false)
     {
         // Either transit permission: fetching a public key reads it, and puts nothing on the peer's drive (a deposit
         // sealed to it still needs Write there when it arrives)
@@ -135,27 +141,81 @@ public class PeerDriveQueryService(
         OdinSlug.Required(appSlug, nameof(appSlug));
         OdinSlug.Required(driveSlug, nameof(driveSlug));
 
-        // A connected identity's from its keys file (docs/contact-keys.md)
-        if (await contactKeysService.GetDriveKeyAsync(odinId, appSlug, driveSlug, odinContext) is { } fromFile)
+        if (fresh)
         {
-            return fromFile.ToDrivePublicKeyResponse();
+            await ForgetDriveKeysAsync(odinId);
         }
 
-        // Anyone else, and a drive the file doesn't list (none by that address, or one the caller may not write):
-        // asked of the identity.  v3: the answer carries CallerMayWrite; a copy cached before it would read as false.  An answer that
-        // this identity may not write isn't kept, so a grant made since is seen at once; one that it may can outlive a
-        // revoke, and the deposit is then refused when it arrives
+        // v3: the answer carries CallerMayWrite; a copy cached before it would read as false
         return await cache.GetOrSetAsync($"peer-drive-key-v3:{odinId}:{appSlug}:{driveSlug}",
-            _ => FetchRemoteDriveWriteOnlyPublicKeyAsync(odinId, appSlug, driveSlug, odinContext),
+            _ => LookUpDriveKeyAsync(odinId, appSlug, driveSlug, odinContext, fresh),
             odinConfiguration.Host.PeerDriveKeyCacheAge, _ => EntrySize.Small, tags: [DriveKeysTag(odinId)],
-            storeIf: key => key.IsZeroKnowledge && key.CallerMayWrite);
+            storeIf: IsCorrectedBySend);
+    }
+
+    /// <summary>
+    /// After <paramref name="recipient"/> refused a send: sealed to a key the drive doesn't hold (93), or for access (40,
+    /// the keys file may still say the caller may write).  Forgets this identity's copies of its drive keys and asks it
+    /// for its keys again with the outbox item's <paramref name="token"/>.
+    /// </summary>
+    public async Task RenewDriveKeysAfterRefusalAsync(ApiResponse<PeerTransferResponse> response, OdinId recipient,
+        ClientAuthenticationToken token, IOdinContext odinContext)
+    {
+        if (response.ErrorCode() == OdinClientErrorCode.SealedToUnknownKey || response.StatusCode == HttpStatusCode.Forbidden)
+        {
+            await ForgetDriveKeysAsync(recipient);
+            await contactKeysService.TryRefreshAsync(recipient, odinContext, token);
+        }
+    }
+
+    /// <summary>
+    /// Whether a send would correct <paramref name="key"/> if it changed: a zero-knowledge drive the caller may write,
+    /// whose next deposit is refused (93 or 40) once its key or the caller's access changes, and the refusal renews it
+    /// (<see cref="RenewDriveKeysAfterRefusalAsync"/>).  No send is made on any other answer, so nothing would.
+    /// </summary>
+    private static bool IsCorrectedBySend(DrivePublicKeyResponse key) => key.IsZeroKnowledge && key.CallerMayWrite;
+
+    private async Task<DrivePublicKeyResponse> LookUpDriveKeyAsync(OdinId odinId, OdinSlug appSlug, OdinSlug driveSlug,
+        IOdinContext odinContext, bool fresh)
+    {
+        // A YouAuth caller asks as the public does (CreateClientAsync), so it doesn't get the connection's answer
+        if (odinContext.AuthContext != "youauth-token")
+        {
+            var keys = await contactKeysService.GetConnectedAsync(odinId, odinContext,
+                usable: stored => !fresh && DriveKeyFrom(stored, appSlug, driveSlug) is { } key && IsCorrectedBySend(key));
+            if (keys != null && DriveKeyFrom(keys, appSlug, driveSlug) is { } fromFile)
+            {
+                return fromFile;
+            }
+        }
+
+        // Not connected, or a drive the fresh keys file doesn't list (none by that address, or one the caller may not write)
+        return await FetchRemoteDriveWriteOnlyPublicKeyAsync(odinId, appSlug, driveSlug, odinContext);
+    }
+
+    /// <summary>A keys file's live key for the drive, as this lookup answers</summary>
+    private static DrivePublicKeyResponse DriveKeyFrom(StoredKeys keys, OdinSlug appSlug, OdinSlug driveSlug)
+    {
+        if (StoredKey.DriveKey(keys, appSlug, driveSlug) is not { } stored)
+        {
+            return null;
+        }
+
+        return new DrivePublicKeyResponse
+        {
+            PublicKeyJwk = ZkSeal.PublicKeyJwk(stored.Key.FromBase64()),
+            PublicKeyCrc32 = stored.PublicKeyCrc32 ?? 0,
+            IsZeroKnowledge = stored.IsZeroKnowledge ?? false,
+            SharingModel = stored.SharingModel ?? default,
+            CallerMayWrite = stored.CallerMayWrite ?? false
+        };
     }
 
     /// <summary>
     /// Forgets this identity's copies of <paramref name="odinId"/>'s drive public keys: one of its drives refused a
-    /// deposit sealed to a key it doesn't hold, or a check must not go by a copy.
+    /// deposit, or a check must not go by a copy.
     /// </summary>
-    public async Task ForgetDriveKeysAsync(OdinId odinId) => await cache.RemoveByTagAsync(DriveKeysTag(odinId));
+    private async Task ForgetDriveKeysAsync(OdinId odinId) => await cache.RemoveByTagAsync(DriveKeysTag(odinId));
 
     private static string DriveKeysTag(OdinId odinId) => $"peer-drive-keys:{odinId}";
 

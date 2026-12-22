@@ -20,13 +20,16 @@ empty. The answer is the caller's own view (`PeerKeysService`):
   "keys": [
     { "kind": "identityOnline", "alg": "P-384", "key": "BAx…", "keyId": "crc32c:714933981" },
     { "kind": "driveWriteOnly", "alg": "P-384", "key": "BPq…", "keyId": "zkseal1:1931782891",
-      "appSlug": "recovery", "driveSlug": "shard-recovery", "isZeroKnowledge": true, "sharingModel": "private",
+      "publicKeyCrc32": 3423040317, "appSlug": "recovery", "driveSlug": "shard-recovery", "isZeroKnowledge": true,
+      "sharingModel": "private",
       "callerMayWrite": true }
   ]
 }
 ```
 
 - `key` is base64 of the raw public key; for P-384 the uncompressed point `0x04 ‖ x ‖ y`, 97 bytes.
+- A drive key also carries `publicKeyCrc32`, the CRC the per-drive public-key answer gives: it is taken over the
+  server's own encoding of the key, so a reader can't compute it from `key`.
 - `keyId` is opaque, and two equal ids are the same key. A drive key's id is the one a value sealed to it
   carries (`ZkSeal.KeyId`).
 - Readers ignore fields they don't know. New fields join format 1. Only a change an old reader would misread
@@ -77,12 +80,17 @@ refresh inside a connection's handshake can't outlast the other side's wait for 
 (`UseTransitRead` or `UseTransitWrite`), as fetching one drive's key does.
 
 **The server's own lookup of a drive key** (`PeerDriveQueryService.GetRemoteDriveWriteOnlyPublicKeyAsync`: the
-per-drive `public-key` route and Shamir dealing) reads the file first for a connected identity:
+per-drive `public-key` route and Shamir dealing) answers a connected identity from its keys file, and anyone else
+from the identity:
 
-- **The file says the drive is zero knowledge and the caller may write:** that answer is used as it is. If it
-  has changed, the next send is refused (93 or 40) and the refusal refreshes the file.
-- **Anything else** (not zero knowledge, or the drive isn't listed): no send would correct it, so the file is
-  refreshed first and its fresh answer used. A drive the fresh file doesn't list (none by that address, or one
-  the caller may not write) is asked of the identity directly, as for an identity that isn't connected.
+- **An answer saying the drive is zero knowledge and the caller may write** is used as it is, and kept for a while
+  (`Host:PeerDriveKeyCacheSeconds`). If it has changed, the next send is refused (93 or 40), and the refusal forgets
+  the kept copy and refreshes the file.
+- **Any other answer** (not zero knowledge, or the drive isn't listed) is one no send would correct, so the file is
+  refreshed first and its fresh answer used. A drive the fresh file doesn't list (none by that address, or one the
+  caller may not write) is asked of the identity directly, as for an identity that isn't connected.
+- **A check that must not go by a copy** (Shamir dealing checks the holder's drive before a deal) asks for a fresh
+  answer: the file is refreshed first, whatever it says.
+- A YouAuth caller is answered as the public is, as before, not from the connection's file.
 
 The identity's encryption keys are still looked up as before (`PublicPrivateKeyService`, its own stored copy).

@@ -6,6 +6,7 @@ using System.Net;
 using System.Threading.Tasks;
 using Autofac;
 using NUnit.Framework;
+using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Security;
@@ -176,12 +177,24 @@ public class FriendRecoveryTests : ShamirFixture
 
     /// <summary>
     /// A friend who doesn't let the dealer write to their Shard Recovery drive (they haven't reviewed the dealer) would
-    /// refuse the shard when it arrives, so the deal is refused up front and the working one stays.
+    /// refuse the shard when it arrives, so the deal is refused up front and the working one stays.  Also when the
+    /// dealer's keys file of the friend still says it may write: the check asks the friend, not a copy.
     /// </summary>
-    [Test]
-    public async Task ADealToAFriendWhoWouldRefuseTheShardIsRefusedAndTheOldDealStays()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ADealToAFriendWhoWouldRefuseTheShardIsRefusedAndTheOldDealStays(bool keysFileSaysMayWrite)
     {
         var (frodo, players, config) = await ArrangeDelegateShardsAsync();
+        if (keysFileSaysMayWrite)
+        {
+            var sync = await new V2ContactsClient(frodo.Identity, frodo.Factory).SyncAsync(players[0].Identity.DomainName);
+            Assert.That(sync.StatusCode, Is.EqualTo(HttpStatusCode.Accepted));
+            var keys = await new V2ContactsClient(frodo.Identity, frodo.Factory).GetKeysAsync(players[0].Identity.DomainName);
+            Assert.That(keys.Content!.Keys.Any(k => k.DriveSlug == RecoveryApp.ShardRecoveryDriveSlug.ToString() &&
+                                                    k is { IsZeroKnowledge: true, CallerMayWrite: true }), Is.True,
+                "precondition: the keys file says Frodo may write to the friend's zero-knowledge Shard Recovery drive");
+        }
+
         await ClearReviewOnAsync(players[0], frodo.Identity);
 
         var deal = await ZkFriends.MakeDealAsync(frodo, ZkMasterKeyOf(frodo), players.Select(p => (p, PlayerType.Delegate)).ToList(),
