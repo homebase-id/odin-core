@@ -127,8 +127,9 @@ public class PeerDriveQueryService(
     /// </para>
     /// <para>
     /// An answer is kept, and a keys file's used as it is, only when a later send would correct it
-    /// (<see cref="IsCorrectedBySend"/>).  For any other answer the keys file is refreshed first.  The copy is kept for
-    /// <c>Host:PeerDriveKeyCacheSeconds</c> (docs/drive-public-keys-plan.md).
+    /// (<see cref="IsCorrectedBySend"/>).  For any other drive the file lists, the file is refreshed first; a drive it
+    /// doesn't list is asked about on its own.  The copy is kept for <c>Host:PeerDriveKeyCacheSeconds</c>
+    /// (docs/drive-public-keys-plan.md).
     /// </para>
     /// </remarks>
     public async Task<DrivePublicKeyResponse> GetRemoteDriveWriteOnlyPublicKeyAsync(OdinId odinId, OdinSlug appSlug,
@@ -141,14 +142,23 @@ public class PeerDriveQueryService(
         OdinSlug.Required(appSlug, nameof(appSlug));
         OdinSlug.Required(driveSlug, nameof(driveSlug));
 
+        // v3: the answer carries CallerMayWrite; a copy cached before it would read as false
+        var cacheKey = $"peer-drive-key-v3:{odinId}:{appSlug}:{driveSlug}";
         if (fresh)
         {
+            // Past the cache, not through it: a lookup already under way for the same key would answer this one too
             await ForgetDriveKeysAsync(odinId);
+            var answer = await LookUpDriveKeyAsync(odinId, appSlug, driveSlug, odinContext, fresh: true);
+            if (IsCorrectedBySend(answer))
+            {
+                await cache.SetAsync(cacheKey, answer, odinConfiguration.Host.PeerDriveKeyCacheAge, tags: [DriveKeysTag(odinId)]);
+            }
+
+            return answer;
         }
 
-        // v3: the answer carries CallerMayWrite; a copy cached before it would read as false
-        return await cache.GetOrSetAsync($"peer-drive-key-v3:{odinId}:{appSlug}:{driveSlug}",
-            _ => LookUpDriveKeyAsync(odinId, appSlug, driveSlug, odinContext, fresh),
+        return await cache.GetOrSetAsync(cacheKey,
+            _ => LookUpDriveKeyAsync(odinId, appSlug, driveSlug, odinContext, fresh: false),
             odinConfiguration.Host.PeerDriveKeyCacheAge, _ => EntrySize.Small, tags: [DriveKeysTag(odinId)],
             storeIf: IsCorrectedBySend);
     }
@@ -181,15 +191,19 @@ public class PeerDriveQueryService(
         // A YouAuth caller asks as the public does (CreateClientAsync), so it doesn't get the connection's answer
         if (odinContext.AuthContext != "youauth-token")
         {
+            // The file lists only drives the caller may write to, so a drive it doesn't list is asked about on its own:
+            // refreshing the whole file wouldn't bring it.  One it lists is used as it is when a send would correct it,
+            // and otherwise (or for a fresh answer) the whole file is refreshed first.
             var keys = await contactKeysService.GetConnectedAsync(odinId, odinContext,
-                usable: stored => !fresh && DriveKeyFrom(stored, appSlug, driveSlug) is { } key && IsCorrectedBySend(key));
+                usable: stored => DriveKeyFrom(stored, appSlug, driveSlug) is not { } listed ||
+                                  (!fresh && listed.PublicKeyCrc32 != 0 && IsCorrectedBySend(listed)));
             if (keys != null && DriveKeyFrom(keys, appSlug, driveSlug) is { } fromFile)
             {
                 return fromFile;
             }
         }
 
-        // Not connected, or a drive the fresh keys file doesn't list (none by that address, or one the caller may not write)
+        // Not connected, or a drive the keys file doesn't list (none by that address, or one the caller may not write)
         return await FetchRemoteDriveWriteOnlyPublicKeyAsync(odinId, appSlug, driveSlug, odinContext);
     }
 

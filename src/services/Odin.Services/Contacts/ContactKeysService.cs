@@ -56,7 +56,7 @@ public class ContactKeysService(
     /// <summary>
     /// How long the key request waits.  Short, because two refreshes run inside a connection's handshake, while the
     /// other side waits for this one's answer: a request left to the default timeout could outlast that wait, and the
-    /// other side would undo the connection this side has kept.  It also bounds an outbox worker's wait after a 93.
+    /// other side would undo the connection this side has kept.  It also bounds an outbox worker's wait after a refused send.
     /// </summary>
     private static readonly TimeSpan KeysRequestTimeout = TimeSpan.FromSeconds(10);
 
@@ -89,13 +89,24 @@ public class ContactKeysService(
         return await TryRefreshAsync(odinId, odinContext, token: null, icr);
     }
 
-    /// <summary>The keys in <paramref name="odinId"/>'s keys file, asking no one; null when there is none</summary>
+    /// <summary>
+    /// The keys in <paramref name="odinId"/>'s keys file, asking no one; null when there is none or it can't be read,
+    /// so a lookup asks the identity rather than failing
+    /// </summary>
     private async Task<StoredKeys?> ReadAsync(OdinId odinId, IOdinContext odinContext)
     {
-        var readContext = WriteContext(odinContext);
-        var header = await fileSystem.Query.GetServerFileHeaderByClientUniqueIdSkippingFileAcl(DriveId, ToKeysUniqueId(odinId),
-            readContext);
-        return header == null ? null : await ReadStoredKeysAsync(header, readContext);
+        try
+        {
+            var readContext = WriteContext(odinContext);
+            var header = await fileSystem.Query.GetServerFileHeaderByClientUniqueIdSkippingFileAcl(DriveId, ToKeysUniqueId(odinId),
+                readContext);
+            return header == null ? null : await ReadStoredKeysAsync(header, readContext);
+        }
+        catch (Exception e)
+        {
+            logger.LogInformation(e, "The keys file of {odinId} could not be read", odinId);
+            return null;
+        }
     }
 
     /// <summary>

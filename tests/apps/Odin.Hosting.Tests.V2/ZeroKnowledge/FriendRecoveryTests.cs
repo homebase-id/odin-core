@@ -190,9 +190,11 @@ public class FriendRecoveryTests : ShamirFixture
             var sync = await new V2ContactsClient(frodo.Identity, frodo.Factory).SyncAsync(players[0].Identity.DomainName);
             Assert.That(sync.StatusCode, Is.EqualTo(HttpStatusCode.Accepted));
             var keys = await new V2ContactsClient(frodo.Identity, frodo.Factory).GetKeysAsync(players[0].Identity.DomainName);
-            Assert.That(keys.Content!.Keys.Any(k => k.DriveSlug == RecoveryApp.ShardRecoveryDriveSlug.ToString() &&
-                                                    k is { IsZeroKnowledge: true, CallerMayWrite: true }), Is.True,
-                "precondition: the keys file says Frodo may write to the friend's zero-knowledge Shard Recovery drive");
+            Assert.That(keys.StatusCode, Is.EqualTo(HttpStatusCode.OK), "reading Frodo's keys file of the friend");
+            var shardDrive = keys.Content!.Keys.SingleOrDefault(k => k.DriveSlug == RecoveryApp.ShardRecoveryDriveSlug.ToString() && k.Retired == null);
+            Assert.That((shardDrive?.IsZeroKnowledge, shardDrive?.CallerMayWrite), Is.EqualTo(((bool?)true, (bool?)true)),
+                "precondition: the keys file says Frodo may write to the friend's zero-knowledge Shard Recovery drive; it has " +
+                string.Join(", ", keys.Content.Keys.Select(k => $"{k.Kind} {k.AppSlug}/{k.DriveSlug}")));
         }
 
         await ClearReviewOnAsync(players[0], frodo.Identity);

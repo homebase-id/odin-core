@@ -76,7 +76,8 @@ refresh inside a connection's handshake can't outlast the other side's wait for 
 ## Reading the keys
 
 **`GET /api/v2/contacts/{odinId}/keys`** gives an app a connected identity's keys file: `{"format": 1, "keys":
-[...]}`, asked of the identity first when there is no file. 404 when not connected. Needs a transit permission
+[...]}`, asked of the identity first when there is no file. 404 when not connected, and when there is no file and
+the identity couldn't be asked (unreachable, or its answer was refused). Needs a transit permission
 (`UseTransitRead` or `UseTransitWrite`), as fetching one drive's key does.
 
 **The server's own lookup of a drive key** (`PeerDriveQueryService.GetRemoteDriveWriteOnlyPublicKeyAsync`: the
@@ -86,11 +87,13 @@ from the identity:
 - **An answer saying the drive is zero knowledge and the caller may write** is used as it is, and kept for a while
   (`Host:PeerDriveKeyCacheSeconds`). If it has changed, the next send is refused (93 or 40), and the refusal forgets
   the kept copy and refreshes the file.
-- **Any other answer** (not zero knowledge, or the drive isn't listed) is one no send would correct, so the file is
-  refreshed first and its fresh answer used. A drive the fresh file doesn't list (none by that address, or one the
-  caller may not write) is asked of the identity directly, as for an identity that isn't connected.
+- **Any other answer the file gives** (a drive that isn't zero knowledge) is one no send would correct, so the whole
+  file is refreshed first and its fresh answer used: one request.
+- **A drive the file doesn't list** (none by that address, or one the caller may not write) is asked about on its
+  own, as for an identity that isn't connected: one request. The file lists only drives the caller may write to, so
+  refreshing it wouldn't bring that drive.
 - **A check that must not go by a copy** (Shamir dealing checks the holder's drive before a deal) asks for a fresh
-  answer: the file is refreshed first, whatever it says.
-- A YouAuth caller is answered as the public is, as before, not from the connection's file.
+  answer: the file is refreshed first when it lists the drive, and the drive is asked about on its own when it doesn't.
+- A YouAuth caller is answered as the public is, not from the connection's file.
 
-The identity's encryption keys are still looked up as before (`PublicPrivateKeyService`, its own stored copy).
+The identity's encryption keys are looked up apart from the file (`PublicPrivateKeyService`, its own stored copy).
