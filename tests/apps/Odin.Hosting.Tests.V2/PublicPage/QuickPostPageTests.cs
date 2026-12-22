@@ -326,6 +326,30 @@ public class QuickPostPageTests : V2Fixture
         }
     }
 
+    [Test]
+    public async Task PostTheVisitorMayNotSee_AnswersLikeAnUnknownPost()
+    {
+        var id = Guid.NewGuid();
+        await Upload(PostFileType, [id], ToGuidId("for-friends"),
+            OdinSystemSerializer.Serialize(new { id = id.ToString("N"), slug = "for-friends", type = "Article", caption = "For friends" }),
+            SecurityGroupType.Connected);
+        const string unknown = $"{ChannelSlug}/no-such-post";
+        var unknownPage = await PublicPage($"/posts/{unknown}", StatusCodes.Status404NotFound);
+        var unknownSsr = await Get($"/ssr/posts/{unknown}", HttpStatusCode.NotFound);
+        Assert.That(unknownPage, Does.Contain("<meta name='robots' content='noindex, nofollow' />"));
+
+        Assert.Multiple(async () =>
+        {
+            // by slug, by id, and any post on a drive the visitor can't read
+            foreach (var key in new[] { $"{ChannelSlug}/for-friends", $"{ChannelSlug}/{id:N}", $"{Guid.NewGuid():N}/no-such-post" })
+            {
+                var page = await PublicPage($"/posts/{key}", StatusCodes.Status404NotFound);
+                Assert.That(page.Replace(key, unknown), Is.EqualTo(unknownPage), key);
+                Assert.That(await Get($"/ssr/posts/{key}", HttpStatusCode.NotFound), Is.EqualTo(unknownSsr), key);
+            }
+        });
+    }
+
     private static void AssertArticleHead(string html)
     {
         Assert.That(html, Does.Contain("og:type' content='article'"));
@@ -428,14 +452,16 @@ public class QuickPostPageTests : V2Fixture
         return response.Content!.File.FileId;
     }
 
-    private async Task<Guid> Upload(int fileType, List<Guid>? tags, Guid? uniqueId, string content)
+    private async Task<Guid> Upload(int fileType, List<Guid>? tags, Guid? uniqueId, string content,
+        SecurityGroupType visibleTo = SecurityGroupType.Anonymous)
     {
-        var response = await _drive.UploadNewMetadata(_channelDrive, Metadata(fileType, tags, uniqueId, content));
+        var response = await _drive.UploadNewMetadata(_channelDrive, Metadata(fileType, tags, uniqueId, content, visibleTo));
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         return response.Content!.File.FileId;
     }
 
-    private static UploadFileMetadata Metadata(int fileType, List<Guid>? tags, Guid? uniqueId, string content) => new()
+    private static UploadFileMetadata Metadata(int fileType, List<Guid>? tags, Guid? uniqueId, string content,
+        SecurityGroupType visibleTo = SecurityGroupType.Anonymous) => new()
     {
         AllowDistribution = false,
         IsEncrypted = false,
@@ -447,7 +473,7 @@ public class QuickPostPageTests : V2Fixture
             FileType = fileType,
             UserDate = fileType == PostFileType ? UnixTimeUtc.Now() : null
         },
-        AccessControlList = new AccessControlList { RequiredSecurityGroup = SecurityGroupType.Anonymous }
+        AccessControlList = new AccessControlList { RequiredSecurityGroup = visibleTo }
     };
 
     /// <summary>js-lib's toGuidId</summary>

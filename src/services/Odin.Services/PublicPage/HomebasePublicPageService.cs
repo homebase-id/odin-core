@@ -206,9 +206,10 @@ public class HomebasePublicPageService(
             // Client disconnected (or the request was aborted) mid-render; not a failure.
             throw;
         }
-        catch (OdinClientException e)
+        catch (Exception e) when (e is OdinClientException or OdinSecurityException)
         {
             // The post link names a channel or post that doesn't resolve: a dead link, or a scanner's /posts/.git/...
+            // One the visitor may not see answers the same, so a guess can't tell that it exists.
             // Anyone can send one, and no one can act on it, so it is not an error; the page falls back (#1700)
             logger.LogDebug(e, "Failed to parse post");
             httpContextAccessor.HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;

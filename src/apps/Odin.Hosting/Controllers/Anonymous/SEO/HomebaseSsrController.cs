@@ -1,3 +1,4 @@
+using System;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
@@ -117,10 +118,10 @@ public class HomebaseSsrController(
         {
             post = await channelContentService.GetPost(channelKey, postKey, WebOdinContext, HttpContext.RequestAborted);
         }
-        catch (OdinClientException e)
+        catch (Exception e) when (e is OdinClientException or OdinSecurityException)
         {
-            // an unknown channel: a dead link or a scanner, as on the public page
-            logger.LogDebug(e, "No channel for post {PostKey} on channel [{ChannelKey}]", postKey, channelKey);
+            // an unknown channel, or a channel or post the visitor may not see: as on the public page
+            logger.LogDebug(e, "Can't read post {PostKey} on channel [{ChannelKey}]", postKey, channelKey);
             Response.StatusCode = StatusCodes.Status404NotFound;
             return;
         }
