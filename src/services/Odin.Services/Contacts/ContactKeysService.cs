@@ -181,6 +181,7 @@ public class ContactKeysService(
         foreach (var file in found.SearchResults ?? [])
         {
             await fileSystem.Storage.SoftDeleteLongTermFile(new InternalDriveFileId(DriveId, file.FileId), writeContext, null);
+            logger.LogInformation("ContactKeys: deleted the keys file {fileId} of contact {contact}", file.FileId, contactUniqueId);
         }
     }
 
@@ -209,6 +210,8 @@ public class ContactKeysService(
         var merged = Merge(stored, wellFormed, UnixTimeUtc.Now());
         if (stored != null && merged.Keys.SequenceEqual(stored.Keys))
         {
+            logger.LogInformation("ContactKeys: the keys of {odinId} are unchanged ({count} keys); the keys file stays as it was",
+                odinId, stored.Keys.Count);
             return stored;
         }
 
@@ -221,6 +224,8 @@ public class ContactKeysService(
 
         await quotaGuard.AssertCanAddPayloadBytesAsync(bytes.Length);
         await WriteAsync(odinId, existing, bytes, writeContext);
+        logger.LogInformation("ContactKeys: {action} the keys file of {odinId}: {count} keys, {retired} of them retired",
+            existing == null ? "wrote" : "rewrote", odinId, merged.Keys.Count, merged.Keys.Count(k => k.Retired != null));
         return merged;
     }
 

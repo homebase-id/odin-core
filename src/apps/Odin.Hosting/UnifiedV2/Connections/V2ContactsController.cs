@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Odin.Core.Exceptions;
 using Odin.Hosting.Controllers.Base;
 using Odin.Hosting.ApiExceptions.Client;
@@ -26,7 +28,8 @@ public class V2ContactsController(
     ContactService contactService,
     ContactEnrichmentService contactEnrichmentService,
     ContactKeysService contactKeysService,
-    IAppRegistrationService appRegistrationService
+    IAppRegistrationService appRegistrationService,
+    ILogger<V2ContactsController> logger
 ) : OdinControllerBase
 {
     // POST /api/v2/contacts  — create (409 if it already exists; update it instead)
@@ -224,12 +227,21 @@ public class V2ContactsController(
 
         if (!await contactKeysService.IsConnectedAsync(id, WebOdinContext))
         {
+            logger.LogInformation("ContactKeys: GET keys of {odinId}: 404, not connected", id);
             throw new NotFoundException($"Not connected to {id}", OdinClientErrorCode.NotAConnectedIdentity);
         }
 
-        return Ok(await contactKeysService.GetConnectedAsync(id, WebOdinContext) ??
-                  throw new NotFoundException($"No keys of {id} yet, and it couldn't be asked",
-                      OdinClientErrorCode.RemoteServerOfflineOrUnavailable));
+        var keys = await contactKeysService.GetConnectedAsync(id, WebOdinContext);
+        if (keys == null)
+        {
+            logger.LogInformation("ContactKeys: GET keys of {odinId}: 404, no keys yet and it couldn't be asked", id);
+            throw new NotFoundException($"No keys of {id} yet, and it couldn't be asked",
+                OdinClientErrorCode.RemoteServerOfflineOrUnavailable);
+        }
+
+        logger.LogInformation("ContactKeys: GET keys of {odinId}: 200, {count} keys, {retired} of them retired", id,
+            keys.Keys.Count, keys.Keys.Count(k => k.Retired != null));
+        return Ok(keys);
     }
 
     // POST /api/v2/contacts/sync/{odinId}
