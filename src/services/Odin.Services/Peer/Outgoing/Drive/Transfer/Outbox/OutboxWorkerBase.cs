@@ -171,7 +171,7 @@ public abstract class OutboxWorkerBase(
     /// When the file's deposit was refused for being sealed to a key the drive doesn't hold: forgets this identity's
     /// copies of <paramref name="recipient"/>'s drive public keys (docs/drive-public-keys-plan.md), and asks the
     /// recipient for its keys again with the item's <paramref name="token"/>, for the contact's keys file
-    /// (docs/contact-keys.md)
+    /// (docs/contact-keys.md).  A send refused for access asks again too: the file may still say the caller may write.
     /// </summary>
     protected static async Task RenewOutOfDateDriveKeysAsync(ApiResponse<PeerTransferResponse> response,
         PeerDriveQueryService peerDriveQueryService, ContactKeysService contactKeysService, OdinId recipient,
@@ -180,6 +180,10 @@ public abstract class OutboxWorkerBase(
         if (response.ErrorCode() == OdinClientErrorCode.SealedToUnknownKey)
         {
             await peerDriveQueryService.ForgetDriveKeysAsync(recipient);
+            await contactKeysService.TryRefreshAsync(recipient, odinContext, token);
+        }
+        else if (response.StatusCode == HttpStatusCode.Forbidden)
+        {
             await contactKeysService.TryRefreshAsync(recipient, odinContext, token);
         }
     }

@@ -116,6 +116,55 @@ public class ContactKeysTests : V2Fixture
     }
 
     [Test]
+    public async Task ADepositRefusedForAccessRenewsTheKeysFile()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        await PeerFlow.ConnectAsync(frodo, sam);
+        await ZkOwnerSteps.MakeZeroKnowledgeAsync(sam, OwnerLogin.DefaultPassword);
+        var drivesKey = (await ZkOwnerSteps.GetShardRecoveryDriveAsync(sam)).WriteOnlyPublicKeyJwk;
+        await new V2ContactsClient(frodo.Identity, frodo.Factory).SyncAsync(sam.Identity.DomainName);
+        Assert.That((await KeysFileAsync(frodo, sam)).Keys!.Keys.Single(k => k.KeyId == SealKeyId(drivesKey)).Retired, Is.Null,
+            "precondition: Frodo's file says he may write there");
+
+        // Sam stops trusting Frodo, so Frodo may no longer deposit on his Shard Recovery drive
+        await ClearReviewOnAsync(sam, frodo.Identity);
+        var uniqueId = Guid.NewGuid();
+        await SendDepositAsync(frodo, frodo, sam, drivesKey, uniqueId, "sealed to the drive's key");
+        Assert.That((await sam.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, Drive.Alias)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound),
+            "precondition: refused");
+
+        var keys = (await KeysFileAsync(frodo, sam)).Keys!;
+        Assert.That(keys.Keys.Single(k => k.KeyId == SealKeyId(drivesKey)).Retired, Is.Not.Null,
+            $"no longer given, so retired; the file has {Kinds(keys)}");
+    }
+
+    [Test]
+    public async Task TheKeysRouteGivesAConnectedIdentitysKeysFile()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        await PeerFlow.ConnectAsync(frodo, sam);
+        var owners = new V2ContactsClient(frodo.Identity, frodo.Factory);
+
+        var answer = await owners.GetKeysAsync(sam.Identity.DomainName);
+        Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        var file = (await KeysFileAsync(frodo, sam)).Keys!;
+        Assert.That(answer.Content!.Keys.Select(k => k.KeyId), Is.EqualTo(file.Keys.Select(k => k.KeyId)), "the keys file's keys");
+
+        Assert.That((await owners.GetKeysAsync(Identities.Merry)).StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "not connected");
+
+        var withTransit = await AppSession.SetupAsync(frodo, ContactsApp.ContactDrive, DrivePermission.Read,
+            [Odin.Services.Authorization.Permissions.PermissionKeys.UseTransitWrite]);
+        Assert.That((await new V2ContactsClient(withTransit.Identity, withTransit.Factory).GetKeysAsync(sam.Identity.DomainName)).StatusCode,
+            Is.EqualTo(HttpStatusCode.OK), "an app that may send");
+
+        var withoutTransit = await AppSession.SetupAsync(frodo, ContactsApp.ContactDrive, DrivePermission.Read);
+        Assert.That((await new V2ContactsClient(withoutTransit.Identity, withoutTransit.Factory).GetKeysAsync(sam.Identity.DomainName)).StatusCode,
+            Is.EqualTo(HttpStatusCode.Forbidden), "an app that may not send");
+    }
+
+    [Test]
     public async Task DeletingTheContactDeletesItsKeysFile()
     {
         var frodo = await LoginAsOwner(Identities.Frodo);

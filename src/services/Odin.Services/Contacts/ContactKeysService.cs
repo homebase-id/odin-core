@@ -3,9 +3,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core;
+using Odin.Core.Cryptography.Data;
 using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Core.Serialization;
@@ -22,8 +24,10 @@ using Odin.Services.Drives.FileSystem.Base;
 using Odin.Services.Drives.FileSystem.Standard;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Peer.Encryption;
+using Odin.Services.Peer.Incoming.Drive.Query;
 using Odin.Services.Peer.Keys;
 using Odin.Services.Registry;
+using Odin.Services.Security.ZeroKnowledge;
 
 namespace Odin.Services.Contacts;
 
@@ -65,6 +69,63 @@ public class ContactKeysService(
     private static Guid DriveId => Drive.Alias;
 
     public static Guid ToKeysUniqueId(OdinId odinId) => ContactGuid.ToGuidId("keys:" + odinId.DomainName);
+
+    /// <summary>
+    /// A connected identity's keys, from its keys file, asked of the identity first when there is none.  Null when
+    /// <paramref name="odinId"/> isn't connected, or nothing could be had.
+    /// </summary>
+    public async Task<StoredKeys?> GetConnectedAsync(OdinId odinId, IOdinContext odinContext)
+    {
+        if (!await IsConnectedAsync(odinId, odinContext))
+        {
+            return null;
+        }
+
+        if (await ReadAsync(odinId, odinContext) is { } stored)
+        {
+            return stored;
+        }
+
+        await TryRefreshAsync(odinId, odinContext);
+        return await ReadAsync(odinId, odinContext);
+    }
+
+    /// <summary>
+    /// The live key of a connected identity's drive at <c>/apps/{appSlug}/drives/{driveSlug}</c>, from its keys file.  An
+    /// entry saying the drive is zero knowledge and the caller may write is used as it is: if that has changed, the
+    /// identity refuses the next send (93 or 40), and the refusal refreshes the file.  Any other answer is one no send
+    /// would correct, so the file is refreshed first.  Null when <paramref name="odinId"/> isn't connected, or the
+    /// fresh file doesn't list the drive: none by that address, or one the caller may not write.
+    /// </summary>
+    public async Task<StoredKey?> GetDriveKeyAsync(OdinId odinId, OdinSlug appSlug, OdinSlug driveSlug, IOdinContext odinContext)
+    {
+        if (!await IsConnectedAsync(odinId, odinContext))
+        {
+            return null;
+        }
+
+        var stored = await ReadAsync(odinId, odinContext);
+        if (stored != null && StoredKey.DriveKey(stored, appSlug, driveSlug) is { IsZeroKnowledge: true, CallerMayWrite: true } key)
+        {
+            return key;
+        }
+
+        await TryRefreshAsync(odinId, odinContext);
+        var fresh = await ReadAsync(odinId, odinContext);
+        return fresh == null ? null : StoredKey.DriveKey(fresh, appSlug, driveSlug);
+    }
+
+    private async Task<bool> IsConnectedAsync(OdinId odinId, IOdinContext odinContext) =>
+        (await circleNetworkService.GetIcrAsync(odinId, odinContext, overrideHack: true)).IsConnected();
+
+    /// <summary>The keys in <paramref name="odinId"/>'s keys file, asking no one; null when there is none</summary>
+    public async Task<StoredKeys?> ReadAsync(OdinId odinId, IOdinContext odinContext)
+    {
+        var readContext = WriteContext(odinContext);
+        var header = await fileSystem.Query.GetServerFileHeaderByClientUniqueIdSkippingFileAcl(DriveId, ToKeysUniqueId(odinId),
+            readContext);
+        return header == null ? null : await ReadStoredKeysAsync(header, readContext);
+    }
 
     /// <summary>
     /// Asks <paramref name="odinId"/> for its keys with <paramref name="token"/>, the connection's own, or else with
@@ -320,4 +381,26 @@ public record StoredKey : PeerPublicKey
 
     /// <summary>Set once the identity no longer gives the key: a value sealed to it may still be opened, a new one shouldn't be</summary>
     public UnixTimeUtc? Retired { get; init; }
+
+    /// <summary>The live write-only key of the drive at <c>/apps/{appSlug}/drives/{driveSlug}</c>, if the keys hold one</summary>
+    public static StoredKey? DriveKey(StoredKeys keys, OdinSlug appSlug, OdinSlug driveSlug) =>
+        keys.Keys.FirstOrDefault(k => k.Kind == PeerKeyKinds.DriveWriteOnly && k.Retired == null &&
+                                      k.AppSlug == appSlug.ToString() && k.DriveSlug == driveSlug.ToString());
+
+    /// <summary>A drive key as the per-drive public-key answer gives it</summary>
+    public DrivePublicKeyResponse ToDrivePublicKeyResponse()
+    {
+        var raw = Convert.FromBase64String(Key);
+        var x = Base64UrlEncoder.Encode(raw[1..(1 + ZkSeal.CoordinateLength)]);
+        var y = Base64UrlEncoder.Encode(raw[(1 + ZkSeal.CoordinateLength)..]);
+        var key = EccPublicKeyData.FromJwkPublicKey(JsonSerializer.Serialize(new { kty = "EC", crv = Alg, x, y }));
+        return new DrivePublicKeyResponse
+        {
+            PublicKeyJwk = key.PublicKeyJwk(),
+            PublicKeyCrc32 = key.crc32c,
+            IsZeroKnowledge = IsZeroKnowledge ?? false,
+            SharingModel = SharingModel ?? default,
+            CallerMayWrite = CallerMayWrite ?? false
+        };
+    }
 }

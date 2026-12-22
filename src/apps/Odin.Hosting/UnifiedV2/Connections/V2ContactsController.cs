@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Odin.Hosting.Controllers.Base;
 using Odin.Hosting.UnifiedV2.Authentication.Policy;
 using Odin.Services.Authorization.Apps;
+using Odin.Services.Authorization.Permissions;
 using Odin.Services.Contacts;
 using Odin.Services.Util;
 using Swashbuckle.AspNetCore.Annotations;
@@ -206,6 +207,20 @@ public class V2ContactsController(
     public IActionResult GetAttributeTypes()
     {
         return Ok(BuiltInProfileAttributes.All);
+    }
+
+    // GET /api/v2/contacts/{odinId}/keys  — a connected identity's public keys, from its keys file (docs/contact-keys.md);
+    // 404 when not connected.  Needs a transit permission, as fetching one drive's key does.
+    [SwaggerOperation(Tags = [SwaggerInfo.Contacts])]
+    [HttpGet("{odinId}/keys")]
+    [ProducesResponseType(typeof(StoredKeys), 200)]
+    public async Task<IActionResult> GetKeys(string odinId)
+    {
+        AssertIsValidOdinId(odinId, out var id);
+        WebOdinContext.PermissionsContext.AssertHasAtLeastOnePermission(PermissionKeys.UseTransitWrite, PermissionKeys.UseTransitRead);
+
+        var keys = await contactKeysService.GetConnectedAsync(id, WebOdinContext);
+        return keys == null ? NotFound() : Ok(keys);
     }
 
     // POST /api/v2/contacts/sync/{odinId}

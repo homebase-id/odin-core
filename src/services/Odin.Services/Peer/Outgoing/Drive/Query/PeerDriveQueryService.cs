@@ -16,6 +16,7 @@ using Odin.Core.Util;
 using Odin.Services.Apps;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
+using Odin.Services.Contacts;
 using Odin.Services.Base.SharedTypes;
 using Odin.Services.Configuration;
 using Odin.Services.Drives;
@@ -36,7 +37,8 @@ public class PeerDriveQueryService(
     IOdinHttpClientFactory odinHttpClientFactory,
     CircleNetworkService circleNetworkService,
     OdinConfiguration odinConfiguration,
-    ITenantLevel2Cache<PeerDriveQueryService> cache)
+    ITenantLevel2Cache<PeerDriveQueryService> cache,
+    ContactKeysService contactKeysService)
 {
     private static readonly TimeSpan AddressCacheTtl = TimeSpan.FromMinutes(30);
 
@@ -133,7 +135,14 @@ public class PeerDriveQueryService(
         OdinSlug.Required(appSlug, nameof(appSlug));
         OdinSlug.Required(driveSlug, nameof(driveSlug));
 
-        // v3: the answer carries CallerMayWrite; a copy cached before it would read as false.  An answer that
+        // A connected identity's from its keys file (docs/contact-keys.md)
+        if (await contactKeysService.GetDriveKeyAsync(odinId, appSlug, driveSlug, odinContext) is { } fromFile)
+        {
+            return fromFile.ToDrivePublicKeyResponse();
+        }
+
+        // Anyone else, and a drive the file doesn't list (none by that address, or one the caller may not write):
+        // asked of the identity.  v3: the answer carries CallerMayWrite; a copy cached before it would read as false.  An answer that
         // this identity may not write isn't kept, so a grant made since is seen at once; one that it may can outlive a
         // revoke, and the deposit is then refused when it arrives
         return await cache.GetOrSetAsync($"peer-drive-key-v3:{odinId}:{appSlug}:{driveSlug}",

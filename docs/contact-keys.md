@@ -51,8 +51,8 @@ as the contact does, and its keys aren't retired then: nothing refreshes it unti
   drive's key, from a background worker too.
 - **Retired keys:** a key the identity stops giving stays in the file, with `retired` set to when it was
   first missed. It's dropped 30 days later. A value sealed to it may still be opened; don't seal a new one to it.
-- **Only the server writes it.** Apps read it with the ordinary drive reads (query by file type 101, or
-  fetch it by its unique id). Deleting the contact (`DELETE /api/v2/contacts/{uniqueId}`) deletes its keys file.
+- **Only the server writes it.** Apps read it with `GET /api/v2/contacts/{odinId}/keys` (below), or with the
+  ordinary drive reads (query by file type 101, or fetch it by its unique id). Deleting the contact (`DELETE /api/v2/contacts/{uniqueId}`) deletes its keys file.
   A later refresh (a refused send, say) writes it again while the identity is still connected, so a keys file
   can be there without its contact.
 
@@ -66,4 +66,23 @@ refresh inside a connection's handshake can't outlast the other side's wait for 
 - **Accepting a connection** (the accepting side), and **when a connection completes** (the requesting
   side).
 - **After a refused send:** a deposit refused for being sealed to a key the drive doesn't hold
-  (`recipientIdentityReturnedSealedToUnknownKey`, 93). The outbox asks with the item's own token.
+  (`recipientIdentityReturnedSealedToUnknownKey`, 93), or refused for access (`recipientIdentityReturnedAccessDenied`,
+  40: the file may still say the caller may write). The outbox asks with the item's own token.
+- **When a drive key is looked up** and the file's answer isn't one a send would correct (below).
+
+## Reading the keys
+
+**`GET /api/v2/contacts/{odinId}/keys`** gives an app a connected identity's keys file: `{"format": 1, "keys":
+[...]}`, asked of the identity first when there is no file. 404 when not connected. Needs a transit permission
+(`UseTransitRead` or `UseTransitWrite`), as fetching one drive's key does.
+
+**The server's own lookup of a drive key** (`PeerDriveQueryService.GetRemoteDriveWriteOnlyPublicKeyAsync`: the
+per-drive `public-key` route and Shamir dealing) reads the file first for a connected identity:
+
+- **The file says the drive is zero knowledge and the caller may write:** that answer is used as it is. If it
+  has changed, the next send is refused (93 or 40) and the refusal refreshes the file.
+- **Anything else** (not zero knowledge, or the drive isn't listed): no send would correct it, so the file is
+  refreshed first and its fresh answer used. A drive the fresh file doesn't list (none by that address, or one
+  the caller may not write) is asked of the identity directly, as for an identity that isn't connected.
+
+The identity's encryption keys are still looked up as before (`PublicPrivateKeyService`, its own stored copy).
