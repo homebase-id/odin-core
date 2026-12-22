@@ -131,8 +131,6 @@ public class QuickPostPageTests : V2Fixture
     {
         await UploadQuickPost("Older", withPhoto: false);
         await UploadQuickPost("Newer", withPhoto: false);
-        // so the sitemap is written a second after the latest post
-        await Task.Delay(1100);
 
         var sitemap = await Get("/sitemap.xml");
         string LastMod(string locPattern) =>
@@ -143,7 +141,160 @@ public class QuickPostPageTests : V2Fixture
         var latest = posts.Select(m => m.Groups[1].Value).Max();
         Assert.That(LastMod($"https://{Regex.Escape(Identities.Frodo)}/"), Is.EqualTo(latest), sitemap);
         Assert.That(LastMod($"https://{Regex.Escape(Identities.Frodo)}/posts/{ChannelSlug}"), Is.EqualTo(latest), sitemap);
-        Assert.That(string.CompareOrdinal(latest, LastMod($"https://{Regex.Escape(Identities.Frodo)}/about")), Is.LessThan(0), sitemap);
+        Assert.That(LastMod($"https://{Regex.Escape(Identities.Frodo)}/posts"), Is.EqualTo(latest), sitemap);
+        // no date is known for these, so none is given
+        foreach (var path in new[] { "about", "links", "connections" })
+        {
+            Assert.That(sitemap, Does.Match($"<loc>https://{Regex.Escape(Identities.Frodo)}/{path}</loc>\\s*<changefreq>"));
+        }
+    }
+
+    [Test]
+    public async Task Sitemap_WithoutPosts_GivesNoLastMod()
+    {
+        Assert.That(await Get("/sitemap.xml"), Does.Contain($"/posts/{ChannelSlug}</loc>").And.Not.Contain("<lastmod>"));
+    }
+
+    [Test]
+    public async Task Links_GoToTheRealPages_NotTheirSsrDuplicates()
+    {
+        await UploadQuickPost("Older", withPhoto: false);
+        await UploadQuickPost("Newer", withPhoto: false);
+        var key = await SitemapKey();
+
+        foreach (var path in new[] { "/", "/about", "/links", "/connections", "/posts", $"/posts/{ChannelSlug}", $"/posts/{ChannelSlug}/{key}" })
+        {
+            foreach (var html in new[] { await PublicPage(path), await Get($"/ssr{path}") })
+            {
+                Assert.That(html, Does.Not.Contain("/ssr"), path);
+                Assert.That(html, Does.Contain("<a href='/about'>About me</a>"), path);
+                Assert.That(html, Does.Contain($"<link rel='canonical' href='https://{Identities.Frodo}{path}' />"), path);
+            }
+        }
+
+        Assert.That(await Get("/ssr/about"), Does.Contain("<link rel='alternate' type='application/rss+xml'"));
+        Assert.That(await PublicPage($"/posts/{ChannelSlug}"), Does.Contain($"<a href=\"/posts/{ChannelSlug}/{key}\">"));
+    }
+
+    [Test]
+    public async Task SeeMore_LeavesOutThePostItself()
+    {
+        await UploadQuickPost("Older", withPhoto: false);
+        await UploadQuickPost("Newer", withPhoto: false);
+        var keys = await SitemapKeys();
+        Assert.That(keys, Has.Count.EqualTo(2));
+
+        // the newest post, the only one with another before it, comes first
+        var page = await PublicPage($"/posts/{ChannelSlug}/{keys[0]}");
+        Assert.That(page, Does.Contain("See More (1 posts)"));
+        Assert.That(page, Does.Contain($"/posts/{ChannelSlug}/{keys[1]}\">Older</a>"));
+        Assert.That(page, Does.Not.Contain($"/posts/{ChannelSlug}/{keys[0]}\">"));
+    }
+
+    [TestCase("/about", "?utm_source=x", "/about")]
+    [TestCase("/about/", "", "/about")]
+    [TestCase("/", "?a=1", "/")]
+    [TestCase("/posts/ssr-tips/", "", "/posts/ssr-tips")]
+    public async Task Canonical_IsThePageWithoutItsQueryOrTrailingSlash(string path, string query, string expected)
+    {
+        var page = await PublicPage(path, path.StartsWith("/posts/") ? 404 : 200, query: query);
+        Assert.That(page, Does.Contain($"<link rel='canonical' href='https://{Identities.Frodo}{expected}' />"));
+        Assert.That(page, Does.Contain($"<meta property='og:url' content='https://{Identities.Frodo}{expected}'/>"));
+    }
+
+    [TestCase("/", true)]
+    [TestCase("/about", true)]
+    [TestCase("/about/", true)]
+    [TestCase("/links", true)]
+    [TestCase("/posts", true)]
+    [TestCase("/connections", true)]
+    [TestCase("/about/nope", false)]
+    [TestCase("/nope-not-real", false)]
+    [TestCase("/llms.txt", false)]
+    [TestCase("/home", false)]
+    [TestCase("/card", false)]
+    [TestCase("/preview", false)]
+    public async Task OnlyKnownPages_AreIndexed(string path, bool indexed)
+    {
+        var page = await PublicPage(path);
+        Assert.That(page, Does.Contain($"<meta name='robots' content='{(indexed ? "index, follow" : "noindex, nofollow")}' />"));
+    }
+
+    [Test]
+    public async Task UnknownChannel_IsNotFound_AndThePublicPageStillServesTheApp()
+    {
+        foreach (var path in new[] { "/posts/nope-channel", $"/posts/{Guid.NewGuid()}" })
+        {
+            var page = await PublicPage(path, StatusCodes.Status404NotFound);
+            Assert.That(page, Does.StartWith("<html><head>"), path);
+            Assert.That(page, Does.Contain("<meta name='robots' content='noindex, nofollow' />"), path);
+
+            await Get($"/ssr{path}", HttpStatusCode.NotFound);
+        }
+    }
+
+    [Test]
+    public async Task Channel_IsFoundByItsSlugInAnyCase_OrItsDriveAlias()
+    {
+        await UploadQuickPost("A post that exists", withPhoto: false);
+
+        foreach (var key in new[] { ChannelSlug, ChannelSlug.ToUpperInvariant(), _channelDrive.Alias.ToString(), _channelDrive.Alias.Value.ToString("D") })
+        {
+            var page = await PublicPage($"/posts/{key}");
+            Assert.That(page, Does.Contain("<title>Public posts</title>"), key);
+            foreach (var html in new[] { page, await Get($"/ssr/posts/{key}") })
+            {
+                Assert.That(html, Does.Contain("<h1>Public posts</h1>").And.Contain("A post that exists"), key);
+            }
+        }
+    }
+
+    [Test]
+    public async Task PostThatFailsToRender_IsNotTakenOutOfTheIndex()
+    {
+        await Upload(PostFileType, null, ToGuidId("broken"), "not json");
+        ExpectErrorLogEvent("Failed deserializing post content from header");
+        ExpectErrorLogEvent("Failed to parse post");
+
+        var page = await PublicPage($"/posts/{ChannelSlug}/broken");
+        Assert.That(page, Does.Contain("<meta name='robots' content='index, follow' />"));
+    }
+
+    [Test]
+    public async Task PostsPage_WithAnUnreadableChannel_KeepsItsHead()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        _channelDrive = new TargetDrive { Alias = Guid.NewGuid(), Type = SystemDriveConstants.ChannelDriveType };
+        await owner.Admin.CreateDrive(_channelDrive, "Broken", allowAnonymousReads: true);
+        await Upload(ChannelDefinitionFileType, null, null, "not json");
+        ExpectErrorLogEvent("Failed loading the channels for the posts page", count: 2);
+
+        foreach (var html in new[] { await PublicPage("/posts"), await Get("/ssr/posts") })
+        {
+            Assert.That(html, Does.Contain($"<title>{Identities.Frodo} | Posts</title>"));
+        }
+    }
+
+    [Test]
+    public async Task PostsPage_ListsTheChannels()
+    {
+        foreach (var html in new[] { await PublicPage("/posts"), await Get("/ssr/posts") })
+        {
+            Assert.That(html, Does.Contain($"<title>{Identities.Frodo} | Posts</title>"));
+            Assert.That(html, Does.Contain($"<h1><a href='/posts/{ChannelSlug}'>Public posts</a></h1>"));
+        }
+    }
+
+    [Test]
+    public async Task PostWithoutACaption_IsTitledByItsChannel()
+    {
+        await UploadQuickPost("", withPhoto: true);
+        var key = await SitemapKey();
+
+        foreach (var html in new[] { await PublicPage($"/posts/{ChannelSlug}/{key}"), await Get($"/ssr/posts/{ChannelSlug}/{key}") })
+        {
+            Assert.That(html, Does.Contain($"<title>{Identities.Frodo} | Public posts</title>"));
+        }
     }
 
     [Test]
@@ -175,6 +326,30 @@ public class QuickPostPageTests : V2Fixture
         }
     }
 
+    [Test]
+    public async Task PostTheVisitorMayNotSee_AnswersLikeAnUnknownPost()
+    {
+        var id = Guid.NewGuid();
+        await Upload(PostFileType, [id], ToGuidId("for-friends"),
+            OdinSystemSerializer.Serialize(new { id = id.ToString("N"), slug = "for-friends", type = "Article", caption = "For friends" }),
+            SecurityGroupType.Connected);
+        const string unknown = $"{ChannelSlug}/no-such-post";
+        var unknownPage = await PublicPage($"/posts/{unknown}", StatusCodes.Status404NotFound);
+        var unknownSsr = await Get($"/ssr/posts/{unknown}", HttpStatusCode.NotFound);
+        Assert.That(unknownPage, Does.Contain("<meta name='robots' content='noindex, nofollow' />"));
+
+        Assert.Multiple(async () =>
+        {
+            // by slug, by id, and any post on a drive the visitor can't read
+            foreach (var key in new[] { $"{ChannelSlug}/for-friends", $"{ChannelSlug}/{id:N}", $"{Guid.NewGuid():N}/no-such-post" })
+            {
+                var page = await PublicPage($"/posts/{key}", StatusCodes.Status404NotFound);
+                Assert.That(page.Replace(key, unknown), Is.EqualTo(unknownPage), key);
+                Assert.That(await Get($"/ssr/posts/{key}", HttpStatusCode.NotFound), Is.EqualTo(unknownSsr), key);
+            }
+        });
+    }
+
     private static void AssertArticleHead(string html)
     {
         Assert.That(html, Does.Contain("og:type' content='article'"));
@@ -197,19 +372,23 @@ public class QuickPostPageTests : V2Fixture
     private static string Enc(string s) => WebUtility.HtmlEncode(s);
 
     /// <summary>The key of the one post the sitemap lists</summary>
-    private async Task<string> SitemapKey()
+    private async Task<string> SitemapKey() => (await SitemapKeys())[0];
+
+    /// <summary>The keys of the posts the sitemap lists, newest first</summary>
+    private async Task<List<string>> SitemapKeys()
     {
         var sitemap = await Get("/sitemap.xml");
-        var match = Regex.Match(sitemap, $"<loc>[^<]*/posts/{ChannelSlug}/([^<]+)</loc>");
-        Assert.That(match.Success, sitemap);
-        return match.Groups[1].Value;
+        var keys = Regex.Matches(sitemap, $"<loc>[^<]*/posts/{ChannelSlug}/([^<]+)</loc>").Select(m => m.Groups[1].Value).ToList();
+        Assert.That(keys, Is.Not.Empty, sitemap);
+        return keys;
     }
 
     /// <summary>
     /// The public page (the index the browser app and link previews get) for <paramref name="path"/>, written as the
     /// host's catch-all does. Called directly: in Development the test host proxies that route to a dev server.
     /// </summary>
-    private async Task<string> PublicPage(string path, int status = StatusCodes.Status200OK, HostString? host = null)
+    private async Task<string> PublicPage(string path, int status = StatusCodes.Status200OK, HostString? host = null,
+        string query = "")
     {
         var indexFile = Path.Combine(TestContext.CurrentContext.WorkDirectory, $"{Guid.NewGuid():N}.html");
         await File.WriteAllTextAsync(indexFile,
@@ -220,6 +399,7 @@ public class QuickPostPageTests : V2Fixture
         http.Request.Scheme = "https";
         http.Request.Host = host ?? new HostString(Identities.Frodo);
         http.Request.Path = path;
+        http.Request.QueryString = new QueryString(query);
         http.Response.Body = new MemoryStream();
         scope.Resolve<IHttpContextAccessor>().HttpContext = http;
 
@@ -272,14 +452,16 @@ public class QuickPostPageTests : V2Fixture
         return response.Content!.File.FileId;
     }
 
-    private async Task<Guid> Upload(int fileType, List<Guid>? tags, Guid? uniqueId, string content)
+    private async Task<Guid> Upload(int fileType, List<Guid>? tags, Guid? uniqueId, string content,
+        SecurityGroupType visibleTo = SecurityGroupType.Anonymous)
     {
-        var response = await _drive.UploadNewMetadata(_channelDrive, Metadata(fileType, tags, uniqueId, content));
+        var response = await _drive.UploadNewMetadata(_channelDrive, Metadata(fileType, tags, uniqueId, content, visibleTo));
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         return response.Content!.File.FileId;
     }
 
-    private static UploadFileMetadata Metadata(int fileType, List<Guid>? tags, Guid? uniqueId, string content) => new()
+    private static UploadFileMetadata Metadata(int fileType, List<Guid>? tags, Guid? uniqueId, string content,
+        SecurityGroupType visibleTo = SecurityGroupType.Anonymous) => new()
     {
         AllowDistribution = false,
         IsEncrypted = false,
@@ -291,7 +473,7 @@ public class QuickPostPageTests : V2Fixture
             FileType = fileType,
             UserDate = fileType == PostFileType ? UnixTimeUtc.Now() : null
         },
-        AccessControlList = new AccessControlList { RequiredSecurityGroup = SecurityGroupType.Anonymous }
+        AccessControlList = new AccessControlList { RequiredSecurityGroup = visibleTo }
     };
 
     /// <summary>js-lib's toGuidId</summary>

@@ -206,11 +206,14 @@ public class PageSeoTests
     [TestCase("/ssr/posts/blog/ssr-tips", "/posts/blog/ssr-tips")]
     [TestCase("/SSR/about", "/about")]
     [TestCase("/ssr", "/")]
+    [TestCase("/ssr/home", "/")]
+    [TestCase("/posts/blog/", "/posts/blog")]
+    [TestCase("/", "/")]
     [TestCase("/ssrx/a", "/ssrx/a")]
     [TestCase("/posts/ssr", "/posts/ssr")]
-    public void FromSsrPath_StripsOnlyALeadingSsrSegment(string path, string expected)
+    public void CanonicalPath_StripsOnlyALeadingSsrSegmentAndATrailingSlash(string path, string expected)
     {
-        Assert.That(Odin.Services.PublicPage.SsrUrlHelper.FromSsrPath(path), Is.EqualTo(expected));
+        Assert.That(Odin.Services.PublicPage.SsrUrlHelper.CanonicalPath(path), Is.EqualTo(expected));
     }
 
     // Like the sitemap, the feed is served to anonymous callers; without this the
