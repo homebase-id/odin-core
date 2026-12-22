@@ -292,7 +292,8 @@ public class HomebaseSsrService(
             foreach (var channel in channels)
             {
                 var channelKey = channel.Slug;
-                var (idList, _) = await channelContentService.GetChannelPostIds(channelKey, odinContext, 1000);
+                // by drive alias, as a slug would scan every channel drive again
+                var (idList, _) = await channelContentService.GetChannelPostIds(channel.DriveAlias.ToString(), odinContext, 1000);
                 DateTime? channelLatest = idList.Count == 0 ? null : idList.Max(p => p.modified.ToDateTime());
                 latestPost = new[] { latestPost, channelLatest }.Max();
                 channelEntries.AppendLine(Template(Page(ChannelPath(channelKey)), channelLatest));
@@ -349,10 +350,7 @@ public class HomebaseSsrService(
     public void WriteChannelPostListBody(string channelKey, ChannelDefinition thisChannel, StringBuilder contentBuilder,
         List<ChannelPost> posts)
     {
-        if (thisChannel != null)
-        {
-            contentBuilder.AppendLine($"<h1>{E(thisChannel.Name ?? "")}</h1>");
-        }
+        contentBuilder.AppendLine($"<h1>{E(thisChannel.Name ?? "")}</h1>");
 
         foreach (var post in posts)
         {
@@ -575,10 +573,10 @@ public class HomebaseSsrService(
     private static void CreateMenu(StringBuilder contentBuilder)
     {
         contentBuilder.AppendLine($"<ul>");
-        contentBuilder.AppendLine($"<li><a href='/posts'>See my Posts</a></li>");
-        contentBuilder.AppendLine($"<li><a href='/connections'>See my connections</a></li>");
-        contentBuilder.AppendLine($"<li><a href='/about'>About me</a></li>");
-        contentBuilder.AppendLine($"<li><a href='/links'>See my links</a></li>");
+        contentBuilder.AppendLine("<li><a href='/posts'>See my Posts</a></li>");
+        contentBuilder.AppendLine("<li><a href='/connections'>See my connections</a></li>");
+        contentBuilder.AppendLine("<li><a href='/about'>About me</a></li>");
+        contentBuilder.AppendLine("<li><a href='/links'>See my links</a></li>");
         contentBuilder.AppendLine($"</ul>");
     }
 }

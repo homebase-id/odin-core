@@ -15,11 +15,13 @@ public static class SsrUrlHelper
     /// </summary>
     public static string CanonicalPath(string path)
     {
-        const string prefix = "/" + LinkPreviewDefaults.SsrPath;
         path = (path ?? "").TrimEnd('/');
-        // /ssr/home is the home page too
-        if (path.Equals(prefix + "/home", StringComparison.OrdinalIgnoreCase)) return "/";
-        if (path.StartsWith(prefix + "/", StringComparison.OrdinalIgnoreCase)) return path[prefix.Length..];
-        return path == "" || path.Equals(prefix, StringComparison.OrdinalIgnoreCase) ? "/" : path;
+        if (new PathString(path).StartsWithSegments("/" + LinkPreviewDefaults.SsrPath, out var page))
+        {
+            // /ssr/home is the home page too
+            path = page == "/home" ? "" : page.Value;
+        }
+
+        return string.IsNullOrEmpty(path) ? "/" : path;
     }
 }

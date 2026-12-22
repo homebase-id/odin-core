@@ -175,7 +175,7 @@ public class HomebaseSsrServiceTests
 
         var sb = new StringBuilder();
         new HomebaseSsrService(null!, null!, null!, null!, NullLogger<HomebaseSsrService>.Instance).WriteChannelPostListBody(
-            "public", null!, sb, [new ChannelPost { Content = new PostContent { Caption = "t", Slug = "x'><script>" } }]);
+            "public", new ChannelDefinition(), sb, [new ChannelPost { Content = new PostContent { Caption = "t", Slug = "x'><script>" } }]);
         Assert.That(sb.ToString(), Does.Not.Contain("<script>").And.Not.Contain("x'>"));
     }
 }

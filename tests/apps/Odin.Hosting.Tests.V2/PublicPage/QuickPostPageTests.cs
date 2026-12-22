@@ -181,7 +181,7 @@ public class QuickPostPageTests : V2Fixture
     {
         await UploadQuickPost("Older", withPhoto: false);
         await UploadQuickPost("Newer", withPhoto: false);
-        var keys = Regex.Matches(await Get("/sitemap.xml"), $"/posts/{ChannelSlug}/([^<]+)</loc>").Select(m => m.Groups[1].Value).ToList();
+        var keys = await SitemapKeys();
         Assert.That(keys, Has.Count.EqualTo(2));
 
         // the newest post, the only one with another before it, comes first
@@ -322,12 +322,15 @@ public class QuickPostPageTests : V2Fixture
     private static string Enc(string s) => WebUtility.HtmlEncode(s);
 
     /// <summary>The key of the one post the sitemap lists</summary>
-    private async Task<string> SitemapKey()
+    private async Task<string> SitemapKey() => (await SitemapKeys())[0];
+
+    /// <summary>The keys of the posts the sitemap lists, newest first</summary>
+    private async Task<List<string>> SitemapKeys()
     {
         var sitemap = await Get("/sitemap.xml");
-        var match = Regex.Match(sitemap, $"<loc>[^<]*/posts/{ChannelSlug}/([^<]+)</loc>");
-        Assert.That(match.Success, sitemap);
-        return match.Groups[1].Value;
+        var keys = Regex.Matches(sitemap, $"<loc>[^<]*/posts/{ChannelSlug}/([^<]+)</loc>").Select(m => m.Groups[1].Value).ToList();
+        Assert.That(keys, Is.Not.Empty, sitemap);
+        return keys;
     }
 
     /// <summary>
