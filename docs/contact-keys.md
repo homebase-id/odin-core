@@ -8,7 +8,8 @@ keep a copy, instead of asking the friend first.
 ## Asking an identity for its keys
 
 `POST /api/peer/v1/host/keys` (`PeerKeysController`), server to server, with the connection's token. The body is
-empty. The answer is the caller's own view (`PeerKeysService`):
+empty. The answer is the caller's own view (`PeerKeysService`), by its own grants: a connected identity's come from
+its circles, and any other caller is answered as the public is.
 
 - the identity's keys: `identitySigning`, `identityOnline`, `identityOffline`;
 - `driveWriteOnly`: the write-only key of every drive the caller may write to, named by the slugs
@@ -38,8 +39,8 @@ empty. The answer is the caller's own view (`PeerKeysService`):
 
 ## The keys file
 
-One per connected identity, on the Contacts drive (`ContactKeysService`). It stays when the connection ends,
-as the contact does, and its keys aren't retired then: nothing refreshes it until the identity is connected again.
+One per connected identity, on the Contacts drive (`ContactKeysService`). It stays when the connection ends, as the
+contact does. Only a refused send still queued from before the disconnect refreshes it then.
 
 | | |
 |---|---|
@@ -56,8 +57,7 @@ as the contact does, and its keys aren't retired then: nothing refreshes it unti
   first missed. It's dropped 30 days later. A value sealed to it may still be opened; don't seal a new one to it.
 - **Only the server writes it.** Apps read it with `GET /api/v2/contacts/{odinId}/keys` (below), or with the
   ordinary drive reads (query by file type 101, or fetch it by its unique id). Deleting the contact (`DELETE /api/v2/contacts/{uniqueId}`) deletes its keys file.
-  A later refresh (a refused send, say) writes it again while the identity is still connected, so a keys file
-  can be there without its contact.
+  A later refresh (a refused send, say) writes it again, so a keys file can be there without its contact.
 
 ## When the server asks
 
@@ -70,7 +70,9 @@ refresh inside a connection's handshake can't outlast the other side's wait for 
   side).
 - **After a refused send:** a deposit refused for being sealed to a key the drive doesn't hold
   (`recipientIdentityReturnedSealedToUnknownKey`, 93), or refused for access (`recipientIdentityReturnedAccessDenied`,
-  40: the file may still say the caller may write). The outbox asks with the item's own token.
+  40: the file may still say the caller may write). The outbox asks with the item's own token, whatever the
+  connection's state now: after a disconnect the identity answers as it does the public, and the file loses its drive
+  keys (retired), or comes back if the contact was deleted.
 - **When a drive key is looked up** and the file's answer isn't one a send would correct (below).
 
 ## Reading the keys
@@ -88,12 +90,15 @@ from the identity:
   (`Host:PeerDriveKeyCacheSeconds`). If it has changed, the next send is refused (93 or 40), and the refusal forgets
   the kept copy and refreshes the file.
 - **Any other answer the file gives** (a drive that isn't zero knowledge) is one no send would correct, so the whole
-  file is refreshed first and its fresh answer used: one request.
+  file is refreshed first and its fresh answer used.
 - **A drive the file doesn't list** (none by that address, or one the caller may not write) is asked about on its
-  own, as for an identity that isn't connected: one request. The file lists only drives the caller may write to, so
+  own, as for an identity that isn't connected, with no refresh of the file first. The file lists only drives the caller may write to, so
   refreshing it wouldn't bring that drive.
 - **A check that must not go by a copy** (Shamir dealing checks the holder's drive before a deal) asks for a fresh
   answer: the file is refreshed first when it lists the drive, and the drive is asked about on its own when it doesn't.
-- A YouAuth caller is answered as the public is, not from the connection's file.
+- A YouAuth caller isn't answered from the connection's file. The kept copy is shared by every caller of this
+  identity, so it may still get an answer kept for another.
+- A lookup makes a second request only when the refreshed file doesn't list the drive after all (no file yet, or the
+  drive dropped out of it): then the drive is asked about on its own too.
 
 The identity's encryption keys are looked up apart from the file (`PublicPrivateKeyService`, its own stored copy).

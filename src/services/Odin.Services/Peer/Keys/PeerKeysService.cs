@@ -14,7 +14,7 @@ using Odin.Services.Security.ZeroKnowledge;
 namespace Odin.Services.Peer.Keys;
 
 /// <summary>
-/// Answers a connected identity's <c>POST /api/peer/v1/host/keys</c>: this identity's public keys, and the write-only key of
+/// Answers another identity's <c>POST /api/peer/v1/host/keys</c>: this identity's public keys, and the write-only key of
 /// every drive the caller may write to, named by slug as <c>/apps/{appSlug}/drives/{driveSlug}</c> names it.  The keys are
 /// public; the drive list is the caller's own grants.
 /// </summary>

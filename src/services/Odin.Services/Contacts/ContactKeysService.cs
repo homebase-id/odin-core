@@ -200,7 +200,9 @@ public class ContactKeysService(
         var existing = await fileSystem.Query.GetServerFileHeaderByClientUniqueIdSkippingFileAcl(DriveId, ToKeysUniqueId(odinId),
             writeContext, confirmAMiss: true);
         var stored = existing == null ? null : await ReadStoredKeysAsync(existing, writeContext);
-        var merged = Merge(stored, response.Content, UnixTimeUtc.Now());
+        // A key this server couldn't use isn't stored: a lookup of its drive would fail on it until the next refresh
+        var wellFormed = new PeerKeysAnswer { Keys = response.Content.Keys.Where(k => k.IsWellFormed()).ToList() };
+        var merged = Merge(stored, wellFormed, UnixTimeUtc.Now());
         if (stored != null && merged.Keys.SequenceEqual(stored.Keys))
         {
             return stored;

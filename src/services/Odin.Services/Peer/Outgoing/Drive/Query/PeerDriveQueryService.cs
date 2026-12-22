@@ -210,7 +210,8 @@ public class PeerDriveQueryService(
     /// <summary>A keys file's live key for the drive, as this lookup answers</summary>
     private static DrivePublicKeyResponse DriveKeyFrom(StoredKeys keys, OdinSlug appSlug, OdinSlug driveSlug)
     {
-        if (StoredKey.DriveKey(keys, appSlug, driveSlug) is not { } stored)
+        // One stored before keys were checked on arrival is treated as not listed
+        if (StoredKey.DriveKey(keys, appSlug, driveSlug) is not { } stored || !stored.IsWellFormed())
         {
             return null;
         }

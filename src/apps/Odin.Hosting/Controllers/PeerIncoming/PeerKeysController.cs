@@ -9,8 +9,9 @@ using Odin.Services.Peer.Keys;
 namespace Odin.Hosting.Controllers.PeerIncoming;
 
 /// <summary>
-/// A connected identity asks for this identity's public keys: its identity keys, and the write-only key of every drive
-/// the caller may write to (docs/contact-keys.md)
+/// Another identity asks for this identity's public keys: its identity keys, and the write-only key of every drive the
+/// caller may write to, by the caller's own grants (docs/contact-keys.md).  A connected identity's grants come from its
+/// circles; any other caller is answered as the public is.
 /// </summary>
 [ApiController]
 [Route(PeerApiPathConstants.KeysV1)]

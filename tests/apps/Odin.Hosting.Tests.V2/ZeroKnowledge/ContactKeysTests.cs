@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using Odin.Core;
 using Odin.Core.Identity;
 using Odin.Core.Serialization;
 using Odin.Core.Time;
@@ -205,6 +206,21 @@ public class ContactKeysTests : V2Fixture
             ["just-replaced"] = now,
             ["retired-a-day-ago"] = now.AddDays(-1)
         }));
+    }
+
+    [Test]
+    public void OnlyAWellFormedKeyIsKept()
+    {
+        var raw = ZkSeal.RawPublicKey(ZkBrowser.MakeKeyPair().PublicKeyJwk);
+        PeerPublicKey Key(string alg, string key, string keyId = "zkseal1:1") =>
+            new() { Kind = PeerKeyKinds.DriveWriteOnly, Alg = alg, Key = key, KeyId = keyId };
+
+        Assert.That(Key(PeerPublicKey.P384, raw.ToBase64()).IsWellFormed(), Is.True, "a P-384 point");
+        Assert.That(Key("P-521", raw.ToBase64()).IsWellFormed(), Is.False, "another curve");
+        Assert.That(Key(PeerPublicKey.P384, raw[..65].ToBase64()).IsWellFormed(), Is.False, "too short");
+        Assert.That(Key(PeerPublicKey.P384, "not base64!").IsWellFormed(), Is.False, "not base64");
+        Assert.That(Key(PeerPublicKey.P384, "").IsWellFormed(), Is.False, "empty");
+        Assert.That(Key(PeerPublicKey.P384, raw.ToBase64(), keyId: "").IsWellFormed(), Is.False, "no id");
     }
 
     private static async Task<(SharedSecretEncryptedFileHeader? Header, StoredKeys? Keys)> KeysFileAsync(OwnerSession owner,

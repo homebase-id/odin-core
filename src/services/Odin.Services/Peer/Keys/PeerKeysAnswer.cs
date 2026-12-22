@@ -1,6 +1,8 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
 using Odin.Services.Drives;
+using Odin.Services.Security.ZeroKnowledge;
 
 namespace Odin.Services.Peer.Keys;
 
@@ -49,6 +51,25 @@ public record PeerPublicKey
     public bool? IsZeroKnowledge { get; init; }
     public DriveSharingModel? SharingModel { get; init; }
     public bool? CallerMayWrite { get; init; }
+
+    /// <summary>Whether this is a key this server can use: a P-384 key, its 97-byte uncompressed point, with an id</summary>
+    public bool IsWellFormed()
+    {
+        if (Alg != P384 || string.IsNullOrEmpty(KeyId))
+        {
+            return false;
+        }
+
+        try
+        {
+            var raw = Convert.FromBase64String(Key);
+            return raw.Length == ZkSeal.PublicKeyLength && raw[0] == 0x04;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
 }
 
 public static class PeerKeyKinds
