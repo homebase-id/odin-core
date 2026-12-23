@@ -35,20 +35,28 @@ public class PeerCommentPreviewAuthorTests : V2Fixture
             allowAnonymousReads: false);
         var post = await AppFileUploads.SeedTextFileAsync(frodo, drive, "Frodo's post", AccessControlList.Connected);
 
-        var commentFileId = await SendCommentAsync(sam, frodo, drive, post, AccessControlList.Connected);
-        await AssertPreviewEntryAsync(frodo, drive, post.FileId, commentFileId, sam.Identity.DomainName, "after the comment landed");
+        var commentFileId = await SendCommentAsync(sam, frodo, drive, post);
+
+        async Task AssertPreviewNamesSam(string when)
+        {
+            var entry = (await AppFileUploads.HeaderAsync(frodo, drive, post.FileId)).FileMetadata.ReactionPreview.Comments.Single();
+            Assert.That(entry.OdinId, Is.EqualTo(sam.Identity.DomainName), $"preview author {when}");
+            Assert.That(entry.FileId, Is.EqualTo(commentFileId), $"preview file id {when}");
+        }
+
+        await AssertPreviewNamesSam("after the comment landed");
 
         var react = await new DriveGroupReactionV2Client(frodo.Identity, frodo.Factory, FileSystemType.Comment)
             .AddReactionAsync(drive.Alias, commentFileId, ":heart:");
         Assert.That(react.StatusCode, Is.EqualTo(HttpStatusCode.OK), react.Error?.Content);
 
-        await AssertPreviewEntryAsync(frodo, drive, post.FileId, commentFileId, sam.Identity.DomainName, "after the post owner reacted");
+        await AssertPreviewNamesSam("after the post owner reacted");
     }
 
     private static async Task<Guid> SendCommentAsync(OwnerSession sender, OwnerSession postOwner, TargetDrive drive,
-        CreateFileResult post, AccessControlList acl)
+        CreateFileResult post)
     {
-        var metadata = SampleMetadataData.CreateWithContent(fileType: 101, $"{sender.Identity}'s comment", acl);
+        var metadata = SampleMetadataData.CreateWithContent(fileType: 101, $"{sender.Identity}'s comment", AccessControlList.Connected);
         metadata.AllowDistribution = true;
         metadata.ReferencedFile = new GlobalTransitIdFileIdentifier { GlobalTransitId = post.GlobalTransitId!.Value, TargetDrive = drive };
         var create = await new DriveWriterV2Client(sender.Identity, sender.Factory, FileSystemType.Comment).CreateNewUnencryptedFile(
@@ -66,15 +74,5 @@ public class PeerCommentPreviewAuthorTests : V2Fixture
         }, FileSystemType.Comment);
         Assert.That(query.StatusCode, Is.EqualTo(HttpStatusCode.OK), query.Error?.Content);
         return query.Content!.SearchResults.Single().FileId;
-    }
-
-    private static async Task AssertPreviewEntryAsync(OwnerSession owner, TargetDrive drive, Guid postFileId,
-        Guid commentFileId, string expectedAuthor, string when)
-    {
-        var header = await owner.Drives.Reader.GetFileHeaderAsync(drive.Alias, postFileId);
-        Assert.That(header.StatusCode, Is.EqualTo(HttpStatusCode.OK), header.Error?.Content);
-        var entry = header.Content!.FileMetadata.ReactionPreview.Comments.Single();
-        Assert.That(entry.OdinId, Is.EqualTo(expectedAuthor), $"preview author {when}");
-        Assert.That(entry.FileId, Is.EqualTo(commentFileId), $"preview file id {when}");
     }
 }

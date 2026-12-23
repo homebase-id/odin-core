@@ -141,16 +141,8 @@ public class ReactionPreviewCalculator(
             c.FileId == updatedFileHeader.FileMetadata.File.FileId);
         if (idx > -1)
         {
-            targetFileReactionPreview.Comments[idx] = new CommentPreview()
-            {
-                FileId = updatedFileHeader.FileMetadata.File.FileId,
-                Created = updatedFileHeader.FileMetadata.Created,
-                Updated = updatedFileHeader.FileMetadata.Updated,
-                OdinId = updatedFileHeader.FileMetadata.SenderOdinId,
-                IsEncrypted = updatedFileHeader.FileMetadata.IsEncrypted,
-                Content = updatedFileHeader.FileMetadata.AppData.Content,
-                Reactions = new List<ReactionContentPreview>()
-            };
+            targetFileReactionPreview.Comments[idx] = ToCommentPreview(updatedFileHeader,
+                updatedFileHeader.FileMetadata.AppData.Content);
         }
     }
 
@@ -183,16 +175,23 @@ public class ReactionPreviewCalculator(
         }
 
         var isEncrypted = updatedFileHeader.FileMetadata.IsEncrypted;
-        targetFileReactionPreview.Comments.Add(new CommentPreview()
+        targetFileReactionPreview.Comments.Add(ToCommentPreview(updatedFileHeader,
+            isEncrypted ? "" : updatedFileHeader.FileMetadata.AppData.Content));
+    }
+
+    // SenderOdinId, not the caller: a reaction to the comment raises a change under the reactor's context
+    private static CommentPreview ToCommentPreview(ServerFileHeader comment, string content)
+    {
+        return new CommentPreview()
         {
-            FileId = updatedFileHeader.FileMetadata.File.FileId,
-            Created = updatedFileHeader.FileMetadata.Created,
-            Updated = updatedFileHeader.FileMetadata.Updated,
-            OdinId = updatedFileHeader.FileMetadata.SenderOdinId,
-            IsEncrypted = isEncrypted,
-            Content = isEncrypted ? "" : updatedFileHeader.FileMetadata.AppData.Content,
+            FileId = comment.FileMetadata.File.FileId,
+            Created = comment.FileMetadata.Created,
+            Updated = comment.FileMetadata.Updated,
+            OdinId = comment.FileMetadata.SenderOdinId,
+            IsEncrypted = comment.FileMetadata.IsEncrypted,
+            Content = content,
             Reactions = new List<ReactionContentPreview>()
-        });
+        };
     }
 
     public async Task Handle(ReactionContentAddedNotification notification, CancellationToken cancellationToken)

@@ -22,7 +22,7 @@ public sealed class DriveHandles
     {
         Reader = new DriveReaderV2Client(identity, factory);
         Writer = new DriveWriterV2Client(identity, factory, fileSystemType);
-        Reactions = new DriveGroupReactionV2Client(identity, factory);
+        Reactions = new DriveGroupReactionV2Client(identity, factory, fileSystemType);
         Peer = new DrivePeerReaderV2Client(identity, factory);
         PeerWriter = new DrivePeerWriterV2Client(identity, factory, fileSystemType);
     }
