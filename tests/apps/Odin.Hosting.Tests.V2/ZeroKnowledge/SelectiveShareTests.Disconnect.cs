@@ -62,6 +62,25 @@ public partial class SelectiveShareTests
     }
 
     [Test]
+    public async Task AConnectionTheOtherSideNoLongerKnowsHasItsSharesWithdrawn()
+    {
+        // Sam disconnected, and Frodo calls him before Sam's notice comes: Sam's answer ends it on Frodo's side
+        var s = await ArrangeAsync();
+        var sams = await IndividualCircleAsync(s, Identities.Sam);
+        var files = await SharedWithAsync(s, sams, 1);
+        var disconnect = await s.Sam.Connections.DisconnectFrom(s.Frodo.Identity, notifyRemote: false);
+        Assert.That(disconnect.StatusCode, Is.EqualTo(HttpStatusCode.OK), disconnect.Error?.Content);
+
+        var call = await s.Frodo.Drives.Peer.GetFileHeaderAsync(s.Sam.Identity, MeshDrive.Alias, Guid.NewGuid());
+        Assert.That((await s.Frodo.Connections.GetConnectionInfo(s.Sam.Identity)).Content?.Status,
+            Is.Not.EqualTo(ConnectionStatus.Connected), $"arrange: Sam's answer ({call.StatusCode}) ended it at Frodo's");
+
+        await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId);
+        Assert.That(await PermissionsAsync(s, files), Is.All.EqualTo((DrivePermission)0));
+        Assert.That(await CircleExistsAsync(s, sams), Is.False);
+    }
+
+    [Test]
     public async Task AWithdrawalCutShortIsFinishedByItsRetry()
     {
         var s = await ArrangeAsync();
