@@ -56,7 +56,7 @@ public class SignupGuardApiTests : V2Fixture
     }
 
     [SetUp]
-    public void GuardIsUp() => _guard.Down = false;
+    public void GuardIsUp() => (_guard.Down, _guard.Full) = (false, false);
 
     [Test]
     public async Task ThePageAsksWhetherToShowItsFormThenForAPass()
@@ -85,7 +85,7 @@ public class SignupGuardApiTests : V2Fixture
         Assert.That((await SendAsync(HttpMethod.Post, path)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         var bad = await SendAsync(HttpMethod.Post, path, "made-up");
         Assert.That(bad.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
-        Assert.That(await bad.Content.ReadAsStringAsync(), Does.Contain("Start again"));
+        Assert.That(await bad.Content.ReadAsStringAsync(), Does.Contain("new pass"));
 
         _guard.Down = true;
         var down = await SendAsync(HttpMethod.Post, path, GoodPass);
@@ -100,6 +100,26 @@ public class SignupGuardApiTests : V2Fixture
         var body = await response.Content.ReadAsStringAsync();
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), body);
         Assert.That(body, Does.Contain("notConfigured"), "this host makes no zones, which it only says past the guard");
+    }
+
+    // The same service checks codes: a good one must not be called invalid because the service is down
+    [Test]
+    public async Task WhenTheGuardIsDownACodeIsNotBlamed()
+    {
+        const string serviceCode = "K7QX-M2PD-9FHW";
+        _guard.Down = true;
+        var asked = await JsonOf(await SendAsync(HttpMethod.Post, $"request-signup-pass/frodo.example.com?invitation-code={serviceCode}"));
+        Assert.That((string?)asked["answer"], Is.EqualTo("unavailable"));
+        var create = await SendAsync(HttpMethod.Post, $"create-own-domain-zone/frodo.example.com?invitation-code={serviceCode}", GoodPass);
+        Assert.That(create.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+    }
+
+    [Test]
+    public async Task APassAlreadyHeldIsSentAlongWithTheCheck()
+    {
+        _guard.Full = true;
+        Assert.That((string?)(await JsonOf(await SendAsync(HttpMethod.Get, "check-signup")))["answer"], Is.EqualTo("busy"));
+        Assert.That((string?)(await JsonOf(await SendAsync(HttpMethod.Get, "check-signup", GoodPass)))["answer"], Is.EqualTo("pass"));
     }
 
     [Test]
@@ -130,6 +150,7 @@ public class SignupGuardApiTests : V2Fixture
     private sealed class FakeGuard : HttpMessageHandler
     {
         public bool Down;
+        public bool Full;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -140,7 +161,7 @@ public class SignupGuardApiTests : V2Fixture
             var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!;
             object answer = request.RequestUri!.AbsolutePath switch
             {
-                "/api/v1/signup-guard/check" => new { answer = "pass" },
+                "/api/v1/signup-guard/check" => new { answer = Full && (string?)body["passId"] != GoodPass ? "busy" : "pass" },
                 "/api/v1/signup-guard/request" => new { answer = "pass", passId = GoodPass, expiresAt = 1234 },
                 "/api/v1/signup-guard/validate" => new { valid = (string?)body["passId"] == GoodPass },
                 _ => new { valid = false }, // an invitation code

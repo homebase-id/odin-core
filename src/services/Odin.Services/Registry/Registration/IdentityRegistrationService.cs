@@ -807,9 +807,9 @@ public class IdentityRegistrationService : IIdentityRegistrationService
 
     //
 
-    public Task<SignupAnswer> CheckSignupAsync(string ip)
+    public Task<SignupAnswer> CheckSignupAsync(string ip, string? signupPassId)
     {
-        return _signupGuard.CheckAsync(ip);
+        return _signupGuard.CheckAsync(ip, signupPassId);
     }
 
     //

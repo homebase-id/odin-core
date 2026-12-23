@@ -484,7 +484,7 @@ public class IdentityRegistrationServiceTest
         var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodes([], []));
         CaptureRegistration();
 
-        Assert.That(await registration.CheckSignupAsync("203.0.113.7"), Is.EqualTo(SignupAnswer.Pass));
+        Assert.That(await registration.CheckSignupAsync("203.0.113.7", null), Is.EqualTo(SignupAnswer.Pass));
         Assert.That(await registration.RequestSignupPassAsync(D("frodo.example.com"), "203.0.113.7", null, null),
             Is.EqualTo(new SignupPass(SignupAnswer.Pass)));
         await registration.AssertSignupPassAsync(D("frodo.example.com"), null);
@@ -502,7 +502,7 @@ public class IdentityRegistrationServiceTest
         service.GuardAnswer = answer;
         var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService());
 
-        Assert.That(await registration.CheckSignupAsync("203.0.113.7"), Is.EqualTo(expected));
+        Assert.That(await registration.CheckSignupAsync("203.0.113.7", null), Is.EqualTo(expected));
         Assert.That(service.Bodies.Single(), Does.Contain("203.0.113.7").And.Contain("provisioning.example.com"));
         var pass = await registration.RequestSignupPassAsync(D("frodo.example.com"), "203.0.113.7", null, ServiceCode);
         Assert.That(pass.Answer, Is.EqualTo(expected));
@@ -536,7 +536,7 @@ public class IdentityRegistrationServiceTest
         service.GuardUnreachable = true;
         var e = Assert.ThrowsAsync<OdinRetryLaterException>(() => registration.AssertSignupPassAsync(D("frodo.example.com"), "pass-1"));
         Assert.That(e!.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
-        Assert.That(await registration.CheckSignupAsync("203.0.113.7"), Is.EqualTo(SignupAnswer.Unavailable));
+        Assert.That(await registration.CheckSignupAsync("203.0.113.7", null), Is.EqualTo(SignupAnswer.Unavailable));
     }
 
     [TestCase(false)]

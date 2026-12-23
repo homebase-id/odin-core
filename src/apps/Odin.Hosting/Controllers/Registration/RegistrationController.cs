@@ -130,13 +130,13 @@ public class RegistrationController : ControllerBase
 
     /// <summary>
     /// Whether this visitor could sign up now, for the page to show its form or not: pass, busy, later or unavailable.
-    /// Counts nothing.
+    /// Counts nothing. Someone who already has a pass sends it, and can go on whatever the limits are at.
     /// </summary>
     /// <returns></returns>
     [HttpGet("check-signup")]
-    public async Task<IActionResult> CheckSignup()
+    public async Task<IActionResult> CheckSignup([FromHeader(Name = SignupPassHeader)] string signupPassId)
     {
-        return new JsonResult(new SignupPass(await _regService.CheckSignupAsync(VisitorIp)));
+        return new JsonResult(new SignupPass(await _regService.CheckSignupAsync(VisitorIp, signupPassId)));
     }
 
     /// <summary>
@@ -152,7 +152,14 @@ public class RegistrationController : ControllerBase
     {
         var asciiDomain = ParseDomain(domain);
 
-        // First, so nobody without a code can use the passes up
+        // Codes are checked by the same service, and one that cannot be checked is refused as a bad one: so ask first
+        // whether the service is there at all
+        if (await _regService.CheckSignupAsync(VisitorIp, signupPassId) == SignupAnswer.Unavailable)
+        {
+            return new JsonResult(new SignupPass(SignupAnswer.Unavailable));
+        }
+
+        // Before the pass, so nobody without a code can use the passes up
         await AssertInvitationCodeAsync(invitationCode);
 
         return new JsonResult(await _regService.RequestSignupPassAsync(asciiDomain, VisitorIp, signupPassId, invitationCode));
@@ -176,9 +183,9 @@ public class RegistrationController : ControllerBase
         prefix = prefix.Trim();
         apex = apex.Trim();
 
+        await _regService.AssertSignupPassAsync(ParseDomain($"{prefix}.{apex}"), signupPassId);
         await AssertInvitationCodeAsync(invitationCode);
 
-        await _regService.AssertSignupPassAsync(ParseDomain($"{prefix}.{apex}"), signupPassId);
 
         var available = await _regService.IsManagedDomainAvailable(prefix, apex, HttpContext.RequestAborted);
         if (!available)
@@ -248,9 +255,9 @@ public class RegistrationController : ControllerBase
     {
         var asciiDomain = ParseDomain(domain);
 
+        await _regService.AssertSignupPassAsync(asciiDomain, signupPassId);
         await AssertInvitationCodeAsync(invitationCode);
 
-        await _regService.AssertSignupPassAsync(asciiDomain, signupPassId);
 
         var available = await _regService.IsOwnDomainAvailable(asciiDomain);
         if (!available)

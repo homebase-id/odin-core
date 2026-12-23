@@ -76,7 +76,7 @@ public interface IIdentityRegistrationService
     /// <summary>
     /// Whether the visitor could sign up now, for the page to show its form or not. Counts nothing (docs/signup-guard.md).
     /// </summary>
-    Task<SignupAnswer> CheckSignupAsync(string ip);
+    Task<SignupAnswer> CheckSignupAsync(string ip, string signupPassId);
 
     /// <summary>
     /// Asks for the pass that creating this name needs, which counts towards the limits (docs/signup-guard.md)

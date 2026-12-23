@@ -30,7 +30,7 @@ public enum SignupAnswer
 /// <param name="PassId">What creating this one name needs; a secret of the visitor's. Null without the guard</param>
 public record SignupPass(SignupAnswer Answer, string? PassId = null, UnixTimeUtc? ExpiresAt = null);
 
-internal record SignupGuardCheckRequest(string Ip, string Server);
+internal record SignupGuardCheckRequest(string Ip, string Server, string? PassId);
 internal record SignupGuardPassRequest(string Domain, string Ip, string Server, bool OwnDomain, string? PassId, string? InvitationCode);
 internal record SignupGuardUseRequest(string? PassId, string Domain);
 internal record SignupGuardAnswerResponse(string? Answer, string? PassId = null, UnixTimeUtc? ExpiresAt = null);
@@ -77,14 +77,15 @@ public class SignupGuardClient(
 
     /// <summary>
     /// Whether the visitor could sign up now, for the page to show its form or not. Counts nothing, and promises nothing.
+    /// With a pass that is still good they can go on, whatever the limits are at.
     /// </summary>
-    public async Task<SignupAnswer> CheckAsync(string ip)
+    public async Task<SignupAnswer> CheckAsync(string ip, string? passId)
     {
         if (!service.IsEnabled)
         {
             return SignupAnswer.Pass;
         }
-        var response = await TryCallAsync("check", api => api.Check(new SignupGuardCheckRequest(ip, Server)));
+        var response = await TryCallAsync("check", api => api.Check(new SignupGuardCheckRequest(ip, Server, passId)));
         return ToAnswer(response);
     }
 
@@ -167,7 +168,7 @@ public class SignupGuardClient(
                 throw new OdinRetryLaterException("Sign-ups are not available right now. Try again in a few minutes.",
                     System.Net.HttpStatusCode.ServiceUnavailable, RetryAfter);
             case false:
-                throw new OdinClientException("This sign-up has run out of time. Start again.");
+                throw new OdinClientException("This sign-up has run out of time. Ask for a new pass for the same name.");
         }
     }
 
