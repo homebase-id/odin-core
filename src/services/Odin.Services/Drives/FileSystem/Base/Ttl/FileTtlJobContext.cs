@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Odin.Core.Identity;
 using Odin.Core.Storage;
 using Odin.Services.Authorization.Acl;
@@ -34,8 +35,9 @@ public static class FileTtlJobContext
     /// *checks*, but anything on the delete path that resolves the drive through
     /// <c>PermissionContext.GetTargetDrive</c> walks the grants and throws when it finds none. (The
     /// deleted-file notification no longer builds a client file header, which was the first such caller.)
+    /// Also the context of <see cref="Shares.WithdrawDisconnectedSharesJob"/>, with the drives it withdraws shares on.
     /// </summary>
-    public static IOdinContext BuildSystemContext(OdinId tenant, TargetDrive drive)
+    public static IOdinContext BuildSystemContext(OdinId tenant, params TargetDrive[] drives)
     {
         var odinContext = new OdinContext
         {
@@ -49,19 +51,16 @@ public static class FileTtlJobContext
                 tokenType: ClientTokenType.Other)
         };
 
-        var driveGrants = new List<DriveGrant>
+        var driveGrants = drives.Select(drive => new DriveGrant
         {
-            new()
+            DriveId = drive.Alias,
+            PermissionedDrive = new PermissionedDrive
             {
-                DriveId = drive.Alias,
-                PermissionedDrive = new PermissionedDrive
-                {
-                    Drive = drive,
-                    Permission = DrivePermission.ReadWrite
-                },
-                KeyStoreKeyEncryptedStorageKey = null
-            }
-        };
+                Drive = drive,
+                Permission = DrivePermission.ReadWrite
+            },
+            KeyStoreKeyEncryptedStorageKey = null
+        }).ToList();
 
         var permissionGroups = new Dictionary<string, PermissionGroup>
         {

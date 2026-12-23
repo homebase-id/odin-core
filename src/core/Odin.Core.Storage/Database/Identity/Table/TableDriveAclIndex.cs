@@ -160,6 +160,31 @@ public class TableDriveAclIndex(
         return rows;
     }
 
+    /// <summary>
+    /// Up to <paramref name="count"/> files on the drive with a row for <paramref name="aclMemberId"/> that isn't withdrawn
+    /// (has any bit, expired or not), oldest row first.  By the table's index on (identityId, driveId, aclMemberId).
+    /// </summary>
+    public async Task<List<Guid>> GetFilesNotWithdrawnFromAsync(Guid driveId, Guid aclMemberId, int count)
+    {
+        await using var cn = await _scopedConnectionFactory.CreateScopedConnectionAsync();
+        await using var cmd = cn.CreateCommand();
+        cmd.CommandText = "SELECT fileId FROM DriveAclIndex WHERE identityId = @identityId AND driveId = @driveId " +
+                          "AND aclMemberId = @aclMemberId AND permissions <> 0 ORDER BY rowId LIMIT @count;";
+        cmd.AddParameter("@identityId", DbType.Binary, odinIdentity.IdentityId);
+        cmd.AddParameter("@driveId", DbType.Binary, driveId);
+        cmd.AddParameter("@aclMemberId", DbType.Binary, aclMemberId);
+        cmd.AddParameter("@count", DbType.Int32, count);
+
+        var fileIds = new List<Guid>();
+        await using var rdr = await cmd.ExecuteReaderAsync(CommandBehavior.Default);
+        while (await rdr.ReadAsync())
+        {
+            fileIds.Add(new Guid((byte[])rdr[0]));
+        }
+
+        return fileIds;
+    }
+
     public async Task<(List<DriveAclIndexRecord>, Int64? nextCursor)> PagingByRowIdAsync(int count, Int64? inCursor)
     {
         return await base.PagingByRowIdAsync(count, odinIdentity.IdentityId, inCursor);

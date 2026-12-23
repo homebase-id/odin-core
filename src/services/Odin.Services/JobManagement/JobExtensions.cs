@@ -1,4 +1,5 @@
 using Odin.Services.Drives.Management;
+using Odin.Services.Drives.Shares;
 using System;
 using Autofac;
 using Odin.Services.Admin.Tenants.Jobs;
@@ -48,6 +49,7 @@ public static class JobExtensions
         jobTypeRegistry.RegisterJobType<DrivePurgeJob>(cb, DrivePurgeJob.JobTypeId);
         jobTypeRegistry.RegisterJobType<SyncChannelFilesJob>(cb, SyncChannelFilesJob.JobTypeId);
         jobTypeRegistry.RegisterJobType<PayloadMoveJob>(cb, PayloadMoveJob.JobTypeId);
+        jobTypeRegistry.RegisterJobType<WithdrawDisconnectedSharesJob>(cb, WithdrawDisconnectedSharesJob.JobTypeId);
 
 
         //

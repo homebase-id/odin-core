@@ -25,7 +25,9 @@ using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
+using Odin.Services.Drives.Shares;
 using Odin.Services.EncryptionKeyService;
+using Odin.Services.JobManagement;
 using Odin.Services.Mediator;
 using Odin.Services.Membership.CircleMembership;
 using Odin.Services.Membership.Circles;
@@ -54,7 +56,8 @@ namespace Odin.Services.Membership.Connections
         CircleNetworkStorage circleNetworkStorage,
         PeerOutbox peerOutbox,
         OdinContextCache odinContextCache,
-        IdentityDatabase db)
+        IdentityDatabase db,
+        IJobManager jobManager)
         : INotificationHandler<AppRegistrationChangedNotification>
     {
         /// <summary>
@@ -323,7 +326,22 @@ namespace Odin.Services.Membership.Connections
                     }
                 }
 
+                // Read before the delete, which takes them out of every circle: their individual circles' shares are
+                // withdrawn after it, in the background (WithdrawDisconnectedSharesJob)
+                var circles = (await db.CircleMemberCached.GetMemberCirclesAndDataAsync(odinId.ToHashId()))
+                    .Select(c => c.circleId).ToList();
+
                 await circleNetworkStorage.DeleteAsync(odinId);
+
+                try
+                {
+                    await WithdrawDisconnectedSharesJob.ScheduleAsync(jobManager, db, tenantContext, odinId, circles);
+                }
+                catch (Exception e)
+                {
+                    // The connection is gone either way; their shares stay until the owner's client withdraws them
+                    logger.LogError(e, "Could not queue the withdrawal of [{odinId}]'s individual shares after the disconnect", odinId);
+                }
 
                 if (notifyRemote && remoteToken != null)
                 {
