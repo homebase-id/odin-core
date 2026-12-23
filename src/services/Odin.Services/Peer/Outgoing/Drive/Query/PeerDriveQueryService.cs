@@ -171,10 +171,11 @@ public class PeerDriveQueryService(
     public async Task RenewDriveKeysAfterRefusalAsync(ApiResponse<PeerTransferResponse> response, OdinId recipient,
         ClientAuthenticationToken token, IOdinContext odinContext)
     {
-        if (response.ErrorCode() == OdinClientErrorCode.SealedToUnknownKey || response.StatusCode == HttpStatusCode.Forbidden)
+        var errorCode = response.ErrorCode();
+        if (errorCode == OdinClientErrorCode.SealedToUnknownKey || response.StatusCode == HttpStatusCode.Forbidden)
         {
             logger.LogInformation("ContactKeys: {recipient} refused a send ({status}, {code}); forgetting its drive keys " +
-                                  "and refreshing its keys file", recipient, (int)response.StatusCode, response.ErrorCode());
+                                  "and refreshing its keys file", recipient, (int)response.StatusCode, errorCode);
             await ForgetDriveKeysAsync(recipient);
             await contactKeysService.TryRefreshAsync(recipient, odinContext, token);
         }

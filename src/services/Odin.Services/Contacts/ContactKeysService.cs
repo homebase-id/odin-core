@@ -87,7 +87,10 @@ public class ContactKeysService(
             return stored;
         }
 
-        return await TryRefreshAsync(odinId, odinContext, token: null, icr);
+        // With no file, a refresh that failed may have lost the race to write the first one to another refresh (the
+        // connection's own, say): then that file is the answer
+        return await TryRefreshAsync(odinId, odinContext, token: null, icr) ??
+               (stored == null ? await ReadAsync(odinId, odinContext) : null);
     }
 
     /// <summary>Whether this identity is connected to <paramref name="odinId"/></summary>
@@ -150,7 +153,7 @@ public class ContactKeysService(
         }
         catch (Exception e)
         {
-            logger.LogInformation(e, "Refreshing the keys of {odinId} failed; the keys file stays as it was", odinId);
+            logger.LogInformation(e, "ContactKeys: refreshing the keys of {odinId} failed; the keys file stays as it was", odinId);
             return null;
         }
     }
