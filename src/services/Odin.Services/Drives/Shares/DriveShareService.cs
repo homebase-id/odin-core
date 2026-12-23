@@ -214,19 +214,20 @@ public class DriveShareService(
     }
 
     /// <summary>
-    /// Withdraws up to <paramref name="count"/> of the circle's shares on the drive, as <see cref="WithdrawShareAsync"/>
-    /// withdraws one, and returns how many.  For the System only (<see cref="WithdrawDisconnectedSharesJob"/>): it asks
+    /// Withdraws up to <paramref name="count"/> of the circle's shares on the drive, those last written by
+    /// <paramref name="writtenBy"/>, as <see cref="WithdrawShareAsync"/> withdraws one, and returns how many.  For the System only (<see cref="WithdrawDisconnectedSharesJob"/>): it asks
     /// nothing of the circle or the drive.  A share already withdrawn is left as it is, so a run cut short is finished by
     /// the next.
     /// </summary>
-    public async Task<int> WithdrawCircleSharesAsync(StorageDrive drive, Guid circleId, int count, IOdinContext odinContext)
+    public async Task<int> WithdrawCircleSharesAsync(StorageDrive drive, Guid circleId, UnixTimeUtc writtenBy, int count,
+        IOdinContext odinContext)
     {
         if (!odinContext.Caller.IsSystem)
         {
             throw new OdinSecurityException("Only the System withdraws a circle's shares without the share API's checks");
         }
 
-        var fileIds = await db.DriveAclIndex.GetFilesNotWithdrawnFromAsync(drive.Id, circleId, count);
+        var fileIds = await db.DriveAclIndex.GetFilesNotWithdrawnFromAsync(drive.Id, circleId, writtenBy, count);
         await WithdrawAsync(drive.Id, circleId, fileIds, odinContext);
         return fileIds.Count;
     }

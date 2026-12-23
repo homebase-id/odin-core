@@ -46,7 +46,7 @@ public partial class SelectiveShareTests
             "queued at Frodo's, whoever disconnected");
         Assert.That((await s.SharesAsync(toSam)).Single().Permissions, Is.EqualTo(DrivePermission.Read), "not yet: in the background");
 
-        Assert.That(await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId), Is.EqualTo(1));
+        Assert.That(await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId), Is.EqualTo(2), "one decides, one withdraws");
 
         var withdrawn = (await s.SharesAsync(toSam)).Single();
         Assert.That((withdrawn.CircleId, withdrawn.Permissions), Is.EqualTo((sams, (DrivePermission)0)), "withdrawn: a tombstone row");
@@ -69,11 +69,11 @@ public partial class SelectiveShareTests
         var files = await SharedWithAsync(s, sams, 3);
 
         await DisconnectAsync(s.Frodo, s.Sam);
-        // Two shares a run, and the first run fails once it has withdrawn them
+        // Two shares a run, and the first run to withdraw fails once it has withdrawn them
         WithdrawDisconnectedSharesJob.BatchSize = 2;
         WithdrawDisconnectedSharesJob.FailAfterForTests = 2;
         ExpectErrorLogEvent("Withdrawing the shares of");
-        await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId, maxRuns: 1);
+        await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId, maxRuns: 2);
 
         var cutShort = await PermissionsAsync(s, files);
         Assert.That(cutShort.Count(p => p == 0), Is.EqualTo(2), $"two withdrawn before the failure: {string.Join(", ", cutShort)}");
@@ -107,29 +107,32 @@ public partial class SelectiveShareTests
 
         await DisconnectAsync(s.Frodo, s.Sam);
         WithdrawDisconnectedSharesJob.BatchSize = 2;
-        Assert.That(await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId), Is.EqualTo(2), "3 shares, 2 a run");
+        Assert.That(await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId), Is.EqualTo(3), "one decides, then 3 shares, 2 a run");
 
         Assert.That(await PermissionsAsync(s, files), Is.All.EqualTo((DrivePermission)0));
         Assert.That(await CircleExistsAsync(s, sams), Is.False, "deleted once its last share is withdrawn");
     }
 
     [Test]
-    public async Task AMemberBackOnceTheWithdrawalBeganHasAllTheirSharesWithdrawn()
+    public async Task AMemberBackOnceTheWithdrawalBeganHasAllTheirOldSharesWithdrawn()
     {
-        // All or none: a circle is never left with some of its shares withdrawn
+        // All or none of the shares from before the disconnect, and none of those since he is back
         var s = await ArrangeAsync();
         var sams = await IndividualCircleAsync(s, Identities.Sam);
         var files = await SharedWithAsync(s, sams, 3);
 
         await DisconnectAsync(s.Frodo, s.Sam);
         WithdrawDisconnectedSharesJob.BatchSize = 2;
-        await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId, maxRuns: 1);
-        Assert.That((await PermissionsAsync(s, files)).Count(p => p == 0), Is.EqualTo(2), "arrange: the first run's two");
+        await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId, maxRuns: 2);
+        Assert.That((await PermissionsAsync(s, files)).Count(p => p == 0), Is.EqualTo(2), "arrange: the first batch");
 
         await ReconnectSamAsync(s, sams);
+        await AppCircles.AddMemberAsync(s.App, s.CircleId, Identities.Sam);
+        var since = await SharedWithAsync(s, sams, 1);
         await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId);
 
         Assert.That(await PermissionsAsync(s, files), Is.All.EqualTo((DrivePermission)0), "the last one too");
+        Assert.That(await PermissionsAsync(s, since), Is.All.EqualTo(DrivePermission.Read), "shared since he is back");
         Assert.That(await CircleExistsAsync(s, sams), Is.True, "kept: he is in it");
     }
 
@@ -144,7 +147,7 @@ public partial class SelectiveShareTests
 
         await DisconnectAsync(s.Frodo, s.Sam);
         WithdrawDisconnectedSharesJob.BatchSize = 2;
-        await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId, maxRuns: 1);
+        await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId, maxRuns: 2);
         var first = (await PermissionsAsync(s, files[0])).All(p => p == 0) ? 0 : 1;
         Assert.That(await PermissionsAsync(s, files[first]), Is.All.EqualTo((DrivePermission)0), "arrange: one circle's batch");
         Assert.That(await PermissionsAsync(s, files[1 - first]), Is.All.EqualTo(DrivePermission.Read), "arrange: the other not begun");
@@ -161,6 +164,25 @@ public partial class SelectiveShareTests
         Assert.That(await CircleExistsAsync(s, circles[first]), Is.True, "he is in it");
         Assert.That(await PermissionsAsync(s, files[1 - first]), Is.All.EqualTo((DrivePermission)0), "the other finished");
         Assert.That(await CircleExistsAsync(s, circles[1 - first]), Is.False);
+    }
+
+    [Test]
+    public async Task ACircleAlreadyDeletedStillHasItsSharesWithdrawn()
+    {
+        // The owner's client deleted Sam's empty circle before the job ran
+        var s = await ArrangeAsync();
+        var sams = await IndividualCircleAsync(s, Identities.Sam);
+        var files = await SharedWithAsync(s, sams, 1);
+
+        await DisconnectAsync(s.Frodo, s.Sam);
+        await using (var scope = Host.GetTenantScope(s.Frodo.Identity.DomainName).BeginLifetimeScope())
+        {
+            await scope.Resolve<IdentityDatabase>().CircleCached.DeleteAsync(sams);
+        }
+
+        await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId);
+        Assert.That(await PermissionsAsync(s, files), Is.All.EqualTo((DrivePermission)0));
+        Assert.That(await JobsOfAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId), Is.Empty, "done, not retrying");
     }
 
     [Test]

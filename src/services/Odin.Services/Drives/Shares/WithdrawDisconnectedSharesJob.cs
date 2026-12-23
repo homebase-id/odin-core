@@ -13,6 +13,7 @@ using Odin.Core.Identity;
 using Odin.Core.Logging.Hostname;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Database.Identity;
+using Odin.Core.Time;
 using Odin.Services.AppNotifications.ClientNotifications;
 using Odin.Services.Base;
 using Odin.Services.Drives.FileSystem.Base.Ttl;
@@ -32,11 +33,17 @@ public class WithdrawDisconnectedSharesJobData
     /// <summary>Who was disconnected, for the log.</summary>
     public OdinId? Person { get; set; }
 
-    /// <summary>The individual circles they were in when the connection was deleted, less those the job is done with.</summary>
+    /// <summary>When: a share written later is for the person back again, and not the job's to withdraw.</summary>
+    public UnixTimeUtc Disconnected { get; set; }
+
+    /// <summary>The individual circles they were in when the connection was deleted, once decided only those to withdraw.</summary>
     public List<Guid> CircleIds { get; set; } = [];
 
-    /// <summary>The circles whose withdrawal has begun: finished, whoever is in them by then, so none is left half withdrawn.</summary>
-    public List<Guid> Withdrawing { get; set; } = [];
+    /// <summary>
+    /// Whether the circles with a member again are out of <see cref="CircleIds"/>.  Asked once, and saved before the first
+    /// withdrawal, so no circle is left half withdrawn when its member comes back between runs.
+    /// </summary>
+    public bool Decided { get; set; }
 }
 
 /// <summary>
@@ -46,9 +53,10 @@ public class WithdrawDisconnectedSharesJobData
 /// </summary>
 /// <remarks>
 /// Each run reads what is left from the rows, so a run that fails part-way is finished by the retry, and a share
-/// already withdrawn isn't written again.  A circle with a member again before its withdrawal begins (the person
-/// reconnected and was added back) is left with its shares; one found with a member after it began has all its shares
-/// withdrawn and is kept.  A group circle never comes here: its other members keep its shares.
+/// already withdrawn isn't written again.  The first run only decides: a circle with a member again (the person
+/// reconnected and was added back) is left with its shares.  From then on a circle has all its shares from before the
+/// disconnect withdrawn, and is kept if it has a member by the end.  A group circle never comes here: its other members
+/// keep its shares.
 /// </remarks>
 // ReSharper disable once ClassNeverInstantiated.Global (instantiated by DI via the job type registry)
 public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer, ILogger<WithdrawDisconnectedSharesJob> logger)
@@ -93,7 +101,10 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
         }
 
         var job = jobManager.NewJob<WithdrawDisconnectedSharesJob>(tenantContext.DotYouRegistryId);
-        job.Data = new WithdrawDisconnectedSharesJobData { Tenant = tenantContext.HostOdinId, Person = person, CircleIds = individual };
+        job.Data = new WithdrawDisconnectedSharesJobData
+        {
+            Tenant = tenantContext.HostOdinId, Person = person, Disconnected = UnixTimeUtc.Now(), CircleIds = individual
+        };
         await jobManager.ScheduleJobAsync(job, new JobSchedule
         {
             RunAt = DateTimeOffset.UtcNow,
@@ -126,6 +137,11 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
             scope.Resolve<IStickyHostname>().Hostname = $"{tenant}&";
 
             var db = scope.Resolve<IdentityDatabase>();
+            if (!Data.Decided)
+            {
+                return await DecideAsync(db);
+            }
+
             var shares = scope.Resolve<DriveShareService>();
             var circles = scope.Resolve<CircleDefinitionService>();
             var mediator = scope.Resolve<IMediator>();
@@ -133,30 +149,12 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
             var odinContext = FileTtlJobContext.BuildSystemContext(tenant, drives.Select(d => d.TargetDriveInfo).ToArray());
 
             var withdrawn = 0;
-            foreach (var circleId in Data.CircleIds.ToList())
+            foreach (var circleId in Data.CircleIds)
             {
-                var circle = await db.CircleCached.GetAsync(circleId);
-                if (circle == null)
-                {
-                    continue;
-                }
-
-                if (!Data.Withdrawing.Contains(circleId))
-                {
-                    if (await HasMembersAsync(db, circleId))
-                    {
-                        logger.LogInformation("{job}: circle {circle} of {person} has a member again; its shares stay",
-                            nameof(WithdrawDisconnectedSharesJob), circleId, Data.Person);
-                        Data.CircleIds.Remove(circleId);
-                        continue;
-                    }
-
-                    Data.Withdrawing.Add(circleId);
-                }
-
                 foreach (var drive in drives)
                 {
-                    withdrawn += await shares.WithdrawCircleSharesAsync(drive, circleId, BatchSize - withdrawn, odinContext);
+                    withdrawn += await shares.WithdrawCircleSharesAsync(drive, circleId, Data.Disconnected, BatchSize - withdrawn,
+                        odinContext);
                     if (withdrawn >= FailAfterForTests)
                     {
                         throw new InvalidOperationException($"{nameof(FailAfterForTests)} after {withdrawn} shares");
@@ -168,13 +166,10 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
                     }
                 }
 
-                if (await HasMembersAsync(db, circleId))
+                // Gone already when the owner's client, or another disconnect's job, deleted it; kept when its member is back
+                var circle = await db.CircleCached.GetAsync(circleId);
+                if (circle == null || await HasMembersAsync(db, circleId))
                 {
-                    logger.LogInformation("{job}: circle {circle} of {person} has a member again; its shares are withdrawn, " +
-                                          "the circle is kept", nameof(WithdrawDisconnectedSharesJob), circleId, Data.Person);
-
-                    // Done with it: a later run must not withdraw what is shared with them from now on
-                    Data.CircleIds.Remove(circleId);
                     continue;
                 }
 
@@ -184,7 +179,7 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
                     OdinContext = odinContext,
                     CircleId = circleId,
                     Change = CircleDefinitionChangeType.Deleted,
-                }, cancellationToken);
+                }, CancellationToken.None); // the circle is gone: a retry wouldn't tell of it
             }
 
             logger.LogInformation("{job}: done with the individual circles of {person}", nameof(WithdrawDisconnectedSharesJob), Data.Person);
@@ -200,6 +195,29 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
             logger.LogError(e, "Withdrawing the shares of {person}'s individual circles failed", Data.Person);
             return JobExecutionResult.Fail();
         }
+    }
+
+    private async Task<JobExecutionResult> DecideAsync(IdentityDatabase db)
+    {
+        var withdraw = new List<Guid>();
+        foreach (var circleId in Data.CircleIds)
+        {
+            if (await HasMembersAsync(db, circleId))
+            {
+                logger.LogInformation("{job}: circle {circle} of {person} has a member again; its shares stay",
+                    nameof(WithdrawDisconnectedSharesJob), circleId, Data.Person);
+            }
+            else
+            {
+                withdraw.Add(circleId);
+            }
+        }
+
+        Data.CircleIds = withdraw;
+        Data.Decided = true;
+
+        // A repeat saves the decision, before anything is withdrawn by it
+        return withdraw.Count == 0 ? JobExecutionResult.Success() : JobExecutionResult.Repeat(DateTimeOffset.UtcNow);
     }
 
     // From the table, not GetDrivesAsync, which leaves archived drives out for all but the owner console: a share left on
