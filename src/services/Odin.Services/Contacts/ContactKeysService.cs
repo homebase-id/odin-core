@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core;
@@ -223,10 +224,10 @@ public class ContactKeysService(
         }
 
         await quotaGuard.AssertCanAddPayloadBytesAsync(bytes.Length);
-        await WriteAsync(odinId, existing, bytes, writeContext);
+        var versionTag = await WriteAsync(odinId, existing, bytes, writeContext);
         logger.LogInformation("ContactKeys: {action} the keys file of {odinId}: {count} keys, {retired} of them retired",
             existing == null ? "wrote" : "rewrote", odinId, merged.Keys.Count, merged.Keys.Count(k => k.Retired != null));
-        return merged;
+        return merged with { VersionTag = versionTag };
     }
 
     /// <summary>
@@ -271,7 +272,8 @@ public class ContactKeysService(
             }
 
             var bytes = await stream.ReadAllBytesAsync(MaxKeysPayloadBytes);
-            return OdinSystemSerializer.Deserialize<StoredKeys>(bytes.ToStringFromUtf8Bytes());
+            var stored = OdinSystemSerializer.Deserialize<StoredKeys>(bytes.ToStringFromUtf8Bytes());
+            return stored == null ? null : stored with { VersionTag = header.FileMetadata.VersionTag };
         }
         catch (Exception e)
         {
@@ -281,8 +283,10 @@ public class ContactKeysService(
         }
     }
 
-    private async Task WriteAsync(OdinId odinId, ServerFileHeader? existing, byte[] keysJson, IOdinContext writeContext)
+    /// <summary>Writes the keys file, and returns its new version tag</summary>
+    private async Task<Guid> WriteAsync(OdinId odinId, ServerFileHeader? existing, byte[] keysJson, IOdinContext writeContext)
     {
+        var versionTag = SequentialGuid.CreateGuid();
         var file = existing?.FileMetadata.File ?? await fileSystem.Storage.CreateInternalFileId(DriveId, writeContext);
         var payload = await StagePayloadAsync(file, keysJson, writeContext);
         try
@@ -310,19 +314,20 @@ public class ContactKeysService(
             if (existing == null)
             {
                 await fileSystem.Storage.CommitNewFile(file, KeyHeader.Empty(), metadata, serverMetadata, ignorePayload: false,
-                    writeContext, StagingArea.Upload);
-                return;
+                    writeContext, StagingArea.Upload, useThisVersionTag: versionTag);
+                return versionTag;
             }
 
             await fileSystem.Storage.UpdateBatchAsync(file, file, new BatchUpdateManifest
             {
-                NewVersionTag = SequentialGuid.CreateGuid(),
+                NewVersionTag = versionTag,
                 KeyHeader = KeyHeader.Empty(),
                 FileMetadata = metadata,
                 ServerMetadata = serverMetadata,
                 PayloadInstruction =
                     [new PayloadInstruction { Key = KeysPayloadKey, OperationType = PayloadUpdateOperationType.AppendOrOverwrite }]
             }, writeContext, markComplete: null, sourceArea: StagingArea.Upload);
+            return versionTag;
         }
         finally
         {
@@ -362,8 +367,15 @@ public class KeysFileContent
 }
 
 /// <summary>The keys file's <see cref="ContactKeysService.KeysPayloadKey"/> payload</summary>
-public class StoredKeys
+public record StoredKeys
 {
+    /// <summary>
+    /// The keys file's version tag when these keys were read or written, so a client that got them from the keys route
+    /// knows the file when it syncs; not in the payload itself
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? VersionTag { get; init; }
+
     public int Format { get; init; } = PeerKeysAnswer.CurrentFormat;
     public List<StoredKey> Keys { get; init; } = [];
 }

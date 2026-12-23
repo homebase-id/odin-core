@@ -151,8 +151,19 @@ public class ContactKeysTests : V2Fixture
 
         var answer = await owners.GetKeysAsync(sam.Identity.DomainName);
         Assert.That(answer.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        var file = (await KeysFileAsync(frodo, sam)).Keys!;
-        Assert.That(answer.Content!.Keys.Select(k => k.KeyId), Is.EqualTo(file.Keys.Select(k => k.KeyId)), "the keys file's keys");
+        var (header, file) = await KeysFileAsync(frodo, sam);
+        Assert.That(answer.Content!.Keys.Select(k => k.KeyId), Is.EqualTo(file!.Keys.Select(k => k.KeyId)), "the keys file's keys");
+        Assert.That(answer.Content.VersionTag, Is.EqualTo(header!.FileMetadata.VersionTag), "the keys file's version tag");
+
+        // With no file, the route asks Sam and writes one, and gives the new file's version tag
+        var delete = await owners.DeleteAsync(ContactService.ToContactUniqueId(sam.Identity));
+        Assert.That(delete.StatusCode, Is.EqualTo(HttpStatusCode.NoContent), "precondition");
+        Assert.That((await KeysFileAsync(frodo, sam)).Header, Is.Null, "precondition");
+        var written = await owners.GetKeysAsync(sam.Identity.DomainName);
+        Assert.That(written.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        var (newHeader, _) = await KeysFileAsync(frodo, sam);
+        Assert.That(newHeader, Is.Not.Null, "written by the route");
+        Assert.That(written.Content!.VersionTag, Is.EqualTo(newHeader!.FileMetadata.VersionTag), "the new file's version tag");
 
         DriveAsserts.AssertNotFound(await owners.GetKeysAsync(Identities.Merry), Odin.Core.Exceptions.OdinClientErrorCode.NotAConnectedIdentity,
             "not connected, and the 404 says so");
@@ -237,7 +248,9 @@ public class ContactKeysTests : V2Fixture
         Assert.That(header.IsSuccessStatusCode, Is.True, $"reading the keys file: {header.StatusCode}");
         var payload = await owner.Drives.Reader.GetPayloadByUniqueIdAsync(uniqueId, ContactDriveId, ContactKeysService.KeysPayloadKey);
         Assert.That(payload.IsSuccessStatusCode, Is.True, $"reading its payload: {payload.StatusCode}");
-        return (header.Content, OdinSystemSerializer.Deserialize<StoredKeys>(await payload.Content!.ReadAsStringAsync()));
+        var json = await payload.Content!.ReadAsStringAsync();
+        Assert.That(json, Does.Not.Contain("versionTag"), "the version tag is the file's, not in its payload");
+        return (header.Content, OdinSystemSerializer.Deserialize<StoredKeys>(json));
     }
 
     private static string SealKeyId(string publicKeyJwk) => PeerKeysService.DriveKeyId(ZkSeal.RawPublicKey(publicKeyJwk));

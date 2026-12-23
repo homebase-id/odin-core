@@ -80,8 +80,10 @@ refresh inside a connection's handshake can't outlast the other side's wait for 
 
 ## Reading the keys
 
-**`GET /api/v2/contacts/{odinId}/keys`** gives an app a connected identity's keys file: `{"format": 1, "keys":
-[...]}`, asked of the identity first when there is no file. A 404 says why in its error code:
+**`GET /api/v2/contacts/{odinId}/keys`** gives an app a connected identity's keys file: `{"versionTag": "...",
+"format": 1, "keys": [...]}`, asked of the identity first when there is no file. `versionTag` is the keys file's own, as
+it is after this read, so an app that syncs the Contacts drive knows the file is the one it already has. It is not in
+the file's payload, which is `{"format": 1, "keys": [...]}`. A 404 says why in its error code:
 `NotAConnectedIdentity`, or `RemoteServerOfflineOrUnavailable` when there is no file and the identity couldn't be asked
 (unreachable, or its answer was refused), which may pass. Needs a transit permission
 (`UseTransitRead` or `UseTransitWrite`), as fetching one drive's key does.
