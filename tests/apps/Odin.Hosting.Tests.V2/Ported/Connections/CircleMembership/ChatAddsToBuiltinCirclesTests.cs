@@ -104,6 +104,28 @@ public class ChatAddsToBuiltinCirclesTests : V2Fixture
         Assert.That(await IsInCircleAsync(frodo, sam.Identity, friends), Is.False);
     }
 
+    [Test]
+    public async Task ANewIdentitysChat_BulkAddToFriendsSaysWhy()
+    {
+        // The bulk add skips the contact with the code the single add's 403 carries, not a generic one
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        await PeerFlow.ConnectAsync(frodo, sam);
+        var review = await new V2ConnectionNetworkClient(frodo.Identity, frodo.Factory).MarkReviewedAsync(sam.Identity);
+        Assert.That(review.IsSuccessStatusCode, Is.True, $"arrange: review failed: {review.StatusCode}");
+
+        var chat = await AppSession.ForRegisteredAppAsync(frodo, ChatApp.AppId);
+        var friends = PlatformApps.AllCircles.Single(c => c.Name == "Friends");
+        var many = await new V2ConnectionNetworkClient(chat.Identity, chat.Factory)
+            .GrantCircleToManyAsync(friends.Id.Value, [sam.Identity]);
+
+        Assert.That(many.StatusCode, Is.EqualTo(HttpStatusCode.OK), many.Error?.Content);
+        var outcome = many.Content!.Outcomes.Single();
+        Assert.That((outcome.Kind, outcome.ErrorCode),
+            Is.EqualTo((EnrollmentOutcomeKind.Skipped, (OdinClientErrorCode?)OdinClientErrorCode.CannotSourceDriveStorageKeyForGrant)));
+        Assert.That(await IsInCircleAsync(frodo, sam.Identity, friends), Is.False);
+    }
+
     private async Task<bool> IsInCircleAsync(OwnerSession owner, OdinId member, CircleDefinition circle)
     {
         var icr = await Host.GetTenantScope(owner.Identity.DomainName).Resolve<CircleNetworkStorage>().GetAsync(member);

@@ -1848,16 +1848,27 @@ namespace Odin.Services.Membership.Connections
 
             var result = new EnrollmentResult();
 
-            // A skip says why, as the single add's refusal would: no code means already a member
+            // A skip says why, as the single add's refusal would: no code means it already holds or awaits the
+            // circle.  Only a skip carries a code.
             void Record(OdinId odinId, EnrollmentOutcomeKind kind, OdinClientErrorCode? errorCode = null)
             {
-                _ = kind switch
+                switch (kind)
                 {
-                    EnrollmentOutcomeKind.Enrolled => result.Enrolled++,
-                    EnrollmentOutcomeKind.Deposited => result.Deposited++,
-                    _ => result.Skipped++
-                };
-                result.Outcomes.Add(new EnrollmentOutcome { OdinId = odinId, Kind = kind, ErrorCode = errorCode });
+                    case EnrollmentOutcomeKind.Enrolled:
+                        result.Enrolled++;
+                        break;
+                    case EnrollmentOutcomeKind.Deposited:
+                        result.Deposited++;
+                        break;
+                    default:
+                        result.Skipped++;
+                        break;
+                }
+
+                result.Outcomes.Add(new EnrollmentOutcome
+                {
+                    OdinId = odinId, Kind = kind, ErrorCode = kind == EnrollmentOutcomeKind.Skipped ? errorCode : null
+                });
             }
 
             foreach (var odinId in odinIds ?? [])
@@ -1880,8 +1891,7 @@ namespace Odin.Services.Membership.Connections
                     // One contact's bad state is not the rest of the list's problem.
                     logger.LogWarning(e, "Could not enrol {odinId} in circle {circleId} during a bulk add",
                         odinId, circleId);
-                    Record(odinId, EnrollmentOutcomeKind.Skipped,
-                        (e as OdinClientException)?.ErrorCode ?? OdinClientErrorCode.UnhandledScenario);
+                    Record(odinId, EnrollmentOutcomeKind.Skipped, ErrorCodeOf(e));
                     continue;
                 }
 
@@ -2022,6 +2032,17 @@ namespace Odin.Services.Membership.Connections
         {
             return icr.PeerKeyStore != null && HoldsOrAwaits(icr.PeerKeyStore, circle.Id);
         }
+
+        /// <summary>
+        /// The code a single add would answer <paramref name="e"/> with: a refusal's own (a 400's or, for a grant the
+        /// caller can't source, a 403's), else <see cref="OdinClientErrorCode.UnhandledScenario"/>.
+        /// </summary>
+        private static OdinClientErrorCode ErrorCodeOf(Exception e) => e switch
+        {
+            OdinClientException { ErrorCode: not OdinClientErrorCode.NoErrorCode } refusal => refusal.ErrorCode,
+            OdinSecurityException { ErrorCode: not OdinClientErrorCode.NoErrorCode } forbidden => forbidden.ErrorCode,
+            _ => OdinClientErrorCode.UnhandledScenario
+        };
 
         /// <summary>
         /// Moves a circle from the app that owns it to another.  The escape hatch out of

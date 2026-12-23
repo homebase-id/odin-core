@@ -100,9 +100,11 @@ public sealed class EnrollmentOutcome
 
     /// <summary>
     /// Why a <see cref="EnrollmentOutcomeKind.Skipped"/> identity wasn't added: the code a single add
-    /// (<c>circles/add</c>) refuses them with, or <see cref="OdinClientErrorCode.UnhandledScenario"/> when the add
-    /// failed some other way or neither granted nor deposited.  Null when they were already a member, and on every
-    /// other kind.
+    /// (<c>circles/add</c>) refuses them with (a 400's, or a 403's such as
+    /// <see cref="OdinClientErrorCode.CannotSourceDriveStorageKeyForGrant"/>), or
+    /// <see cref="OdinClientErrorCode.UnhandledScenario"/> when the add failed without a code or neither granted nor
+    /// deposited.  Null when they already hold or await the circle (a member, a deposit, or an enrolment queued for
+    /// its app), and on every other kind.
     /// </summary>
     public OdinClientErrorCode? ErrorCode { get; init; }
 }
