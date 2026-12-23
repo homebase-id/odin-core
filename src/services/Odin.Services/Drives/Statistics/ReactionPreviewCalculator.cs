@@ -174,9 +174,8 @@ public class ReactionPreviewCalculator(
             return;
         }
 
-        var isEncrypted = updatedFileHeader.FileMetadata.IsEncrypted;
         targetFileReactionPreview.Comments.Add(ToCommentPreview(updatedFileHeader,
-            isEncrypted ? "" : updatedFileHeader.FileMetadata.AppData.Content));
+            updatedFileHeader.FileMetadata.IsEncrypted ? "" : updatedFileHeader.FileMetadata.AppData.Content));
     }
 
     // SenderOdinId, not the caller: a reaction to the comment raises a change under the reactor's context

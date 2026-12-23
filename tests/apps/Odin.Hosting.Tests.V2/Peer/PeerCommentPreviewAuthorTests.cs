@@ -64,8 +64,7 @@ public class PeerCommentPreviewAuthorTests : V2Fixture
             transitOptions: new TransitOptions
                 { IsTransient = true, Recipients = [postOwner.Identity.DomainName], RemoteTargetDrive = drive });
         Assert.That(create.StatusCode, Is.EqualTo(HttpStatusCode.OK), create.Error?.Content);
-        await sender.Sync.DrainOutboxAsync();
-        await postOwner.Sync.ProcessInboxAsync(drive);
+        await PeerFlow.DistributeAsync(sender, postOwner, drive);
 
         var query = await postOwner.Drives.Reader.GetBatchAsync(drive.Alias, new QueryBatchRequest
         {
