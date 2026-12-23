@@ -1898,8 +1898,8 @@ namespace Odin.Services.Membership.Connections
                     }
                     else
                     {
-                        logger.LogInformation("Did not enrol {odinId} in circle {circleId} during a bulk add: {errorCode}",
-                            odinId, circleId, errorCode);
+                        logger.LogInformation("Did not enrol {odinId} in circle {circleId} during a bulk add: {errorCode} ({message})",
+                            odinId, circleId, errorCode, e.Message);
                     }
 
                     Record(odinId, EnrollmentOutcomeKind.Skipped, errorCode);
@@ -1920,6 +1920,8 @@ namespace Odin.Services.Membership.Connections
                 }
                 else
                 {
+                    logger.LogWarning("Enrolling {odinId} in circle {circleId} during a bulk add neither granted nor deposited",
+                        odinId, circleId);
                     Record(odinId, EnrollmentOutcomeKind.Skipped, OdinClientErrorCode.UnhandledScenario);
                 }
             }

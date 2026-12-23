@@ -76,8 +76,9 @@ Body (`CreateAppCircleRequest`):
 `circles/add-many` outcome also carries `errorCode`.
 - **A skip says why.** A `skipped` outcome's `errorCode` is the code `circles/add` would refuse that identity with
   (`notAConnectedIdentity`, `contactNotReviewed`, `cannotSourceDriveStorageKeyForGrant`, …), or `unhandledScenario`
-  when the add failed without one. Null means the identity already holds or awaits the circle; it is null on
-  `enrolled` and `deposited` too.
+  when the add failed without one (an app adding to an owner-console circle, which `circles/add` answers with a
+  bare 403) or neither granted nor deposited. Null means the identity already holds or awaits the circle; it is
+  null on `enrolled` and `deposited` too.
 - **Owning the circle is enough.** An app adds and removes members of its own circles without
   `ManageCircleMembership`.
 - Circles the app doesn't own need `ManageCircleMembership`. Once PR #1839 ships, new third-party registrations
