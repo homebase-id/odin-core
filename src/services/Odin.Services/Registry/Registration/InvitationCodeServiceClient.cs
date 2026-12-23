@@ -166,15 +166,15 @@ public class InvitationCodeServiceClient
 
     /// <summary>
     /// Gives back the code's latest use, for a signup that failed after taking it. A failure here only leaks
-    /// that use, so it is logged rather than thrown.
+    /// that use, so it is logged rather than thrown. The identity says whose signup failed: others may use the same code.
     /// </summary>
-    public Task TryUndoUseAsync(string code)
+    public Task TryUndoUseAsync(string code, string identity)
     {
         return TryCallAsync("undo-use", code, async (api, request) =>
         {
             await api.UndoUse(request);
             return true;
-        });
+        }, identity);
     }
 
     //

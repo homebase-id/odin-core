@@ -473,6 +473,7 @@ public class IdentityRegistrationServiceTest
                 GuardPath + "use", "/api/v1/invitation-codes/use", GuardPath + "undo-use", "/api/v1/invitation-codes/undo-use",
             }),
             "also without a pass: the service counts the identity as made until it hears otherwise");
+        Assert.That(service.Bodies.Skip(2), Has.All.Contain("frodo.example.com"), "whose signup failed");
     }
 
     //

@@ -800,7 +800,7 @@ public class IdentityRegistrationService : IIdentityRegistrationService
         {
             await Task.WhenAll(
                 _signupGuard.TryUndoUseAsync(signupPassId, domain),
-                used != null ? _invitationCodes.TryUndoUseAsync(used.Code) : Task.CompletedTask);
+                used != null ? _invitationCodes.TryUndoUseAsync(used.Code, domain.DomainName) : Task.CompletedTask);
             await _registry.DeleteRegistration(domain.DomainName);
             // The zone may have been created above (or earlier during DNS validation);
             // without a registration nothing else reclaims it (there is no prune sweep)
