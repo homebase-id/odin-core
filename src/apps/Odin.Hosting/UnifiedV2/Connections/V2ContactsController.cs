@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -239,8 +238,7 @@ public class V2ContactsController(
                 OdinClientErrorCode.RemoteServerOfflineOrUnavailable);
         }
 
-        logger.LogInformation("ContactKeys: GET keys of {odinId}: 200, {count} keys, {retired} of them retired", id,
-            keys.Keys.Count, keys.Keys.Count(k => k.Retired != null));
+        logger.LogInformation("ContactKeys: GET keys of {odinId}: 200, {count} keys", id, keys.Keys.Count);
         return Ok(keys);
     }
 
