@@ -112,6 +112,7 @@ public class FeedWriter(
         var stored = header.FileMetadata;
         header.FileMetadata = fileMetadata; //overwrite with incoming info
         fileMetadata.VersionTag = localVersionTag; // keep this identity's version tag
+        fileMetadata.LocalAppData = stored.LocalAppData; // and its own local app data, for the event this write raises
 
         // Clearing the UID for any files that go into the feed drive because the feed drive 
         // comes from multiple channel drives from many different identities so there could be a clash

@@ -58,9 +58,8 @@ public class ClientDriveNotification
 
         if (shape == FileResultShape.Minimal)
         {
-            var withVersionUpdated = DriveFileUtility.AnswersVersionUpdated(deviceOdinContext);
-            notification.FileRef = header == null ? null : FileRef.FromHeader(header, withVersionUpdated);
-            notification.PreviousFileRef = previousHeader == null ? null : FileRef.FromHeader(previousHeader, withVersionUpdated);
+            notification.FileRef = header == null ? null : FileRef.FromHeader(header, deviceOdinContext);
+            notification.PreviousFileRef = previousHeader == null ? null : FileRef.FromHeader(previousHeader, deviceOdinContext);
             return notification;
         }
 
@@ -107,7 +106,7 @@ public sealed class DriveEventMessage(
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    private readonly string?[] _minimalJson = new string?[2];
+    private readonly string?[] _minimalJson = new string?[4];
 
     /// <summary>
     /// Whether <paramref name="socket"/> may read the file, by the read rule a query applies
@@ -334,8 +333,10 @@ public sealed class DriveEventMessage(
         (ServerFileHeader? Header, ServerFileHeader? Previous) headers)
     {
         var shared = shape == FileResultShape.Minimal && deviceOdinContext?.PermissionsContext?.SharedSecretKey != null;
-        // One message for the sockets answered versionUpdated and one for the rest (DriveFileUtility.AnswersVersionUpdated)
-        var slot = shared && DriveFileUtility.AnswersVersionUpdated(deviceOdinContext!) ? 1 : 0;
+        // One message per what FileRef.FromHeader varies on: versionUpdated (DriveFileUtility.AnswersVersionUpdated) and the
+        // local version tag, which another identity's socket doesn't get (PeerAuthContexts.IsAnotherIdentity)
+        var slot = !shared ? 0
+            : (DriveFileUtility.AnswersVersionUpdated(deviceOdinContext!) ? 1 : 0) + (PeerAuthContexts.IsAnotherIdentity(deviceOdinContext!) ? 2 : 0);
         if (shared && _minimalJson[slot] != null)
         {
             return _minimalJson[slot]!;
