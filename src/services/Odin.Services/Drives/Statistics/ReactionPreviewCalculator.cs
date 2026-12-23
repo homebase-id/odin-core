@@ -72,12 +72,12 @@ public class ReactionPreviewCalculator(
 
         if (notification.DriveNotificationType == DriveNotificationType.FileAdded)
         {
-            HandleFileAdded(updatedFileHeader, ref referencedFileReactionPreview, odinContext);
+            HandleFileAdded(updatedFileHeader, ref referencedFileReactionPreview);
         }
 
         if (notification.DriveNotificationType == DriveNotificationType.FileModified)
         {
-            HandleFileModified(updatedFileHeader, ref referencedFileReactionPreview, odinContext);
+            HandleFileModified(updatedFileHeader, ref referencedFileReactionPreview);
         }
 
         if (notification.DriveNotificationType == DriveNotificationType.FileDeleted)
@@ -117,7 +117,7 @@ public class ReactionPreviewCalculator(
     }
 
     private void HandleFileModified(ServerFileHeader updatedFileHeader,
-        ref ReactionSummary targetFileReactionPreview, IOdinContext odinContext)
+        ref ReactionSummary targetFileReactionPreview)
     {
         if (updatedFileHeader.FileMetadata.File.FileId == Guid.Empty)
         {
@@ -141,20 +141,12 @@ public class ReactionPreviewCalculator(
             c.FileId == updatedFileHeader.FileMetadata.File.FileId);
         if (idx > -1)
         {
-            targetFileReactionPreview.Comments[idx] = new CommentPreview()
-            {
-                Created = updatedFileHeader.FileMetadata.Created,
-                Updated = updatedFileHeader.FileMetadata.Updated,
-                OdinId = odinContext.Caller.OdinId,
-                IsEncrypted = updatedFileHeader.FileMetadata.IsEncrypted,
-                Content = updatedFileHeader.FileMetadata.AppData.Content,
-                Reactions = new List<ReactionContentPreview>()
-            };
+            targetFileReactionPreview.Comments[idx] = ToCommentPreview(updatedFileHeader,
+                updatedFileHeader.FileMetadata.AppData.Content);
         }
     }
 
-    private void HandleFileAdded(ServerFileHeader updatedFileHeader, ref ReactionSummary targetFileReactionPreview,
-        IOdinContext odinContext)
+    private void HandleFileAdded(ServerFileHeader updatedFileHeader, ref ReactionSummary targetFileReactionPreview)
     {
         if (updatedFileHeader.FileMetadata.File.FileId == Guid.Empty)
         {
@@ -182,17 +174,23 @@ public class ReactionPreviewCalculator(
             return;
         }
 
-        var isEncrypted = updatedFileHeader.FileMetadata.IsEncrypted;
-        targetFileReactionPreview.Comments.Add(new CommentPreview()
+        targetFileReactionPreview.Comments.Add(ToCommentPreview(updatedFileHeader,
+            updatedFileHeader.FileMetadata.IsEncrypted ? "" : updatedFileHeader.FileMetadata.AppData.Content));
+    }
+
+    // SenderOdinId, not the caller: a reaction to the comment raises a change under the reactor's context
+    private static CommentPreview ToCommentPreview(ServerFileHeader comment, string content)
+    {
+        return new CommentPreview()
         {
-            FileId = updatedFileHeader.FileMetadata.File.FileId,
-            Created = updatedFileHeader.FileMetadata.Created,
-            Updated = updatedFileHeader.FileMetadata.Updated,
-            OdinId = odinContext.Caller.OdinId,
-            IsEncrypted = isEncrypted,
-            Content = isEncrypted ? "" : updatedFileHeader.FileMetadata.AppData.Content,
+            FileId = comment.FileMetadata.File.FileId,
+            Created = comment.FileMetadata.Created,
+            Updated = comment.FileMetadata.Updated,
+            OdinId = comment.FileMetadata.SenderOdinId,
+            IsEncrypted = comment.FileMetadata.IsEncrypted,
+            Content = content,
             Reactions = new List<ReactionContentPreview>()
-        });
+        };
     }
 
     public async Task Handle(ReactionContentAddedNotification notification, CancellationToken cancellationToken)
