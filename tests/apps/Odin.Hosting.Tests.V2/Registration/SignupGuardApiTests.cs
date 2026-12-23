@@ -1,0 +1,151 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using Autofac;
+using Microsoft.Extensions.Logging;
+using Moq;
+using NUnit.Framework;
+using Odin.Core.Http;
+using Odin.Hosting.Tests.V2.Hosting;
+using Odin.Services.Configuration;
+using Odin.Services.Registry.Registration;
+
+namespace Odin.Hosting.Tests.V2.Registration;
+
+/// <summary>
+/// The sign-up page's calls on the provisioning domain, with the sign-up guard's service faked: what each answers, and that
+/// nothing is made without a pass. The client's own handling is in IdentityRegistrationServiceTest.
+/// </summary>
+public class SignupGuardApiTests : V2Fixture
+{
+    private const string ProvisioningDomain = "provisioning.dotyou.cloud";
+    private const string Code = "configured";
+    private const string GoodPass = "good-pass";
+
+    private readonly FakeGuard _guard = new();
+
+    protected override bool ResetBetweenTests => false;
+
+    protected override IReadOnlyDictionary<string, string?> ConfigOverrides => new Dictionary<string, string?>
+    {
+        ["Registry:ProvisioningEnabled"] = "true",
+        ["Registry:ProvisioningDomain"] = ProvisioningDomain,
+        ["Registry:InvitationCodes:0"] = Code,
+        ["Registry:InvitationCodeService:Url"] = "https://guard.example.com",
+        ["Registry:InvitationCodeService:ApiKey"] = "key",
+        ["Registry:PowerDnsApiKey"] = "", // makes no zones, so no test looks anything up in DNS
+    };
+
+    // The guard is down in some of these, which is an error for whoever runs the host
+    protected override IReadOnlyCollection<string> ToleratedErrorLogSubstrings => ["Sign-up guard"];
+
+    protected override void ConfigureRootContainer(ContainerBuilder cb)
+    {
+        var httpClientFactory = new Mock<IDynamicHttpClientFactory>();
+        httpClientFactory
+            .Setup(f => f.CreateClient(It.IsAny<string>(), It.IsAny<Action<ClientHandlerConfig>?>()))
+            .Returns(() => new HttpClient(_guard, disposeHandler: false));
+        cb.Register(c => new InvitationCodeServiceClient(c.Resolve<OdinConfiguration>(), httpClientFactory.Object,
+            c.Resolve<ILogger<InvitationCodeServiceClient>>())).SingleInstance();
+    }
+
+    [SetUp]
+    public void GuardIsUp() => _guard.Down = false;
+
+    [Test]
+    public async Task ThePageAsksWhetherToShowItsFormThenForAPass()
+    {
+        var check = await JsonOf(await SendAsync(HttpMethod.Get, "check-signup"));
+        Assert.That((string?)check["answer"], Is.EqualTo("pass"));
+        Assert.That(check["passId"], Is.Null, "looking gives no pass");
+
+        var pass = await JsonOf(await SendAsync(HttpMethod.Post, $"request-signup-pass/frodo.example.com?invitation-code={Code}"));
+        Assert.That((string?)pass["passId"], Is.EqualTo(GoodPass));
+        Assert.That((long)pass["expiresAt"]!, Is.EqualTo(1234));
+    }
+
+    [Test]
+    public async Task APassNeedsAValidInvitationCode()
+    {
+        var response = await SendAsync(HttpMethod.Post, "request-signup-pass/frodo.example.com?invitation-code=wrong");
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+    }
+
+    [TestCase("create-managed-domain/homebase.example/frodo")]
+    [TestCase("create-own-domain-zone/frodo.example.com")]
+    public async Task NoDnsIsMadeWithoutAGoodPass(string path)
+    {
+        path += $"?invitation-code={Code}";
+        Assert.That((await SendAsync(HttpMethod.Post, path)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        var bad = await SendAsync(HttpMethod.Post, path, "made-up");
+        Assert.That(bad.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(await bad.Content.ReadAsStringAsync(), Does.Contain("Start again"));
+
+        _guard.Down = true;
+        var down = await SendAsync(HttpMethod.Post, path, GoodPass);
+        Assert.That(down.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+        Assert.That(down.Headers.RetryAfter, Is.Not.Null);
+    }
+
+    [Test]
+    public async Task AGoodPassInTheHeaderIsLetThrough()
+    {
+        var response = await SendAsync(HttpMethod.Post, $"create-own-domain-zone/frodo.example.com?invitation-code={Code}", GoodPass);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), body);
+        Assert.That(body, Does.Contain("notConfigured"), "this host makes no zones, which it only says past the guard");
+    }
+
+    [Test]
+    public async Task WhenTheGuardIsDownThePageIsToldSo()
+    {
+        _guard.Down = true;
+        Assert.That((string?)(await JsonOf(await SendAsync(HttpMethod.Get, "check-signup")))["answer"], Is.EqualTo("unavailable"));
+    }
+
+    private static async Task<JsonNode> JsonOf(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), body);
+        return JsonNode.Parse(body)!;
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? pass = null)
+    {
+        using var client = Host.CreateClient();
+        var request = new HttpRequestMessage(method, $"https://{ProvisioningDomain}/api/registration/v1/registration/{path}");
+        if (pass != null)
+        {
+            request.Headers.Add("Signup-Pass", pass);
+        }
+        return await client.SendAsync(request);
+    }
+
+    private sealed class FakeGuard : HttpMessageHandler
+    {
+        public bool Down;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (Down)
+            {
+                return new HttpResponseMessage(HttpStatusCode.BadGateway) { RequestMessage = request };
+            }
+            var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!;
+            object answer = request.RequestUri!.AbsolutePath switch
+            {
+                "/api/v1/signup-guard/check" => new { answer = "pass" },
+                "/api/v1/signup-guard/request" => new { answer = "pass", passId = GoodPass, expiresAt = 1234 },
+                "/api/v1/signup-guard/validate" => new { valid = (string?)body["passId"] == GoodPass },
+                _ => new { valid = false }, // an invitation code
+            };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(answer), RequestMessage = request };
+        }
+    }
+}

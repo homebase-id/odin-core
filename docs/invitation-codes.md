@@ -25,12 +25,14 @@ The host-wide codes in `Registry:InvitationCodes` keep working as before; the tw
   without a plan, a configured code, a service from before plans, or a host with no codes leaves it unset, and
   the identity gets the host's default quota. What a plan gives is the hosting provider's (raven-hosting).
 
+The same service also limits how many identities are created, code or not: `docs/signup-guard.md`.
+
 ## Configuration (Homebase-run identity hosts only)
 
 | Key | Value |
 |---|---|
-| `Registry__InvitationCodeService__Url` | the service's base URL; off when empty. Must be `https`, or `http` on loopback |
+| `Registry__InvitationCodeService__Url` | the service's base URL; codes and the sign-up guard are off when empty. Must be `https`, or `http` on loopback |
 | `Registry__InvitationCodeService__ApiKey` | the service's signup key. **Never give it to self-hosted servers.** |
 
-A URL without a key, or a plain-http URL that is not loopback, leaves invitation codes off and logs an error the
+A URL without a key, or a plain-http URL that is not loopback, leaves invitation codes and the sign-up guard off and logs an error the
 first time signup needs the client, rather than failing to start or sending the key in clear.

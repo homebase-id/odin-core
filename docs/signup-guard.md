@@ -1,0 +1,29 @@
+# Sign-up guard
+
+Limits how many identities can be created, so nobody can mass-create junk ones. The limits, the counting and the admin
+page are in [homebase-id/raven-hosting](https://github.com/homebase-id/raven-hosting) (its README, "Sign-up guard").
+odin-core only asks it, and refuses to create anything without its **pass**.
+
+## In odin-core
+
+`SignupGuardClient` is the one plug point, used by `IdentityRegistrationService`. It has **no setting of its own**: it is on
+wherever the invitation-code service is (`Registry:InvitationCodeService:Url` and `:ApiKey`, `docs/invitation-codes.md`),
+because it is part of that service. Whether it refuses anyone is decided there: in Watch only, no pass is needed. A host
+without the service asks nothing and lets everyone sign up, as before.
+
+| Endpoint (`/api/registration/v1/registration`) | Does |
+|---|---|
+| `GET check-signup` | whether to show the form at all. Counts nothing |
+| `POST request-signup-pass/{domain}` | the real check, once a name is chosen. Counts, and gives the pass for that exact name. Needs a valid invitation code first, where codes are needed |
+| `create-managed-domain`, `create-own-domain-zone` | refuse before any DNS is made, unless the pass is good for that name |
+| `create-identity-on-domain` | uses the pass up; a pass creates one identity. Given back if creating fails |
+
+- **Answers:** both of the first two answer `{ answer, passId, expiresAt }`, where `answer` is `pass`, `busy`, `later` or
+  `unavailable`. `passId` is there after `request-signup-pass` says `pass`, on a host with the guard.
+- **The pass goes in the `Signup-Pass` header** of all four `POST`s. Not in the query, which is logged: whoever has a pass can
+  use it. Asking again with a pass that is still good for the name keeps it, and counts nothing.
+- **Refusals:** without a good pass, a create call is a 400 saying to start again.
+- **When the service cannot be asked, nothing is created**, and the visitor is told to try again: a 503 with `Retry-After`.
+  Otherwise, knocking it over would lift the limits.
+- **The visitor's address** is the connection's, sent with this host's provisioning domain, since the service only sees the
+  host's own address.

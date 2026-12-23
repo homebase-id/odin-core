@@ -69,8 +69,24 @@ public interface IIdentityRegistrationService
     /// Create identity on own or managed domain. Its plan, quota and public web presence come only from the
     /// invitation code; without them it has no plan and the host's default quota (docs/hosting-plans.md).
     /// </summary>
+    /// <param name="signupPassId">From <see cref="RequestSignupPassAsync"/>; used up here, and given back if creating fails</param>
     /// <returns>First-run token</returns>
-    Task<Guid> CreateIdentityOnDomainAsync(AsciiDomainName domain, string email, string invitationCode);
+    Task<Guid> CreateIdentityOnDomainAsync(AsciiDomainName domain, string email, string invitationCode, string signupPassId = null);
+
+    /// <summary>
+    /// Whether the visitor could sign up now, for the page to show its form or not. Counts nothing (docs/signup-guard.md).
+    /// </summary>
+    Task<SignupAnswer> CheckSignupAsync(string ip);
+
+    /// <summary>
+    /// Asks for the pass that creating this name needs, which counts towards the limits (docs/signup-guard.md)
+    /// </summary>
+    Task<SignupPass> RequestSignupPassAsync(AsciiDomainName domain, string ip, string signupPassId, string invitationCode);
+
+    /// <summary>
+    /// Throws unless the pass is good for this name; does not use it up. Before any DNS is made for a sign-up.
+    /// </summary>
+    Task AssertSignupPassAsync(AsciiDomainName domain, string signupPassId);
     
     //
     // Managed Domain

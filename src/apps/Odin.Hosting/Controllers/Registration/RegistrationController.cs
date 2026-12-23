@@ -15,6 +15,9 @@ namespace Odin.Hosting.Controllers.Registration;
 [ServiceFilter(typeof(RegistrationRestrictedAttribute))]
 public class RegistrationController : ControllerBase
 {
+    // A header and not the query, which is logged: whoever has a pass can use it
+    private const string SignupPassHeader = "Signup-Pass";
+
     private readonly IIdentityRegistrationService _regService;
 
     public RegistrationController(IIdentityRegistrationService regService)
@@ -126,17 +129,52 @@ public class RegistrationController : ControllerBase
     }
 
     /// <summary>
+    /// Whether this visitor could sign up now, for the page to show its form or not: pass, busy, later or unavailable.
+    /// Counts nothing.
+    /// </summary>
+    /// <returns></returns>
+    [HttpGet("check-signup")]
+    public async Task<IActionResult> CheckSignup()
+    {
+        return SignupAnswerJson(new SignupPass(await _regService.CheckSignupAsync(VisitorIp)));
+    }
+
+    /// <summary>
+    /// Asks for the pass that creating this name needs, once the visitor has chosen it. With answer "pass" the passId goes in
+    /// the Signup-Pass header of every create call; sent here again, a pass that is still good for the name is kept.
+    /// </summary>
+    /// <returns></returns>
+    [HttpPost("request-signup-pass/{domain}")]
+    public async Task<IActionResult> RequestSignupPass(
+        string domain,
+        [FromQuery(Name = "invitation-code")] string invitationCode,
+        [FromHeader(Name = SignupPassHeader)] string signupPassId)
+    {
+        var asciiDomain = ParseDomain(domain);
+
+        // First, so nobody without a code can use the passes up
+        if (!await _regService.IsValidInvitationCode(invitationCode))
+        {
+            throw new BadRequestException(message: "Invalid or expired Invitation Code");
+        }
+
+        return SignupAnswerJson(await _regService.RequestSignupPassAsync(asciiDomain, VisitorIp, signupPassId, invitationCode));
+    }
+
+    /// <summary>
     /// Create managed domain
     /// </summary>
     /// <param name="apex"></param>
     /// <param name="prefix"></param>
     /// <param name="invitationCode"></param>
+    /// <param name="signupPassId"></param>
     /// <returns></returns>
     [HttpPost("create-managed-domain/{apex}/{prefix}")]
     public async Task<IActionResult> CreateManagedDomain(
         string prefix,
         string apex,
-        [FromQuery(Name = "invitation-code")] string invitationCode)
+        [FromQuery(Name = "invitation-code")] string invitationCode,
+        [FromHeader(Name = SignupPassHeader)] string signupPassId)
     {
         prefix = prefix.Trim();
         apex = apex.Trim();
@@ -145,6 +183,8 @@ public class RegistrationController : ControllerBase
         {
             throw new BadRequestException(message: "Invalid or expired Invitation Code");
         }
+
+        await _regService.AssertSignupPassAsync(ParseDomain($"{prefix}.{apex}"), signupPassId);
 
         var available = await _regService.IsManagedDomainAvailable(prefix, apex, HttpContext.RequestAborted);
         if (!available)
@@ -209,7 +249,8 @@ public class RegistrationController : ControllerBase
     [HttpPost("create-own-domain-zone/{domain}")]
     public async Task<IActionResult> CreateOwnDomainZone(
         string domain,
-        [FromQuery(Name = "invitation-code")] string invitationCode)
+        [FromQuery(Name = "invitation-code")] string invitationCode,
+        [FromHeader(Name = SignupPassHeader)] string signupPassId)
     {
         var asciiDomain = ParseDomain(domain);
 
@@ -217,6 +258,8 @@ public class RegistrationController : ControllerBase
         {
             throw new BadRequestException(message: "Invalid or expired Invitation Code");
         }
+
+        await _regService.AssertSignupPassAsync(asciiDomain, signupPassId);
 
         var available = await _regService.IsOwnDomainAvailable(asciiDomain);
         if (!available)
@@ -296,9 +339,13 @@ public class RegistrationController : ControllerBase
     /// </summary>
     /// <param name="domain"></param>
     /// <param name="identity"></param>
+    /// <param name="signupPassId"></param>
     /// <returns></returns>
     [HttpPost("create-identity-on-domain/{domain}")]
-    public async Task<IActionResult> CreateIdentityOnDomain(string domain, [FromBody] IdentityModel identity)
+    public async Task<IActionResult> CreateIdentityOnDomain(
+        string domain,
+        [FromBody] IdentityModel identity,
+        [FromHeader(Name = SignupPassHeader)] string signupPassId)
     {
         var asciiDomain = ParseDomain(domain);
 
@@ -324,7 +371,8 @@ public class RegistrationController : ControllerBase
             );
         }
 
-        var firstRunToken = await _regService.CreateIdentityOnDomainAsync(asciiDomain, identity.Email, identity.InvitationCode);
+        var firstRunToken = await _regService.CreateIdentityOnDomainAsync(asciiDomain, identity.Email, identity.InvitationCode,
+            signupPassId);
         return new JsonResult(firstRunToken);
     }
     
@@ -355,6 +403,15 @@ public class RegistrationController : ControllerBase
     }
 
     //
+
+    private string VisitorIp => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "";
+
+    private static JsonResult SignupAnswerJson(SignupPass pass) => new(new
+    {
+        answer = pass.Answer.ToString().ToLowerInvariant(),
+        passId = pass.PassId,
+        expiresAt = pass.ExpiresAt,
+    });
 
     /// <summary>
     /// The string-to-type boundary: trims, validates and converts a route-supplied domain.

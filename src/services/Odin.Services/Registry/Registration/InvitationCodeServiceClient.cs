@@ -83,11 +83,11 @@ public class InvitationCodeServiceClient
 
         if (_apiKey == "")
         {
-            logger.LogError("Invitation codes are OFF: Registry:InvitationCodeService:Url is set but :ApiKey is not");
+            logger.LogError("Invitation codes and the sign-up guard are OFF: Registry:InvitationCodeService:Url is set but :ApiKey is not");
         }
         else if (!TryParseSafeUrl(url, out var baseUri))
         {
-            logger.LogError("Invitation codes are OFF: Registry:InvitationCodeService:Url must be https (or loopback), " +
+            logger.LogError("Invitation codes and the sign-up guard are OFF: Registry:InvitationCodeService:Url must be https (or loopback), " +
                             "so the key is never sent in clear: {url}", url);
         }
         else
@@ -97,6 +97,19 @@ public class InvitationCodeServiceClient
     }
 
     public bool IsEnabled => _baseUri != null;
+
+    /// <summary>
+    /// The service's API <typeparamref name="T"/>, with the key. Only when <see cref="IsEnabled"/>. The sign-up guard is
+    /// on the same service and uses this too (<see cref="SignupGuardClient"/>).
+    /// </summary>
+    internal T CreateApi<T>()
+    {
+        var httpClient = _httpClientFactory.CreateClient($"{typeof(T).Name}:{_baseUri!.Host}");
+        httpClient.BaseAddress = _baseUri;
+        httpClient.Timeout = TimeSpan.FromSeconds(10);
+        httpClient.DefaultRequestHeaders.Add(ApiKeyHeader, _apiKey);
+        return RestService.For<T>(httpClient);
+    }
 
     /// <summary>
     /// Whether the input has the shape of a code at all. Checked before every call, so garbage costs nothing.
@@ -171,7 +184,7 @@ public class InvitationCodeServiceClient
 
         try
         {
-            return await call(Api, new InvitationCodeRequest(code, identity));
+            return await call(CreateApi<IInvitationCodeApi>(), new InvitationCodeRequest(code, identity));
         }
         catch (Exception e)
         {
@@ -179,18 +192,6 @@ public class InvitationCodeServiceClient
             // never fail, or lose its cleanup, because the service misbehaved
             _logger.LogError(e, "Invitation-code {what} failed; the invitation-code service is enabled but failing", what);
             return default;
-        }
-    }
-
-    private IInvitationCodeApi Api
-    {
-        get
-        {
-            var httpClient = _httpClientFactory.CreateClient($"{nameof(IInvitationCodeApi)}:{_baseUri!.Host}");
-            httpClient.BaseAddress = _baseUri;
-            httpClient.Timeout = TimeSpan.FromSeconds(10);
-            httpClient.DefaultRequestHeaders.Add(ApiKeyHeader, _apiKey);
-            return RestService.For<IInvitationCodeApi>(httpClient);
         }
     }
 

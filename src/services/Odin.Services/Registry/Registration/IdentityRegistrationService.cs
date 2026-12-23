@@ -32,6 +32,7 @@ public class IdentityRegistrationService : IIdentityRegistrationService
     private readonly IDnsLookupService _dnsLookupService;
     private readonly IJobManager _jobManager;
     private readonly InvitationCodeServiceClient _invitationCodes;
+    private readonly SignupGuardClient _signupGuard;
 
     public IdentityRegistrationService(
         ILogger<IdentityRegistrationService> logger,
@@ -41,7 +42,8 @@ public class IdentityRegistrationService : IIdentityRegistrationService
         IDynamicHttpClientFactory httpClientFactory,
         IDnsLookupService dnsLookupService,
         IJobManager jobManager,
-        InvitationCodeServiceClient invitationCodes)
+        InvitationCodeServiceClient invitationCodes,
+        SignupGuardClient signupGuard)
     {
         _logger = logger;
         _configuration = configuration;
@@ -51,6 +53,7 @@ public class IdentityRegistrationService : IIdentityRegistrationService
         _dnsLookupService = dnsLookupService;
         _jobManager = jobManager;
         _invitationCodes = invitationCodes;
+        _signupGuard = signupGuard;
     }
 
     //
@@ -707,7 +710,8 @@ public class IdentityRegistrationService : IIdentityRegistrationService
 
     //
 
-    public async Task<Guid> CreateIdentityOnDomainAsync(AsciiDomainName domain, string email, string invitationCode)
+    public async Task<Guid> CreateIdentityOnDomainAsync(AsciiDomainName domain, string email, string invitationCode,
+        string? signupPassId = null)
     {
         var identity = await _registry.GetAsync(domain.DomainName);
         if (identity != null)
@@ -723,6 +727,19 @@ public class IdentityRegistrationService : IIdentityRegistrationService
         {
             used = await _invitationCodes.TryUseAsync(code, domain.DomainName)
                    ?? throw new OdinClientException("Invalid or expired Invitation Code");
+        }
+
+        try
+        {
+            await _signupGuard.UseAsync(signupPassId, domain);
+        }
+        catch (Exception)
+        {
+            if (used != null)
+            {
+                await _invitationCodes.TryUndoUseAsync(used.Code);
+            }
+            throw;
         }
 
         var request = new IdentityRegistrationRequest()
@@ -788,12 +805,35 @@ public class IdentityRegistrationService : IIdentityRegistrationService
             {
                 await _invitationCodes.TryUndoUseAsync(used.Code);
             }
+            await _signupGuard.TryUndoUseAsync(signupPassId, domain);
             await _registry.DeleteRegistration(domain.DomainName);
             // The zone may have been created above (or earlier during DNS validation);
             // without a registration nothing else reclaims it (there is no prune sweep)
             await DeleteOwnDomainZone(domain);
             throw;
         }
+    }
+
+    //
+
+    public Task<SignupAnswer> CheckSignupAsync(string ip)
+    {
+        return _signupGuard.CheckAsync(ip);
+    }
+
+    //
+
+    public Task<SignupPass> RequestSignupPassAsync(AsciiDomainName domain, string ip, string? signupPassId, string? invitationCode)
+    {
+        return _signupGuard.RequestAsync(domain, !IsManagedDomain(domain.DomainName), ip, signupPassId,
+            NormalizeInvitationCode(invitationCode));
+    }
+
+    //
+
+    public Task AssertSignupPassAsync(AsciiDomainName domain, string? signupPassId)
+    {
+        return _signupGuard.AssertValidAsync(signupPassId, domain);
     }
 
     //
