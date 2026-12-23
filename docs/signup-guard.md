@@ -14,7 +14,7 @@ without the service asks nothing and lets everyone sign up, as before.
 | Endpoint (`/api/registration/v1/registration`) | Does |
 |---|---|
 | `GET check-signup` | whether to show the form at all. Counts nothing. Someone who has a good pass is always let on |
-| `POST request-signup-pass/{domain}` | the real check, once a name is chosen. Counts, and gives the pass for that exact name. Needs a valid invitation code first, where codes are needed |
+| `POST request-signup-pass/{domain}` | the real check, once a name is chosen. Counts, and gives the pass for that exact name. Needs a valid invitation code first, where codes are needed, and a name nobody has (412) |
 | `create-managed-domain`, `create-own-domain-zone` | refuse before any DNS is made, unless the pass is good for that name |
 | `create-identity-on-domain` | uses the pass up; a pass creates one identity. Given back if creating fails |
 
@@ -22,10 +22,11 @@ without the service asks nothing and lets everyone sign up, as before.
   `unavailable`. `passId` is there after `request-signup-pass` says `pass`, on a host with the guard.
 - **The pass goes in the `Signup-Pass` header** of all four `POST`s, and of `check-signup` once there is one. Not in the query, which is logged: whoever has a pass can
   use it. Asking again with a pass that is still good for the name keeps it, and counts nothing.
-- **Refusals:** without a good pass, a create call is a 400. The page then asks for a new pass **for the same name** and
+- **Refusals:** without a good pass, a create call is a 400 with `errorCode` `signupPassNotValid`. The page then asks for a new pass **for the same name** and
   repeats that call. It must not go back to choosing a name: once its DNS is made, a managed name no longer counts as
   available, to its own visitor either.
-- **When the service cannot be asked, nothing is created**, and the visitor is told to try again: a 503 with `Retry-After`.
+- **When the service cannot be asked, nothing is created**, and the visitor is told to try again: `unavailable`, or a 503
+  with `Retry-After`, also when it was an invitation code that could not be checked.
   Otherwise, knocking it over would lift the limits.
 - **The visitor's address** is the connection's, sent with this host's provisioning domain, since the service only sees the
   host's own address.

@@ -152,15 +152,15 @@ public class RegistrationController : ControllerBase
     {
         var asciiDomain = ParseDomain(domain);
 
-        // Codes are checked by the same service, and one that cannot be checked is refused as a bad one: so ask first
-        // whether the service is there at all
-        if (await _regService.CheckSignupAsync(VisitorIp, signupPassId) == SignupAnswer.Unavailable)
-        {
-            return new JsonResult(new SignupPass(SignupAnswer.Unavailable));
-        }
-
-        // Before the pass, so nobody without a code can use the passes up
+        // Both before the pass: nobody without a code can use the passes up, and none goes to a name that is taken
         await AssertInvitationCodeAsync(invitationCode);
+        if (!await _regService.CanSignUpWithAsync(asciiDomain))
+        {
+            return Problem(
+                statusCode: StatusCodes.Status412PreconditionFailed,
+                title: "Domain name not available"
+            );
+        }
 
         return new JsonResult(await _regService.RequestSignupPassAsync(asciiDomain, VisitorIp, signupPassId, invitationCode));
     }

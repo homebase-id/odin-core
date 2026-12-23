@@ -79,6 +79,12 @@ public interface IIdentityRegistrationService
     Task<SignupAnswer> CheckSignupAsync(string ip, string signupPassId);
 
     /// <summary>
+    /// Whether the name could still become an identity here, by the registry alone. Its DNS may be made already: the visitor
+    /// whose it is may be asking for a new pass.
+    /// </summary>
+    Task<bool> CanSignUpWithAsync(AsciiDomainName domain);
+
+    /// <summary>
     /// Asks for the pass that creating this name needs, which counts towards the limits (docs/signup-guard.md)
     /// </summary>
     Task<SignupPass> RequestSignupPassAsync(AsciiDomainName domain, string ip, string signupPassId, string invitationCode);

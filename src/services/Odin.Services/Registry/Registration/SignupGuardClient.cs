@@ -32,7 +32,7 @@ public record SignupPass(SignupAnswer Answer, string? PassId = null, UnixTimeUtc
 
 internal record SignupGuardCheckRequest(string Ip, string Server, string? PassId);
 internal record SignupGuardPassRequest(string Domain, string Ip, string Server, bool OwnDomain, string? PassId, string? InvitationCode);
-internal record SignupGuardUseRequest(string? PassId, string Domain);
+internal record SignupGuardUseRequest(string? PassId, string Domain, string Server);
 internal record SignupGuardAnswerResponse(string? Answer, string? PassId = null, UnixTimeUtc? ExpiresAt = null);
 internal record SignupGuardValidateResponse(bool Valid);
 internal record SignupGuardUseResponse(bool Used);
@@ -72,9 +72,6 @@ public class SignupGuardClient(
     OdinConfiguration configuration,
     ILogger<SignupGuardClient> logger)
 {
-    // How long a visitor is told to wait when the service cannot be asked
-    private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(5);
-
     /// <summary>
     /// Whether the visitor could sign up now, for the page to show its form or not. Counts nothing, and promises nothing.
     /// With a pass that is still good they can go on, whatever the limits are at.
@@ -111,7 +108,8 @@ public class SignupGuardClient(
     {
         if (service.IsEnabled)
         {
-            Assert((await TryCallAsync("validate", api => api.Validate(new SignupGuardUseRequest(passId, domain.DomainName))))?.Valid);
+            var request = new SignupGuardUseRequest(passId, domain.DomainName, Server);
+            Assert(InvitationCodeServiceClient.Answered(await TryCallAsync("validate", api => api.Validate(request))).Valid);
         }
     }
 
@@ -124,13 +122,13 @@ public class SignupGuardClient(
         {
             return;
         }
-        var used = (await TryCallAsync("use", api => api.Use(new SignupGuardUseRequest(passId, domain.DomainName))))?.Used;
-        if (used == null)
+        var response = await TryCallAsync("use", api => api.Use(new SignupGuardUseRequest(passId, domain.DomainName, Server)));
+        if (response == null)
         {
             // It may have been used without us hearing so, and they are about to be told to try again
             await TryUndoUseAsync(passId, domain);
         }
-        Assert(used);
+        Assert(InvitationCodeServiceClient.Answered(response).Used);
     }
 
     /// <summary>Gives the pass back, for a sign-up that failed after using it. A failure here is only logged.</summary>
@@ -140,7 +138,7 @@ public class SignupGuardClient(
         {
             await TryCallAsync("undo-use", async api =>
             {
-                await api.UndoUse(new SignupGuardUseRequest(passId, domain.DomainName));
+                await api.UndoUse(new SignupGuardUseRequest(passId, domain.DomainName, Server));
                 return "";
             });
         }
@@ -160,15 +158,12 @@ public class SignupGuardClient(
         _ => SignupAnswer.Unavailable,
     };
 
-    private static void Assert(bool? good)
+    private static void Assert(bool good)
     {
-        switch (good)
+        if (!good)
         {
-            case null:
-                throw new OdinRetryLaterException("Sign-ups are not available right now. Try again in a few minutes.",
-                    System.Net.HttpStatusCode.ServiceUnavailable, RetryAfter);
-            case false:
-                throw new OdinClientException("This sign-up has run out of time. Ask for a new pass for the same name.");
+            throw new OdinClientException("This sign-up has run out of time. Ask for a new pass for the same name.",
+                OdinClientErrorCode.SignupPassNotValid);
         }
     }
 

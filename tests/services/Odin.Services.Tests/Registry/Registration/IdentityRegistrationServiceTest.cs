@@ -169,6 +169,7 @@ public class IdentityRegistrationServiceTest
         public string GuardAnswer = "pass";
         public bool GoodPass = true;
         public bool GuardUnreachable;
+        public bool CodesUnreachable;
 
         // The plan on the used code. SendPlanId false answers like a service from before plans, with no
         // planId field at all; true sends PlanId, null included.
@@ -190,9 +191,9 @@ public class IdentityRegistrationServiceTest
             var body = await request.Content!.ReadAsStringAsync(cancellationToken);
             Calls.Add($"{path} {request.Headers.GetValues("Odin-Api-Key").Single()}");
             Bodies.Add(body);
-            if (GuardUnreachable && path.StartsWith("/api/v1/signup-guard/"))
+            if (path.StartsWith("/api/v1/signup-guard/") ? GuardUnreachable : CodesUnreachable)
             {
-                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { RequestMessage = request };
             }
             object answer = path switch
             {
@@ -287,8 +288,9 @@ public class IdentityRegistrationServiceTest
         Assert.That(await registration.IsValidInvitationCode(""), Is.False);
         Assert.That(service.Calls, Has.All.EndsWith(" signup-key"));
 
+        // Not the same as a bad code: the visitor is told to try again
         service.Unreachable = true;
-        Assert.That(await registration.IsValidInvitationCode(ServiceCode), Is.False);
+        Assert.ThrowsAsync<OdinRetryLaterException>(() => registration.IsValidInvitationCode(ServiceCode));
     }
 
     [Test]
@@ -509,6 +511,28 @@ public class IdentityRegistrationServiceTest
         Assert.That(pass.PassId, Is.EqualTo(expected == SignupAnswer.Pass ? "pass-1" : null));
     }
 
+    [TestCase(ServiceCode, true)]
+    [TestCase("configured", false)]
+    public async Task OnlyAServiceCodeIsToldToTheGuard(string code, bool told)
+    {
+        var service = UseInvitationCodeService();
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService(["configured"]));
+
+        await registration.RequestSignupPassAsync(D("frodo.example.com"), "203.0.113.7", null, code);
+        Assert.That(service.Bodies.Single().Contains(code), Is.EqualTo(told));
+    }
+
+    [TestCase("homebase.example", true, false, Description = "a managed apex itself")]
+    [TestCase("frodo.homebase.example", true, true)]
+    [TestCase("frodo.example.com", true, true)]
+    [TestCase("frodo.example.com", false, false, Description = "taken")]
+    public async Task ItShouldSayWhetherANameCouldStillBecomeAnIdentity(string domain, bool free, bool expected)
+    {
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService());
+        _registry.Setup(r => r.CanAddNewRegistration(domain)).ReturnsAsync(free);
+        Assert.That(await registration.CanSignUpWithAsync(D(domain)), Is.EqualTo(expected));
+    }
+
     [TestCase("frodo.homebase.example", false)]
     [TestCase("frodo.example.com", true)]
     public async Task ItShouldSayWhetherTheNameIsTheVisitorsOwnDomain(string domain, bool ownDomain)
@@ -531,7 +555,10 @@ public class IdentityRegistrationServiceTest
         await registration.AssertSignupPassAsync(D("frodo.example.com"), "pass-1");
 
         service.GoodPass = false;
-        Assert.ThrowsAsync<OdinClientException>(() => registration.AssertSignupPassAsync(D("frodo.example.com"), "pass-1"));
+        var refused = Assert.ThrowsAsync<OdinClientException>(() => registration.AssertSignupPassAsync(D("frodo.example.com"), "pass-1"));
+        Assert.That(refused!.ErrorCode, Is.EqualTo(OdinClientErrorCode.SignupPassNotValid));
+        // A pass is good only on the host it was given for
+        Assert.That(service.Bodies, Has.All.Contain("\"server\":\""));
 
         service.GuardUnreachable = true;
         var e = Assert.ThrowsAsync<OdinRetryLaterException>(() => registration.AssertSignupPassAsync(D("frodo.example.com"), "pass-1"));
@@ -558,16 +585,21 @@ public class IdentityRegistrationServiceTest
             : [GuardPath + "use"]));
     }
 
-    [Test]
-    public void ARefusedCodeGivesThePassBack()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ACodeThatIsRefusedOrCannotBeAskedAboutGivesThePassBack(bool unreachable)
     {
         var service = UseInvitationCodeService();
         service.Used = false;
+        service.CodesUnreachable = unreachable;
         var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService());
         NoExistingRegistration();
 
-        Assert.ThrowsAsync<OdinClientException>(() => CreateWithPassAsync(registration, ServiceCode));
-        Assert.That(service.Paths, Is.EqualTo(new[] { GuardPath + "use", "/api/v1/invitation-codes/use", GuardPath + "undo-use" }));
+        Assert.That(async () => await CreateWithPassAsync(registration, ServiceCode),
+            unreachable ? Throws.InstanceOf<OdinRetryLaterException>() : Throws.InstanceOf<OdinClientException>());
+        Assert.That(async () => await registration.IsValidInvitationCode(ServiceCode),
+            unreachable ? Throws.InstanceOf<OdinRetryLaterException>() : Is.True);
+        Assert.That(service.Paths.Take(3), Is.EqualTo(new[] { GuardPath + "use", "/api/v1/invitation-codes/use", GuardPath + "undo-use" }));
     }
 
     [Test]

@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using NUnit.Framework;
 using Odin.Core.Http;
+using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Hosting;
 using Odin.Services.Configuration;
 using Odin.Services.Registry.Registration;
@@ -42,8 +43,8 @@ public class SignupGuardApiTests : V2Fixture
         ["Registry:PowerDnsApiKey"] = "", // makes no zones, so no test looks anything up in DNS
     };
 
-    // The guard is down in some of these, which is an error for whoever runs the host
-    protected override IReadOnlyCollection<string> ToleratedErrorLogSubstrings => ["Sign-up guard"];
+    // The service is down in some of these, which is an error for whoever runs the host
+    protected override IReadOnlyCollection<string> ToleratedErrorLogSubstrings => ["Sign-up guard", "Invitation-code \"validate\" failed"];
 
     protected override void ConfigureRootContainer(ContainerBuilder cb)
     {
@@ -77,6 +78,13 @@ public class SignupGuardApiTests : V2Fixture
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
     }
 
+    [Test]
+    public async Task ATakenNameGetsNoPass()
+    {
+        var response = await SendAsync(HttpMethod.Post, $"request-signup-pass/{Identities.Frodo}?invitation-code={Code}");
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.PreconditionFailed));
+    }
+
     [TestCase("create-managed-domain/homebase.example/frodo")]
     [TestCase("create-own-domain-zone/frodo.example.com")]
     public async Task NoDnsIsMadeWithoutAGoodPass(string path)
@@ -85,7 +93,7 @@ public class SignupGuardApiTests : V2Fixture
         Assert.That((await SendAsync(HttpMethod.Post, path)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
         var bad = await SendAsync(HttpMethod.Post, path, "made-up");
         Assert.That(bad.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
-        Assert.That(await bad.Content.ReadAsStringAsync(), Does.Contain("new pass"));
+        Assert.That(await bad.Content.ReadAsStringAsync(), Does.Contain("signupPassNotValid"));
 
         _guard.Down = true;
         var down = await SendAsync(HttpMethod.Post, path, GoodPass);
@@ -108,8 +116,8 @@ public class SignupGuardApiTests : V2Fixture
     {
         const string serviceCode = "K7QX-M2PD-9FHW";
         _guard.Down = true;
-        var asked = await JsonOf(await SendAsync(HttpMethod.Post, $"request-signup-pass/frodo.example.com?invitation-code={serviceCode}"));
-        Assert.That((string?)asked["answer"], Is.EqualTo("unavailable"));
+        var asked = await SendAsync(HttpMethod.Post, $"request-signup-pass/frodo.example.com?invitation-code={serviceCode}");
+        Assert.That(asked.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
         var create = await SendAsync(HttpMethod.Post, $"create-own-domain-zone/frodo.example.com?invitation-code={serviceCode}", GoodPass);
         Assert.That(create.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
     }

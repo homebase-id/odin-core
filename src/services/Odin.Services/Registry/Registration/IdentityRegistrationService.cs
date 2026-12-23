@@ -727,11 +727,15 @@ public class IdentityRegistrationService : IIdentityRegistrationService
         InvitationCodeUse? used = null;
         if (code != null && IsServiceCode(code))
         {
-            used = await _invitationCodes.TryUseAsync(code, domain.DomainName);
-            if (used == null)
+            try
+            {
+                used = await _invitationCodes.TryUseAsync(code, domain.DomainName)
+                       ?? throw new OdinClientException("Invalid or expired Invitation Code");
+            }
+            catch (Exception)
             {
                 await _signupGuard.TryUndoUseAsync(signupPassId, domain);
-                throw new OdinClientException("Invalid or expired Invitation Code");
+                throw;
             }
         }
 
@@ -816,8 +820,18 @@ public class IdentityRegistrationService : IIdentityRegistrationService
 
     public Task<SignupPass> RequestSignupPassAsync(AsciiDomainName domain, string ip, string? signupPassId, string? invitationCode)
     {
+        // A code of this host's own configuration stays here
+        var code = NormalizeInvitationCode(invitationCode);
         return _signupGuard.RequestAsync(domain, !IsManagedDomain(domain.DomainName), ip, signupPassId,
-            NormalizeInvitationCode(invitationCode));
+            code != null && IsServiceCode(code) ? code : null);
+    }
+
+    //
+
+    public async Task<bool> CanSignUpWithAsync(AsciiDomainName domain)
+    {
+        var isManagedApex = IsManagedDomain(domain.DomainName) && FindManagedApex(domain.DomainName) == null;
+        return !isManagedApex && await _registry.CanAddNewRegistration(domain.DomainName);
     }
 
     //

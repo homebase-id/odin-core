@@ -1,6 +1,8 @@
 using System;
+using System.Net;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Odin.Core.Exceptions;
 using Odin.Core.Http;
 using Odin.Services.Configuration;
 using Refit;
@@ -139,22 +141,27 @@ public class InvitationCodeServiceClient
     }
 
     /// <summary>
-    /// Whether the code exists and has a use left. False, not an error, when the service fails: signup then
-    /// refuses the code, which is the safe answer.
+    /// Whether the code exists and has a use left
     /// </summary>
+    /// <exception cref="OdinRetryLaterException">The service could not be asked: a good code is not called a bad one</exception>
     public async Task<bool> IsValidAsync(string code)
     {
-        return (await TryCallAsync("validate", code, (api, request) => api.Validate(request)))?.Valid == true;
+        return CanBeAsked(code) && Answered(await TryCallAsync("validate", code, (api, request) => api.Validate(request))).Valid;
     }
 
     /// <summary>
     /// Takes one use of the code for the identity signing up and returns what it carries; null if it has none left
-    /// or does not exist, and null too when the service fails, so signup refuses the code as invalid.
+    /// or does not exist
     /// </summary>
+    /// <exception cref="OdinRetryLaterException">The service could not be asked: a good code is not called a bad one</exception>
     public async Task<InvitationCodeUse?> TryUseAsync(string code, string? identity = null)
     {
-        var response = await TryCallAsync("use", code, (api, request) => api.Use(request), identity);
-        return response is { Used: true } ? response.Code : null;
+        if (!CanBeAsked(code))
+        {
+            return null;
+        }
+        var response = Answered(await TryCallAsync("use", code, (api, request) => api.Use(request), identity));
+        return response.Used ? response.Code : null;
     }
 
     /// <summary>
@@ -172,12 +179,23 @@ public class InvitationCodeServiceClient
 
     //
 
+    private bool CanBeAsked(string code) => IsEnabled && LooksLikeCode(code);
+
+    // How long a visitor is told to wait when the service cannot be asked
+    private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(5);
+
+    /// <summary>The service's answer; null is that there was none</summary>
+    /// <exception cref="OdinRetryLaterException">There was none</exception>
+    internal static T Answered<T>(T? answer) where T : class =>
+        answer ?? throw new OdinRetryLaterException("Sign-ups are not available right now. Try again in a few minutes.",
+            HttpStatusCode.ServiceUnavailable, RetryAfter);
+
     // Every call goes through here: input that cannot be a code is refused without a call, and a failing
     // service is logged as an error and answered with null
     private async Task<T?> TryCallAsync<T>(string what, string code,
         Func<IInvitationCodeApi, InvitationCodeRequest, Task<T>> call, string? identity = null)
     {
-        if (!IsEnabled || !LooksLikeCode(code))
+        if (!CanBeAsked(code))
         {
             return default;
         }
