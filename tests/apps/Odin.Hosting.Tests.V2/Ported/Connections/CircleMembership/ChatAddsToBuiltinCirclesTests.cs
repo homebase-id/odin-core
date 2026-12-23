@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
@@ -16,6 +17,8 @@ using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
+using Odin.Services.Authorization.ExchangeGrants;
+using Odin.Services.Base;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Drives;
 using Odin.Services.Membership.Circles;
@@ -124,6 +127,31 @@ public class ChatAddsToBuiltinCirclesTests : V2Fixture
         Assert.That((outcome.Kind, outcome.ErrorCode),
             Is.EqualTo((EnrollmentOutcomeKind.Skipped, (OdinClientErrorCode?)OdinClientErrorCode.CannotSourceDriveStorageKeyForGrant)));
         Assert.That(await IsInCircleAsync(frodo, sam.Identity, friends), Is.False);
+    }
+
+    [Test]
+    public async Task ChatsBulkAddToAnOwnerCircle_IsSkippedWithTheGenericCode()
+    {
+        // The refusal for an app adding to an owner-console circle carries no code, so the skip falls back to
+        // unhandledScenario: never null, which would read as "already holds the circle"
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        await PeerFlow.ConnectAsync(frodo, sam);
+        var review = await new V2ConnectionNetworkClient(frodo.Identity, frodo.Factory).MarkReviewedAsync(sam.Identity);
+        Assert.That(review.IsSuccessStatusCode, Is.True, $"arrange: review failed: {review.StatusCode}");
+
+        var ownerCircle = Guid.NewGuid();
+        var created = await frodo.Admin.CreateCircle(ownerCircle, "the owner's own",
+            new PermissionSetGrantRequest { Drives = [AppCircles.WriteOn(ChatApp.ChatDrive)] });
+        Assert.That(created.IsSuccessStatusCode, Is.True, $"arrange: {created.StatusCode}");
+
+        var chat = await AppSession.ForRegisteredAppAsync(frodo, ChatApp.AppId);
+        var many = await new V2ConnectionNetworkClient(chat.Identity, chat.Factory).GrantCircleToManyAsync(ownerCircle, [sam.Identity]);
+
+        Assert.That(many.StatusCode, Is.EqualTo(HttpStatusCode.OK), many.Error?.Content);
+        var outcome = many.Content!.Outcomes.Single();
+        Assert.That((outcome.Kind, outcome.ErrorCode),
+            Is.EqualTo((EnrollmentOutcomeKind.Skipped, (OdinClientErrorCode?)OdinClientErrorCode.UnhandledScenario)));
     }
 
     private async Task<bool> IsInCircleAsync(OwnerSession owner, OdinId member, CircleDefinition circle)

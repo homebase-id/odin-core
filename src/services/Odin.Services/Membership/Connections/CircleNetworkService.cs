@@ -1888,10 +1888,21 @@ namespace Odin.Services.Membership.Connections
                 }
                 catch (Exception e)
                 {
-                    // One contact's bad state is not the rest of the list's problem.
-                    logger.LogWarning(e, "Could not enrol {odinId} in circle {circleId} during a bulk add",
-                        odinId, circleId);
-                    Record(odinId, EnrollmentOutcomeKind.Skipped, ErrorCodeOf(e));
+                    // One contact's bad state is not the rest of the list's problem.  A refusal with a code is an
+                    // expected answer, told in the outcome; anything else is worth the stack.
+                    var errorCode = ErrorCodeOf(e);
+                    if (errorCode == OdinClientErrorCode.UnhandledScenario)
+                    {
+                        logger.LogWarning(e, "Could not enrol {odinId} in circle {circleId} during a bulk add",
+                            odinId, circleId);
+                    }
+                    else
+                    {
+                        logger.LogInformation("Did not enrol {odinId} in circle {circleId} during a bulk add: {errorCode}",
+                            odinId, circleId, errorCode);
+                    }
+
+                    Record(odinId, EnrollmentOutcomeKind.Skipped, errorCode);
                     continue;
                 }
 
