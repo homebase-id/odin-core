@@ -1523,3 +1523,23 @@ delaying the command 300 ms on a local build: the old test failed with the CI me
 **Fix:** the socket's own app now reads the drive, so the socket hears the arrival. That notice goes out after the drain
 on arrival has run, and the test waits for it before adding the drive's app. It also asserts that nothing processed
 the receipt on arrival. With the same delay the test passed; without it the class passed 3 runs in a row.
+
+## `Odin.Hosting.Tests.V2.Peer.RefusedPeerSendTests.APeerUpdateToTwoRecipientsReachesBoth`
+
+**Where:** CI, `windows/sqlite/debug`, PR #2384 commit `9988a365d`, run 51379433597, 2026-12-23; the ubuntu
+sqlite job of the same commit passed it. Locally it fails every time when run alone (15 of 15 on the PR branch, 3 of
+3 on a clean `main` at `a71d29a19`), and passes when run with the rest of `RefusedPeerSendTests` (3 of 3 on that
+`main`) and in the full V2 run.
+
+**Symptom:** teardown fails on one error-level log event: `Failed to clean up transient file …; record is already
+marked complete`, with `OdinSystemException: HardDeleteFileHeaderAsync() unable to delete header`. The test's own
+assertions (both recipients have the update) pass.
+
+**Not caused by the change in flight:** #2384 touches only the bulk circle add; the failure reproduces on a clean
+`main`.
+
+**Cause, not confirmed:** the test sends a peer update to Frodo and Sam, one outbox item each on one transient file,
+and fails Sam's first try. `PeerOutboxProcessorBackgroundService.CleanupIfTransientItem` marks an item complete, then
+hard-deletes the transient file once `PeerOutbox.HasAnyItemForFileAsync` finds no item left. If both items finish
+close together, both may find none and both delete, and the second finds no header. Logging when each item marks
+complete and checks would confirm it.
