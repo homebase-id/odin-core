@@ -119,7 +119,7 @@ public class ContactKeysService(
         }
         catch (Exception e)
         {
-            logger.LogInformation(e, "The keys file of {odinId} could not be read", odinId);
+            logger.LogInformation(e, "ContactKeys: the keys file of {odinId} could not be read", odinId);
             return null;
         }
     }
@@ -149,7 +149,7 @@ public class ContactKeysService(
                 var icrKey = odinContext.PermissionsContext.GetIcrKey(failIfNotFound: false);
                 if (icrKey == null)
                 {
-                    logger.LogDebug("Not refreshing the keys of {odinId}: the caller holds no connection key", odinId);
+                    logger.LogDebug("ContactKeys: not refreshing the keys of {odinId}: the caller holds no connection key", odinId);
                     return null;
                 }
 
@@ -177,7 +177,7 @@ public class ContactKeysService(
         }
         catch (Exception e)
         {
-            logger.LogInformation(e, "Deleting the keys file of contact {contact} failed", contactUniqueId);
+            logger.LogInformation(e, "ContactKeys: deleting the keys file of contact {contact} failed", contactUniqueId);
         }
     }
 
@@ -283,12 +283,13 @@ public class ContactKeysService(
 
             var bytes = await stream.ReadAllBytesAsync(MaxKeysPayloadBytes);
             var stored = OdinSystemSerializer.Deserialize<StoredKeys>(bytes.ToStringFromUtf8Bytes());
-            return stored == null ? null : stored with { VersionTag = header.FileMetadata.VersionTag };
+            // An explicit "keys": null reads as none, so the keys are never null past here
+            return stored == null ? null : stored with { VersionTag = header.FileMetadata.VersionTag, Keys = stored.Keys ?? [] };
         }
         catch (Exception e)
         {
             // Missing, too big or unreadable: overwritten with the fresh answer rather than left stuck
-            logger.LogInformation(e, "The keys file {file} could not be read; it is written again", header.FileMetadata.File);
+            logger.LogInformation(e, "ContactKeys: the keys file {file} could not be read; it is written again", header.FileMetadata.File);
             return null;
         }
     }

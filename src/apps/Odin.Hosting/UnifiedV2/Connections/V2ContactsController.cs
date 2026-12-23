@@ -213,7 +213,8 @@ public class V2ContactsController(
         return Ok(BuiltInProfileAttributes.All);
     }
 
-    // GET /api/v2/contacts/{odinId}/keys  — a connected identity's public keys, from its keys file (docs/contact-keys.md);
+    // GET /api/v2/contacts/{odinId}/keys  — a connected identity's public keys, from its keys file (docs/contact-keys.md),
+    // with that file's versionTag as it is after this read (not in the file's payload);
     // 404 with its error code: NotAConnectedIdentity, or RemoteServerOfflineOrUnavailable when there are no keys yet
     // and the identity couldn't be asked (may pass).  Needs a transit permission, as fetching one drive's key does.
     [SwaggerOperation(Tags = [SwaggerInfo.Contacts])]
@@ -238,7 +239,7 @@ public class V2ContactsController(
                 OdinClientErrorCode.RemoteServerOfflineOrUnavailable);
         }
 
-        logger.LogInformation("ContactKeys: GET keys of {odinId}: 200, {count} keys", id, keys.Keys?.Count ?? 0);
+        logger.LogInformation("ContactKeys: GET keys of {odinId}: 200, {count} keys", id, keys.Keys.Count);
         return Ok(keys);
     }
 
