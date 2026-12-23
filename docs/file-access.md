@@ -489,10 +489,11 @@ own drive (`CircleMember.sealedShareKey`) **(V)**.
   share withdrawn as the share API withdraws one (the row stays with no bits, the file's `modified` moves), on every
   Private Share drive; then the circle goes (`WithdrawDisconnectedSharesJob`, queued by
   `CircleNetworkService.DisconnectInternalAsync`) **(V, tested)**. A run cut short is finished by its retry, which
-  reads what is left from the rows. A circle with its member back when the job runs (they reconnected and were added
-  again) keeps its shares. Group circles keep theirs, for their other members, and a block touches nothing, so an
+  reads what is left from the rows. A circle with its member back before its withdrawal begins (they reconnected and
+  were added again) keeps its shares; one found with its member back after it began has them all withdrawn, and is
+  kept, so none is left half withdrawn **(V, tested)**. Group circles keep theirs, for their other members, and a block touches nothing, so an
   unblock restores it **(V, tested)**. A connection ended another way (a peer answering that it no longer knows the
-  connection) doesn't queue it (V).
+  connection, or removing a blocked connection, which takes them out of their circles too) doesn't queue it (V).
 - **Clients' circle lists hide individual circles;** the server lists them like any circle **(V)**. No access check
   reads the designation; the share API reads it to set a share's ceiling, and the circle rules above to keep its shape
   (`CircleEnrollment.cs`) **(V)**.

@@ -32,8 +32,11 @@ public class WithdrawDisconnectedSharesJobData
     /// <summary>Who was disconnected, for the log.</summary>
     public OdinId? Person { get; set; }
 
-    /// <summary>The individual circles they were in when the connection was deleted.</summary>
+    /// <summary>The individual circles they were in when the connection was deleted, and not yet found with a member.</summary>
     public List<Guid> CircleIds { get; set; } = [];
+
+    /// <summary>The circles whose withdrawal has begun: finished, whoever is in them by then, so none is left half withdrawn.</summary>
+    public List<Guid> Withdrawing { get; set; } = [];
 }
 
 /// <summary>
@@ -43,8 +46,9 @@ public class WithdrawDisconnectedSharesJobData
 /// </summary>
 /// <remarks>
 /// Each run reads what is left from the rows, so a run that fails part-way is finished by the retry, and a share
-/// already withdrawn isn't written again.  A circle with a member again when the job runs (the person reconnected and
-/// was added back) is left with its shares.  A group circle never comes here: its other members keep its shares.
+/// already withdrawn isn't written again.  A circle with a member again before its withdrawal begins (the person
+/// reconnected and was added back) is left with its shares; one found with a member after it began has all its shares
+/// withdrawn and is kept.  A group circle never comes here: its other members keep its shares.
 /// </remarks>
 // ReSharper disable once ClassNeverInstantiated.Global (instantiated by DI via the job type registry)
 public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer, ILogger<WithdrawDisconnectedSharesJob> logger)
@@ -127,7 +131,7 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
             var odinContext = FileTtlJobContext.BuildSystemContext(tenant, drives.Select(d => d.TargetDriveInfo).ToArray());
 
             var withdrawn = 0;
-            foreach (var circleId in Data.CircleIds)
+            foreach (var circleId in Data.CircleIds.ToList())
             {
                 var circle = await db.CircleCached.GetAsync(circleId);
                 if (circle == null)
@@ -135,11 +139,17 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
                     continue;
                 }
 
-                if ((await db.CircleMemberCached.GetCircleMembersAsync(circleId)).Count > 0)
+                if (!Data.Withdrawing.Contains(circleId))
                 {
-                    logger.LogInformation("{job}: circle {circle} of {person} has a member again; its shares stay",
-                        nameof(WithdrawDisconnectedSharesJob), circleId, Data.Person);
-                    continue;
+                    if (await HasMembersAsync(db, circleId))
+                    {
+                        logger.LogInformation("{job}: circle {circle} of {person} has a member again; its shares stay",
+                            nameof(WithdrawDisconnectedSharesJob), circleId, Data.Person);
+                        Data.CircleIds.Remove(circleId);
+                        continue;
+                    }
+
+                    Data.Withdrawing.Add(circleId);
                 }
 
                 foreach (var drive in drives)
@@ -156,6 +166,13 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
                     }
                 }
 
+                if (await HasMembersAsync(db, circleId))
+                {
+                    logger.LogInformation("{job}: circle {circle} of {person} has a member again; its shares are withdrawn, " +
+                                          "the circle is kept", nameof(WithdrawDisconnectedSharesJob), circleId, Data.Person);
+                    continue;
+                }
+
                 await circles.DeleteAsync(new GuidId(circleId), circle.AppId);
                 await mediator.Publish(new CircleDefinitionChangedNotification
                 {
@@ -169,12 +186,20 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
                 nameof(WithdrawDisconnectedSharesJob), Data.Person);
             return JobExecutionResult.Success();
         }
+        catch (OperationCanceledException)
+        {
+            // The host is stopping: the job manager puts the job back without counting the run
+            throw;
+        }
         catch (Exception e)
         {
-            logger.LogError(e, "Withdrawing the shares of {person}'s individual circles failed; the job retries", Data.Person);
+            logger.LogError(e, "Withdrawing the shares of {person}'s individual circles failed", Data.Person);
             return JobExecutionResult.Fail();
         }
     }
+
+    private static async Task<bool> HasMembersAsync(IdentityDatabase db, Guid circleId) =>
+        (await db.CircleMemberCached.GetCircleMembersAsync(circleId)).Count > 0;
 
     public override string SerializeJobData() => OdinSystemSerializer.Serialize(Data);
 

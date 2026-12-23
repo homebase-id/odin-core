@@ -162,14 +162,17 @@ public class TableDriveAclIndex(
 
     /// <summary>
     /// Up to <paramref name="count"/> files on the drive with a row for <paramref name="aclMemberId"/> that isn't withdrawn
-    /// (has any bit, expired or not), oldest row first.  By the table's index on (identityId, driveId, aclMemberId).
+    /// (has any bit, expired or not), oldest row first; only files that exist, as a row without its file can't be written.
+    /// By the table's index on (identityId, driveId, aclMemberId).
     /// </summary>
     public async Task<List<Guid>> GetFilesNotWithdrawnFromAsync(Guid driveId, Guid aclMemberId, int count)
     {
         await using var cn = await _scopedConnectionFactory.CreateScopedConnectionAsync();
         await using var cmd = cn.CreateCommand();
-        cmd.CommandText = "SELECT fileId FROM DriveAclIndex WHERE identityId = @identityId AND driveId = @driveId " +
-                          "AND aclMemberId = @aclMemberId AND permissions <> 0 ORDER BY rowId LIMIT @count;";
+        cmd.CommandText = "SELECT r.fileId FROM DriveAclIndex r JOIN DriveMainIndex m " +
+                          "ON m.identityId = r.identityId AND m.driveId = r.driveId AND m.fileId = r.fileId " +
+                          "WHERE r.identityId = @identityId AND r.driveId = @driveId AND r.aclMemberId = @aclMemberId " +
+                          "AND r.permissions <> 0 ORDER BY r.rowId LIMIT @count;";
         cmd.AddParameter("@identityId", DbType.Binary, odinIdentity.IdentityId);
         cmd.AddParameter("@driveId", DbType.Binary, driveId);
         cmd.AddParameter("@aclMemberId", DbType.Binary, aclMemberId);

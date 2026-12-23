@@ -66,11 +66,7 @@ public partial class SelectiveShareTests
     {
         var s = await ArrangeAsync();
         var sams = await IndividualCircleAsync(s, Identities.Sam);
-        var files = new List<Guid>();
-        for (var i = 0; i < 3; i++)
-        {
-            files.Add(await s.UploadAsync(SecurityGroupType.Owner, [s.Share(Guid.Empty, DrivePermission.Read, circleId: sams)]));
-        }
+        var files = await SharedWithAsync(s, sams, 3);
 
         await DisconnectAsync(s.Frodo, s.Sam);
         // Two shares a run, and the first run fails once it has withdrawn them
@@ -103,6 +99,41 @@ public partial class SelectiveShareTests
     }
 
     [Test]
+    public async Task AWithdrawalTakesABatchARun()
+    {
+        var s = await ArrangeAsync();
+        var sams = await IndividualCircleAsync(s, Identities.Sam);
+        var files = await SharedWithAsync(s, sams, 3);
+
+        await DisconnectAsync(s.Frodo, s.Sam);
+        WithdrawDisconnectedSharesJob.BatchSize = 2;
+        Assert.That(await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId), Is.EqualTo(2), "3 shares, 2 a run");
+
+        Assert.That(await PermissionsAsync(s, files), Is.All.EqualTo((DrivePermission)0));
+        Assert.That(await CircleExistsAsync(s, sams), Is.False, "deleted once its last share is withdrawn");
+    }
+
+    [Test]
+    public async Task AMemberBackOnceTheWithdrawalBeganHasAllTheirSharesWithdrawn()
+    {
+        // All or none: a circle is never left with some of its shares withdrawn
+        var s = await ArrangeAsync();
+        var sams = await IndividualCircleAsync(s, Identities.Sam);
+        var files = await SharedWithAsync(s, sams, 3);
+
+        await DisconnectAsync(s.Frodo, s.Sam);
+        WithdrawDisconnectedSharesJob.BatchSize = 2;
+        await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId, maxRuns: 1);
+        Assert.That((await PermissionsAsync(s, files)).Count(p => p == 0), Is.EqualTo(2), "arrange: the first run's two");
+
+        await ReconnectSamAsync(s, sams);
+        await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId);
+
+        Assert.That(await PermissionsAsync(s, files), Is.All.EqualTo((DrivePermission)0), "the last one too");
+        Assert.That(await CircleExistsAsync(s, sams), Is.True, "kept: he is in it");
+    }
+
+    [Test]
     public async Task ACircleWithItsMemberBackKeepsItsShares()
     {
         // Sam reconnected and was added back before the job ran: his shares are live again, not the job's to withdraw
@@ -111,10 +142,7 @@ public partial class SelectiveShareTests
         var toSam = await s.UploadAsync(SecurityGroupType.Owner, [s.Share(Guid.Empty, DrivePermission.Read, circleId: sams)]);
 
         await DisconnectAsync(s.Frodo, s.Sam);
-        await s.Frodo.Connections.SendConnectionRequest(s.Sam.Identity, []);
-        await s.Sam.Connections.AcceptConnectionRequest(s.Frodo.Identity);
-        await ReviewSamAsync(s);
-        await AppCircles.AddMemberAsync(s.App, sams, Identities.Sam);
+        await ReconnectSamAsync(s, sams);
 
         await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId);
 
@@ -146,6 +174,26 @@ public partial class SelectiveShareTests
         await from.Sync.DrainOutboxAsync();
         Assert.That((await to.Connections.GetConnectionInfo(from.Identity)).Content?.Status, Is.Not.EqualTo(ConnectionStatus.Connected),
             "both sides disconnected");
+    }
+
+    private static async Task<List<Guid>> SharedWithAsync(Arranged s, Guid circleId, int count)
+    {
+        var files = new List<Guid>();
+        for (var i = 0; i < count; i++)
+        {
+            files.Add(await s.UploadAsync(SecurityGroupType.Owner, [s.Share(Guid.Empty, DrivePermission.Read, circleId: circleId)]));
+        }
+
+        return files;
+    }
+
+    /// <summary>Sam connects again, and the app adds him back to his individual circle.</summary>
+    private static async Task ReconnectSamAsync(Arranged s, Guid sams)
+    {
+        await s.Frodo.Connections.SendConnectionRequest(s.Sam.Identity, []);
+        await s.Sam.Connections.AcceptConnectionRequest(s.Frodo.Identity);
+        await ReviewSamAsync(s);
+        await AppCircles.AddMemberAsync(s.App, sams, Identities.Sam);
     }
 
     private static async Task<List<DrivePermission>> PermissionsAsync(Arranged s, List<Guid> files)
