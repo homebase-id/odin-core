@@ -2362,12 +2362,20 @@ namespace Odin.Services.Membership.Connections
 
         /// <summary>
         /// Drops a connection the other side no longer knows, as its answer to a call of ours says: they disconnected, and
-        /// their notice of it hasn't come (<see cref="ReceiveRemoteDisconnectAsync"/>), or won't.
+        /// their notice of it hasn't come (<see cref="ReceiveRemoteDisconnectAsync"/>), or won't.  They may have blocked us
+        /// instead: their answer is the same, so as not to tell.
         /// </summary>
         public async Task RevokeConnectionAsync(OdinId odinId, IOdinContext odinContext)
         {
+            // The answer may come after the owner blocked them, and a block is the owner's to end
+            var icr = await GetIdentityConnectionRegistrationInternalAsync(odinId);
+            if (icr.Status != ConnectionStatus.Connected)
+            {
+                return;
+            }
+
             await Benchmark.MillisecondsAsync(logger, "RevokeConnectionAsync:DeleteAsync",
-                async () => { await DeleteConnectionAsync(await GetIdentityConnectionRegistrationInternalAsync(odinId)); });
+                async () => { await DeleteConnectionAsync(icr); });
 
             await Benchmark.MillisecondsAsync(logger, "RevokeConnectionAsync:Publish", async () =>
             {

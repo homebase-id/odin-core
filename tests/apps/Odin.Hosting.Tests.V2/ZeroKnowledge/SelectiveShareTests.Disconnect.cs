@@ -61,15 +61,19 @@ public partial class SelectiveShareTests
         Assert.That(await CircleExistsAsync(s, s.CircleId), Is.True, "and stays");
     }
 
-    [Test]
-    public async Task AConnectionTheOtherSideNoLongerKnowsHasItsSharesWithdrawn()
+    [TestCase(false, TestName = "AConnectionTheOtherSideEndedHasItsSharesWithdrawn")]
+    [TestCase(true, TestName = "AConnectionTheOtherSideBlockedHasItsSharesWithdrawn")]
+    public async Task AConnectionTheOtherSideDoesntTakeHasItsSharesWithdrawn(bool blocks)
     {
-        // Sam disconnected, and Frodo calls him before Sam's notice comes: Sam's answer ends it on Frodo's side
+        // Sam disconnected, and Frodo queries him before Sam's notice comes, or Sam blocked Frodo: his answer, the same
+        // for both, ends it on Frodo's side
         var s = await ArrangeAsync();
         var sams = await IndividualCircleAsync(s, Identities.Sam);
         var files = await SharedWithAsync(s, sams, 1);
-        var disconnect = await s.Sam.Connections.DisconnectFrom(s.Frodo.Identity, notifyRemote: false);
-        Assert.That(disconnect.StatusCode, Is.EqualTo(HttpStatusCode.OK), disconnect.Error?.Content);
+        var ended = blocks
+            ? await s.Sam.Connections.BlockConnection(s.Frodo.Identity)
+            : await s.Sam.Connections.DisconnectFrom(s.Frodo.Identity, notifyRemote: false);
+        Assert.That(ended.StatusCode, Is.EqualTo(HttpStatusCode.OK), ended.Error?.Content);
 
         var call = await s.Frodo.Drives.Peer.GetFileHeaderAsync(s.Sam.Identity, MeshDrive.Alias, Guid.NewGuid());
         Assert.That((await s.Frodo.Connections.GetConnectionInfo(s.Sam.Identity)).Content?.Status,
@@ -261,6 +265,24 @@ public partial class SelectiveShareTests
 
         Assert.That((await s.SharesAsync(toSam)).Single().Permissions, Is.EqualTo(DrivePermission.Read), "his share stays");
         Assert.That(await CircleExistsAsync(s, sams), Is.True);
+    }
+
+    [Test]
+    public async Task AnAnswerThatComesAfterABlockLeavesTheBlock()
+    {
+        // Frodo's query was under way when he blocked Sam; Sam's answer, that he doesn't take the connection, comes after
+        var s = await ArrangeAsync();
+        await IndividualCircleAsync(s, Identities.Sam);
+        var block = await s.Frodo.Connections.BlockConnection(s.Sam.Identity);
+        Assert.That(block.StatusCode, Is.EqualTo(HttpStatusCode.OK), block.Error?.Content);
+
+        await using (var scope = Host.GetTenantScope(s.Frodo.Identity.DomainName).BeginLifetimeScope())
+        {
+            await scope.Resolve<CircleNetworkService>().RevokeConnectionAsync(s.Sam.Identity, await BuildOwnerContextAsync(scope, s.Frodo));
+        }
+
+        Assert.That((await s.Frodo.Connections.GetConnectionInfo(s.Sam.Identity)).Content?.Status, Is.EqualTo(ConnectionStatus.Blocked));
+        Assert.That(await JobsOfAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId), Is.Empty, "nothing queued");
     }
 
     [Test]

@@ -486,8 +486,9 @@ own drive (`CircleMember.sealedShareKey`) **(V)**.
 - **Removing the member from their other circles leaves them in it:** with no grant it gives nothing, and their sealed
   key copy is kept for when they are added back. A disconnect removes them, as from every circle (I).
 - **A disconnect, from either side, withdraws its shares and deletes it** **(V, tested)**. A disconnect is the owner's,
-  the other side's notice of theirs, or the other side answering that it no longer knows the connection
-  (`CircleNetworkService.DeleteConnectionAsync`, which queues `WithdrawDisconnectedSharesJob`).
+  the other side's notice of theirs, or the other side answering a query of ours that it doesn't take the connection
+  (`CircleNetworkService.DeleteConnectionAsync`, which queues `WithdrawDisconnectedSharesJob`). That last answer is the
+  same when they blocked us, so as not to tell: the connection ends on our side then too, and the shares with it.
   - In the background, a batch at a time, each share is withdrawn as the share API withdraws one (the row stays with no
     bits, the file's `modified` moves), on every Private Share drive, archived ones too; then the circle goes. A run cut
     short is finished by its retry, which reads what is left from the rows.
@@ -496,8 +497,8 @@ own drive (`CircleMember.sealedShareKey`) **(V)**.
   - A circle with its member back before its withdrawal begins (they reconnected and were added again) keeps its shares;
     one whose member is back after it began has every share from before the disconnect withdrawn, none from since, and is
     kept **(V, tested)**.
-  - Group circles keep their shares, for their other members. A block touches nothing, so an unblock restores it **(V,
-    tested)**. Removing a blocked connection takes the person out of their circles but withdraws nothing **(V)**.
+  - Group circles keep their shares, for their other members. The owner's own block touches nothing, so an unblock
+    restores it **(V, tested)**. Removing a blocked connection takes the person out of their circles but withdraws nothing **(V)**.
 - **Clients' circle lists hide individual circles;** the server lists them like any circle **(V)**. No access check
   reads the designation; the share API reads it to set a share's ceiling, and the circle rules above to keep its shape
   (`CircleEnrollment.cs`) **(V)**.
