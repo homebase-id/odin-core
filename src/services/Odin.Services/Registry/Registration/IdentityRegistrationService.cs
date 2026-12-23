@@ -830,8 +830,12 @@ public class IdentityRegistrationService : IIdentityRegistrationService
 
     public async Task<bool> CanSignUpWithAsync(AsciiDomainName domain)
     {
-        var isManagedApex = IsManagedDomain(domain.DomainName) && FindManagedApex(domain.DomainName) == null;
-        return !isManagedApex && await _registry.CanAddNewRegistration(domain.DomainName);
+        // A managed name has as many labels before its apex as the apex asks for; the apex itself has none
+        var name = domain.DomainName;
+        var fitsAnApex = _configuration.Registry.ManagedDomainApexes.Any(x =>
+            name.EndsWith("." + x.Apex, StringComparison.OrdinalIgnoreCase) &&
+            name[..^(x.Apex.Length + 1)].Split('.').Length == x.PrefixLabels.Count);
+        return (fitsAnApex || !IsManagedDomain(name)) && await _registry.CanAddNewRegistration(name);
     }
 
     //

@@ -524,6 +524,7 @@ public class IdentityRegistrationServiceTest
 
     [TestCase("homebase.example", true, false, Description = "a managed apex itself")]
     [TestCase("frodo.homebase.example", true, true)]
+    [TestCase("a.b.homebase.example", true, false, Description = "too many labels for the apex")]
     [TestCase("frodo.example.com", true, true)]
     [TestCase("frodo.example.com", false, false, Description = "taken")]
     public async Task ItShouldSayWhetherANameCouldStillBecomeAnIdentity(string domain, bool free, bool expected)
