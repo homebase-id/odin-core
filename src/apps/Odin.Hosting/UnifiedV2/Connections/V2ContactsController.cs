@@ -233,13 +233,12 @@ public class V2ContactsController(
         var keys = await contactKeysService.GetConnectedAsync(id, WebOdinContext);
         if (keys == null)
         {
-            logger.LogInformation("ContactKeys: GET keys of {odinId}: 404, no keys file, and asking for one failed " +
-                                  "(see the 'refreshing the keys … failed' line)", id);
+            logger.LogInformation("ContactKeys: GET keys of {odinId}: 404, no readable keys file, and no refresh gave one", id);
             throw new NotFoundException($"No keys of {id} yet, and it couldn't be asked",
                 OdinClientErrorCode.RemoteServerOfflineOrUnavailable);
         }
 
-        logger.LogInformation("ContactKeys: GET keys of {odinId}: 200, {count} keys", id, keys.Keys.Count);
+        logger.LogInformation("ContactKeys: GET keys of {odinId}: 200, {count} keys", id, keys.Keys?.Count ?? 0);
         return Ok(keys);
     }
 

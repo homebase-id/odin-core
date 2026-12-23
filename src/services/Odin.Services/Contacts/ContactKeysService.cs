@@ -87,10 +87,16 @@ public class ContactKeysService(
             return stored;
         }
 
+        var refreshed = await TryRefreshAsync(odinId, odinContext, token: null, icr);
+        if (refreshed != null || stored != null)
+        {
+            return refreshed;
+        }
+
         // With no file, a refresh that failed may have lost the race to write the first one to another refresh (the
-        // connection's own, say): then that file is the answer
-        return await TryRefreshAsync(odinId, odinContext, token: null, icr) ??
-               (stored == null ? await ReadAsync(odinId, odinContext) : null);
+        // connection's own, say), maybe on another node: then that file is the answer, if it will do
+        var raced = await ReadAsync(odinId, odinContext, confirmAMiss: true);
+        return raced != null && usable?.Invoke(raced) != false ? raced : null;
     }
 
     /// <summary>Whether this identity is connected to <paramref name="odinId"/></summary>
@@ -99,15 +105,16 @@ public class ContactKeysService(
 
     /// <summary>
     /// The keys in <paramref name="odinId"/>'s keys file, asking no one; null when there is none or it can't be read,
-    /// so a lookup asks the identity rather than failing
+    /// so a lookup asks the identity rather than failing.  <paramref name="confirmAMiss"/> checks a cached miss against
+    /// the database, for a read right after another write may have added the file.
     /// </summary>
-    private async Task<StoredKeys?> ReadAsync(OdinId odinId, IOdinContext odinContext)
+    private async Task<StoredKeys?> ReadAsync(OdinId odinId, IOdinContext odinContext, bool confirmAMiss = false)
     {
         try
         {
             var readContext = WriteContext(odinContext);
             var header = await fileSystem.Query.GetServerFileHeaderByClientUniqueIdSkippingFileAcl(DriveId, ToKeysUniqueId(odinId),
-                readContext);
+                readContext, confirmAMiss: confirmAMiss);
             return header == null ? null : await ReadStoredKeysAsync(header, readContext);
         }
         catch (Exception e)
