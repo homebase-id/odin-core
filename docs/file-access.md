@@ -487,8 +487,9 @@ own drive (`CircleMember.sealedShareKey`) **(V)**.
   key copy is kept for when they are added back. A disconnect removes them, as from every circle (I).
 - **A disconnect, from either side, withdraws its shares and deletes it:** in the background, a batch at a time, each
   share withdrawn as the share API withdraws one (the row stays with no bits, the file's `modified` moves), on every
-  Private Share drive; then the circle goes (`WithdrawDisconnectedSharesJob`, queued by
-  `CircleNetworkService.DisconnectInternalAsync`) **(V, tested)**. A run cut short is finished by its retry, which
+  Private Share drive, archived ones too; then the circle goes (`WithdrawDisconnectedSharesJob`, queued by
+  `CircleNetworkService.DisconnectInternalAsync`) **(V, tested)**. It runs as the `System`, round the share API's checks
+  (`DriveShareService.WithdrawCircleSharesAsync`, which refuses any other caller) **(V)**. A run cut short is finished by its retry, which
   reads what is left from the rows. A circle with its member back before its withdrawal begins (they reconnected and
   were added again) keeps its shares; one found with its member back after it began has them all withdrawn, and is
   kept, so none is left half withdrawn **(V, tested)**. Group circles keep theirs, for their other members, and a block touches nothing, so an

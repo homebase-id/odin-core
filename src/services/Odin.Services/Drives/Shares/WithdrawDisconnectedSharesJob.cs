@@ -32,7 +32,7 @@ public class WithdrawDisconnectedSharesJobData
     /// <summary>Who was disconnected, for the log.</summary>
     public OdinId? Person { get; set; }
 
-    /// <summary>The individual circles they were in when the connection was deleted, and not yet found with a member.</summary>
+    /// <summary>The individual circles they were in when the connection was deleted, less those the job is done with.</summary>
     public List<Guid> CircleIds { get; set; } = [];
 
     /// <summary>The circles whose withdrawal has begun: finished, whoever is in them by then, so none is left half withdrawn.</summary>
@@ -65,6 +65,9 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
 
     public const int MaxAttempts = 20;
     public static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(5);
+
+    // Safe to run again from its saved data: a run reads what is left from the rows. A run is one batch, far below this
+    public override TimeSpan? RescheduleIfOrphanedAfter => TimeSpan.FromMinutes(30);
 
     public WithdrawDisconnectedSharesJobData Data { get; set; } = new();
 
@@ -126,8 +129,7 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
             var shares = scope.Resolve<DriveShareService>();
             var circles = scope.Resolve<CircleDefinitionService>();
             var mediator = scope.Resolve<IMediator>();
-            var drives = (await scope.Resolve<IDriveManager>().GetDrivesAsync(PageOptions.All, FileTtlJobContext.BuildSystemContext(tenant)))
-                .Results.Where(d => d.IsSelectiveShare).ToList();
+            var drives = await PrivateShareDrivesAsync(db, scope.Resolve<IDriveManager>());
             var odinContext = FileTtlJobContext.BuildSystemContext(tenant, drives.Select(d => d.TargetDriveInfo).ToArray());
 
             var withdrawn = 0;
@@ -170,6 +172,9 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
                 {
                     logger.LogInformation("{job}: circle {circle} of {person} has a member again; its shares are withdrawn, " +
                                           "the circle is kept", nameof(WithdrawDisconnectedSharesJob), circleId, Data.Person);
+
+                    // Done with it: a later run must not withdraw what is shared with them from now on
+                    Data.CircleIds.Remove(circleId);
                     continue;
                 }
 
@@ -182,8 +187,7 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
                 }, cancellationToken);
             }
 
-            logger.LogInformation("{job}: the shares of {person}'s individual circles are withdrawn and the circles deleted",
-                nameof(WithdrawDisconnectedSharesJob), Data.Person);
+            logger.LogInformation("{job}: done with the individual circles of {person}", nameof(WithdrawDisconnectedSharesJob), Data.Person);
             return JobExecutionResult.Success();
         }
         catch (OperationCanceledException)
@@ -196,6 +200,22 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
             logger.LogError(e, "Withdrawing the shares of {person}'s individual circles failed", Data.Person);
             return JobExecutionResult.Fail();
         }
+    }
+
+    // From the table, not GetDrivesAsync, which leaves archived drives out for all but the owner console: a share left on
+    // one would be live again once it is unarchived
+    private static async Task<List<StorageDrive>> PrivateShareDrivesAsync(IdentityDatabase db, IDriveManager driveManager)
+    {
+        var drives = new List<StorageDrive>();
+        foreach (var record in (await db.DrivesCached.GetList(int.MaxValue, null)).Records)
+        {
+            if (await driveManager.GetDriveAsync(record.DriveId) is { IsSelectiveShare: true } drive)
+            {
+                drives.Add(drive);
+            }
+        }
+
+        return drives;
     }
 
     private static async Task<bool> HasMembersAsync(IdentityDatabase db, Guid circleId) =>

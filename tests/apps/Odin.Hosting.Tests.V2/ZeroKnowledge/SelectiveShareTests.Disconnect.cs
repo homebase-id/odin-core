@@ -134,6 +134,52 @@ public partial class SelectiveShareTests
     }
 
     [Test]
+    public async Task ACircleTheJobIsDoneWithKeepsItsNewShares()
+    {
+        // Two circles of Sam's, a batch each: he is back in the first once its withdrawal began, and gets a new share
+        // before the job finishes the second
+        var s = await ArrangeAsync();
+        var circles = new[] { await IndividualCircleAsync(s, Identities.Sam), await IndividualCircleAsync(s, Identities.Sam) };
+        var files = new[] { await SharedWithAsync(s, circles[0], 2), await SharedWithAsync(s, circles[1], 2) };
+
+        await DisconnectAsync(s.Frodo, s.Sam);
+        WithdrawDisconnectedSharesJob.BatchSize = 2;
+        await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId, maxRuns: 1);
+        var first = (await PermissionsAsync(s, files[0])).All(p => p == 0) ? 0 : 1;
+        Assert.That(await PermissionsAsync(s, files[first]), Is.All.EqualTo((DrivePermission)0), "arrange: one circle's batch");
+        Assert.That(await PermissionsAsync(s, files[1 - first]), Is.All.EqualTo(DrivePermission.Read), "arrange: the other not begun");
+
+        await ReconnectSamAsync(s, circles[first]);
+        await AppCircles.AddMemberAsync(s.App, s.CircleId, Identities.Sam);
+        await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId, maxRuns: 1);
+        Assert.That(await JobsOfAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId), Has.Count.EqualTo(1), "arrange: a run left");
+
+        var shared = (await SharedWithAsync(s, circles[first], 1)).Single();
+        await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId);
+
+        Assert.That((await s.SharesAsync(shared)).Single().Permissions, Is.EqualTo(DrivePermission.Read), "shared since he is back");
+        Assert.That(await CircleExistsAsync(s, circles[first]), Is.True, "he is in it");
+        Assert.That(await PermissionsAsync(s, files[1 - first]), Is.All.EqualTo((DrivePermission)0), "the other finished");
+        Assert.That(await CircleExistsAsync(s, circles[1 - first]), Is.False);
+    }
+
+    [Test]
+    public async Task AnArchivedDrivesSharesAreWithdrawnToo()
+    {
+        var s = await ArrangeAsync();
+        var sams = await IndividualCircleAsync(s, Identities.Sam);
+        var files = await SharedWithAsync(s, sams, 1);
+        await s.Frodo.Admin.SetArchiveFlag(s.Drive, archived: true);
+
+        await DisconnectAsync(s.Frodo, s.Sam);
+        await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId);
+
+        await s.Frodo.Admin.SetArchiveFlag(s.Drive, archived: false);
+        Assert.That(await PermissionsAsync(s, files), Is.All.EqualTo((DrivePermission)0), "not live again once unarchived");
+        Assert.That(await CircleExistsAsync(s, sams), Is.False);
+    }
+
+    [Test]
     public async Task ACircleWithItsMemberBackKeepsItsShares()
     {
         // Sam reconnected and was added back before the job ran: his shares are live again, not the job's to withdraw
