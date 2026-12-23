@@ -100,7 +100,9 @@ public sealed class EnrollmentOutcome
 
     /// <summary>
     /// Why a <see cref="EnrollmentOutcomeKind.Skipped"/> identity wasn't added: the code a single add
-    /// (<c>circles/add</c>) refuses them with.  Null when they were already a member, and on every other kind.
+    /// (<c>circles/add</c>) refuses them with, or <see cref="OdinClientErrorCode.UnhandledScenario"/> when the add
+    /// failed some other way or neither granted nor deposited.  Null when they were already a member, and on every
+    /// other kind.
     /// </summary>
     public OdinClientErrorCode? ErrorCode { get; init; }
 }

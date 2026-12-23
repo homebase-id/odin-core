@@ -1849,11 +1849,15 @@ namespace Odin.Services.Membership.Connections
             var result = new EnrollmentResult();
 
             // A skip says why, as the single add's refusal would: no code means already a member
-            void Skip(OdinId odinId, OdinClientErrorCode? errorCode)
+            void Record(OdinId odinId, EnrollmentOutcomeKind kind, OdinClientErrorCode? errorCode = null)
             {
-                result.Skipped++;
-                result.Outcomes.Add(new EnrollmentOutcome
-                    { OdinId = odinId, Kind = EnrollmentOutcomeKind.Skipped, ErrorCode = errorCode });
+                _ = kind switch
+                {
+                    EnrollmentOutcomeKind.Enrolled => result.Enrolled++,
+                    EnrollmentOutcomeKind.Deposited => result.Deposited++,
+                    _ => result.Skipped++
+                };
+                result.Outcomes.Add(new EnrollmentOutcome { OdinId = odinId, Kind = kind, ErrorCode = errorCode });
             }
 
             foreach (var odinId in odinIds ?? [])
@@ -1863,7 +1867,7 @@ namespace Odin.Services.Membership.Connections
                 var refusal = ExplicitEnrollmentRefusal(icr, odinId, circle);
                 if (refusal != null || IsAlreadyEnrolled(icr, circle))
                 {
-                    Skip(odinId, refusal?.ErrorCode);
+                    Record(odinId, EnrollmentOutcomeKind.Skipped, refusal?.ErrorCode);
                     continue;
                 }
 
@@ -1876,7 +1880,8 @@ namespace Odin.Services.Membership.Connections
                     // One contact's bad state is not the rest of the list's problem.
                     logger.LogWarning(e, "Could not enrol {odinId} in circle {circleId} during a bulk add",
                         odinId, circleId);
-                    Skip(odinId, (e as OdinClientException)?.ErrorCode ?? OdinClientErrorCode.UnhandledScenario);
+                    Record(odinId, EnrollmentOutcomeKind.Skipped,
+                        (e as OdinClientException)?.ErrorCode ?? OdinClientErrorCode.UnhandledScenario);
                     continue;
                 }
 
@@ -1886,19 +1891,15 @@ namespace Odin.Services.Membership.Connections
                 var after = await GetIdentityConnectionRegistrationInternalAsync(odinId);
                 if (after?.PeerKeyStore?.CircleGrants.ContainsKey(circleId) ?? false)
                 {
-                    result.Enrolled++;
-                    result.Outcomes.Add(new EnrollmentOutcome
-                        { OdinId = odinId, Kind = EnrollmentOutcomeKind.Enrolled });
+                    Record(odinId, EnrollmentOutcomeKind.Enrolled);
                 }
                 else if (after?.PeerKeyStore?.DepositedGrants.Any(d => d.CircleId == circleId) ?? false)
                 {
-                    result.Deposited++;
-                    result.Outcomes.Add(new EnrollmentOutcome
-                        { OdinId = odinId, Kind = EnrollmentOutcomeKind.Deposited });
+                    Record(odinId, EnrollmentOutcomeKind.Deposited);
                 }
                 else
                 {
-                    Skip(odinId, OdinClientErrorCode.UnhandledScenario);
+                    Record(odinId, EnrollmentOutcomeKind.Skipped, OdinClientErrorCode.UnhandledScenario);
                 }
             }
 
