@@ -326,16 +326,14 @@ namespace Odin.Services.Membership.Connections
                     }
                 }
 
-                // Read before the delete, which takes them out of every circle: their individual circles' shares are
-                // withdrawn after it, in the background (WithdrawDisconnectedSharesJob)
-                var circles = (await db.CircleMemberCached.GetMemberCirclesAndDataAsync(odinId.ToHashId()))
-                    .Select(c => c.circleId).ToList();
-
                 await circleNetworkStorage.DeleteAsync(odinId);
 
+                // The circles they were in, as read before the delete took them out: their individual circles'
+                // shares are withdrawn in the background
                 try
                 {
-                    await WithdrawDisconnectedSharesJob.ScheduleAsync(jobManager, db, tenantContext, odinId, circles);
+                    await WithdrawDisconnectedSharesJob.ScheduleAsync(jobManager, db, tenantContext, odinId,
+                        info.PeerKeyStore?.CircleGrants.Keys.ToList() ?? []);
                 }
                 catch (Exception e)
                 {

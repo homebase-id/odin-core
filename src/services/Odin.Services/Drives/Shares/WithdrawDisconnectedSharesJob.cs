@@ -120,11 +120,12 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
 
             var db = scope.Resolve<IdentityDatabase>();
             var shares = scope.Resolve<DriveShareService>();
+            var circles = scope.Resolve<CircleDefinitionService>();
+            var mediator = scope.Resolve<IMediator>();
             var drives = (await scope.Resolve<IDriveManager>().GetDrivesAsync(PageOptions.All, FileTtlJobContext.BuildSystemContext(tenant)))
                 .Results.Where(d => d.IsSelectiveShare).ToList();
             var odinContext = FileTtlJobContext.BuildSystemContext(tenant, drives.Select(d => d.TargetDriveInfo).ToArray());
 
-            var left = BatchSize;
             var withdrawn = 0;
             foreach (var circleId in Data.CircleIds)
             {
@@ -143,22 +144,20 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
 
                 foreach (var drive in drives)
                 {
-                    var n = await shares.WithdrawCircleSharesAsync(drive, circleId, left, odinContext);
-                    left -= n;
-                    withdrawn += n;
+                    withdrawn += await shares.WithdrawCircleSharesAsync(drive, circleId, BatchSize - withdrawn, odinContext);
                     if (withdrawn >= FailAfterForTests)
                     {
                         throw new InvalidOperationException($"{nameof(FailAfterForTests)} after {withdrawn} shares");
                     }
 
-                    if (left == 0)
+                    if (withdrawn == BatchSize)
                     {
                         return JobExecutionResult.Repeat(DateTimeOffset.UtcNow);
                     }
                 }
 
-                await scope.Resolve<CircleDefinitionService>().DeleteAsync(new GuidId(circleId), circle.AppId);
-                await scope.Resolve<IMediator>().Publish(new CircleDefinitionChangedNotification
+                await circles.DeleteAsync(new GuidId(circleId), circle.AppId);
+                await mediator.Publish(new CircleDefinitionChangedNotification
                 {
                     OdinContext = odinContext,
                     CircleId = circleId,

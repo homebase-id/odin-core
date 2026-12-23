@@ -210,8 +210,7 @@ public class DriveShareService(
             return;
         }
 
-        await db.MainIndexMetaCached.WriteSharesAsync(drive.Id, [Withdrawal(fileId, circleId)]);
-        await PublishChangedAsync(new InternalDriveFileId(drive.Id, fileId), odinContext);
+        await WithdrawAsync(drive.Id, circleId, [fileId], odinContext);
     }
 
     /// <summary>
@@ -228,33 +227,33 @@ public class DriveShareService(
         }
 
         var fileIds = await db.DriveAclIndex.GetFilesNotWithdrawnFromAsync(drive.Id, circleId, count);
-        if (fileIds.Count == 0)
-        {
-            return 0;
-        }
+        await WithdrawAsync(drive.Id, circleId, fileIds, odinContext);
+        return fileIds.Count;
+    }
 
-        // A file deleted outright since the read has no rows left to withdraw: WriteSharesAsync stops at it, so go on
-        // with the files after it
-        var rest = fileIds.Select(f => Withdrawal(f, circleId)).ToList();
-        while (rest.Count > 0 && await db.MainIndexMetaCached.WriteSharesAsync(drive.Id, rest) is { } missing)
+    /// <summary>
+    /// Withdraws the circle's share of each file: its row stays with no bits and no locked file key.  A deleted file's
+    /// tombstone keeps its modified, its place in the feed and the age clients purge it by; the row still goes, so its
+    /// members get the "no longer shared" tombstone and its comments no more.
+    /// </summary>
+    private async Task WithdrawAsync(Guid driveId, Guid circleId, List<Guid> fileIds, IOdinContext odinContext)
+    {
+        var rest = fileIds.Select(fileId => new FileShares(fileId,
+            [new DriveAclIndexRecord { aclMemberId = circleId, permissions = 0 }], _ => null,
+            MovesModified: record => record.fileState != (int)FileState.Deleted)).ToList();
+
+        // A file deleted outright since its rows were read has none left to withdraw. WriteSharesAsync stops at it, so
+        // send again the files after it
+        while (rest.Count > 0 && await db.MainIndexMetaCached.WriteSharesAsync(driveId, rest) is { } missing)
         {
             rest = rest.SkipWhile(f => f.FileId != missing).Skip(1).ToList();
         }
 
         foreach (var fileId in fileIds)
         {
-            await PublishChangedAsync(new InternalDriveFileId(drive.Id, fileId), odinContext);
+            await PublishChangedAsync(new InternalDriveFileId(driveId, fileId), odinContext);
         }
-
-        return fileIds.Count;
     }
-
-    // A withdrawn share: its row with no bits and no locked file key. A deleted file's tombstone keeps its modified, its
-    // place in the feed and the age clients purge it by; the row still goes, so its members get the "no longer shared"
-    // tombstone and its comments no more
-    private static FileShares Withdrawal(Guid fileId, Guid circleId) =>
-        new(fileId, [new DriveAclIndexRecord { aclMemberId = circleId, permissions = 0 }], _ => null,
-            MovesModified: record => record.fileState != (int)FileState.Deleted);
 
     /// <summary>The drive, once the caller may write shares on it for each circle of <paramref name="shares"/>.</summary>
     private async Task<StorageDrive> GetDriveForSharesAsync(Guid driveId, List<ShareRequest> shares, IOdinContext odinContext)
