@@ -71,7 +71,7 @@ public interface IIdentityRegistrationService
     /// </summary>
     /// <param name="signupPassId">From <see cref="RequestSignupPassAsync"/>; used up here, and given back if creating fails</param>
     /// <returns>First-run token</returns>
-    Task<Guid> CreateIdentityOnDomainAsync(AsciiDomainName domain, string email, string invitationCode, string signupPassId = null);
+    Task<Guid> CreateIdentityOnDomainAsync(AsciiDomainName domain, string email, string invitationCode, string signupPassId);
 
     /// <summary>
     /// Whether the visitor could sign up now, for the page to show its form or not. Counts nothing (docs/signup-guard.md).

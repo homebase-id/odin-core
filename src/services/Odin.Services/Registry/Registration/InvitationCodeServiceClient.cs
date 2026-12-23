@@ -104,7 +104,7 @@ public class InvitationCodeServiceClient
     /// </summary>
     internal T CreateApi<T>()
     {
-        var httpClient = _httpClientFactory.CreateClient($"{typeof(T).Name}:{_baseUri!.Host}");
+        var httpClient = _httpClientFactory.CreateClient($"{nameof(InvitationCodeServiceClient)}:{_baseUri!.Host}");
         httpClient.BaseAddress = _baseUri;
         httpClient.Timeout = TimeSpan.FromSeconds(10);
         httpClient.DefaultRequestHeaders.Add(ApiKeyHeader, _apiKey);

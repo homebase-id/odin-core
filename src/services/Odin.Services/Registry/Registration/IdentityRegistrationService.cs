@@ -711,7 +711,7 @@ public class IdentityRegistrationService : IIdentityRegistrationService
     //
 
     public async Task<Guid> CreateIdentityOnDomainAsync(AsciiDomainName domain, string email, string invitationCode,
-        string? signupPassId = null)
+        string? signupPassId)
     {
         var identity = await _registry.GetAsync(domain.DomainName);
         if (identity != null)
@@ -719,27 +719,20 @@ public class IdentityRegistrationService : IIdentityRegistrationService
             throw new OdinSystemException($"Identity {domain} already exists");
         }
 
+        await _signupGuard.UseAsync(signupPassId, domain);
+
         // A code from the invitation-code service is used up here, not when it was checked: two signups
         // racing for its last use must not both get it. Codes from config are not counted.
         var code = NormalizeInvitationCode(invitationCode);
         InvitationCodeUse? used = null;
         if (code != null && IsServiceCode(code))
         {
-            used = await _invitationCodes.TryUseAsync(code, domain.DomainName)
-                   ?? throw new OdinClientException("Invalid or expired Invitation Code");
-        }
-
-        try
-        {
-            await _signupGuard.UseAsync(signupPassId, domain);
-        }
-        catch (Exception)
-        {
-            if (used != null)
+            used = await _invitationCodes.TryUseAsync(code, domain.DomainName);
+            if (used == null)
             {
-                await _invitationCodes.TryUndoUseAsync(used.Code);
+                await _signupGuard.TryUndoUseAsync(signupPassId, domain);
+                throw new OdinClientException("Invalid or expired Invitation Code");
             }
-            throw;
         }
 
         var request = new IdentityRegistrationRequest()
@@ -801,11 +794,9 @@ public class IdentityRegistrationService : IIdentityRegistrationService
         }
         catch (Exception)
         {
-            if (used != null)
-            {
-                await _invitationCodes.TryUndoUseAsync(used.Code);
-            }
-            await _signupGuard.TryUndoUseAsync(signupPassId, domain);
+            await Task.WhenAll(
+                _signupGuard.TryUndoUseAsync(signupPassId, domain),
+                used != null ? _invitationCodes.TryUndoUseAsync(used.Code) : Task.CompletedTask);
             await _registry.DeleteRegistration(domain.DomainName);
             // The zone may have been created above (or earlier during DNS validation);
             // without a registration nothing else reclaims it (there is no prune sweep)

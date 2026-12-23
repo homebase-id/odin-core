@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core.Exceptions;
+using Odin.Core.Time;
 using Odin.Core.Util;
 using Odin.Services.Configuration;
 using Refit;
@@ -27,13 +28,12 @@ public enum SignupAnswer
 }
 
 /// <param name="PassId">What creating this one name needs; a secret of the visitor's. Null without the guard</param>
-/// <param name="ExpiresAt">Unix milliseconds</param>
-public record SignupPass(SignupAnswer Answer, string? PassId = null, long? ExpiresAt = null);
+public record SignupPass(SignupAnswer Answer, string? PassId = null, UnixTimeUtc? ExpiresAt = null);
 
 internal record SignupGuardCheckRequest(string Ip, string Server);
 internal record SignupGuardPassRequest(string Domain, string Ip, string Server, bool OwnDomain, string? PassId, string? InvitationCode);
 internal record SignupGuardUseRequest(string? PassId, string Domain);
-internal record SignupGuardAnswerResponse(string? Answer, string? PassId = null, long? ExpiresAt = null);
+internal record SignupGuardAnswerResponse(string? Answer, string? PassId = null, UnixTimeUtc? ExpiresAt = null);
 internal record SignupGuardValidateResponse(bool Valid);
 internal record SignupGuardUseResponse(bool Used);
 

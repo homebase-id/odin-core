@@ -136,7 +136,7 @@ public class RegistrationController : ControllerBase
     [HttpGet("check-signup")]
     public async Task<IActionResult> CheckSignup()
     {
-        return SignupAnswerJson(new SignupPass(await _regService.CheckSignupAsync(VisitorIp)));
+        return new JsonResult(new SignupPass(await _regService.CheckSignupAsync(VisitorIp)));
     }
 
     /// <summary>
@@ -153,12 +153,9 @@ public class RegistrationController : ControllerBase
         var asciiDomain = ParseDomain(domain);
 
         // First, so nobody without a code can use the passes up
-        if (!await _regService.IsValidInvitationCode(invitationCode))
-        {
-            throw new BadRequestException(message: "Invalid or expired Invitation Code");
-        }
+        await AssertInvitationCodeAsync(invitationCode);
 
-        return SignupAnswerJson(await _regService.RequestSignupPassAsync(asciiDomain, VisitorIp, signupPassId, invitationCode));
+        return new JsonResult(await _regService.RequestSignupPassAsync(asciiDomain, VisitorIp, signupPassId, invitationCode));
     }
 
     /// <summary>
@@ -179,10 +176,7 @@ public class RegistrationController : ControllerBase
         prefix = prefix.Trim();
         apex = apex.Trim();
 
-        if (!await _regService.IsValidInvitationCode(invitationCode))
-        {
-            throw new BadRequestException(message: "Invalid or expired Invitation Code");
-        }
+        await AssertInvitationCodeAsync(invitationCode);
 
         await _regService.AssertSignupPassAsync(ParseDomain($"{prefix}.{apex}"), signupPassId);
 
@@ -254,10 +248,7 @@ public class RegistrationController : ControllerBase
     {
         var asciiDomain = ParseDomain(domain);
 
-        if (!await _regService.IsValidInvitationCode(invitationCode))
-        {
-            throw new BadRequestException(message: "Invalid or expired Invitation Code");
-        }
+        await AssertInvitationCodeAsync(invitationCode);
 
         await _regService.AssertSignupPassAsync(asciiDomain, signupPassId);
 
@@ -406,12 +397,13 @@ public class RegistrationController : ControllerBase
 
     private string VisitorIp => HttpContext.Connection.RemoteIpAddress?.ToString() ?? "";
 
-    private static JsonResult SignupAnswerJson(SignupPass pass) => new(new
+    private async Task AssertInvitationCodeAsync(string invitationCode)
     {
-        answer = pass.Answer.ToString().ToLowerInvariant(),
-        passId = pass.PassId,
-        expiresAt = pass.ExpiresAt,
-    });
+        if (!await _regService.IsValidInvitationCode(invitationCode))
+        {
+            throw new BadRequestException(message: "Invalid or expired Invitation Code");
+        }
+    }
 
     /// <summary>
     /// The string-to-type boundary: trims, validates and converts a route-supplied domain.
