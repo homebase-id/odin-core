@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Core.Time;
 using Odin.Services.Membership.Circles;
@@ -96,4 +97,14 @@ public sealed class EnrollmentOutcome
     public OdinId OdinId { get; init; }
 
     public EnrollmentOutcomeKind Kind { get; init; }
+
+    /// <summary>
+    /// Why a <see cref="EnrollmentOutcomeKind.Skipped"/> identity wasn't added: the code a single add
+    /// (<c>circles/add</c>) refuses them with (a 400's, or a 403's such as
+    /// <see cref="OdinClientErrorCode.CannotSourceDriveStorageKeyForGrant"/>), or
+    /// <see cref="OdinClientErrorCode.UnhandledScenario"/> when the add failed without a code or neither granted nor
+    /// deposited.  Null when they already hold or await the circle (a member, a deposit, or an enrolment queued for
+    /// its app), and on every other kind.
+    /// </summary>
+    public OdinClientErrorCode? ErrorCode { get; init; }
 }
