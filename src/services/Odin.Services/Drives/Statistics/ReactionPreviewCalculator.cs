@@ -72,12 +72,12 @@ public class ReactionPreviewCalculator(
 
         if (notification.DriveNotificationType == DriveNotificationType.FileAdded)
         {
-            HandleFileAdded(updatedFileHeader, ref referencedFileReactionPreview, odinContext);
+            HandleFileAdded(updatedFileHeader, ref referencedFileReactionPreview);
         }
 
         if (notification.DriveNotificationType == DriveNotificationType.FileModified)
         {
-            HandleFileModified(updatedFileHeader, ref referencedFileReactionPreview, odinContext);
+            HandleFileModified(updatedFileHeader, ref referencedFileReactionPreview);
         }
 
         if (notification.DriveNotificationType == DriveNotificationType.FileDeleted)
@@ -117,7 +117,7 @@ public class ReactionPreviewCalculator(
     }
 
     private void HandleFileModified(ServerFileHeader updatedFileHeader,
-        ref ReactionSummary targetFileReactionPreview, IOdinContext odinContext)
+        ref ReactionSummary targetFileReactionPreview)
     {
         if (updatedFileHeader.FileMetadata.File.FileId == Guid.Empty)
         {
@@ -143,9 +143,10 @@ public class ReactionPreviewCalculator(
         {
             targetFileReactionPreview.Comments[idx] = new CommentPreview()
             {
+                FileId = updatedFileHeader.FileMetadata.File.FileId,
                 Created = updatedFileHeader.FileMetadata.Created,
                 Updated = updatedFileHeader.FileMetadata.Updated,
-                OdinId = odinContext.Caller.OdinId,
+                OdinId = updatedFileHeader.FileMetadata.SenderOdinId,
                 IsEncrypted = updatedFileHeader.FileMetadata.IsEncrypted,
                 Content = updatedFileHeader.FileMetadata.AppData.Content,
                 Reactions = new List<ReactionContentPreview>()
@@ -153,8 +154,7 @@ public class ReactionPreviewCalculator(
         }
     }
 
-    private void HandleFileAdded(ServerFileHeader updatedFileHeader, ref ReactionSummary targetFileReactionPreview,
-        IOdinContext odinContext)
+    private void HandleFileAdded(ServerFileHeader updatedFileHeader, ref ReactionSummary targetFileReactionPreview)
     {
         if (updatedFileHeader.FileMetadata.File.FileId == Guid.Empty)
         {
@@ -188,7 +188,7 @@ public class ReactionPreviewCalculator(
             FileId = updatedFileHeader.FileMetadata.File.FileId,
             Created = updatedFileHeader.FileMetadata.Created,
             Updated = updatedFileHeader.FileMetadata.Updated,
-            OdinId = odinContext.Caller.OdinId,
+            OdinId = updatedFileHeader.FileMetadata.SenderOdinId,
             IsEncrypted = isEncrypted,
             Content = isEncrypted ? "" : updatedFileHeader.FileMetadata.AppData.Content,
             Reactions = new List<ReactionContentPreview>()
