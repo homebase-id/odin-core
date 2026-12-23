@@ -167,6 +167,32 @@ public partial class SelectiveShareTests
     }
 
     [Test]
+    public async Task NoShareOutlivesItsCircle()
+    {
+        // Shared after the first disconnect, while Sam was back; he is gone again when the first one's job withdraws
+        var s = await ArrangeAsync();
+        var sams = await IndividualCircleAsync(s, Identities.Sam);
+        var files = await SharedWithAsync(s, sams, 1);
+
+        await DisconnectAsync(s.Frodo, s.Sam);
+        var firstJob = (await JobsOfAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId)).Single();
+        await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId, maxRuns: 1);
+
+        await ReconnectSamAsync(s, sams);
+        await AppCircles.AddMemberAsync(s.App, s.CircleId, Identities.Sam);
+        files.AddRange(await SharedWithAsync(s, sams, 1));
+        await DisconnectAsync(s.Frodo, s.Sam);
+
+        // The first job alone, as when it gets there first
+        var secondJob = (await JobsOfAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId)).Single(id => id != firstJob);
+        Assert.That(await Jobs.DeleteJobByIdAsync(secondJob), Is.True);
+        await RunJobsAsync(s.Frodo, WithdrawDisconnectedSharesJob.JobTypeId);
+
+        Assert.That(await CircleExistsAsync(s, sams), Is.False);
+        Assert.That(await PermissionsAsync(s, files), Is.All.EqualTo((DrivePermission)0), "none left live with a deleted circle");
+    }
+
+    [Test]
     public async Task ACircleAlreadyDeletedStillHasItsSharesWithdrawn()
     {
         // The owner's client deleted Sam's empty circle before the job ran

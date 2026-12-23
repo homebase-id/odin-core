@@ -33,7 +33,7 @@ public class WithdrawDisconnectedSharesJobData
     /// <summary>Who was disconnected, for the log.</summary>
     public OdinId? Person { get; set; }
 
-    /// <summary>When: a share written later is for the person back again, and not the job's to withdraw.</summary>
+    /// <summary>When: with the person back in the circle, a share written later is not the job's to withdraw.</summary>
     public UnixTimeUtc Disconnected { get; set; }
 
     /// <summary>The individual circles they were in when the connection was deleted, once decided only those to withdraw.</summary>
@@ -151,9 +151,13 @@ public class WithdrawDisconnectedSharesJob(IMultiTenantContainer tenantContainer
             var withdrawn = 0;
             foreach (var circleId in Data.CircleIds)
             {
+                // With no member the circle is about to go, and no share may outlive it, whenever it was written: one that
+                // raced the disconnect, or one from a reconnect ended since
+                var writtenBy = await HasMembersAsync(db, circleId) ? Data.Disconnected : new UnixTimeUtc(long.MaxValue);
                 foreach (var drive in drives)
                 {
-                    withdrawn += await shares.WithdrawCircleSharesAsync(drive, circleId, Data.Disconnected, BatchSize - withdrawn,
+                    cancellationToken.ThrowIfCancellationRequested();
+                    withdrawn += await shares.WithdrawCircleSharesAsync(drive, circleId, writtenBy, BatchSize - withdrawn,
                         odinContext);
                     if (withdrawn >= FailAfterForTests)
                     {
