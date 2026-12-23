@@ -1848,15 +1848,22 @@ namespace Odin.Services.Membership.Connections
 
             var result = new EnrollmentResult();
 
+            // A skip says why, as the single add's refusal would: no code means already a member
+            void Skip(OdinId odinId, OdinClientErrorCode? errorCode)
+            {
+                result.Skipped++;
+                result.Outcomes.Add(new EnrollmentOutcome
+                    { OdinId = odinId, Kind = EnrollmentOutcomeKind.Skipped, ErrorCode = errorCode });
+            }
+
             foreach (var odinId in odinIds ?? [])
             {
                 var icr = await GetIdentityConnectionRegistrationInternalAsync(odinId);
 
-                if (ExplicitEnrollmentRefusal(icr, odinId, circle) != null || IsAlreadyEnrolled(icr, circle))
+                var refusal = ExplicitEnrollmentRefusal(icr, odinId, circle);
+                if (refusal != null || IsAlreadyEnrolled(icr, circle))
                 {
-                    result.Skipped++;
-                    result.Outcomes.Add(new EnrollmentOutcome
-                        { OdinId = odinId, Kind = EnrollmentOutcomeKind.Skipped });
+                    Skip(odinId, refusal?.ErrorCode);
                     continue;
                 }
 
@@ -1869,9 +1876,7 @@ namespace Odin.Services.Membership.Connections
                     // One contact's bad state is not the rest of the list's problem.
                     logger.LogWarning(e, "Could not enrol {odinId} in circle {circleId} during a bulk add",
                         odinId, circleId);
-                    result.Skipped++;
-                    result.Outcomes.Add(new EnrollmentOutcome
-                        { OdinId = odinId, Kind = EnrollmentOutcomeKind.Skipped });
+                    Skip(odinId, (e as OdinClientException)?.ErrorCode ?? OdinClientErrorCode.UnhandledScenario);
                     continue;
                 }
 
@@ -1893,9 +1898,7 @@ namespace Odin.Services.Membership.Connections
                 }
                 else
                 {
-                    result.Skipped++;
-                    result.Outcomes.Add(new EnrollmentOutcome
-                        { OdinId = odinId, Kind = EnrollmentOutcomeKind.Skipped });
+                    Skip(odinId, OdinClientErrorCode.UnhandledScenario);
                 }
             }
 

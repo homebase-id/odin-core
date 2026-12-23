@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Hosting.Tests._Universal.ApiClient.Connections;
 using Odin.Hosting.Tests._V2.ApiClient;
@@ -171,6 +172,35 @@ public class EnrollmentCandidateTests : V2Fixture
         Assert.That(result.Outcomes.Count(o => o.Kind == EnrollmentOutcomeKind.Enrolled), Is.EqualTo(1));
         Assert.That(result.Outcomes.Count(o => o.Kind == EnrollmentOutcomeKind.Skipped), Is.EqualTo(1));
         Assert.That(result.Outcomes.All(o => o.OdinId.DomainName == sam.Identity.DomainName), Is.True);
+        Assert.That(result.Outcomes.Select(o => o.ErrorCode), Is.All.Null,
+            "no reason on the add, and none on the repeat: already a member is not a refusal");
+    }
+
+    [Test]
+    public async Task BulkAddSaysWhyEachSkippedIdentityWasNotAdded()
+    {
+        // The reason a single add would refuse them with, so a client can tell a refusal from a
+        // harmless re-add, which carries no code.
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        var merry = await LoginAsOwner(Identities.Merry);
+        await PeerFlow.CreatePeerDriveAsync(frodo, sam, DrivePermission.Read, "baseline");
+        await PeerFlow.CreatePeerDriveAsync(frodo, merry, DrivePermission.Read, "baseline2");
+
+        var (_, circleId) = await SetupAppOwningAReviewCircleAsync(frodo, "mail");
+        await ClearReviewOnAsync(frodo, sam.Identity);
+        await ReviewAsync(frodo, merry.Identity);
+
+        var result = (await frodo.Admin.GrantCircleToMany(circleId, [sam.Identity, merry.Identity, new OdinId(Identities.Pippin)]))
+            .Content!;
+
+        var codes = result.Outcomes.ToDictionary(o => o.OdinId.DomainName, o => (o.Kind, o.ErrorCode));
+        Assert.That(codes, Is.EquivalentTo(new Dictionary<string, (EnrollmentOutcomeKind, OdinClientErrorCode?)>
+        {
+            [sam.Identity.DomainName] = (EnrollmentOutcomeKind.Skipped, OdinClientErrorCode.ContactNotReviewed),
+            [merry.Identity.DomainName] = (EnrollmentOutcomeKind.Enrolled, null),
+            [Identities.Pippin] = (EnrollmentOutcomeKind.Skipped, OdinClientErrorCode.NotAConnectedIdentity)
+        }));
     }
 
     [Test]
