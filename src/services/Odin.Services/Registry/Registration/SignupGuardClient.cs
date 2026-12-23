@@ -131,10 +131,13 @@ public class SignupGuardClient(
         Assert(InvitationCodeServiceClient.Answered(response).Used);
     }
 
-    /// <summary>Gives the pass back, for a sign-up that failed after using it. A failure here is only logged.</summary>
+    /// <summary>
+    /// Gives the pass back, for a sign-up that failed after using it. Without a pass too, as in Watch only: the service
+    /// counts the identity as made until it hears otherwise. A failure here is only logged.
+    /// </summary>
     public async Task TryUndoUseAsync(string? passId, AsciiDomainName domain)
     {
-        if (service.IsEnabled && !string.IsNullOrEmpty(passId))
+        if (service.IsEnabled)
         {
             await TryCallAsync("undo-use", async api =>
             {

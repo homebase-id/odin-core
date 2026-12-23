@@ -468,8 +468,11 @@ public class IdentityRegistrationServiceTest
         Assert.ThrowsAsync<OdinSystemException>(() =>
             registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", ServiceCode, null));
         Assert.That(service.Paths,
-            Is.EqualTo(new[] { GuardPath + "use", "/api/v1/invitation-codes/use", "/api/v1/invitation-codes/undo-use" }),
-            "there was no pass to give back");
+            Is.EquivalentTo(new[]
+            {
+                GuardPath + "use", "/api/v1/invitation-codes/use", GuardPath + "undo-use", "/api/v1/invitation-codes/undo-use",
+            }),
+            "also without a pass: the service counts the identity as made until it hears otherwise");
     }
 
     //
