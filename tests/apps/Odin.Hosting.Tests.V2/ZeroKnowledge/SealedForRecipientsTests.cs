@@ -194,6 +194,24 @@ public class SealedForRecipientsTests : V2Fixture
     }
 
     [Test]
+    public async Task ASealToAnotherKeyIsRefusedOnArrivalWhateverWaitsInTheInbox()
+    {
+        var a = await ArrangeAsync(DriveSharingModel.Collaborative);
+        await UploadAsync(a, Guid.NewGuid(), KeyHeader.NewRandom16(), null, null, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        var fileKey = KeyHeader.NewRandom16();
+        var sent = await UploadAsync(a, Guid.NewGuid(), fileKey,
+            new Dictionary<string, EncryptedKeyHeader> { [a.Sam.Name] = EncryptedKeyHeader.SealedTo(fileKey, ZkBrowser.MakeKeyPair().PublicKeyJwk) },
+            null, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        Assert.That(StatusOf(await HistoryAsync(a, sent.FileId), a.Sam).Status,
+            Is.EqualTo(LatestTransferStatus.RecipientIdentityReturnedSealedToUnknownKey), "the sender is told");
+        Assert.That(await InboxCountAsync(a.Sam.Owner, a.Drive), Is.EqualTo(1), "only the other file waits");
+    }
+
+    [Test]
     public async Task ASealedFileThatWaitedLandsThoughTheConnectionHasEnded()
     {
         var a = await ArrangeAsync(DriveSharingModel.Collaborative);
