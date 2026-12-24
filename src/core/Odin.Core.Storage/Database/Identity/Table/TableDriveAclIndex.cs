@@ -160,6 +160,36 @@ public class TableDriveAclIndex(
         return rows;
     }
 
+    /// <summary>
+    /// Up to <paramref name="count"/> files on the drive with a row for <paramref name="aclMemberId"/> that isn't withdrawn
+    /// (has any bit, expired or not) and was last written by <paramref name="writtenBy"/>, oldest row first; only files that
+    /// exist, as a row without its file can't be written.
+    /// By the table's index on (identityId, driveId, aclMemberId).
+    /// </summary>
+    public async Task<List<Guid>> GetFilesNotWithdrawnFromAsync(Guid driveId, Guid aclMemberId, UnixTimeUtc writtenBy, int count)
+    {
+        await using var cn = await _scopedConnectionFactory.CreateScopedConnectionAsync();
+        await using var cmd = cn.CreateCommand();
+        cmd.CommandText = "SELECT r.fileId FROM DriveAclIndex r JOIN DriveMainIndex m " +
+                          "ON m.identityId = r.identityId AND m.driveId = r.driveId AND m.fileId = r.fileId " +
+                          "WHERE r.identityId = @identityId AND r.driveId = @driveId AND r.aclMemberId = @aclMemberId " +
+                          "AND r.modified <= @writtenBy AND r.permissions <> 0 ORDER BY r.rowId LIMIT @count;";
+        cmd.AddParameter("@identityId", DbType.Binary, odinIdentity.IdentityId);
+        cmd.AddParameter("@driveId", DbType.Binary, driveId);
+        cmd.AddParameter("@aclMemberId", DbType.Binary, aclMemberId);
+        cmd.AddParameter("@writtenBy", DbType.Int64, writtenBy.milliseconds);
+        cmd.AddParameter("@count", DbType.Int32, count);
+
+        var fileIds = new List<Guid>();
+        await using var rdr = await cmd.ExecuteReaderAsync(CommandBehavior.Default);
+        while (await rdr.ReadAsync())
+        {
+            fileIds.Add(new Guid((byte[])rdr[0]));
+        }
+
+        return fileIds;
+    }
+
     public async Task<(List<DriveAclIndexRecord>, Int64? nextCursor)> PagingByRowIdAsync(int count, Int64? inCursor)
     {
         return await base.PagingByRowIdAsync(count, odinIdentity.IdentityId, inCursor);

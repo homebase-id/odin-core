@@ -707,7 +707,9 @@ How they bypass **(V)**:
 - `OdinContextUpgrades.*` patches extra permission keys or drive rights into a cloned context
   (`UsePermissions`, `UpgradeToByPassAclCheck`, `UpgradeToPeerTransferContext`), used by contacts, profile, feed,
   Shamir and the connection services;
-- a `System` caller passes every file ACL.
+- a `System` caller passes every file ACL;
+- `DriveShareService.WithdrawCircleSharesAsync` withdraws a circle's shares without the share API's checks, for a
+  `System` caller only: the job a disconnect queues (`WithdrawDisconnectedSharesJob`).
 
 ## 10. Things noticed while writing this (not fixed)
 
