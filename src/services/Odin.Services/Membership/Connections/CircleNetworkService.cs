@@ -880,8 +880,8 @@ namespace Odin.Services.Membership.Connections
 
         /// <summary>
         /// Tells the rest of the identity that the connection to <paramref name="odinId"/> is in place. Separate from
-        /// <see cref="ConnectAsync"/> so a caller whose connection still needs the other side's confirmation can
-        /// announce it only once it has that.
+        /// <see cref="ConnectAsync"/> so a caller announces it only once the other side has confirmed and what an app
+        /// reads on being told (the review, the requests, the contact) is written.
         /// </summary>
         public async Task AnnounceConnectionFinalizedAsync(OdinId odinId, IOdinContext odinContext)
         {
