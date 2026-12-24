@@ -1,7 +1,5 @@
 #nullable enable
 using System.Collections.Concurrent;
-using System.Linq;
-using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Autofac;
@@ -9,7 +7,7 @@ using MediatR;
 using NUnit.Framework;
 using Odin.Core.Identity;
 using Odin.Hosting.Tests.V2.Api;
-using Odin.Hosting.UnifiedV2.Connections;
+using Odin.Hosting.Tests.V2.Peer;
 using Odin.Services.AppNotifications.SystemNotifications;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Permissions;
@@ -46,12 +44,8 @@ public class ConnectionFinalizedTests : V2Fixture
     {
         var frodo = await LoginAsOwner(Identities.Frodo);
         var sam = await LoginAsOwner(Identities.Sam);
-        var send = await frodo.Connections.SendConnectionRequest(sam.Identity);
-        Assert.That(send.IsSuccessStatusCode, Is.True, $"send: {send.StatusCode}");
-        _seen.Clear();
 
-        var accept = await sam.Connections.AcceptIncomingRequestV2Async(frodo.Identity, new AcceptConnectionRequestV2());
-        Assert.That(accept.StatusCode, Is.EqualTo(HttpStatusCode.NoContent), accept.Error?.Content);
+        await PeerFlow.ConnectAsync(frodo, sam);
 
         Assert.That(_seen, Is.EquivalentTo(new[]
         {
@@ -76,8 +70,8 @@ public class ConnectionFinalizedTests : V2Fixture
             var hasRequest = await requests.HasPendingOrSentRequest(other,
                 OdinContextUpgrades.UsePermissions(notification.OdinContext, PermissionKeys.ReadConnectionRequests));
             var contact = await drives.GetByClientUniqueIdAsync(ContactsApp.ContactDrive.Alias,
-                ContactService.ToContactUniqueId(other), confirmAMiss: true);
-            seen.Enqueue(new Seen(tenantContext.HostOdinId, other, icr.IsConnected(), icr.ReviewedAt != null, hasRequest, contact != null));
+                ContactService.ToContactUniqueId(other));
+            seen.Enqueue(new Seen(tenantContext.HostOdinId, other, icr.IsConnected(), icr.IsReviewed(), hasRequest, contact != null));
         }
     }
 }

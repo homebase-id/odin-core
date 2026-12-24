@@ -962,7 +962,7 @@ namespace Odin.Services.Membership.Connections.Requests
 
             // Announced below, once the requester has confirmed and the requests and contact are up to date: the
             // finalized handlers reset caches, delete the introduction this accept came from and tell the owner's
-            // apps we are connected, and an app reads all of it on being told.
+            // apps we are connected.
             await _cns.ConnectAsync(senderOdinId,
                 accessGrant,
                 keys: (encryptedCat, eccEncryptedKeys),
@@ -1351,11 +1351,11 @@ namespace Odin.Services.Membership.Connections.Requests
             rawIcrKey?.Wipe();
             tempKey.Wipe();
 
+            // Not before the channel sync: an accept retried while it runs is refused once the sent request is gone.
             await this.DeleteSentRequestInternalAsync(recipient);
             await this.DeletePendingRequestInternal(recipient);
 
-            // Only now that the review is stamped and the requests are gone: an app reads both on being told. After
-            // the channel sync too, as the sent request has to outlive it: an accept retried meanwhile is refused without it.
+            // Only now, so an app told of the connection finds the review stamped and the requests gone.
             await _cns.AnnounceConnectionFinalizedAsync((OdinId)reply.SenderOdinId, odinContext);
 
             // Circles queued at send time for apps that could not grant them then; the connection they
