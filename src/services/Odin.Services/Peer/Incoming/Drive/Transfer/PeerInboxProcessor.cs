@@ -521,6 +521,12 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
         private async Task<KeyHeader> DecryptedKeyHeaderAsync(OdinId sender, EncryptedKeyHeader encryptedKeyHeader,
             IOdinContext odinContext)
         {
+            // It needs no key of the connection's, so the file lands even when the connection has ended since
+            if (encryptedKeyHeader?.IsPassedOnAsSent() == true)
+            {
+                return new ClientLockedKeyHeader(encryptedKeyHeader);
+            }
+
             var icr = await circleNetworkService.GetIcrAsync(sender, odinContext, overrideHack: true, tryUpgradeEncryption: true);
             var sharedSecret = icr.CreateClientAccessToken(odinContext.PermissionsContext.GetIcrKey()).SharedSecret;
             var decryptedKeyHeader = encryptedKeyHeader.DecryptOrPassSealed(ref sharedSecret);

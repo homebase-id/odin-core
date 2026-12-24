@@ -194,6 +194,27 @@ public class SealedForRecipientsTests : V2Fixture
     }
 
     [Test]
+    public async Task ASealedFileThatWaitedLandsThoughTheConnectionHasEnded()
+    {
+        var a = await ArrangeAsync(DriveSharingModel.Collaborative);
+        var notSealed = Guid.NewGuid();
+        await UploadAsync(a, notSealed, KeyHeader.NewRandom16(), null, null, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        var uniqueId = Guid.NewGuid();
+        await SendAsync(a, uniqueId, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        Assert.That(await InboxCountAsync(a.Sam.Owner, a.Drive), Is.EqualTo(2));
+
+        var disconnect = await a.Sam.Owner.Connections.DisconnectFrom(a.Frodo.Owner.Identity);
+        Assert.That(disconnect.IsSuccessStatusCode, Is.True, disconnect.Error?.Content);
+        // The one not sealed can't be opened without the connection's key, and is dropped
+        ExpectErrorLogEvent("Processing Inbox -> Inbox InstructionType");
+        await a.Sam.Owner.Sync.ProcessInboxAsync(a.Drive);
+
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo(Content));
+    }
+
+    [Test]
     public async Task TheSendersUpdateOfOneRecipientsCopyAloneGoesUnderTheKeyHeaderSealedForThem()
     {
         // The route that updates a file on a peer's drive, staged on the sender's transient drive.  Its own key header is
