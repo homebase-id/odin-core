@@ -11,7 +11,7 @@ code) is one whose key the server holds, locked; Private and Private Share drive
 have no inbox for a peer's files, so a peer's update, delete and reaction on a deposit are written directly, as on
 Private Share, the file found without the read rule, and a delete goes by the rule for changing a file you sent
 (read receipts still go through the inbox on every drive, `PeerDriveIncomingTransferService.MarkFileAsReadAsync`);
-one "may a peer write directly" check for new files and updates (`PeerDirectWrites.CanWriteAtOnce`, made once on
+one "may a peer write directly" check for new files and updates (`PeerDirectWrites.CanWriteAtOnceAsync`, made once on
 arrival); one drive-settings rule (no anonymous reads, CDN, subscriptions or community channel on a zero-knowledge
 drive): every setting at creation (`DriveSettings.AssertFit`), a conversion turning anonymous reads, the CDN and
 subscriptions off and refusing the rest (`DriveSettings.FitForConversion`, built 2026-11-05 so a re-key after recovery
