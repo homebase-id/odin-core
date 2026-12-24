@@ -165,19 +165,6 @@ public abstract class OutboxWorkerBase(
     protected abstract Task HandleUnrecoverableTransferStatus(OdinOutboxProcessingException e,
         IOdinContext odinContext);
 
-    /// <summary>
-    /// Forgets this identity's copies of <paramref name="recipient"/>'s drive public keys when the file's deposit was
-    /// refused for being sealed to a key the drive doesn't hold (docs/drive-public-keys-plan.md)
-    /// </summary>
-    protected static async Task ForgetOutOfDateDriveKeysAsync(ApiResponse<PeerTransferResponse> response,
-        PeerDriveQueryService peerDriveQueryService, OdinId recipient)
-    {
-        if (response.ErrorCode() == OdinClientErrorCode.SealedToUnknownKey)
-        {
-            await peerDriveQueryService.ForgetDriveKeysAsync(recipient);
-        }
-    }
-
     protected LatestTransferStatus MapPeerErrorResponseHttpStatus<T>(ApiResponse<T> response)
     {
         if (response.StatusCode == HttpStatusCode.Forbidden)

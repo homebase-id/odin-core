@@ -79,9 +79,7 @@ public class SealedForRecipientsTests : V2Fixture
         var pippins = await HeaderByUniqueIdAsync(a.Pippin.Owner, uniqueId, a.Drive);
 
         // Its payload came along, still under the file key and the payload's own IV
-        var bytes = await a.Pippin.Owner.Drives.Reader.GetPayloadAsync(a.Drive.Alias, pippins.FileId, payload.Key);
-        Assert.That(bytes.StatusCode, Is.EqualTo(HttpStatusCode.OK), bytes.Error?.Content);
-        Assert.That(AesCbc.Decrypt(await bytes.Content!.ReadAsByteArrayAsync(), fileKey.AesKey, payload.Iv), Is.EqualTo(payload.Content));
+        await AssertPayloadOpensAsync(a, a.Pippin, pippins.FileId, payload, fileKey);
 
         var history = await HistoryAsync(a, sent.FileId);
         Assert.That(new[] { a.Sam, a.Pippin }.Select(r => StatusOf(history, r)),
@@ -133,6 +131,105 @@ public class SealedForRecipientsTests : V2Fixture
             recipients: [a.Sam.Owner.Identity, a.Pippin.Owner.Identity], drive: a.Drive, sealedFor: SealFor(again, a.Sam));
         Assert.That(refused.ErrorCode(), Is.EqualTo(OdinClientErrorCode.InvalidKeyHeader), refused.Error?.Content);
         Assert.That((await HeaderByUniqueIdAsync(a.Frodo.Owner, uniqueId, a.Drive)).FileMetadata.VersionTag, Is.EqualTo(before));
+    }
+
+    /// <summary>
+    /// Each letter of <paramref name="versions"/> is a version of one file, sent while Sam is offline: S with its key sealed
+    /// for him, U with its key locked by the server, which waits in his inbox.
+    /// </summary>
+    [TestCase("US")]
+    [TestCase("SUS")]
+    [TestCase("SUUS")]
+    [TestCase("USUSS")]
+    [TestCase("SU")]
+    public async Task AnOfflineRecipientEndsOnTheNewestVersionHoweverEachWasSent(string versions)
+    {
+        var a = await ArrangeAsync(DriveSharingModel.Collaborative);
+        var uniqueId = Guid.NewGuid();
+        var fileKey = KeyHeader.NewRandom16();
+        var sent = await UploadAsync(a, uniqueId, fileKey, versions[0] == 'S' ? SealFor(fileKey, a.Sam) : null, null, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        var versionTag = sent.NewVersionTag;
+        for (var i = 1; i < versions.Length; i++)
+        {
+            fileKey = WithNewIv(fileKey);
+            var sharedSecret = a.Frodo.Owner.SharedSecret;
+            var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, fileKey,
+                EncryptedKeyHeader.EncryptKeyHeaderAes(fileKey, fileKey.Iv, ref sharedSecret), versionTag, [a.Sam.Owner.Identity], a.Drive,
+                versions[i] == 'S' ? SealFor(fileKey, a.Sam) : null, $"version {i}");
+            Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+            versionTag = update.Content!.NewVersionTag;
+            await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        }
+
+        await a.Sam.Owner.Sync.ProcessInboxAsync(a.Drive);
+
+        Assert.That(await InboxCountAsync(a.Sam.Owner, a.Drive), Is.EqualTo(0));
+        var samsCopy = await HeaderByUniqueIdAsync(a.Sam.Owner, uniqueId, a.Drive);
+        Assert.That((ContentAsOwner(a.Sam.Owner, samsCopy), samsCopy.FileMetadata.VersionTag),
+            Is.EqualTo(($"version {versions.Length - 1}", versionTag)));
+    }
+
+    [Test]
+    public async Task ASealedFileWaitsBehindWhatIsInTheInboxAndLandsWithItsPayload()
+    {
+        var a = await ArrangeAsync(DriveSharingModel.Collaborative);
+        // Another file, not sealed, so it waits
+        await UploadAsync(a, Guid.NewGuid(), KeyHeader.NewRandom16(), null, null, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        var uniqueId = Guid.NewGuid();
+        var payload = SamplePayloadDefinitions.GetPayloadDefinition1();
+        var fileKey = KeyHeader.NewRandom16();
+        await UploadAsync(a, uniqueId, fileKey, SealFor(fileKey, a.Sam), payload, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        Assert.That(await InboxCountAsync(a.Sam.Owner, a.Drive), Is.EqualTo(2), "queued behind the other file");
+        await a.Sam.Owner.Sync.ProcessInboxAsync(a.Drive);
+
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo(Content));
+        var samsCopy = await HeaderByUniqueIdAsync(a.Sam.Owner, uniqueId, a.Drive);
+        await AssertPayloadOpensAsync(a, a.Sam, samsCopy.FileId, payload, fileKey);
+    }
+
+    [Test]
+    public async Task ASealToAnotherKeyIsRefusedOnArrivalWhateverWaitsInTheInbox()
+    {
+        var a = await ArrangeAsync(DriveSharingModel.Collaborative);
+        await UploadAsync(a, Guid.NewGuid(), KeyHeader.NewRandom16(), null, null, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        var fileKey = KeyHeader.NewRandom16();
+        var sent = await UploadAsync(a, Guid.NewGuid(), fileKey,
+            new Dictionary<string, EncryptedKeyHeader> { [a.Sam.Name] = EncryptedKeyHeader.SealedTo(fileKey, ZkBrowser.MakeKeyPair().PublicKeyJwk) },
+            null, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        Assert.That(StatusOf(await HistoryAsync(a, sent.FileId), a.Sam).Status,
+            Is.EqualTo(LatestTransferStatus.RecipientIdentityReturnedSealedToUnknownKey), "the sender is told");
+        Assert.That(await InboxCountAsync(a.Sam.Owner, a.Drive), Is.EqualTo(1), "only the other file waits");
+    }
+
+    [Test]
+    public async Task ASealedFileThatWaitedLandsThoughTheConnectionHasEnded()
+    {
+        var a = await ArrangeAsync(DriveSharingModel.Collaborative);
+        var notSealed = Guid.NewGuid();
+        await UploadAsync(a, notSealed, KeyHeader.NewRandom16(), null, null, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        var uniqueId = Guid.NewGuid();
+        await SendAsync(a, uniqueId, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        Assert.That(await InboxCountAsync(a.Sam.Owner, a.Drive), Is.EqualTo(2));
+
+        var disconnect = await a.Sam.Owner.Connections.DisconnectFrom(a.Frodo.Owner.Identity);
+        Assert.That(disconnect.IsSuccessStatusCode, Is.True, disconnect.Error?.Content);
+        // The one not sealed can't be opened without the connection's key, and is dropped
+        ExpectErrorLogEvent("Processing Inbox -> Inbox InstructionType");
+        await a.Sam.Owner.Sync.ProcessInboxAsync(a.Drive);
+
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo(Content));
     }
 
     [Test]
@@ -579,6 +676,14 @@ public class SealedForRecipientsTests : V2Fixture
             manifest, payload == null ? null : [payload], keyHeader: fileKey, lockedKeyHeader: a.Frodo.Lock(fileKey));
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
         return upload.Content!;
+    }
+
+    /// <summary>The payload of <paramref name="reader"/>'s copy is the one sent, under the file key and its own IV.</summary>
+    private static async Task AssertPayloadOpensAsync(Arranged a, Party reader, Guid fileId, TestPayloadDefinition payload, KeyHeader fileKey)
+    {
+        var bytes = await reader.Owner.Drives.Reader.GetPayloadAsync(a.Drive.Alias, fileId, payload.Key);
+        Assert.That(bytes.StatusCode, Is.EqualTo(HttpStatusCode.OK), bytes.Error?.Content);
+        Assert.That(AesCbc.Decrypt(await bytes.Content!.ReadAsByteArrayAsync(), fileKey.AesKey, payload.Iv), Is.EqualTo(payload.Content));
     }
 
     /// <summary>The content of Sam's copy, which his server makes its own file on this read.</summary>

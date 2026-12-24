@@ -25,7 +25,9 @@ using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
+using Odin.Services.Drives.Shares;
 using Odin.Services.EncryptionKeyService;
+using Odin.Services.JobManagement;
 using Odin.Services.Mediator;
 using Odin.Services.Membership.CircleMembership;
 using Odin.Services.Membership.Circles;
@@ -54,7 +56,8 @@ namespace Odin.Services.Membership.Connections
         CircleNetworkStorage circleNetworkStorage,
         PeerOutbox peerOutbox,
         OdinContextCache odinContextCache,
-        IdentityDatabase db)
+        IdentityDatabase db,
+        IJobManager jobManager)
         : INotificationHandler<AppRegistrationChangedNotification>
     {
         /// <summary>
@@ -323,7 +326,7 @@ namespace Odin.Services.Membership.Connections
                     }
                 }
 
-                await circleNetworkStorage.DeleteAsync(odinId);
+                await DeleteConnectionAsync(info);
 
                 if (notifyRemote && remoteToken != null)
                 {
@@ -336,6 +339,27 @@ namespace Odin.Services.Membership.Connections
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Deletes the connection, and has the shares of the individual circles it was in withdrawn in the background
+        /// (<see cref="WithdrawDisconnectedSharesJob"/>).  <paramref name="icr"/> is as read before the delete, which takes
+        /// the person out of every circle.
+        /// </summary>
+        private async Task DeleteConnectionAsync(IdentityConnectionRegistration icr)
+        {
+            await circleNetworkStorage.DeleteAsync(icr.OdinId);
+
+            try
+            {
+                await WithdrawDisconnectedSharesJob.ScheduleAsync(jobManager, db, tenantContext, icr.OdinId,
+                    icr.PeerKeyStore?.CircleGrants.Keys.ToList() ?? []);
+            }
+            catch (Exception e)
+            {
+                // The connection is gone either way; their shares stay until the owner's client withdraws them
+                logger.LogError(e, "Could not queue the withdrawal of [{odinId}]'s individual shares after the disconnect", icr.OdinId);
+            }
         }
 
         /// <summary>
@@ -880,16 +904,27 @@ namespace Odin.Services.Membership.Connections
 
         /// <summary>
         /// Tells the rest of the identity that the connection to <paramref name="odinId"/> is in place. Separate from
-        /// <see cref="ConnectAsync"/> so a caller whose connection still needs the other side's confirmation can
-        /// announce it only once it has that.
+        /// <see cref="ConnectAsync"/> so a caller announces it only once the other side has confirmed and what an app
+        /// reads on being told (the review, the requests, the contact if this side writes one) is written.
         /// </summary>
+        /// <remarks>
+        /// A failure is logged, not thrown: both sides hold the connection by now. Thrown to the accepting side, it would
+        /// undo its half, and with the sent request gone the accept couldn't be retried (#1778).
+        /// </remarks>
         public async Task AnnounceConnectionFinalizedAsync(OdinId odinId, IOdinContext odinContext)
         {
-            await mediator.Publish(new ConnectionFinalizedNotification()
+            try
             {
-                OdinId = odinId,
-                OdinContext = odinContext,
-            });
+                await mediator.Publish(new ConnectionFinalizedNotification()
+                {
+                    OdinId = odinId,
+                    OdinContext = odinContext,
+                });
+            }
+            catch (Exception e)
+            {
+                logger.LogError(e, "Announcing the new connection to {odinId} failed", odinId);
+            }
         }
 
         /// <summary>
@@ -2336,10 +2371,22 @@ namespace Odin.Services.Membership.Connections
                 odinContext);
         }
 
+        /// <summary>
+        /// Drops a connection the other side no longer knows, as its answer to a call of ours says: they disconnected, and
+        /// their notice of it hasn't come (<see cref="ReceiveRemoteDisconnectAsync"/>), or won't.  They may have blocked us
+        /// instead: their answer is the same, so as not to tell.
+        /// </summary>
         public async Task RevokeConnectionAsync(OdinId odinId, IOdinContext odinContext)
         {
+            // The answer may come after the owner blocked them, and a block is the owner's to end
+            var icr = await GetIdentityConnectionRegistrationInternalAsync(odinId);
+            if (icr.Status != ConnectionStatus.Connected)
+            {
+                return;
+            }
+
             await Benchmark.MillisecondsAsync(logger, "RevokeConnectionAsync:DeleteAsync",
-                async () => { await circleNetworkStorage.DeleteAsync(odinId); });
+                async () => { await DeleteConnectionAsync(icr); });
 
             await Benchmark.MillisecondsAsync(logger, "RevokeConnectionAsync:Publish", async () =>
             {

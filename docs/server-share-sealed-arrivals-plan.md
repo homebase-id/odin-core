@@ -5,16 +5,19 @@ unsealed change over a copy still sealed, built 2026-11-07 (not merged). Step 2,
 recipient, is a design for review; step 3 is tabled. Step 3 is at the end, only so the others are seen in their place. Words follow [terminology.md](terminology.md),
 keys [owner-keys.md](owner-keys.md). **(V)** read in the code (file named), **(I)** inferred.
 
+Since 2026-12-24 a sealed file waits while the drive's inbox holds anything, where this plan says it is written at once
+([zero-knowledge-drives.md](zero-knowledge-drives.md), "Server Share").
+
 ## Why
 
 A Server Share drive (`DriveSharingModel.Collaborative`) keeps an inbox for a peer's encrypted files: a peer who may
 write the drive but not read it doesn't hold the drive key, and the server can lock the file's key with the drive key
 only while a caller holding it is online, so the file waits in the inbox until then
-(`PeerDirectWrites.CanWriteAtOnce`, `StorageDrive.HasInbox`) **(V)**. The inbox is the part of peer writes that keeps
+(`PeerDirectWrites.CanWriteAtOnceAsync`, `StorageDrive.HasInbox`) **(V)**. The inbox is the part of peer writes that keeps
 costing: a second path for every arrival, with its own ordering, retries and draining.
 
 A zero-knowledge drive has no inbox: a peer seals the file's key header to the drive's write-only public key (a
-deposit), and it is written at once (`EncryptedKeyHeader.IsPassedOnAsSent`, checked first in `CanWriteAtOnce`) **(V)**.
+deposit), and it is written at once (`StorageDrive.HasInbox`) **(V)**.
 This plan gives a Server Share drive the same way in, and has the server do what an owner device does on a
 zero-knowledge drive: open the deposit and lock its file key with the drive key.
 
@@ -29,7 +32,7 @@ sender uses yet, except clients that already seal (chat-kmp's `lockKeyHeader(sea
   created with no master key in scope, which have none (`StorageDriveData.WriteOnlyKeyPair` remarks) **(V)**.
 - **Its public key is served** to peers, and senders cache it (`PeerDriveQueryService.GetDriveWriteOnlyPublicKeyAsync`,
   `PeerDriveKeyCacheTests`) **(V)**.
-- **A sealed arrival already skips the inbox** on any drive (`CanWriteAtOnce`) **(V)**, but a Server Share drive refuses
+- **A sealed arrival already skips the inbox** on any drive (`CanWriteAtOnceAsync`) **(V)**, but a Server Share drive refuses
   it: only a zero-knowledge drive or the transient drive holds a deposit (`StorageDrive.CanHoldDeposits`,
   `Deposits.AssertCanHold`, `DepositNeedsZeroKnowledgeDrive`) **(V)**.
 - **The key-header-only write** that keeps the version tag and `modified`, guarded by the version tag

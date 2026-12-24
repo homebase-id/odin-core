@@ -40,7 +40,7 @@ namespace Odin.Hosting.Tests.V2;
 /// <summary>
 /// Base fixture for fast V2 tests. Boots one in-process <see cref="OdinHost"/> per test class with
 /// the identities declared by <see cref="HostIdentities"/>; tears it down once at the end. Every
-/// <c>[Test]</c> starts against a freshly-restored identity DB and an empty payload tree
+/// <c>[Test]</c> starts against a freshly-restored identity DB and the baseline's payload tree
 /// (see <see cref="OdinHost.ResetAsync"/>) — opt out with <see cref="ResetBetweenTests"/> for
 /// pure-read fixtures. Fixtures run in parallel; <see cref="OdinHost"/> isolates per-host config
 /// via in-memory providers, so different fixtures' data roots / preconfigured domains never collide.
@@ -55,7 +55,7 @@ public abstract class V2Fixture
 
     /// <summary>
     /// When true (default), each <c>[Test]</c> starts against a freshly-restored copy of the
-    /// identity DB and an empty payload tree — see <see cref="OdinHost.ResetAsync"/>. Opt out
+    /// identity DB and the baseline's payload tree — see <see cref="OdinHost.ResetAsync"/>. Opt out
     /// for fixtures that don't write state (e.g. smoke / ping tests) to skip the reset cost.
     /// </summary>
     protected virtual bool ResetBetweenTests => true;
@@ -277,7 +277,7 @@ public abstract class V2Fixture
             await Host.ResetAsync();
         }
 
-        // Clear AFTER the reset — restoring the DB and wiping the payload tree can itself log.
+        // Clear AFTER the reset — restoring the DB and the payload tree can itself log.
         // One host serves the whole fixture, so without this an error in test #1 fails test #2.
         LogStore?.Clear();
     }
@@ -784,13 +784,24 @@ public abstract class V2Fixture
     /// Runs the owner's drive purge jobs until none is left -- the test host does not run jobs on its own -- or for
     /// <paramref name="maxRuns"/> rounds, and returns how many rounds it took. A finished purge job deletes itself.
     /// </summary>
-    protected async Task<int> RunPurgeAsync(OwnerSession owner, int maxRuns = 20)
+    protected Task<int> RunPurgeAsync(OwnerSession owner, int maxRuns = 20) => RunJobsAsync(owner, DrivePurgeJob.JobTypeId, maxRuns);
+
+    /// <summary>The ids of the owner's queued jobs of <paramref name="jobTypeId"/>.</summary>
+    protected async Task<List<Guid>> JobsOfAsync(OwnerSession owner, Guid jobTypeId) =>
+        (await Jobs.GetJobsByIdentityIdAsync(IdentityId(owner.Identity.DomainName)))
+        .Where(j => j.jobType == jobTypeId.ToString())
+        .Select(j => j.id)
+        .ToList();
+
+    /// <summary>
+    /// Runs the owner's jobs of <paramref name="jobTypeId"/> as <see cref="RunPurgeAsync"/> runs the purge: until none
+    /// is left (a job deleted once it succeeds) or for <paramref name="maxRuns"/> rounds; returns how many it took.
+    /// </summary>
+    protected async Task<int> RunJobsAsync(OwnerSession owner, Guid jobTypeId, int maxRuns = 20)
     {
         for (var runs = 0; runs < maxRuns; runs++)
         {
-            var jobs = (await Jobs.GetJobsByIdentityIdAsync(IdentityId(owner.Identity.DomainName)))
-                .Where(j => j.jobType == DrivePurgeJob.JobTypeId.ToString())
-                .ToList();
+            var jobs = await JobsOfAsync(owner, jobTypeId);
             if (jobs.Count == 0)
             {
                 return runs;
@@ -798,7 +809,7 @@ public abstract class V2Fixture
 
             foreach (var job in jobs)
             {
-                await Jobs.RunJobNowAsync(job.id, CancellationToken.None);
+                await Jobs.RunJobNowAsync(job, CancellationToken.None);
             }
         }
 

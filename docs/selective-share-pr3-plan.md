@@ -252,7 +252,7 @@ The rules from selective-share-plan.md, "Who may write" and "A member adds a fil
 **How it is built (decided 2026-11-02, after reading the peer write paths):**
 - **No inbox on a Private Share drive** (the user's ruling: a zero-knowledge drive takes sealed writes directly). A
   member's new file already lands directly, as a deposit (then `PeerDriveIncomingTransferService.CanDirectWriteFile`,
-  now `PeerDirectWrites.CanWriteAtOnce`) **(V)**;
+  now `PeerDirectWrites.CanWriteAtOnceAsync`) **(V)**;
   today an encrypted peer update and every peer delete go to the inbox **(V)**, which runs as whoever drains it, so no
   check of the member's share could run there. On a Private Share drive the member's update and delete are applied
   directly too, as the member: the file is found by its global transit id through the member's live share (the read
@@ -260,7 +260,7 @@ The rules from selective-share-plan.md, "Who may write" and "A member adds a fil
   **Decided and built (2026-11-05):** a Private drive has no inbox either for a peer's files, and only Server Share
   drives keep one for them (to be removed later); read receipts still go through the inbox on every drive
   (`PeerDriveIncomingTransferService.MarkFileAsReadAsync`) **(V)**. Whether a peer may write directly, for a new file
-  and an update alike, is one check (`PeerDirectWrites.CanWriteAtOnce`), made once on arrival and reused when the
+  and an update alike, is one check (`PeerDirectWrites.CanWriteAtOnceAsync`), made once on arrival and reused when the
   transfer finishes (`CanDirectWriteFile` is gone from both incoming services): at once unless encrypted, on a Server Share drive, with a key header the server
   must re-lock, by a caller without the drive's key; a key header passed on as sent (sealed, share, file-key) needs no
   key, and a comment never waits (refused). The automated-identity token counts for updates too. A peer's delete of a
@@ -438,7 +438,7 @@ comment on it (a photo, a document).
   `AssertDriveTakes` takes a file system: on a Private Share drive an encrypted comment takes only `fileKey`, and
   `fileKey` goes nowhere else but the transient drive, where a member's comment waits to be sent. It travels as sent
   (`DecryptOrPassSealed`, `EncryptKeyHeaderAes`, `Deposits.OpenWithDriveKey`), may have no key in the transfer's
-  instruction set, and is written directly, like a deposit (`EncryptedKeyHeader.IsPassedOnAsSent`, `PeerDirectWrites.CanWriteAtOnce`).
+  instruction set, and is written directly, like a deposit (`EncryptedKeyHeader.IsPassedOnAsSent`, `PeerDirectWrites.CanWriteAtOnceAsync`).
 - **Writing a comment** on these drives needs drive `Comment`, as on any drive (`CommentFileStorageService.AssertCanWriteToDrive`). The
   rest is asked where every header is written (`DriveStorageServiceBase.AssertMayWriteSharedCommentAsync`), for an
   outside caller: the comment's author, then and before (`SenderOdinId`); an active comment's group naming its

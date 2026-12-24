@@ -66,6 +66,7 @@ namespace Odin.Services.Membership.Connections.Requests
         TenantConfigService tenantConfigService,
         ContactService contactService,
         ContactEnrichmentService contactEnrichmentService,
+        ContactKeysService contactKeysService,
         StaticFileContentService staticFileContentService,
         VersionUpgradeScheduler versionUpgradeScheduler,
         PeerOutbox peerOutbox,
@@ -960,8 +961,9 @@ namespace Odin.Services.Membership.Connections.Requests
             // pending request, which is only deleted on success, can be accepted again (#1778).
             var previousIcr = await _cns.GetIcrAsync(senderOdinId, odinContext, overrideHack: true, tryUpgradeEncryption: false);
 
-            // Announced below, once the requester has confirmed: the finalized handlers reset caches, delete the
-            // introduction this accept came from and tell the owner's apps we are connected.
+            // Announced below, once the requester has confirmed and the requests and contact are up to date: the
+            // finalized handlers reset caches, delete the introduction this accept came from and tell the owner's
+            // apps we are connected.
             await _cns.ConnectAsync(senderOdinId,
                 accessGrant,
                 keys: (encryptedCat, eccEncryptedKeys),
@@ -999,14 +1001,15 @@ namespace Odin.Services.Membership.Connections.Requests
                 throw;
             }
 
-            await _cns.AnnounceConnectionFinalizedAsync(senderOdinId, odinContext);
-
             await this.DeleteSentRequestInternalAsync(senderOdinId);
             await this.DeletePendingRequestInternal(senderOdinId);
 
             // Materialize a contact for the now-connected sender from the card they sent (best-effort).
             await TryUpsertConnectionContactAsync(senderOdinId, CardFromRequestData(incomingRequest.ContactData),
                 odinContext, enrichFromPublicIfNoName: false);
+            await contactKeysService.TryRefreshAsync(senderOdinId, odinContext, remoteClientAccessToken.ToAuthenticationToken());
+
+            await _cns.AnnounceConnectionFinalizedAsync(senderOdinId, odinContext);
 
             // Fetching the new contact's channels is not this request's work. Inline it meant two
             // retry-wrapped peer calls on a user-facing accept -- three attempts each against a 100s
@@ -1311,7 +1314,10 @@ namespace Odin.Services.Membership.Connections.Requests
                 originalRequest.IntroducerOdinId,
                 originalRequest.VerificationHash,
                 odinContext);
-            await _cns.AnnounceConnectionFinalizedAsync((OdinId)reply.SenderOdinId, odinContext);
+
+            // This side has no drive key here, and needs none: the keys file isn't encrypted
+            await contactKeysService.TryRefreshAsync((OdinId)reply.SenderOdinId, odinContext,
+                remoteClientAccessToken.ToAuthenticationToken());
 
             // The sender's half of the review.  An IdentityOwner-origin request is one the owner sent
             // deliberately, naming the circles this connection is about to be enrolled in -- so by the time
@@ -1351,8 +1357,12 @@ namespace Odin.Services.Membership.Connections.Requests
             rawIcrKey?.Wipe();
             tempKey.Wipe();
 
+            // Not before the channel sync: an accept retried while it runs is refused once the sent request is gone.
             await this.DeleteSentRequestInternalAsync(recipient);
             await this.DeletePendingRequestInternal(recipient);
+
+            // Only now, so an app told of the connection finds the review stamped and the requests gone.
+            await _cns.AnnounceConnectionFinalizedAsync((OdinId)reply.SenderOdinId, odinContext);
 
             // Circles queued at send time for apps that could not grant them then; the connection they
             // are to be finished on exists only now.

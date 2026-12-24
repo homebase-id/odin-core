@@ -45,9 +45,10 @@ The model in short; the reasons, alternatives and work are in
   Nothing else changes a client-locked key header. A zero-knowledge drive has no feeds or CDN, and its file is sent
   only with its key sealed for each recipient by a client holding the drive's key (`RecipientKeyHeaders`,
   `ZkDriveFiles.AssertMayBeSent`; [file-access.md](file-access.md)) **(V, tested)**.
-- **One "may a peer write directly" check** for new files and updates (`PeerDirectWrites.CanWriteAtOnce`): at once
+- **One "may a peer write directly" check** for new files and updates (`PeerDirectWrites.CanWriteAtOnceAsync`): at once
   unless the file is encrypted, on a Server Share drive, with a key header the server must re-lock, and the caller
-  lacks the drive's key. A key header passed on as sent (`sealed`, `share`, `fileKey`) needs no key; a comment that
+  lacks the drive's key. A key header passed on as sent (`sealed`, `share`, `fileKey`) needs no key; on a Server Share
+  drive a sealed file still waits while the inbox holds anything ([Server Share](#server-share)); a comment that
   can't be written at once is refused, never queued **(V)**. It is decided once, on arrival, and reused when the
   transfer finishes (`PeerDriveIncomingTransferService`, `PeerDriveIncomingFileUpdateService`) **(V)**.
 - **No inbox for a peer's files:** only Server Share drives keep one for them (`StorageDrive.HasInbox`). On a
@@ -260,7 +261,9 @@ a reader gets the share key differs:
 - **Writing:** the server enforces who may write, as today.
 - **Deposits:** a peer who may write the drive but not read it can send a file sealed to the drive's write-only public
   key, which is written at once instead of waiting in the inbox (`StorageDrive.CanHoldDeposits`, `ServerOpensDeposits`,
-  `PeerDirectWrites.CanWriteAtOnce`) **(V, tested)**. The server opens it on a read whose request carries the drive key,
+  `PeerDirectWrites.CanWriteAtOnceAsync`) **(V, tested)**. If the inbox holds anything, the deposit waits there
+  too, since an older version of the same file, not sealed, could otherwise be written over it later **(V, tested)**.
+  The server opens it on a read whose request carries the drive key,
   writes it back as its own `aes` key header under the same IV, keeping the version tag and `modified`
   (`Deposits.ConvertedOnServerShare`, `DriveStorageServiceBase.ConvertDepositsAsync`, from `ReadForCallerAsync` and the
   query's `FilterVisibleAsync`) **(V, tested)**, and a socket event opens it for each device the same way, unwritten
@@ -362,7 +365,8 @@ Keys open on the peer's devices.
 - **Peer read, on the reader's server:** `PeerDriveQueryService.TransformSharedSecret` (outgoing)
   unwraps it with the connection's shared secret and rewraps it for the reader's app.
 - **Incoming transfer:** the recipient's server rewraps with its own storage key
-  (`PeerInboxProcessor`); a deposit is written at once and converted on a read ([Server Share](#server-share)).
+  (`PeerInboxProcessor`); a deposit is written at once, or waits while the inbox
+  holds anything, and is converted on a read ([Server Share](#server-share)).
 
 ### Private
 

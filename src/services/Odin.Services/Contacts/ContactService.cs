@@ -41,7 +41,8 @@ public class ContactService(
     ILogger<ContactService> logger,
     StandardFileSystem fileSystem,
     IDriveManager driveManager,
-    TenantQuotaGuard quotaGuard)
+    TenantQuotaGuard quotaGuard,
+    ContactKeysService contactKeysService)
 {
     public const int ContactFileType = 100;
 
@@ -247,6 +248,9 @@ public class ContactService(
     public async Task<bool> DeleteByUniqueIdAsync(Guid uniqueId, IOdinContext odinContext)
     {
         odinContext.PermissionsContext.AssertHasPermission(PermissionKeys.ManageContacts);
+
+        // Its keys file first, and also when the contact is already gone: one left by an earlier failed delete
+        await contactKeysService.TryDeleteForContactAsync(uniqueId, odinContext);
 
         var writeContext = GetWriteContext(odinContext);
         var existing = await GetForWritingAsync(uniqueId, writeContext);

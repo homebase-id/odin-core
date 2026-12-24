@@ -178,7 +178,7 @@ public class SendFileOutboxWorkerAsync(
                 .WithCancellation(cancellationToken)
                 .ExecuteAsync(async () => { response = await TrySendFile(); });
 
-            await ForgetOutOfDateDriveKeysAsync(response, peerDriveQueryService, recipient);
+            await peerDriveQueryService.RenewDriveKeysAfterRefusalAsync(response, recipient, clientAuthToken, odinContext);
             if (response.IsSuccessStatusCode)
             {
                 return (versionTag, globalTransitId.GetValueOrDefault(), response.Content?.VersionTag);
