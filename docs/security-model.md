@@ -626,8 +626,7 @@ thumbnails are all encrypted with FileKey, each with its own IV **(V)**. Only th
 - **Server Share drive:** by the server with the drive's key (DrvK, `type: aes`). A peer's key header arrives
   wrapped in the connection's shared secret and waits in the drive's inbox until the owner or an app is
   signed in; the server then re-locks it with the keys that caller lends it (`PeerInboxProcessor`) **(V)**. Or the
-  peer seals it to the drive's write-only public key (a deposit): it is written at once, or behind whatever waits in
-  the inbox (an older version of it may), and the server opens it and
+  peer seals it to the drive's write-only public key (a deposit): it is written at once, and the server opens it and
   locks it as its own on a read whose request carries DrvK, before the read rule
   ([zero-knowledge-drives.md](zero-knowledge-drives.md), "Server Share") **(V, tested)**.
   Only a Server Share drive needs an inbox for a peer's files, since only there does the server re-lock what arrives;
@@ -646,8 +645,8 @@ thumbnails are all encrypted with FileKey, each with its own IV **(V)**. Only th
     alike (`PeerDirectWrites.CanWriteAtOnceAsync`), made once on arrival in both incoming services
     (`PeerDriveIncomingTransferService`, `PeerDriveIncomingFileUpdateService`) and reused when the transfer finishes: at once unless the file is
     encrypted, on a Server Share drive, with a key header the server must re-lock, and the caller lacks the drive's key.
-    A key header passed on as sent (`sealed`, `share`, `fileKey`: `EncryptedKeyHeader.IsPassedOnAsSent`) needs no key
-    (a sealed file waits while the inbox holds anything, **(V, tested)**),
+    A key header passed on as sent (`sealed`, `share`, `fileKey`: `EncryptedKeyHeader.IsPassedOnAsSent`) needs no key,
+    though a sealed file on a Server Share drive waits while the inbox holds anything **(V, tested)**,
     and a comment that can't be written at once is refused, never queued **(V)**. A peer's delete of a standard file
     and a peer's reaction on a zero-knowledge drive are written at once too, the file found without the read rule
     (`AcceptDeleteLinkedFileRequestAsync`, `PeerIncomingGroupReactionInboxRouterService`) **(V, tested)**; who may

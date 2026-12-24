@@ -261,8 +261,9 @@ a reader gets the share key differs:
 - **Writing:** the server enforces who may write, as today.
 - **Deposits:** a peer who may write the drive but not read it can send a file sealed to the drive's write-only public
   key, which is written at once instead of waiting in the inbox (`StorageDrive.CanHoldDeposits`, `ServerOpensDeposits`,
-  `PeerDirectWrites.CanWriteAtOnceAsync`) **(V, tested)**. While anything waits there it waits behind it: an older version of
-  the same file, sent without a sealed key, would otherwise be written over it later **(V, tested)**. The server opens it on a read whose request carries the drive key,
+  `PeerDirectWrites.CanWriteAtOnceAsync`) **(V, tested)**. If the inbox holds anything, the deposit waits there
+  too, since an older version of the same file, not sealed, could otherwise be written over it later **(V, tested)**.
+  The server opens it on a read whose request carries the drive key,
   writes it back as its own `aes` key header under the same IV, keeping the version tag and `modified`
   (`Deposits.ConvertedOnServerShare`, `DriveStorageServiceBase.ConvertDepositsAsync`, from `ReadForCallerAsync` and the
   query's `FilterVisibleAsync`) **(V, tested)**, and a socket event opens it for each device the same way, unwritten

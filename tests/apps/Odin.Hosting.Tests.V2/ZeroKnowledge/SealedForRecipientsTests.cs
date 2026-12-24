@@ -79,9 +79,7 @@ public class SealedForRecipientsTests : V2Fixture
         var pippins = await HeaderByUniqueIdAsync(a.Pippin.Owner, uniqueId, a.Drive);
 
         // Its payload came along, still under the file key and the payload's own IV
-        var bytes = await a.Pippin.Owner.Drives.Reader.GetPayloadAsync(a.Drive.Alias, pippins.FileId, payload.Key);
-        Assert.That(bytes.StatusCode, Is.EqualTo(HttpStatusCode.OK), bytes.Error?.Content);
-        Assert.That(AesCbc.Decrypt(await bytes.Content!.ReadAsByteArrayAsync(), fileKey.AesKey, payload.Iv), Is.EqualTo(payload.Content));
+        await AssertPayloadOpensAsync(a, a.Pippin, pippins.FileId, payload, fileKey);
 
         var history = await HistoryAsync(a, sent.FileId);
         Assert.That(new[] { a.Sam, a.Pippin }.Select(r => StatusOf(history, r)),
@@ -156,8 +154,12 @@ public class SealedForRecipientsTests : V2Fixture
         for (var i = 1; i < versions.Length; i++)
         {
             fileKey = WithNewIv(fileKey);
-            versionTag = await UpdateServerShareFileAsync(a, sent.FileId, uniqueId, fileKey, versionTag, $"version {i}",
-                versions[i] == 'S' ? SealFor(fileKey, a.Sam) : null);
+            var sharedSecret = a.Frodo.Owner.SharedSecret;
+            var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, fileKey,
+                EncryptedKeyHeader.EncryptKeyHeaderAes(fileKey, fileKey.Iv, ref sharedSecret), versionTag, [a.Sam.Owner.Identity], a.Drive,
+                versions[i] == 'S' ? SealFor(fileKey, a.Sam) : null, $"version {i}");
+            Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+            versionTag = update.Content!.NewVersionTag;
             await a.Frodo.Owner.Sync.DrainOutboxAsync();
         }
 
@@ -173,11 +175,13 @@ public class SealedForRecipientsTests : V2Fixture
     public async Task ASealedFileWaitsBehindWhatIsInTheInboxAndLandsWithItsPayload()
     {
         var a = await ArrangeAsync(DriveSharingModel.Collaborative);
+        // Another file, not sealed, so it waits
         await UploadAsync(a, Guid.NewGuid(), KeyHeader.NewRandom16(), null, null, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
         var uniqueId = Guid.NewGuid();
         var payload = SamplePayloadDefinitions.GetPayloadDefinition1();
         var fileKey = KeyHeader.NewRandom16();
-        await a.Frodo.Owner.Sync.DrainOutboxAsync();
         await UploadAsync(a, uniqueId, fileKey, SealFor(fileKey, a.Sam), payload, a.Sam);
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
 
@@ -186,9 +190,7 @@ public class SealedForRecipientsTests : V2Fixture
 
         Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo(Content));
         var samsCopy = await HeaderByUniqueIdAsync(a.Sam.Owner, uniqueId, a.Drive);
-        var bytes = await a.Sam.Owner.Drives.Reader.GetPayloadAsync(a.Drive.Alias, samsCopy.FileId, payload.Key);
-        Assert.That(bytes.StatusCode, Is.EqualTo(HttpStatusCode.OK), bytes.Error?.Content);
-        Assert.That(AesCbc.Decrypt(await bytes.Content!.ReadAsByteArrayAsync(), fileKey.AesKey, payload.Iv), Is.EqualTo(payload.Content));
+        await AssertPayloadOpensAsync(a, a.Sam, samsCopy.FileId, payload, fileKey);
     }
 
     [Test]
@@ -637,28 +639,12 @@ public class SealedForRecipientsTests : V2Fixture
         return upload.Content!;
     }
 
-    /// <summary>
-    /// Frodo's new version of a file on his Server Share drive, sent to Sam: under the key header in
-    /// <paramref name="sealedFor"/>, or with none under one his server locks.  Its version tag.
-    /// </summary>
-    private static async Task<Guid> UpdateServerShareFileAsync(Arranged a, Guid fileId, Guid uniqueId, KeyHeader fileKey, Guid versionTag,
-        string content, Dictionary<string, EncryptedKeyHeader>? sealedFor)
+    /// <summary>The payload of <paramref name="reader"/>'s copy is the one sent, under the file key and its own IV.</summary>
+    private static async Task AssertPayloadOpensAsync(Arranged a, Party reader, Guid fileId, TestPayloadDefinition payload, KeyHeader fileKey)
     {
-        var metadata = Metadata(uniqueId, fileKey.EncryptDataAes(content.ToUtf8ByteArray()).ToBase64(), versionTag);
-        metadata.IsEncrypted = true;
-        metadata.AllowDistribution = true;
-        var transferIv = ByteArrayUtil.GetRndByteArray(16);
-        var sharedSecret = a.Frodo.Owner.SharedSecret;
-        var update = await a.Frodo.Owner.Drives.Writer.UpdateFileByFileId(a.Drive.Alias, fileId, new FileUpdateInstructionSetV2
-        {
-            Locale = UpdateLocale.Local,
-            TransferIv = transferIv,
-            Manifest = new UploadManifest { PayloadDescriptors = [] },
-            Recipients = [a.Sam.Owner.Identity],
-            RecipientKeyHeaders = sealedFor
-        }, metadata, [], EncryptedKeyHeader.EncryptKeyHeaderAes(fileKey, transferIv, ref sharedSecret));
-        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
-        return update.Content!.NewVersionTag;
+        var bytes = await reader.Owner.Drives.Reader.GetPayloadAsync(a.Drive.Alias, fileId, payload.Key);
+        Assert.That(bytes.StatusCode, Is.EqualTo(HttpStatusCode.OK), bytes.Error?.Content);
+        Assert.That(AesCbc.Decrypt(await bytes.Content!.ReadAsByteArrayAsync(), fileKey.AesKey, payload.Iv), Is.EqualTo(payload.Content));
     }
 
     /// <summary>The content of Sam's copy, which his server makes its own file on this read.</summary>

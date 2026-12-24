@@ -18,9 +18,9 @@ internal static class PeerDirectWrites
     /// <summary>
     /// At once unless the server would have to re-lock what arrives and the caller can't: an encrypted file, with a key
     /// header the server opens, on a Server Share drive whose key the caller doesn't hold.  A zero-knowledge drive has no
-    /// inbox, and a key header passed on as sent (a deposit, a share's update, a comment on its file's key) needs no key;
-    /// but a deposit waits too while the drive's inbox holds anything.
-    /// A comment never waits: it is refused instead.
+    /// inbox, and a key header passed on as sent (a deposit, a share's update, a comment on its file's key) needs no key.
+    /// A deposit on a Server Share drive still waits while the inbox holds anything; a comment never waits: it is refused
+    /// instead.
     /// </summary>
     public static async Task<bool> CanWriteAtOnceAsync(StorageDrive drive, bool isEncrypted, EncryptedKeyHeader sentKeyHeader,
         FileSystemType fileSystemType, TransitInboxBoxStorage inbox, IOdinContext odinContext)
@@ -38,10 +38,8 @@ internal static class PeerDirectWrites
 
         if (sentKeyHeader?.IsPassedOnAsSent() == true)
         {
-            // An older version of the same file, sent without a sealed key, may still wait in the inbox, and would be
-            // written over this one later.  Any item counts: finding
-            // those of one file would mean reading every row
-            return !sentKeyHeader.IsSealed() || (await inbox.GetPendingCountAsync(drive.Id)).TotalItems == 0;
+            // An older version of this file, not sealed, may still wait in the inbox and would later be written over this one
+            return (await inbox.GetPendingCountAsync(drive.Id)).TotalItems == 0;
         }
 
         //S2210 - comments cannot fall back to inbox
