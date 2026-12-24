@@ -365,7 +365,8 @@ Keys open on the peer's devices.
 - **Peer read, on the reader's server:** `PeerDriveQueryService.TransformSharedSecret` (outgoing)
   unwraps it with the connection's shared secret and rewraps it for the reader's app.
 - **Incoming transfer:** the recipient's server rewraps with its own storage key
-  (`PeerInboxProcessor`); a deposit is written at once and converted on a read ([Server Share](#server-share)).
+  (`PeerInboxProcessor`); a deposit is written at once, or waits while the inbox
+  holds anything, and is converted on a read ([Server Share](#server-share)).
 
 ### Private
 
