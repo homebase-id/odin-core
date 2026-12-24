@@ -93,8 +93,9 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                 await shares.AssertMemberMayShareAsync(drive, sentShares, metadata.IsEncrypted, odinContext);
             }
 
-            var canDirectWrite = PeerDirectWrites.CanWriteAtOnce(drive, metadata.IsEncrypted,
-                transferInstructionSet.SharedSecretEncryptedKeyHeader, transferInstructionSet.FileSystemType, odinContext);
+            var canDirectWrite = await PeerDirectWrites.CanWriteAtOnceAsync(drive, metadata.IsEncrypted,
+                transferInstructionSet.SharedSecretEncryptedKeyHeader, transferInstructionSet.FileSystemType, transitInboxBoxStorage,
+                odinContext);
 
             // Notice here: we always create a new fileId when receiving a new file.
             var file = await fileSystem.Storage.CreateInternalFileId(driveId, odinContext);

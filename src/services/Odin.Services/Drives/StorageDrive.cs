@@ -107,7 +107,7 @@ public sealed class StorageDrive(TenantPathManager tenantPathManager, StorageDri
 
     /// <summary>
     /// Whether a peer's write may wait in the inbox for a key holder to sign in: only where the server re-locks what
-    /// arrives, a drive whose key it holds.  On a zero-knowledge drive every peer write is written at once
+    /// arrives, a drive whose key it holds (and there a sealed file too, while the inbox holds anything).  On a zero-knowledge drive every peer write is written at once
     /// (docs/terminology.md, "Files from others").
     /// </summary>
     public bool HasInbox => !IsZeroKnowledge;
