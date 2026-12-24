@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
@@ -29,14 +30,21 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections;
 [TestFixture]
 public class ConnectionFinalizedTests : V2Fixture
 {
-    private readonly ConcurrentQueue<Seen> _seen = [];
+    private readonly Probe _probe = new();
 
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 
     protected override void ConfigureRootContainer(ContainerBuilder cb)
     {
-        cb.RegisterInstance(_seen);
+        cb.RegisterInstance(_probe);
         cb.RegisterType<StateOnFinalized>().As<INotificationHandler<ConnectionFinalizedNotification>>().InstancePerDependency();
+    }
+
+    [SetUp]
+    public void ResetProbe()
+    {
+        _probe.Seen.Clear();
+        _probe.Throw = false;
     }
 
     [Test]
@@ -47,17 +55,42 @@ public class ConnectionFinalizedTests : V2Fixture
 
         await PeerFlow.ConnectAsync(frodo, sam);
 
-        Assert.That(_seen, Is.EquivalentTo(new[]
+        Assert.That(_probe.Seen, Is.EquivalentTo(new[]
         {
             new Seen(sam.Identity, frodo.Identity, Connected: true, Reviewed: true, HasRequest: false, HasContact: true),
             new Seen(frodo.Identity, sam.Identity, Connected: true, Reviewed: true, HasRequest: false, HasContact: true),
         }), "each side, once, as it stood when announced");
     }
 
+    [Test]
+    public async Task AFailedAnnouncementLeavesBothSidesConnected()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        _probe.Throw = true;
+        ExpectErrorLogEvent("Announcing the new connection to", count: 2);
+
+        await PeerFlow.ConnectAsync(frodo, sam);
+
+        foreach (var (self, other) in new[] { (frodo, sam), (sam, frodo) })
+        {
+            var icr = await self.Connections.GetConnectionInfo(other.Identity);
+            Assert.That(icr.Content?.Status, Is.EqualTo(ConnectionStatus.Connected), $"{self.Identity}'s side");
+        }
+    }
+
+    private class Probe
+    {
+        public ConcurrentQueue<Seen> Seen { get; } = [];
+
+        /// <summary>The handler throws, on both sides.</summary>
+        public bool Throw { get; set; }
+    }
+
     private record Seen(OdinId Identity, OdinId Other, bool Connected, bool Reviewed, bool HasRequest, bool HasContact);
 
     private class StateOnFinalized(
-        ConcurrentQueue<Seen> seen,
+        Probe probe,
         TenantContext tenantContext,
         CircleNetworkService connections,
         CircleNetworkRequestService requests,
@@ -65,13 +98,18 @@ public class ConnectionFinalizedTests : V2Fixture
     {
         public async Task Handle(ConnectionFinalizedNotification notification, CancellationToken cancellationToken)
         {
+            if (probe.Throw)
+            {
+                throw new InvalidOperationException("Thrown by the test's handler");
+            }
+
             var other = notification.OdinId;
             var icr = await connections.GetIcrAsync(other, notification.OdinContext, overrideHack: true, tryUpgradeEncryption: false);
             var hasRequest = await requests.HasPendingOrSentRequest(other,
                 OdinContextUpgrades.UsePermissions(notification.OdinContext, PermissionKeys.ReadConnectionRequests));
             var contact = await drives.GetByClientUniqueIdAsync(ContactsApp.ContactDrive.Alias,
                 ContactService.ToContactUniqueId(other));
-            seen.Enqueue(new Seen(tenantContext.HostOdinId, other, icr.IsConnected(), icr.IsReviewed(), hasRequest, contact != null));
+            probe.Seen.Enqueue(new Seen(tenantContext.HostOdinId, other, icr.IsConnected(), icr.IsReviewed(), hasRequest, contact != null));
         }
     }
 }
