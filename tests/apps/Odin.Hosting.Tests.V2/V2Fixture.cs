@@ -784,13 +784,24 @@ public abstract class V2Fixture
     /// Runs the owner's drive purge jobs until none is left -- the test host does not run jobs on its own -- or for
     /// <paramref name="maxRuns"/> rounds, and returns how many rounds it took. A finished purge job deletes itself.
     /// </summary>
-    protected async Task<int> RunPurgeAsync(OwnerSession owner, int maxRuns = 20)
+    protected Task<int> RunPurgeAsync(OwnerSession owner, int maxRuns = 20) => RunJobsAsync(owner, DrivePurgeJob.JobTypeId, maxRuns);
+
+    /// <summary>The ids of the owner's queued jobs of <paramref name="jobTypeId"/>.</summary>
+    protected async Task<List<Guid>> JobsOfAsync(OwnerSession owner, Guid jobTypeId) =>
+        (await Jobs.GetJobsByIdentityIdAsync(IdentityId(owner.Identity.DomainName)))
+        .Where(j => j.jobType == jobTypeId.ToString())
+        .Select(j => j.id)
+        .ToList();
+
+    /// <summary>
+    /// Runs the owner's jobs of <paramref name="jobTypeId"/> as <see cref="RunPurgeAsync"/> runs the purge: until none
+    /// is left (a job deleted once it succeeds) or for <paramref name="maxRuns"/> rounds; returns how many it took.
+    /// </summary>
+    protected async Task<int> RunJobsAsync(OwnerSession owner, Guid jobTypeId, int maxRuns = 20)
     {
         for (var runs = 0; runs < maxRuns; runs++)
         {
-            var jobs = (await Jobs.GetJobsByIdentityIdAsync(IdentityId(owner.Identity.DomainName)))
-                .Where(j => j.jobType == DrivePurgeJob.JobTypeId.ToString())
-                .ToList();
+            var jobs = await JobsOfAsync(owner, jobTypeId);
             if (jobs.Count == 0)
             {
                 return runs;
@@ -798,7 +809,7 @@ public abstract class V2Fixture
 
             foreach (var job in jobs)
             {
-                await Jobs.RunJobNowAsync(job.id, CancellationToken.None);
+                await Jobs.RunJobNowAsync(job, CancellationToken.None);
             }
         }
 
