@@ -15,6 +15,7 @@ using Odin.Core.Serialization;
 using Odin.Core.Storage.Cache;
 using Odin.Core.Time;
 using Odin.Services.AppNotifications.ClientNotifications;
+using Odin.Services.AppNotifications.SystemNotifications;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
@@ -46,6 +47,7 @@ namespace Odin.Services.AppNotifications.WebSocket
         INotificationHandler<IClientNotification>,
         INotificationHandler<IDriveNotification>,
         INotificationHandler<InboxItemReceivedNotification>,
+        INotificationHandler<ConnectionFinalizedNotification>,
         INotificationHandler<CircleDefinitionChangedNotification>,
         INotificationHandler<DriveDefinitionAddedNotification>,
         INotificationHandler<AppGrantsMayHaveChangedNotification>
@@ -286,6 +288,20 @@ namespace Odin.Services.AppNotifications.WebSocket
             catch (Exception e)
             {
                 _logger.LogWarning(e, "Apps could not be told drive {driveId} changed: {error}", drive.Id, e.Message);
+            }
+        }
+
+        // The connection is stored: a failure here is logged, so the handlers after this one still reset the caches and
+        // delete the introduction
+        public async Task Handle(ConnectionFinalizedNotification notification, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                await Handle((IClientNotification)notification, cancellationToken);
+            }
+            catch (Exception e)
+            {
+                _logger.LogWarning(e, "Apps could not be told of the connection to {odinId}: {error}", notification.OdinId, e.Message);
             }
         }
 
