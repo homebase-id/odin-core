@@ -171,11 +171,8 @@ public class PeerDriveQueryService(
     public async Task RenewDriveKeysAfterRefusalAsync(ApiResponse<PeerTransferResponse> response, OdinId recipient,
         ClientAuthenticationToken token, IOdinContext odinContext)
     {
-        var errorCode = response.ErrorCode();
-        if (errorCode == OdinClientErrorCode.SealedToUnknownKey || response.StatusCode == HttpStatusCode.Forbidden)
+        if (response.ErrorCode() == OdinClientErrorCode.SealedToUnknownKey || response.StatusCode == HttpStatusCode.Forbidden)
         {
-            logger.LogInformation("ContactKeys: {recipient} refused a send ({status}, {code}); forgetting its drive keys " +
-                                  "and refreshing its keys file", recipient, (int)response.StatusCode, errorCode);
             await ForgetDriveKeysAsync(recipient);
             await contactKeysService.TryRefreshAsync(recipient, odinContext, token);
         }
@@ -202,15 +199,11 @@ public class PeerDriveQueryService(
                                   (!fresh && listed.PublicKeyCrc32 != 0 && IsCorrectedBySend(listed)));
             if (keys != null && DriveKeyFrom(keys, appSlug, driveSlug) is { } fromFile)
             {
-                logger.LogInformation("ContactKeys: the key of {odinId}'s drive /apps/{app}/drives/{drive} came from the keys file",
-                    odinId, appSlug, driveSlug);
                 return fromFile;
             }
         }
 
         // Not connected, or a drive the keys file doesn't list (none by that address, or one the caller may not write)
-        logger.LogInformation("ContactKeys: asking {odinId} for the key of its drive /apps/{app}/drives/{drive} on its own",
-            odinId, appSlug, driveSlug);
         return await FetchRemoteDriveWriteOnlyPublicKeyAsync(odinId, appSlug, driveSlug, odinContext);
     }
 

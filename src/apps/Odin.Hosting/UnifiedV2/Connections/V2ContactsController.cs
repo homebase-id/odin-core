@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
 using Odin.Core.Exceptions;
 using Odin.Hosting.Controllers.Base;
 using Odin.Hosting.ApiExceptions.Client;
@@ -27,8 +26,7 @@ public class V2ContactsController(
     ContactService contactService,
     ContactEnrichmentService contactEnrichmentService,
     ContactKeysService contactKeysService,
-    IAppRegistrationService appRegistrationService,
-    ILogger<V2ContactsController> logger
+    IAppRegistrationService appRegistrationService
 ) : OdinControllerBase
 {
     // POST /api/v2/contacts  — create (409 if it already exists; update it instead)
@@ -227,20 +225,12 @@ public class V2ContactsController(
 
         if (!await contactKeysService.IsConnectedAsync(id, WebOdinContext))
         {
-            logger.LogInformation("ContactKeys: GET keys of {odinId}: 404, not connected", id);
             throw new NotFoundException($"Not connected to {id}", OdinClientErrorCode.NotAConnectedIdentity);
         }
 
-        var keys = await contactKeysService.GetConnectedAsync(id, WebOdinContext);
-        if (keys == null)
-        {
-            logger.LogInformation("ContactKeys: GET keys of {odinId}: 404, no readable keys file, and no refresh gave one", id);
-            throw new NotFoundException($"No keys of {id} yet, and it couldn't be asked",
-                OdinClientErrorCode.RemoteServerOfflineOrUnavailable);
-        }
-
-        logger.LogInformation("ContactKeys: GET keys of {odinId}: 200, {count} keys", id, keys.Keys.Count);
-        return Ok(keys);
+        return Ok(await contactKeysService.GetConnectedAsync(id, WebOdinContext) ??
+                  throw new NotFoundException($"No keys of {id} yet, and it couldn't be asked",
+                      OdinClientErrorCode.RemoteServerOfflineOrUnavailable));
     }
 
     // POST /api/v2/contacts/sync/{odinId}
