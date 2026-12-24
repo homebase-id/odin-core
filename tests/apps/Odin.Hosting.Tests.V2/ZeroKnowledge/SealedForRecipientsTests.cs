@@ -135,6 +135,62 @@ public class SealedForRecipientsTests : V2Fixture
         Assert.That((await HeaderByUniqueIdAsync(a.Frodo.Owner, uniqueId, a.Drive)).FileMetadata.VersionTag, Is.EqualTo(before));
     }
 
+    /// <summary>
+    /// Each letter of <paramref name="versions"/> is a version of one file, sent while Sam is offline: S with its key sealed
+    /// for him, U with its key locked by the server, which waits in his inbox.
+    /// </summary>
+    [TestCase("US")]
+    [TestCase("SUS")]
+    [TestCase("SUUS")]
+    [TestCase("USUSS")]
+    [TestCase("SU")]
+    public async Task AnOfflineRecipientEndsOnTheNewestVersionHoweverEachWasSent(string versions)
+    {
+        var a = await ArrangeAsync(DriveSharingModel.Collaborative);
+        var uniqueId = Guid.NewGuid();
+        var fileKey = KeyHeader.NewRandom16();
+        var sent = await UploadAsync(a, uniqueId, fileKey, versions[0] == 'S' ? SealFor(fileKey, a.Sam) : null, null, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        var versionTag = sent.NewVersionTag;
+        for (var i = 1; i < versions.Length; i++)
+        {
+            fileKey = WithNewIv(fileKey);
+            versionTag = await UpdateServerShareFileAsync(a, sent.FileId, uniqueId, fileKey, versionTag, $"version {i}",
+                versions[i] == 'S' ? SealFor(fileKey, a.Sam) : null);
+            await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        }
+
+        await a.Sam.Owner.Sync.ProcessInboxAsync(a.Drive);
+
+        Assert.That(await InboxCountAsync(a.Sam.Owner, a.Drive), Is.EqualTo(0));
+        var samsCopy = await HeaderByUniqueIdAsync(a.Sam.Owner, uniqueId, a.Drive);
+        Assert.That((ContentAsOwner(a.Sam.Owner, samsCopy), samsCopy.FileMetadata.VersionTag),
+            Is.EqualTo(($"version {versions.Length - 1}", versionTag)));
+    }
+
+    [Test]
+    public async Task ASealedFileWaitsBehindWhatIsInTheInboxAndLandsWithItsPayload()
+    {
+        var a = await ArrangeAsync(DriveSharingModel.Collaborative);
+        await UploadAsync(a, Guid.NewGuid(), KeyHeader.NewRandom16(), null, null, a.Sam);
+        var uniqueId = Guid.NewGuid();
+        var payload = SamplePayloadDefinitions.GetPayloadDefinition1();
+        var fileKey = KeyHeader.NewRandom16();
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        await UploadAsync(a, uniqueId, fileKey, SealFor(fileKey, a.Sam), payload, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        Assert.That(await InboxCountAsync(a.Sam.Owner, a.Drive), Is.EqualTo(2), "queued behind the other file");
+        await a.Sam.Owner.Sync.ProcessInboxAsync(a.Drive);
+
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo(Content));
+        var samsCopy = await HeaderByUniqueIdAsync(a.Sam.Owner, uniqueId, a.Drive);
+        var bytes = await a.Sam.Owner.Drives.Reader.GetPayloadAsync(a.Drive.Alias, samsCopy.FileId, payload.Key);
+        Assert.That(bytes.StatusCode, Is.EqualTo(HttpStatusCode.OK), bytes.Error?.Content);
+        Assert.That(AesCbc.Decrypt(await bytes.Content!.ReadAsByteArrayAsync(), fileKey.AesKey, payload.Iv), Is.EqualTo(payload.Content));
+    }
+
     [Test]
     public async Task TheSendersUpdateOfOneRecipientsCopyAloneGoesUnderTheKeyHeaderSealedForThem()
     {
@@ -579,6 +635,30 @@ public class SealedForRecipientsTests : V2Fixture
             manifest, payload == null ? null : [payload], keyHeader: fileKey, lockedKeyHeader: a.Frodo.Lock(fileKey));
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
         return upload.Content!;
+    }
+
+    /// <summary>
+    /// Frodo's new version of a file on his Server Share drive, sent to Sam: under the key header in
+    /// <paramref name="sealedFor"/>, or with none under one his server locks.  Its version tag.
+    /// </summary>
+    private static async Task<Guid> UpdateServerShareFileAsync(Arranged a, Guid fileId, Guid uniqueId, KeyHeader fileKey, Guid versionTag,
+        string content, Dictionary<string, EncryptedKeyHeader>? sealedFor)
+    {
+        var metadata = Metadata(uniqueId, fileKey.EncryptDataAes(content.ToUtf8ByteArray()).ToBase64(), versionTag);
+        metadata.IsEncrypted = true;
+        metadata.AllowDistribution = true;
+        var transferIv = ByteArrayUtil.GetRndByteArray(16);
+        var sharedSecret = a.Frodo.Owner.SharedSecret;
+        var update = await a.Frodo.Owner.Drives.Writer.UpdateFileByFileId(a.Drive.Alias, fileId, new FileUpdateInstructionSetV2
+        {
+            Locale = UpdateLocale.Local,
+            TransferIv = transferIv,
+            Manifest = new UploadManifest { PayloadDescriptors = [] },
+            Recipients = [a.Sam.Owner.Identity],
+            RecipientKeyHeaders = sealedFor
+        }, metadata, [], EncryptedKeyHeader.EncryptKeyHeaderAes(fileKey, transferIv, ref sharedSecret));
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+        return update.Content!.NewVersionTag;
     }
 
     /// <summary>The content of Sam's copy, which his server makes its own file on this read.</summary>
