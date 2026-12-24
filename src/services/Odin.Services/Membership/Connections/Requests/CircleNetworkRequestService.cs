@@ -66,6 +66,7 @@ namespace Odin.Services.Membership.Connections.Requests
         TenantConfigService tenantConfigService,
         ContactService contactService,
         ContactEnrichmentService contactEnrichmentService,
+        ContactKeysService contactKeysService,
         StaticFileContentService staticFileContentService,
         VersionUpgradeScheduler versionUpgradeScheduler,
         PeerOutbox peerOutbox,
@@ -1006,6 +1007,7 @@ namespace Odin.Services.Membership.Connections.Requests
             // Materialize a contact for the now-connected sender from the card they sent (best-effort).
             await TryUpsertConnectionContactAsync(senderOdinId, CardFromRequestData(incomingRequest.ContactData),
                 odinContext, enrichFromPublicIfNoName: false);
+            await contactKeysService.TryRefreshAsync(senderOdinId, odinContext, remoteClientAccessToken.ToAuthenticationToken());
 
             await _cns.AnnounceConnectionFinalizedAsync(senderOdinId, odinContext);
 
@@ -1312,6 +1314,10 @@ namespace Odin.Services.Membership.Connections.Requests
                 originalRequest.IntroducerOdinId,
                 originalRequest.VerificationHash,
                 odinContext);
+
+            // This side has no drive key here, and needs none: the keys file isn't encrypted
+            await contactKeysService.TryRefreshAsync((OdinId)reply.SenderOdinId, odinContext,
+                remoteClientAccessToken.ToAuthenticationToken());
 
             // The sender's half of the review.  An IdentityOwner-origin request is one the owner sent
             // deliberately, naming the circles this connection is about to be enrolled in -- so by the time
