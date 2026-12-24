@@ -904,16 +904,27 @@ namespace Odin.Services.Membership.Connections
 
         /// <summary>
         /// Tells the rest of the identity that the connection to <paramref name="odinId"/> is in place. Separate from
-        /// <see cref="ConnectAsync"/> so a caller whose connection still needs the other side's confirmation can
-        /// announce it only once it has that.
+        /// <see cref="ConnectAsync"/> so a caller announces it only once the other side has confirmed and what an app
+        /// reads on being told (the review, the requests, the contact if this side writes one) is written.
         /// </summary>
+        /// <remarks>
+        /// A failure is logged, not thrown: both sides hold the connection by now. Thrown to the accepting side, it would
+        /// undo its half, and with the sent request gone the accept couldn't be retried (#1778).
+        /// </remarks>
         public async Task AnnounceConnectionFinalizedAsync(OdinId odinId, IOdinContext odinContext)
         {
-            await mediator.Publish(new ConnectionFinalizedNotification()
+            try
             {
-                OdinId = odinId,
-                OdinContext = odinContext,
-            });
+                await mediator.Publish(new ConnectionFinalizedNotification()
+                {
+                    OdinId = odinId,
+                    OdinContext = odinContext,
+                });
+            }
+            catch (Exception e)
+            {
+                logger.LogError(e, "Announcing the new connection to {odinId} failed", odinId);
+            }
         }
 
         /// <summary>
