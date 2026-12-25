@@ -12,8 +12,13 @@ empty. The answer is the caller's own view (`PeerKeysService`), by its own grant
 its circles, and any other caller is answered as the public is.
 
 - the identity's keys: `identitySigning`, `identityOnline`, `identityOffline`;
-- `driveWriteOnly`: the write-only key of every drive the caller may write to, named by the slugs
-  `/apps/{appSlug}/drives/{driveSlug}` names it by. A drive without an app has no slug and isn't listed.
+- `driveWriteOnly`: the write-only key of every drive the caller may write to. Each is named by `driveId`, the
+  drive's id, which a send to the drive names it by on any identity; by `appId`, the app it belongs to; and by
+  `appSlug` and `driveSlug`, as `/apps/{appSlug}/drives/{driveSlug}` names it, each missing when the app or the drive
+  has none. `isCommunityChannel` marks a community channel, which takes no sealed file: the one drive the caller's
+  server doesn't seal a file's key to when its client didn't ([file-access.md](file-access.md), "A file is sent with
+  its key locked for each recipient"). Every writable drive is listed, so a drive the caller's keys file lacks is one
+  granted since the file was fetched: the caller's server fetches the keys again before it sends there.
 
 ```json
 {
@@ -21,9 +26,10 @@ its circles, and any other caller is answered as the public is.
   "keys": [
     { "kind": "identityOnline", "alg": "P-384", "key": "BAx…", "keyId": "crc32c:714933981" },
     { "kind": "driveWriteOnly", "alg": "P-384", "key": "BPq…", "keyId": "zkseal1:1931782891",
-      "publicKeyCrc32": 3423040317, "appSlug": "recovery", "driveSlug": "shard-recovery", "isZeroKnowledge": true,
+      "publicKeyCrc32": 3423040317, "driveId": "2f6d1a0c-…", "appId": "9b1e7c44-…",
+      "appSlug": "recovery", "driveSlug": "shard-recovery", "isZeroKnowledge": true,
       "sharingModel": "private",
-      "callerMayWrite": true }
+      "callerMayWrite": true, "isCommunityChannel": false }
   ]
 }
 ```

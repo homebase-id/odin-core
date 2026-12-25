@@ -188,7 +188,9 @@ Naming notes:
   the file (`RecipientKeyHeaders`). The sender's server passes each recipient theirs, unopened, and each outbox
   item keeps only its own recipient's. The recipient's server stores it as a deposit, as received
   (`ZkDriveFiles.AssertMayBeSent`) **(V, tested)**. The sender's update and delete reach the recipients the same
-  way, and a read receipt lands on the sender's file through the inbox **(V, tested)**.
+  way, and a read receipt lands on the sender's file as it arrives **(V, tested)**. A file sent from a Server Share
+  drive with no key headers is sealed for a Private drive's owner by the sender's server
+  ([file-access.md](file-access.md)) **(V, tested)**.
 - **A seal to a key the recipient's drive no longer holds** is refused by the recipient's server, for that recipient
   alone, and the sender's file says so in its transfer history. The client fetches the key again, seals the same file
   key to it and sends the stored file to that recipient again (`…/files/{fileId}/send`) **(V, tested)**.

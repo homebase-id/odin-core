@@ -63,6 +63,9 @@ public class ContactKeysService(
 
     private const int MaxKeysPayloadBytes = 1024 * 1024;
 
+    /// <summary>Test seam: a keys request to this identity fails, as when its server doesn't answer.</summary>
+    internal static OdinId? UnreachableForTests;
+
     private static readonly TargetDrive Drive = ContactsApp.ContactDrive;
     private static Guid DriveId => Drive.Alias;
 
@@ -197,6 +200,11 @@ public class ContactKeysService(
 
     private async Task<StoredKeys> RefreshAsync(OdinId odinId, ClientAuthenticationToken token, IOdinContext odinContext)
     {
+        if (UnreachableForTests == odinId)
+        {
+            throw new OdinClientException($"{odinId} gave no keys ({nameof(UnreachableForTests)})");
+        }
+
         var client = await odinHttpClientFactory.CreateClientUsingAccessTokenAsync<IPeerKeysHttpClient>(odinId, token,
             timeout: KeysRequestTimeout);
         var response = await client.GetKeys();
@@ -404,4 +412,8 @@ public record StoredKey : PeerPublicKey
     public static StoredKey? DriveKey(StoredKeys keys, OdinSlug appSlug, OdinSlug driveSlug) =>
         keys.Keys.FirstOrDefault(k => k.Kind == PeerKeyKinds.DriveWriteOnly && k.Retired == null &&
                                       k.AppSlug == appSlug.ToString() && k.DriveSlug == driveSlug.ToString());
+
+    /// <summary>The live write-only key of the drive <paramref name="driveId"/>, if the keys hold one</summary>
+    public static StoredKey? DriveKey(StoredKeys keys, Guid driveId) =>
+        keys.Keys.FirstOrDefault(k => k.Kind == PeerKeyKinds.DriveWriteOnly && k.Retired == null && k.DriveId == driveId);
 }

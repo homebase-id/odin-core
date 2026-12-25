@@ -281,6 +281,14 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                     markComplete);
             }
 
+            // A copy its recipient has deleted stays deleted, and the sender of that file again is told so, as of its
+            // update (PeerFileUpdateWriter; docs/file-access.md, "Changing a file you sent").  Another file naming a unique
+            // id a tombstone kept isn't that one sent again: it goes on to be refused as any file its sender may not change
+            if (stored.FileMetadata.FileState == FileState.Deleted && stored.FileMetadata.GlobalTransitId == newMetadata.GlobalTransitId)
+            {
+                return await SentFileChanges.RefuseForDeletedCopyAsync(fs, file, newMetadata.Payloads, markComplete, odinContext);
+            }
+
             var sender = (OdinId)newMetadata.SenderOdinId;
             var sendersVersionTag = newMetadata.VersionTag.GetValueOrDefault();
             var (writeContext, alreadyLanded) = await SentFileChanges.PrepareChangeAsync(fs, drive, stored, sender,

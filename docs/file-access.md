@@ -248,7 +248,12 @@ names in one place (`SentFileChanges`, from `PeerFileWriter` and `PeerFileUpdate
   theirs to delete as its sender **(V, tested)**. A delete of a file already deleted does nothing **(V)**. On a Server
   Share drive a peer's delete goes as before: through the inbox, or on a drive marked as a community channel the
   original sender's alone, at once (below).
-- **A deleted file stays deleted:** its change is refused ("File is deleted") **(V)**.
+- **A deleted file stays deleted,** on every drive. An update of it, or the whole file sent again, is refused with
+  nothing written, and the sender's transfer history says `recipientIdentityReturnedFileDeleted` (95): final, nothing
+  to send again (`SentFileChanges.RefuseForDeletedCopyAsync`, a 404 with `errorCode: fileDeleted` between the servers)
+  **(V, tested)**. One that waited in the inbox, its sender answered when it was queued, is done with nothing written
+  (I, from the code). Another file, with a global transit id of its own, that names a unique id a tombstone kept is
+  refused as before ("File is deleted", access denied) **(V, tested)**.
 - **A file received before this rule has no record of its sender's write,** so a sender who can only write it can't
   change it. There is no fallback: chat edits are short-lived, and clients update.
 - **A refused change isn't retried** (`OutboxWorkerBase.cs:86`) **(V)**.
@@ -302,8 +307,18 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
   member's update never creates a file: one with no stored file to update, standard or comment, is refused
   (`PeerFileUpdateWriter`) **(V)**.
 - **A file is sent with its key locked for each recipient**, in one of two ways (`ZkDriveFiles.AssertMayBeSent`) **(V, tested)**:
-  - *By the sender's server:* it opens the file's key with the drive's storage key and locks it with each
-    connection's shared secret. Only a Server Share drive's server can. The recipient's drive must be Server Share too.
+  - *By the sender's server:* it opens the file's key with the drive's storage key, which only a Server Share
+    drive's server can, and locks it for each recipient (`PeerOutgoingTransferService.KeyHeaderForAsync`):
+    - *sealed to the recipient's drive public key*, for every drive their keys file lists but a community channel
+      (`isCommunityChannel`, [contact-keys.md](contact-keys.md)): a deposit on their drive, written at once, whatever
+      kind their drive is and whether or not the sender may read it. For an encrypted standard file, new, updated or
+      sent again; the drive is found by its id. When the keys file doesn't list the drive (it was granted since, or
+      the file is from before drives were listed by id), the keys are fetched again first. With no keys to be had for a recipient (no keys file or not
+      this drive in it, and they don't answer), the file isn't queued for them rather than go unsealed: the upload answers
+      `EnqueuedFailed` for them, and the file's transfer history says `recipientKeysUnavailable` (94), a failed send, so
+      the client sends the stored file to them again later (`POST …/files/{fileId}/send`);
+    - *with the connection's shared secret* otherwise: a community channel, which takes no sealed file, and a
+      comment. The recipient's drive must be Server Share.
     Sending a new or stored file takes the drive's key even when the file is unencrypted; an upload, one that
     overwrites a file included, asks for it before it stores anything (`FileSystemStreamWriterBase`). A change sent
     through the update route doesn't open it (`FileSystemUpdateWriterBase`).

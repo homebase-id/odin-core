@@ -141,6 +141,19 @@ internal static class SentFileChanges
             : null;
 
     /// <summary>
+    /// A change of a copy its recipient has deleted, or that file sent again: nothing is written, and the copy stays
+    /// deleted, on every drive.  As it arrives it is refused, its sender told why
+    /// (<see cref="LatestTransferStatus.RecipientIdentityReturnedFileDeleted"/>); an inbox item, whose sender was answered
+    /// when it was queued, is done.
+    /// </summary>
+    public static async Task<(bool success, List<PayloadDescriptor> payloads)> RefuseForDeletedCopyAsync(IDriveFileSystem fs,
+        InternalDriveFileId incomingFile, List<PayloadDescriptor> incomingPayloads, WriteSecondDatabaseRowBase markComplete,
+        IOdinContext odinContext) =>
+        markComplete is MarkInboxComplete
+            ? await AlreadyDeliveredAsync(fs, incomingFile, incomingPayloads, markComplete, odinContext)
+            : throw new OdinFileDeletedException("The recipient's copy of the file is deleted");
+
+    /// <summary>
     /// A change that landed before: done, nothing written.  An inbox item is marked complete, and the payloads it streamed
     /// in are deleted, as its write would have moved them; a direct write's staging is cleaned up by its caller.
     /// </summary>

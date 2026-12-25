@@ -113,6 +113,13 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer.FileUpdate
                 return (success, incomingMetadata.Payloads ?? []);
             }
 
+            // A copy its recipient has deleted stays deleted, and its sender is told so (docs/file-access.md, "Changing a
+            // file you sent")
+            if (existingHeader.FileMetadata.FileState == FileState.Deleted)
+            {
+                return await SentFileChanges.RefuseForDeletedCopyAsync(fs, file, incomingMetadata.Payloads, markComplete, odinContext);
+            }
+
             var (writeContext, alreadyLanded) = await SentFileChanges.PrepareChangeAsync(fs, drive, existingHeader, sender,
                 memberMayUseShares: true, request.NewVersionTag, request.ExpectedVersionTag, odinContext);
             if (alreadyLanded)

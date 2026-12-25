@@ -46,11 +46,24 @@ public record PeerPublicKey
     /// </summary>
     public uint? PublicKeyCrc32 { get; init; }
 
+    /// <summary>The drive's id (its alias): what a send to the drive names it by, on any identity</summary>
+    public Guid? DriveId { get; init; }
+
+    /// <summary>The app the drive belongs to; none for a drive without an app</summary>
+    public Guid? AppId { get; init; }
+
+    /// <summary>The app's and the drive's slugs, as <c>/apps/{appSlug}/drives/{driveSlug}</c> names it; each missing when it has none</summary>
     public string? AppSlug { get; init; }
     public string? DriveSlug { get; init; }
     public bool? IsZeroKnowledge { get; init; }
     public DriveSharingModel? SharingModel { get; init; }
     public bool? CallerMayWrite { get; init; }
+
+    /// <summary>
+    /// Whether the drive is a community channel, which takes no sealed file: the one drive a sender's server doesn't seal
+    /// a file's key to.  Missing counts as false.
+    /// </summary>
+    public bool? IsCommunityChannel { get; init; }
 
     /// <summary>Whether this is a key this server can use: a P-384 key, its 97-byte uncompressed point, with an id</summary>
     public bool IsWellFormed()

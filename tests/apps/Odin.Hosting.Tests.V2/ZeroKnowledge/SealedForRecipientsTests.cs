@@ -174,7 +174,7 @@ public class SealedForRecipientsTests : V2Fixture
     [Test]
     public async Task ASealedFileWaitsBehindWhatIsInTheInboxAndLandsWithItsPayload()
     {
-        var a = await ArrangeAsync(DriveSharingModel.Collaborative);
+        var a = await ArrangeAsync(DriveSharingModel.Collaborative, serverSendsUnsealed: true);
         // Another file, not sealed, so it waits
         await UploadAsync(a, Guid.NewGuid(), KeyHeader.NewRandom16(), null, null, a.Sam);
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
@@ -196,7 +196,7 @@ public class SealedForRecipientsTests : V2Fixture
     [Test]
     public async Task ASealToAnotherKeyIsRefusedOnArrivalWhateverWaitsInTheInbox()
     {
-        var a = await ArrangeAsync(DriveSharingModel.Collaborative);
+        var a = await ArrangeAsync(DriveSharingModel.Collaborative, serverSendsUnsealed: true);
         await UploadAsync(a, Guid.NewGuid(), KeyHeader.NewRandom16(), null, null, a.Sam);
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
 
@@ -214,7 +214,7 @@ public class SealedForRecipientsTests : V2Fixture
     [Test]
     public async Task ASealedFileThatWaitedLandsThoughTheConnectionHasEnded()
     {
-        var a = await ArrangeAsync(DriveSharingModel.Collaborative);
+        var a = await ArrangeAsync(DriveSharingModel.Collaborative, serverSendsUnsealed: true);
         var notSealed = Guid.NewGuid();
         await UploadAsync(a, notSealed, KeyHeader.NewRandom16(), null, null, a.Sam);
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
@@ -614,7 +614,11 @@ public class SealedForRecipientsTests : V2Fixture
     /// One target drive on all three: Frodo's of <paramref name="sendersModel"/>, Sam's Server Share and Pippin's Private.
     /// Frodo may write to theirs, and they to his, which a read receipt needs.
     /// </summary>
-    private async Task<Arranged> ArrangeAsync(DriveSharingModel sendersModel)
+    /// <param name="serverSendsUnsealed">
+    /// A file Frodo's client didn't seal isn't sealed by his server either (<see cref="PeerFlow.SendUnsealedTo"/>), and
+    /// waits in Sam's inbox
+    /// </param>
+    private async Task<Arranged> ArrangeAsync(DriveSharingModel sendersModel, bool serverSendsUnsealed = false)
     {
         var drive = TargetDrive.NewTargetDrive();
         var frodo = await PartyAsync(Identities.Frodo, drive, sendersModel);
@@ -622,6 +626,11 @@ public class SealedForRecipientsTests : V2Fixture
         var pippin = await PartyAsync(Identities.Pippin, drive, DriveSharingModel.Private);
         await PeerFlow.ConnectAsync(frodo.Owner, sam.Owner, drive, DrivePermission.Write, DrivePermission.Write);
         await PeerFlow.ConnectAsync(frodo.Owner, pippin.Owner, drive, DrivePermission.Write, DrivePermission.Write);
+        if (serverSendsUnsealed)
+        {
+            PeerFlow.SendUnsealedTo(drive);
+        }
+
         return new Arranged(drive, frodo, sam, pippin);
     }
 

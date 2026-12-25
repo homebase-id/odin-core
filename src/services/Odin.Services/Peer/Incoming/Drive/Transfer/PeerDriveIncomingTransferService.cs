@@ -299,6 +299,22 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                                               "written to at once", OdinClientErrorCode.InvalidTargetDrive);
             }
 
+            // An empty inbox takes nothing: the delete is written now, as draining the inbox would have written it later
+            // (PeerFileWriter.DeleteFile): whoever has changed the file since it was sent, and one that isn't there, or is
+            // deleted already, is done
+            if (!await PeerDirectWrites.WaitsInInboxAsync(drive, transitInboxBoxStorage))
+            {
+                var stored = await fileSystem.Query.GetServerFileHeaderByGlobalTransitIdSkippingFileAcl(driveId, globalTransitId,
+                    odinContext, null, confirmAMiss: true);
+                if (stored != null && stored.FileMetadata.FileState != FileState.Deleted)
+                {
+                    await SoftDeleteOrFailAsync(stored.FileMetadata.File,
+                        OdinContextUpgrades.UpgradeToByPassAclCheck(targetDrive, DrivePermission.Write, odinContext), expectedVersionTag: null);
+                }
+
+                return new PeerTransferResponse { Code = PeerResponseCode.AcceptedDirectWrite };
+            }
+
             var item = new TransferInboxItem()
             {
                 Id = Guid.NewGuid(),
@@ -338,6 +354,20 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
         {
             var driveId = targetDrive.Alias;
             await fileSystem.Storage.AssertCanWriteToDrive(driveId, odinContext);
+
+            // Marked at once, as the peer, unless the inbox holds something it must wait behind.  It reads nothing of the
+            // file, so the file is found without the read rule, which hides one the peer may only write
+            var drive = await driveManager.GetDriveAsync(driveId, failIfInvalid: true);
+            if (!await PeerDirectWrites.WaitsInInboxAsync(drive, transitInboxBoxStorage))
+            {
+                var fs = FileSystemResolver.ResolveFileSystem(fileSystemType);
+                var header = await GetHeaderForPeerWriteAsync(fs,
+                    new GlobalTransitIdFileIdentifier { TargetDrive = targetDrive, GlobalTransitId = globalTransitId }, odinContext);
+                await fs.Storage.UpdateTransferHistory(header.FileMetadata.File, odinContext.GetCallerOdinIdOrFail(),
+                    new UpdateTransferHistoryData { ReadByRecipientTimestamp = UnixTimeUtc.Now().milliseconds, IsInOutbox = false },
+                    odinContext, markComplete: null);
+                return new PeerTransferResponse { Code = PeerResponseCode.AcceptedDirectWrite };
+            }
 
             var item = new TransferInboxItem()
             {
