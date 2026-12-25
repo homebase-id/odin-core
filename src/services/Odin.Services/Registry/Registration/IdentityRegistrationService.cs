@@ -746,7 +746,7 @@ public class IdentityRegistrationService : IIdentityRegistrationService
             }
         }
 
-        var quotaBytes = used?.QuotaBytes ?? startPlan?.QuotaBytes;
+        var plan = used?.ToSignupPlan() ?? startPlan;
         var request = new IdentityRegistrationRequest()
         {
             Id = null, // Sanity
@@ -754,11 +754,10 @@ public class IdentityRegistrationService : IIdentityRegistrationService
             Email = email,
             // The service gives the plan, by the code or for having none, never the signup request. What the plan gives
             // comes with it; without it, the host's default quota and the public web presence a configured code (or none) gives.
-            PlanId = used?.PlanId ?? startPlan?.PlanId,
-            QuotaBytes = quotaBytes > 0 ? quotaBytes : null,
+            PlanId = plan?.PlanId,
+            QuotaBytes = plan?.QuotaBytes > 0 ? plan.QuotaBytes : null,
             IsCertificateManaged = false, //TODO
-            EnablePublicWebPresence = used?.PublicWebPresence ?? startPlan?.PublicWebPresence ??
-                                      await CodeGrantsPublicWebPresence(code ?? ""),
+            EnablePublicWebPresence = plan?.PublicWebPresence ?? await CodeGrantsPublicWebPresence(code ?? ""),
             Invitation = used?.ToRegistrationInvitation() ?? (code != null ? new RegistrationInvitation(code, null, null) : null),
         };
 

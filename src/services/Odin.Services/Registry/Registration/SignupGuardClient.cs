@@ -37,7 +37,8 @@ public record SignupPass(SignupAnswer Answer, string? PassId = null, UnixTimeUtc
 public record SignupCheck(SignupAnswer Answer, bool InvitationCodeNeeded, bool TakesInvitationCodes);
 
 /// <summary>
-/// The plan a new identity without an invitation code starts on, with what it gives now (docs/hosting-plans.md)
+/// The plan a new identity starts on, its invitation code's or the one for having none, with what it gives now
+/// (docs/hosting-plans.md)
 /// </summary>
 public record SignupPlan(string? PlanId, long? QuotaBytes, bool? PublicWebPresence);
 
@@ -177,8 +178,9 @@ public class SignupGuardClient(
             // It may have been used without us hearing so, and they are about to be told to try again
             await TryUndoUseAsync(passId, domain);
         }
-        Assert(InvitationCodeServiceClient.Answered(response).Used);
-        return response?.Plan;
+        var answer = InvitationCodeServiceClient.Answered(response);
+        Assert(answer.Used);
+        return answer.Plan;
     }
 
     /// <summary>

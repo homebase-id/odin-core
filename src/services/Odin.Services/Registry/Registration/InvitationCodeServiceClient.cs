@@ -25,6 +25,7 @@ public record InvitationCodeUse(string Code, string? Owner, string Source, strin
     bool? PublicWebPresence = null)
 {
     public RegistrationInvitation ToRegistrationInvitation() => new(Code, Owner, Source);
+    public SignupPlan ToSignupPlan() => new(PlanId, QuotaBytes, PublicWebPresence);
 }
 
 /// <param name="Identity">Who is signing up, sent with a use only: the service keeps it on the use, for its channel
