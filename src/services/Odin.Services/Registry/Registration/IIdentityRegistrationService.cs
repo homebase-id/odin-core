@@ -185,9 +185,9 @@ public interface IIdentityRegistrationService
     Task<bool> HasValidCertificate(AsciiDomainName domain);
 
     /// <summary>
-    /// Whether signing up takes an invitation code. Also true when the invitation-code service, which has the switch for
-    /// it, cannot be asked.
+    /// Whether signing up takes an invitation code.
     /// </summary>
+    /// <exception cref="OdinRetryLaterException">The invitation-code service, which has the switch, could not be asked</exception>
     Task<bool> IsInvitationCodeNeeded();
 
     /// <summary>

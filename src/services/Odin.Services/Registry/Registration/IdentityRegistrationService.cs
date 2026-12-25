@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Odin.Core.Exceptions;
 using Odin.Core.Http;
 using Odin.Core.Identity;
+using Odin.Core.Storage.Concurrency;
 using Odin.Core.Util;
 using Odin.Services.Configuration;
 using Odin.Services.Dns;
@@ -33,6 +34,7 @@ public class IdentityRegistrationService : IIdentityRegistrationService
     private readonly IJobManager _jobManager;
     private readonly InvitationCodeServiceClient _invitationCodes;
     private readonly SignupGuardClient _signupGuard;
+    private readonly INodeLock _nodeLock;
 
     public IdentityRegistrationService(
         ILogger<IdentityRegistrationService> logger,
@@ -43,7 +45,8 @@ public class IdentityRegistrationService : IIdentityRegistrationService
         IDnsLookupService dnsLookupService,
         IJobManager jobManager,
         InvitationCodeServiceClient invitationCodes,
-        SignupGuardClient signupGuard)
+        SignupGuardClient signupGuard,
+        INodeLock nodeLock)
     {
         _logger = logger;
         _configuration = configuration;
@@ -54,6 +57,7 @@ public class IdentityRegistrationService : IIdentityRegistrationService
         _jobManager = jobManager;
         _invitationCodes = invitationCodes;
         _signupGuard = signupGuard;
+        _nodeLock = nodeLock;
     }
 
     //
@@ -713,6 +717,9 @@ public class IdentityRegistrationService : IIdentityRegistrationService
     public async Task<Guid> CreateIdentityOnDomainAsync(AsciiDomainName domain, string email, string invitationCode,
         string? signupPassId)
     {
+        // One at a time for a name: the loser of two would clean up by name, and so delete what the other just made
+        await using var _ = await _nodeLock.LockAsync(NodeLockKey.Create("create-identity", domain.DomainName.ToLowerInvariant()));
+
         var identity = await _registry.GetAsync(domain.DomainName);
         if (identity != null)
         {
@@ -849,14 +856,7 @@ public class IdentityRegistrationService : IIdentityRegistrationService
 
     public async Task<bool> IsInvitationCodeNeeded()
     {
-        try
-        {
-            return TakesInvitationCodes && await _signupGuard.IsCodeRequiredAsync();
-        }
-        catch (OdinRetryLaterException)
-        {
-            return true;
-        }
+        return TakesInvitationCodes && await _signupGuard.IsCodeRequiredAsync();
     }
 
     //

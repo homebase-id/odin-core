@@ -94,6 +94,14 @@ public class SignupGuardApiTests : V2Fixture
     }
 
     [Test]
+    public async Task WhetherACodeIsNeededIsNotGuessedWhenTheServiceIsDown()
+    {
+        _guard.Down = true;
+        var response = await SendAsync(HttpMethod.Get, "is-invitation-code-needed");
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+    }
+
+    [Test]
     public async Task ATakenNameGetsNoPass()
     {
         var response = await SendAsync(HttpMethod.Post, $"request-signup-pass/{Identities.Frodo}?invitation-code={Code}");

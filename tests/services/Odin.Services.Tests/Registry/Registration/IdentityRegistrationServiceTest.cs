@@ -12,6 +12,7 @@ using Moq;
 using NUnit.Framework;
 using Odin.Core.Dns;
 using Odin.Core.Exceptions;
+using Odin.Core.Storage.Concurrency;
 using Odin.Core.Util;
 using Odin.Core.Http;
 using Odin.Services.Configuration;
@@ -53,7 +54,8 @@ public class IdentityRegistrationServiceTest
             dnsLookupService,
             _jobManager.Object,
             InvitationCodeClient(configuration),
-            SignupGuard(configuration));
+            SignupGuard(configuration),
+            new NodeLock());
     }
 
     private InvitationCodeServiceClient InvitationCodeClient(OdinConfiguration configuration)
@@ -485,6 +487,40 @@ public class IdentityRegistrationServiceTest
 
     //
 
+    [Test]
+    public async Task ItShouldNotDeleteWhatAnotherSignupForTheSameNameJustMade()
+    {
+        _registry.Invocations.Clear();
+        UseInvitationCodeService();
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService(["configured"]));
+        IdentityRegistration? made = null;
+        var adding = new TaskCompletionSource();
+        var finish = new TaskCompletionSource();
+        _registry.Setup(r => r.GetAsync(It.IsAny<string>())).ReturnsAsync(() => made);
+        _registry.Setup(r => r.AddRegistration(It.IsAny<IdentityRegistrationRequest>())).Returns(async () =>
+        {
+            if (!adding.TrySetResult())
+            {
+                throw new OdinSystemException("the name is unique");
+            }
+            await finish.Task;
+            made = new IdentityRegistration();
+            return Guid.NewGuid();
+        });
+
+        var first = registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", "configured", null);
+        await adding.Task;
+        var second = registration.CreateIdentityOnDomainAsync(D("Frodo.example.com"), "frodo@example.com", "configured", null);
+        Assert.That(second.IsCompleted, Is.False, "it waits for the first");
+        finish.SetResult();
+
+        await first;
+        Assert.ThrowsAsync<OdinSystemException>(() => second);
+        _registry.Verify(r => r.DeleteRegistration(It.IsAny<string>()), Times.Never);
+    }
+
+    //
+
     private const string GuardPath = "/api/v1/signup-guard/";
 
     private Task<Guid> CreateWithPassAsync(IdentityRegistrationService registration, string code = "configured") =>
@@ -651,13 +687,13 @@ public class IdentityRegistrationServiceTest
     }
 
     [Test]
-    public async Task ItShouldNotLetAnyoneInWithoutACodeWhenTheServiceIsDown()
+    public void ItShouldNotLetAnyoneInWithoutACodeWhenTheServiceIsDown()
     {
         var service = UseInvitationCodeService();
         var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService([]));
         service.CodeRequired = false;
         service.GuardUnreachable = true;
-        Assert.That(await registration.IsInvitationCodeNeeded(), Is.True);
+        Assert.ThrowsAsync<OdinRetryLaterException>(registration.IsInvitationCodeNeeded);
         Assert.ThrowsAsync<OdinRetryLaterException>(() => registration.IsValidInvitationCode(null!));
     }
 
@@ -905,7 +941,8 @@ public class IdentityRegistrationServiceTest
             dnsLookupService.Object,
             _jobManager.Object,
             InvitationCodeClient(ConfigurationWithZoneHosting()),
-            SignupGuard(ConfigurationWithZoneHosting()));
+            SignupGuard(ConfigurationWithZoneHosting()),
+            new NodeLock());
 
         var result = await registration.CreateOwnDomainZone(D("michael.seifert.page"));
 
@@ -1179,7 +1216,8 @@ public class IdentityRegistrationServiceTest
             dnsLookupService.Object,
             _jobManager.Object,
             InvitationCodeClient(ConfigurationWithZoneHosting()),
-            SignupGuard(ConfigurationWithZoneHosting()));
+            SignupGuard(ConfigurationWithZoneHosting()),
+            new NodeLock());
 
         var result = await registration.GetDnssecStatusAsync(D("frodo.example.com"));
 

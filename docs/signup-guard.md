@@ -40,8 +40,9 @@ An invitation code is required until an admin turns that off for this host, on t
   `takes-invitation-codes` tells the page to keep a field for it.
 - Someone without a code gets no plan, the host's default quota, and **no public home page**: verifying a card or a plan with one,
   in the hosting service, turns it on.
-- When the service cannot be asked, or is older than the switch, a code is required. A host with only configured codes
-  (`Registry:InvitationCodes`) and no service always requires one.
+- When the service cannot be asked, `is-invitation-code-needed` answers 503 and not a guess, so an open page keeps what it
+  knew; nobody can sign up meanwhile. With a service older than the switch a code is required, as on a host with only
+  configured codes (`Registry:InvitationCodes`) and no service.
 
 ## Order to ship
 
