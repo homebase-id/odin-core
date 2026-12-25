@@ -844,7 +844,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
             }
 
             var keys = await contactKeysService.GetConnectedAsync(recipient, odinContext,
-                           usable: stored => StoredKey.DriveKey(stored, driveId) != null, notAskedAgainSoon: true)
+                           usable: stored => StoredKey.DriveKey(stored, driveId) != null, sendingToDrive: driveId)
                        ?? throw new RecipientKeysUnavailableException(recipient);
             // Not listed even now: they don't let this identity write there, and will say so
             if (StoredKey.DriveKey(keys, driveId) is not { IsCommunityChannel: not true } key || !key.IsWellFormed())

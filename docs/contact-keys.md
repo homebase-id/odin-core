@@ -89,8 +89,8 @@ refresh inside a connection's handshake can't outlast the other side's wait for 
 An identity that gave no answer to a keys request (unreachable, or it refused) isn't asked again by a send for five
 minutes, remembered in the node's memory; a refresh that gets an answer ends that
 (`ContactKeysService.GetConnectedAsync`). A caller that can't ask, or an answer that couldn't be stored, isn't
-remembered. The same five minutes hold after an answer that still doesn't list the drive a file is sent to: a
-drive granted in that time is found once they pass. A drive-key lookup and the keys route below ask every time, as
+remembered. The same five minutes hold, for that drive, after an answer that still doesn't list the drive a file is
+sent to: granted in that time, it is found once they pass. A drive-key lookup and the keys route below ask every time, as
 before.
 
 ## Reading the keys

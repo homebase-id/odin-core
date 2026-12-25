@@ -314,11 +314,13 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                 // header the overwrite does (docs/server-share-sealed-arrivals-plan.md, step 1b)
                 await fs.Storage.ConvertDepositsAsync(drive, [stored], odinContext);
 
-                // Sealed under the IV the stored key header has, it is the file as it was sent before, its sender's own
-                // change having kept its key header (an archival status, say): nothing was encrypted anew, so there is
-                // no IV to rotate, only whose key header it replaces
-                if (keyHeader is ClientLockedKeyHeader && stored.EncryptedKeyHeader?.Iv is { } storedIv &&
-                    ByteArrayUtil.EquiByteArrayCompare(keyHeader.Iv, storedIv))
+                // On a Server Share drive, sealed under the IV the stored key header has, it is the file as it was sent
+                // before, its sender's own change having kept its key header (an archival status, say): nothing was
+                // encrypted anew, so there is no IV to rotate, only whose key header it replaces.  As before its
+                // sender's server sealed it, when it came unsealed and no IV was asked of it.  A zero-knowledge drive's
+                // file, and a comment, keep the rule of an update
+                if (!drive.IsZeroKnowledge && keyHeader is ClientLockedKeyHeader { IsSealed: true } &&
+                    stored.EncryptedKeyHeader?.Iv is { } storedIv && ByteArrayUtil.EquiByteArrayCompare(keyHeader.Iv, storedIv))
                 {
                     ZkDriveFiles.AssertMayReplace(stored, keyHeader, writeContext);
                 }

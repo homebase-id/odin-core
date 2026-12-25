@@ -72,16 +72,16 @@ public class ContactKeysService(
     private static readonly TimeSpan ParsedKeysKept = TimeSpan.FromHours(1);
 
     /// <summary>
-    /// How long a lookup that asks for it (a send's: <c>notAskedAgainSoon</c>) doesn't ask an identity again, kept in this
-    /// node's memory, after it gave no answer to a keys request, or gave one that was no more use to the lookup than the
-    /// file: a send to someone whose server is down waits for the request once, not on every send, and a drive their
-    /// answer doesn't list isn't asked for on every send.  A refresh that gets an answer ends the first.
+    /// How long a send's lookup (<c>sendingToDrive</c>) doesn't ask an identity again, kept in this node's memory, after
+    /// it gave no answer to a keys request, or gave one that was no more use for that drive than the file: a send to
+    /// someone whose server is down waits for the request once, not on every send, and a drive their answer doesn't list
+    /// isn't asked for on every send.  A refresh that gets an answer ends the first.
     /// </summary>
     private static readonly TimeSpan NotAskedAgainFor = TimeSpan.FromMinutes(5);
 
     private static string NoAnswerKey(OdinId odinId) => $"no-answer:{odinId.DomainName}";
 
-    private static string NoUseKey(OdinId odinId) => $"no-use:{odinId.DomainName}";
+    private static string NoUseKey(OdinId odinId, Guid driveId) => $"no-use:{odinId.DomainName}:{driveId:N}";
 
     /// <summary>Test seam: a keys request to this identity fails, as when its server doesn't answer.</summary>
     internal static OdinId? UnreachableForTests;
@@ -94,12 +94,12 @@ public class ContactKeysService(
     /// <summary>
     /// A connected identity's keys, from its keys file: asked of the identity first when there is none, or when
     /// <paramref name="usable"/> says the stored keys won't do.  Null when <paramref name="odinId"/> isn't connected, or
-    /// nothing could be had.  With <paramref name="notAskedAgainSoon"/>, as a send asks, an identity that was asked in
-    /// the last minutes and gave no answer, or none of more use than the file, isn't asked again yet
+    /// nothing could be had.  With <paramref name="sendingToDrive"/>, as a send asks, an identity that was asked in the
+    /// last minutes and gave no answer, or none of more use for that drive than the file, isn't asked again yet
     /// (<see cref="NotAskedAgainFor"/>).
     /// </summary>
     public async Task<StoredKeys?> GetConnectedAsync(OdinId odinId, IOdinContext odinContext, Func<StoredKeys, bool>? usable = null,
-        bool notAskedAgainSoon = false)
+        Guid? sendingToDrive = null)
     {
         var icr = await circleNetworkService.GetIcrAsync(odinId, odinContext, overrideHack: true);
         if (!icr.IsConnected())
@@ -113,7 +113,7 @@ public class ContactKeysService(
             return stored;
         }
 
-        if (notAskedAgainSoon)
+        if (sendingToDrive is { } driveId)
         {
             // Asked a moment ago, and nothing could be had: not asked again yet
             if ((await memory.TryGetAsync<bool>(NoAnswerKey(odinId))).HasValue)
@@ -123,7 +123,7 @@ public class ContactKeysService(
 
             // Asked a moment ago, and the answer was no more use than the file (it lists no such drive, say): not asked
             // again yet, and the file stands as it is
-            if (stored != null && (await memory.TryGetAsync<bool>(NoUseKey(odinId))).HasValue)
+            if (stored != null && (await memory.TryGetAsync<bool>(NoUseKey(odinId, driveId))).HasValue)
             {
                 return stored;
             }
@@ -132,9 +132,9 @@ public class ContactKeysService(
         var refreshed = await TryRefreshAsync(odinId, odinContext, token: null, icr);
         if (refreshed != null)
         {
-            if (notAskedAgainSoon && usable?.Invoke(refreshed) == false)
+            if (sendingToDrive is { } notListed && usable?.Invoke(refreshed) == false)
             {
-                await memory.SetAsync(NoUseKey(odinId), true, NotAskedAgainFor);
+                await memory.SetAsync(NoUseKey(odinId, notListed), true, NotAskedAgainFor);
             }
 
             return refreshed;

@@ -71,6 +71,10 @@ namespace Odin.Hosting.Tests._Universal.DriveTests.Inbox
             var targetDrive = TargetDrive.NewTargetDrive();
             await PrepareScenario(senderOwnerClient, recipientOwnerClient, targetDrive, drivePermissions);
 
+            // Sent as servers did before they sealed, so the files wait in the inbox this test is about: a sealed file
+            // is written at once
+            Odin.Services.Peer.Outgoing.Drive.Transfer.PeerOutgoingTransferService.UnsealedDrivesForTests[targetDrive.Alias] = true;
+
             var fileSendResults = await SendFiles(senderOwnerClient, recipientOwnerClient, targetDrive, totalFileCount);
             ClassicAssert.IsTrue(fileSendResults.Count == totalFileCount);
 

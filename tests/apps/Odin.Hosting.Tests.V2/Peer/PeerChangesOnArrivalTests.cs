@@ -99,6 +99,26 @@ public class PeerChangesOnArrivalTests : V2Fixture
     }
 
     [Test]
+    public async Task AReactionToAFileThatIsNotThereWaitsInTheInboxRatherThanBeRefused()
+    {
+        // In a group another member's reaction can reach Sam before the file's own send does.  Here Sam's copy is gone for
+        // good, which looks the same to the reaction: it waits in the inbox, as every reaction did, and isn't given up on
+        var (frodo, sam, drive) = await ArrangeAsync();
+        var (sent, samsCopy) = await SendUnencryptedAsync(frodo, sam, drive);
+        var samsHeader = await sam.Drives.Reader.GetFileHeaderAsync(drive.Alias, samsCopy);
+        var gone = await sam.Drives.Writer.HardDeleteBatch(drive.Alias, new HardDeleteBatchRequestV2
+        {
+            Files = [new FileVersionTagV2 { FileId = samsCopy, VersionTag = samsHeader.Content!.FileMetadata.VersionTag }]
+        });
+        Assert.That(gone.StatusCode, Is.EqualTo(HttpStatusCode.OK), gone.Error?.Content);
+
+        await ReactAsync(frodo, sam, drive, sent);
+        await frodo.Sync.DrainOutboxAsync();
+
+        Assert.That(await InboxCountAsync(sam, drive), Is.EqualTo(1), "queued, for the inbox to apply once the file is there");
+    }
+
+    [Test]
     public async Task WhileTheInboxHoldsAFileItsReactionWaitsBehindIt()
     {
         var (frodo, sam, drive) = await ArrangeAsync(filesGoUnsealed: true);
