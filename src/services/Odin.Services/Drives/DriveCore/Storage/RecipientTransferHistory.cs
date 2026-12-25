@@ -134,7 +134,8 @@ public enum LatestTransferStatus
 
     /// <summary>
     /// The recipient has deleted their copy of the file, so a change of it, or the file sent again, was not written: the
-    /// copy stays deleted.  Nothing to send again.
+    /// copy stays deleted.  Nothing to send again.  In the file's totals the recipient counts as delivered, not failed
+    /// (<see cref="TransferHistorySummary"/>): only this status tells their delete.
     /// </summary>
     RecipientIdentityReturnedFileDeleted = 95,
 

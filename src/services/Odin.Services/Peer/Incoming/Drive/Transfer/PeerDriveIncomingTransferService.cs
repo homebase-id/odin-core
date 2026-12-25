@@ -30,6 +30,7 @@ using Odin.Services.Peer.Outgoing.Drive;
 using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox;
 using Odin.Services.Registry;
 using Odin.Services.Util;
+using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Peer.Incoming.Drive.Transfer
@@ -308,8 +309,16 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                     odinContext, null, confirmAMiss: true);
                 if (stored != null && stored.FileMetadata.FileState != FileState.Deleted)
                 {
-                    await SoftDeleteOrFailAsync(stored.FileMetadata.File,
-                        OdinContextUpgrades.UpgradeToByPassAclCheck(targetDrive, DrivePermission.Write, odinContext), expectedVersionTag: null);
+                    // As its sender's own when it is: a copy still sealed, which its recipient hasn't read yet, is seen by
+                    // no one else without the drive's key
+                    var writeContext = OdinContextUpgrades.UpgradeToByPassAclCheck(targetDrive, DrivePermission.Write, odinContext);
+                    var sender = odinContext.GetCallerOdinIdOrFail();
+                    if (SharedSecretEncryptedFileHeader.IsOriginalSender(stored.FileMetadata.SenderOdinId, sender))
+                    {
+                        writeContext = OdinContextUpgrades.ForSendersOwnFile(writeContext, stored.FileMetadata.File, sender);
+                    }
+
+                    await SoftDeleteOrFailAsync(stored.FileMetadata.File, writeContext, expectedVersionTag: null);
                 }
 
                 return new PeerTransferResponse { Code = PeerResponseCode.AcceptedDirectWrite };
@@ -363,8 +372,14 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                 var fs = FileSystemResolver.ResolveFileSystem(fileSystemType);
                 var header = await GetHeaderForPeerWriteAsync(fs,
                     new GlobalTransitIdFileIdentifier { TargetDrive = targetDrive, GlobalTransitId = globalTransitId }, odinContext);
-                await PeerFileWriter.MarkReadByAsync(fs, header.FileMetadata.File, odinContext.GetCallerOdinIdOrFail(), odinContext,
-                    markComplete: null);
+                // Not written (the history update logs why): a server error, so the reader's outbox tries again, as an
+                // inbox item that failed stayed to be tried again
+                if (!await PeerFileWriter.MarkReadByAsync(fs, header.FileMetadata.File, odinContext.GetCallerOdinIdOrFail(), odinContext,
+                        markComplete: null))
+                {
+                    throw new OdinSystemException($"The read receipt for file {header.FileMetadata.File.FileId} could not be written");
+                }
+
                 return new PeerTransferResponse { Code = PeerResponseCode.AcceptedDirectWrite };
             }
 

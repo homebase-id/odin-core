@@ -64,6 +64,26 @@ public class PeerChangesOnArrivalTests : V2Fixture
     }
 
     [Test]
+    public async Task ADeleteOfACopyItsRecipientHasNotReadYetIsWrittenAsItArrives()
+    {
+        // Sealed by Frodo's server, so Sam's copy stays sealed until Sam reads it: Frodo's delete must not wait for that read
+        var (frodo, sam, drive) = await ArrangeAsync();
+        var uniqueId = Guid.NewGuid();
+        var sent = await UploadEncryptedForAsync(frodo, sam, drive, uniqueId, "deleted before Sam read it");
+        await frodo.Sync.DrainOutboxAsync();
+        Assert.That(await InboxCountAsync(sam, drive), Is.EqualTo(0), "precondition: sealed, so written at once");
+
+        var delete = await frodo.Drives.Writer.SoftDeleteFile(drive.Alias, sent.FileId, [sam.Identity.DomainName]);
+        Assert.That(delete.StatusCode, Is.EqualTo(HttpStatusCode.OK), delete.Error?.Content);
+        await frodo.Sync.DrainOutboxAsync();
+
+        Assert.That(await InboxCountAsync(sam, drive), Is.EqualTo(0), "not queued");
+        var samsCopy = await sam.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, drive.Alias);
+        Assert.That((samsCopy.StatusCode, samsCopy.Content?.FileState), Is.EqualTo((HttpStatusCode.NotFound, (FileState?)null)),
+            "Sam's copy is deleted: nothing by its unique id any more");
+    }
+
+    [Test]
     public async Task AReactionIsAppliedAsItArrives()
     {
         var (frodo, sam, drive) = await ArrangeAsync();

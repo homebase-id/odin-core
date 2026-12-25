@@ -157,6 +157,9 @@ public class ServerSealedSendsTests : V2Fixture
         var sent = await UploadAsync(a, uniqueId, fileKey, null, a.Sam);
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
         var samsCopy = (await HeaderByUniqueIdAsync(a.Sam.Owner, uniqueId, a.Drive)).FileId;
+        var receipt = await a.Sam.Owner.Drives.Writer.SendReadReceipt(a.Drive.Alias, [samsCopy]);
+        Assert.That(receipt.StatusCode, Is.EqualTo(HttpStatusCode.OK), receipt.Error?.Content);
+        await a.Sam.Owner.Sync.DrainOutboxAsync();
         var deleteForMe = await a.Sam.Owner.Drives.Writer.SoftDeleteFile(a.Drive.Alias, samsCopy, []);
         Assert.That(deleteForMe.StatusCode, Is.EqualTo(HttpStatusCode.OK), deleteForMe.Error?.Content);
 
@@ -183,6 +186,11 @@ public class ServerSealedSendsTests : V2Fixture
         Assert.That(await InboxCountAsync(a.Sam.Owner, a.Drive), Is.EqualTo(0));
         Assert.That((await a.Sam.Owner.Drives.Reader.GetFileHeaderAsync(a.Drive.Alias, samsCopy)).Content?.FileState,
             Is.EqualTo(FileState.Deleted), "Sam's copy stays deleted");
+
+        // The totals an app shows the message's state from don't tell Sam's delete: delivered and read, as before it
+        var summary = (await a.Frodo.Owner.Drives.Reader.GetFileHeaderAsync(a.Drive.Alias, sent.FileId)).Content!.ServerMetadata
+            .TransferHistory.Summary;
+        Assert.That((summary.TotalFailed, summary.TotalDelivered, summary.TotalReadByRecipient), Is.EqualTo((0, 1, 1)));
     }
 
     [Test]
@@ -371,8 +379,16 @@ public class ServerSealedSendsTests : V2Fixture
         var summary = (await frodo.Drives.Reader.GetFileHeaderAsync(a.Drive.Alias, sent.FileId)).Content!.ServerMetadata.TransferHistory.Summary;
         Assert.That((summary.TotalFailed, summary.TotalDelivered), Is.EqualTo((1, 1)), "a failed send in the file's totals");
 
-        // Later, Sam's server answers again: the client sends the stored file to Sam again
+        // Sent again at once, Sam isn't asked again: that he gave no keys is remembered for a while, so sends to someone
+        // whose server is down don't each wait for it
         var again = await frodo.Drives.Writer.SendFile(a.Drive.Alias, sent.FileId, new SendFileRequestV2 { Recipients = [a.Sam.Name] });
+        Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.OK), again.Error?.Content);
+        Assert.That(again.Content!.RecipientStatus[a.Sam.Name], Is.EqualTo(TransferStatus.EnqueuedFailed), "not asked again yet");
+
+        // Later, Sam's server answers a refresh of his keys (here a contact sync), and the client sends the stored file again
+        var sync = await new V2ContactsClient(frodo.Identity, frodo.Factory).SyncAsync(sam.Identity.DomainName);
+        Assert.That(sync.StatusCode, Is.EqualTo(HttpStatusCode.Accepted), sync.Error?.Content);
+        again = await frodo.Drives.Writer.SendFile(a.Drive.Alias, sent.FileId, new SendFileRequestV2 { Recipients = [a.Sam.Name] });
         Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.OK), again.Error?.Content);
         Assert.That(again.Content!.RecipientStatus[a.Sam.Name], Is.EqualTo(TransferStatus.Enqueued));
         await frodo.Sync.DrainOutboxAsync();

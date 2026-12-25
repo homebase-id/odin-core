@@ -86,6 +86,10 @@ refresh inside a connection's handshake can't outlast the other side's wait for 
 - **When a file is sent** to a drive the keys file doesn't list ([file-access.md](file-access.md), "A file is sent
   with its key locked for each recipient").
 
+A lookup that could have no keys from an identity (a send, a drive-key lookup, the keys route below) doesn't ask it
+again for five minutes, remembered in the node's memory; a refresh that gets an answer ends that
+(`ContactKeysService.GetConnectedAsync`).
+
 ## Reading the keys
 
 The server reads a keys file from storage once for each version of it: what it read is kept in the node's memory by

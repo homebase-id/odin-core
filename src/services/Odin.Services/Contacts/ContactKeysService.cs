@@ -46,7 +46,7 @@ public class ContactKeysService(
     CircleNetworkService circleNetworkService,
     IOdinHttpClientFactory odinHttpClientFactory,
     TenantQuotaGuard quotaGuard,
-    ITenantLevel1Cache<ContactKeysService> parsedKeys)
+    ITenantLevel1Cache<ContactKeysService> memory)
 {
     public const int KeysFileType = 101;
 
@@ -70,6 +70,15 @@ public class ContactKeysService(
     /// is kept is never out of date: a file written again has another version.
     /// </summary>
     private static readonly TimeSpan ParsedKeysKept = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// How long a lookup doesn't ask an identity again after it couldn't be had its keys from (kept in this node's
+    /// memory): a send to someone whose server is down waits for the request once, not on every send.  A refresh that
+    /// gets an answer ends it.
+    /// </summary>
+    private static readonly TimeSpan NoAnswerRemembered = TimeSpan.FromMinutes(5);
+
+    private static string NoAnswerKey(OdinId odinId) => $"no-answer:{odinId.DomainName}";
 
     /// <summary>Test seam: a keys request to this identity fails, as when its server doesn't answer.</summary>
     internal static OdinId? UnreachableForTests;
@@ -98,16 +107,28 @@ public class ContactKeysService(
             return stored;
         }
 
+        // Asked a moment ago, and nothing could be had: not asked again yet
+        if ((await memory.TryGetAsync<bool>(NoAnswerKey(odinId))).HasValue)
+        {
+            return null;
+        }
+
         var refreshed = await TryRefreshAsync(odinId, odinContext, token: null, icr);
-        if (refreshed != null || stored != null)
+        if (refreshed != null)
         {
             return refreshed;
         }
 
-        // With no file, a refresh that failed may have lost the race to write the first one to another refresh (the
-        // connection's own, say), maybe on another node: then that file is the answer, if it will do
+        // A refresh that failed may have lost the race to write the file to another refresh (the connection's own, or
+        // another send's), maybe on another node: then the file as it is now is the answer, if it will do
         var raced = await ReadAsync(odinId, odinContext, confirmAMiss: true);
-        return raced != null && usable?.Invoke(raced) != false ? raced : null;
+        if (raced != null && usable?.Invoke(raced) != false)
+        {
+            return raced;
+        }
+
+        await memory.SetAsync(NoAnswerKey(odinId), true, NoAnswerRemembered);
+        return null;
     }
 
     /// <summary>Whether this identity is connected to <paramref name="odinId"/></summary>
@@ -227,6 +248,8 @@ public class ContactKeysService(
             throw new OdinClientException($"{odinId} gave its keys in format {response.Content.Format}");
         }
 
+        await memory.RemoveAsync(NoAnswerKey(odinId));
+
         var writeContext = WriteContext(odinContext);
         var existing = await fileSystem.Query.GetServerFileHeaderByClientUniqueIdSkippingFileAcl(DriveId, ToKeysUniqueId(odinId),
             writeContext, confirmAMiss: true);
@@ -285,7 +308,7 @@ public class ContactKeysService(
     {
         // Read from storage once for each version of the file: a send asks for it once for every recipient
         var cacheKey = $"{header.FileMetadata.File.FileId}:{header.FileMetadata.VersionTag}";
-        var kept = await parsedKeys.TryGetAsync<StoredKeys>(cacheKey);
+        var kept = await memory.TryGetAsync<StoredKeys>(cacheKey);
         if (kept.HasValue)
         {
             return kept.Value;
@@ -309,7 +332,7 @@ public class ContactKeysService(
 
             // An explicit "keys": null reads as none, so the keys are never null past here
             stored = stored with { VersionTag = header.FileMetadata.VersionTag, Keys = stored.Keys ?? [] };
-            await parsedKeys.SetAsync(cacheKey, stored, ParsedKeysKept, EntrySize.Medium);
+            await memory.SetAsync(cacheKey, stored, ParsedKeysKept, EntrySize.Medium);
             return stored;
         }
         catch (Exception e)

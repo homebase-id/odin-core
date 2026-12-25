@@ -272,10 +272,9 @@ public class SealedForRecipientsTests : V2Fixture
         var delete = await a.Frodo.Owner.Drives.Writer.SoftDeleteFile(a.Drive.Alias, sent.FileId, [a.Sam.Name, a.Pippin.Name]);
         Assert.That(delete.StatusCode, Is.EqualTo(HttpStatusCode.OK), delete.Error?.Content);
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
-        await a.Sam.Owner.Sync.ProcessInboxAsync(a.Drive);
 
         Assert.That((await a.Sam.Owner.Drives.Reader.GetFileHeaderAsync(a.Drive.Alias, samsCopy.FileId)).Content?.FileState,
-            Is.EqualTo(FileState.Deleted), "Sam's copy, through his inbox");
+            Is.EqualTo(FileState.Deleted), "Sam's copy, as it arrives");
         Assert.That((await a.Pippin.Owner.Drives.Reader.GetFileHeaderAsync(a.Drive.Alias, pippinsCopy.FileId)).Content?.FileState,
             Is.EqualTo(FileState.Deleted), "Pippin's copy, at once");
     }

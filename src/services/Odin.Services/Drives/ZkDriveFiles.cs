@@ -254,17 +254,24 @@ public static class ZkDriveFiles
     /// write, the one its deposit was converted to, by the server (aes) or a device holding the drive's key (zkDrive).  A
     /// conversion keeps the version tag, so the change is still the sender's of their own file, sealed and converted again
     /// (docs/server-share-sealed-arrivals-plan.md, "A sender's sealed update").  Never anyone else's key header: the file
-    /// key only its writer could open would be lost.  Asked inside the update and overwrite paths, which keep their
-    /// version-tag and IV checks (docs/zero-knowledge-drive-api-plan.md, 2.4).
+    /// key only its writer could open would be lost.  But a peer whose request carries the drive's key replaces the
+    /// server's own key header with a sealed one as they would with an unsealed one: they may read the file, and their
+    /// server seals whatever it sends.  Asked inside the update and overwrite paths, which keep their version-tag and IV
+    /// checks (docs/zero-knowledge-drive-api-plan.md, 2.4).
     /// </summary>
     public static void AssertMayReplace(ServerFileHeader existing, KeyHeader? replacement, IOdinContext odinContext) =>
-        AssertMayReplace(existing, replacement, WriterIn(odinContext, existing.FileMetadata.File));
+        AssertMayReplace(existing, replacement, WriterIn(odinContext, existing.FileMetadata.File),
+            PeerHoldsDriveKey(odinContext, existing.FileMetadata.File));
 
-    /// <summary><see cref="AssertMayReplace(ServerFileHeader, KeyHeader?, IOdinContext)"/> for <paramref name="writer"/>.</summary>
-    public static void AssertMayReplace(ServerFileHeader existing, KeyHeader? replacement, OdinId? writer)
+    /// <summary>
+    /// <see cref="AssertMayReplace(ServerFileHeader, KeyHeader?, IOdinContext)"/> for <paramref name="writer"/>;
+    /// <paramref name="writerHoldsDriveKey"/> when they are a peer whose request carries the drive's key.
+    /// </summary>
+    public static void AssertMayReplace(ServerFileHeader existing, KeyHeader? replacement, OdinId? writer, bool writerHoldsDriveKey = false)
     {
         if (replacement is ClientLockedKeyHeader { IsSealed: true } &&
             existing.FileMetadata.IsEncrypted && existing.EncryptedKeyHeader?.IsSealed() != true &&
+            !(writerHoldsDriveKey && existing.EncryptedKeyHeader?.IsLockedByClient() == false) &&
             !(writer is { } sender && SharedSecretEncryptedFileHeader.IsOriginalSender(existing.FileMetadata.SenderOdinId, sender) &&
               SendersWrite.UnchangedSinceLastWriteBy(sender, existing)))
         {
@@ -410,12 +417,13 @@ public static class ZkDriveFiles
     /// (<see cref="AssertDriveTakes"/>).
     /// </summary>
     public static void AssertFitsUpdate(ServerFileHeader existing, KeyHeader update, IOdinContext odinContext) =>
-        AssertFitsUpdate(existing, update, WriterIn(odinContext, existing.FileMetadata.File));
+        AssertFitsUpdate(existing, update, WriterIn(odinContext, existing.FileMetadata.File),
+            PeerHoldsDriveKey(odinContext, existing.FileMetadata.File));
 
     /// <summary><see cref="AssertFitsUpdate(ServerFileHeader, KeyHeader, IOdinContext)"/> for <paramref name="writer"/>.</summary>
-    public static void AssertFitsUpdate(ServerFileHeader existing, KeyHeader update, OdinId? writer)
+    public static void AssertFitsUpdate(ServerFileHeader existing, KeyHeader update, OdinId? writer, bool writerHoldsDriveKey = false)
     {
-        AssertMayReplace(existing, update, writer);
+        AssertMayReplace(existing, update, writer, writerHoldsDriveKey);
         if (!IsClientLocked(existing))
         {
             // A sealed update over its sender's converted copy shows both IVs, as over a client-locked one
@@ -510,6 +518,13 @@ public static class ZkDriveFiles
     /// </summary>
     private static OdinId? WriterIn(IOdinContext odinContext, InternalDriveFileId file) =>
         SendersOwnFile.SenderOf(odinContext, file) ?? (PeerDirectWrites.IsPeerToken(odinContext) ? odinContext.Caller?.OdinId : null);
+
+    /// <summary>
+    /// Whether <paramref name="file"/> is written by a peer whose request carries its drive's key, as their change
+    /// arrives: one who may read the file, and could send the same change unsealed.  Never whoever drains an inbox.
+    /// </summary>
+    private static bool PeerHoldsDriveKey(IOdinContext odinContext, InternalDriveFileId file) =>
+        PeerDirectWrites.IsPeerToken(odinContext) && odinContext.PermissionsContext.HoldsDriveStorageKey(file.DriveId);
 
     private static void ThrowNotItsOwnKeyHeader() =>
         throw new OdinClientException("A zero-knowledge drive takes only key headers locked with its own key",
