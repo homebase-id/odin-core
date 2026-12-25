@@ -741,7 +741,7 @@ public class IdentityRegistrationService : IIdentityRegistrationService
             }
             catch (Exception)
             {
-                await _signupGuard.TryUndoUseAsync(signupPassId, domain);
+                await _signupGuard.TryUndoUseAsync(signupPassId, domain, code == null);
                 throw;
             }
         }
@@ -807,7 +807,7 @@ public class IdentityRegistrationService : IIdentityRegistrationService
         catch (Exception)
         {
             await Task.WhenAll(
-                _signupGuard.TryUndoUseAsync(signupPassId, domain),
+                _signupGuard.TryUndoUseAsync(signupPassId, domain, code == null),
                 used != null ? _invitationCodes.TryUndoUseAsync(used.Code, domain.DomainName) : Task.CompletedTask);
             await _registry.DeleteRegistration(domain.DomainName);
             // The zone may have been created above (or earlier during DNS validation);

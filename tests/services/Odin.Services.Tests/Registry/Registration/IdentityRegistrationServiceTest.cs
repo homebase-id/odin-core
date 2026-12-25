@@ -723,6 +723,21 @@ public class IdentityRegistrationServiceTest
         Assert.That(captured()!.EnablePublicWebPresence, Is.True);
     }
 
+    [TestCase("", true)]
+    [TestCase("configured", false)]
+    public void ItShouldSayWhetherThereWasACodeWhenRegistrationFails(string code, bool withoutCode)
+    {
+        var service = UseInvitationCodeService();
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService(["configured"]));
+        NoExistingRegistration();
+        _registry.Setup(r => r.AddRegistration(It.IsAny<IdentityRegistrationRequest>()))
+            .ThrowsAsync(new OdinSystemException("disk full"));
+
+        Assert.ThrowsAsync<OdinSystemException>(() => CreateWithPassAsync(registration, code));
+        Assert.That(service.Paths, Is.EqualTo(new[] { GuardPath + "use", GuardPath + "undo-use" }));
+        Assert.That(service.Bodies, Has.All.Contain($"\"withoutCode\":{(withoutCode ? "true" : "false")}"));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task ItShouldStartASignupWithoutACodeOnThePlanTheServiceSays(bool publicWebPresence)
