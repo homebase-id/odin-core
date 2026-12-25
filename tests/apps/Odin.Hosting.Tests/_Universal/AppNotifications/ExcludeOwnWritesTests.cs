@@ -369,6 +369,7 @@ public class ExcludeOwnWritesTests
     {
         var metadata = SampleMetadataData.Create(fileType: 100);
         metadata.AllowDistribution = true;
+        metadata.AppData.Content = "waits in the inbox";
         var (upload, _) = await sender.DriveRedux.UploadNewEncryptedMetadata(metadata, new StorageOptions { Drive = drive },
             new TransitOptions { Recipients = [recipient.Identity.OdinId] }, KeyHeader.NewRandom16());
         Assert.That(upload.IsSuccessStatusCode, Is.True, $"upload failed: {upload.StatusCode}");
