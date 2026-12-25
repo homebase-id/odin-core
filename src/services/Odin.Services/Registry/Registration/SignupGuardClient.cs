@@ -1,4 +1,5 @@
 using System;
+using System.Net;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core.Exceptions;
@@ -36,6 +37,8 @@ internal record SignupGuardUseRequest(string? PassId, string Domain, string Serv
 internal record SignupGuardAnswerResponse(string? Answer, string? PassId = null, UnixTimeUtc? ExpiresAt = null);
 internal record SignupGuardValidateResponse(bool Valid);
 internal record SignupGuardUseResponse(bool Used);
+internal record SignupGuardCodeRequest(string Server);
+internal record SignupGuardCodeResponse(bool Required = true);
 
 /// <summary>
 /// The sign-up guard's API, homebase-id/raven-hosting; its README has the details.
@@ -53,6 +56,9 @@ internal interface ISignupGuardApi
 
     [Post("/api/v1/signup-guard/use")]
     Task<SignupGuardUseResponse> Use([Body] SignupGuardUseRequest request);
+
+    [Post("/api/v1/signup-guard/invitation-code")]
+    Task<SignupGuardCodeResponse> InvitationCode([Body] SignupGuardCodeRequest request);
 
     [Post("/api/v1/signup-guard/undo-use")]
     Task UndoUse([Body] SignupGuardUseRequest request);
@@ -84,6 +90,29 @@ public class SignupGuardClient(
         }
         var response = await TryCallAsync("check", api => api.Check(new SignupGuardCheckRequest(ip, Server, passId)));
         return ToAnswer(response);
+    }
+
+    /// <summary>Whether signing up on this host takes an invitation code: a switch on the service's admin page</summary>
+    /// <exception cref="OdinRetryLaterException">The service could not be asked</exception>
+    public async Task<bool> IsCodeRequiredAsync()
+    {
+        if (!service.IsEnabled)
+        {
+            return false;
+        }
+        var response = await TryCallAsync("invitation-code", async api =>
+        {
+            try
+            {
+                return await api.InvitationCode(new SignupGuardCodeRequest(Server));
+            }
+            catch (ApiException e) when (e.StatusCode == HttpStatusCode.NotFound)
+            {
+                // A service from before the switch, where they always are
+                return new SignupGuardCodeResponse();
+            }
+        });
+        return InvitationCodeServiceClient.Answered(response).Required;
     }
 
     /// <summary>

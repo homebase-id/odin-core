@@ -185,9 +185,15 @@ public interface IIdentityRegistrationService
     Task<bool> HasValidCertificate(AsciiDomainName domain);
 
     /// <summary>
-    /// Checks if invitation code is needed
+    /// Whether signing up takes an invitation code. Also true when the invitation-code service, which has the switch for
+    /// it, cannot be asked.
     /// </summary>
     Task<bool> IsInvitationCodeNeeded();
+
+    /// <summary>
+    /// Whether this host knows invitation codes at all: one can be entered then, needed or not, and must be valid
+    /// </summary>
+    bool TakesInvitationCodes { get; }
 
     /// <summary>
     /// Determines if the invitation code is valid

@@ -385,6 +385,16 @@ public class RegistrationController : ControllerBase
     }
 
     /// <summary>
+    /// Whether this host takes invitation codes, needed or not: the page then has a field for one
+    /// </summary>
+    /// <returns></returns>
+    [HttpGet("takes-invitation-codes")]
+    public IActionResult TakesInvitationCodes()
+    {
+        return Ok(_regService.TakesInvitationCodes);
+    }
+
+    /// <summary>
     /// Determines if the invitation code is valid
     /// </summary>
     /// <returns></returns>

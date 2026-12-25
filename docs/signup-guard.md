@@ -31,6 +31,18 @@ without the service asks nothing and lets everyone sign up, as before.
 - **The visitor's address** is the connection's, sent with this host's provisioning domain, since the service only sees the
   host's own address.
 
+## Without an invitation code
+
+An invitation code is required until an admin turns that off for this host, on the service's sign-up guard page. odin-core asks
+(`POST /api/v1/signup-guard/invitation-code`) each time it matters, so the switch works at once, also for a sign-up under way.
+
+- `is-invitation-code-needed` is then false, and an empty code is accepted. One that is entered must still be valid.
+  `takes-invitation-codes` tells the page to keep a field for it.
+- Someone without a code gets no plan, the host's default quota, and **no public home page**: verifying a card or a plan with one,
+  in the hosting service, turns it on.
+- When the service cannot be asked, or is older than the switch, a code is required. A host with only configured codes
+  (`Registry:InvitationCodes`) and no service always requires one.
+
 ## Order to ship
 
 The service first. One without the guard's API yet answers 404, which is a service that cannot be asked: **every sign-up on

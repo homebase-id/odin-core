@@ -57,7 +57,7 @@ public class SignupGuardApiTests : V2Fixture
     }
 
     [SetUp]
-    public void GuardIsUp() => (_guard.Down, _guard.Full) = (false, false);
+    public void GuardIsUp() => (_guard.Down, _guard.Full, _guard.CodeRequired) = (false, false, true);
 
     [Test]
     public async Task ThePageAsksWhetherToShowItsFormThenForAPass()
@@ -76,6 +76,21 @@ public class SignupGuardApiTests : V2Fixture
     {
         var response = await SendAsync(HttpMethod.Post, "request-signup-pass/frodo.example.com?invitation-code=wrong");
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task ACodeCanBeLeftOutOnlyWhereItIsOptional(bool required)
+    {
+        _guard.CodeRequired = required;
+        Assert.That((bool)await JsonOf(await SendAsync(HttpMethod.Get, "is-invitation-code-needed")), Is.EqualTo(required));
+        Assert.That((bool)await JsonOf(await SendAsync(HttpMethod.Get, "takes-invitation-codes")), Is.True);
+
+        var expected = required ? HttpStatusCode.BadRequest : HttpStatusCode.OK;
+        Assert.That((await SendAsync(HttpMethod.Post, "request-signup-pass/frodo.example.com")).StatusCode, Is.EqualTo(expected));
+        Assert.That((await SendAsync(HttpMethod.Post, "create-own-domain-zone/frodo.example.com", GoodPass)).StatusCode, Is.EqualTo(expected));
+        Assert.That((await SendAsync(HttpMethod.Post, "request-signup-pass/frodo.example.com?invitation-code=wrong")).StatusCode,
+            Is.EqualTo(HttpStatusCode.BadRequest), "one that is entered must be valid");
     }
 
     [Test]
@@ -159,6 +174,7 @@ public class SignupGuardApiTests : V2Fixture
     {
         public bool Down;
         public bool Full;
+        public bool CodeRequired = true;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -172,6 +188,7 @@ public class SignupGuardApiTests : V2Fixture
                 "/api/v1/signup-guard/check" => new { answer = Full && (string?)body["passId"] != GoodPass ? "busy" : "pass" },
                 "/api/v1/signup-guard/request" => new { answer = "pass", passId = GoodPass, expiresAt = 1234 },
                 "/api/v1/signup-guard/validate" => new { valid = (string?)body["passId"] == GoodPass },
+                "/api/v1/signup-guard/invitation-code" => new { required = CodeRequired },
                 _ => new { valid = false }, // an invitation code
             };
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(answer), RequestMessage = request };
