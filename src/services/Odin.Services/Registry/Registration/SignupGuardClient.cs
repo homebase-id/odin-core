@@ -92,13 +92,16 @@ public class SignupGuardClient(
         return ToAnswer(response);
     }
 
-    /// <summary>Whether signing up on this host takes an invitation code: a switch on the service's admin page</summary>
+    /// <summary>
+    /// Whether signing up on this host takes an invitation code: a switch on the service's admin page. Only the service can
+    /// waive it, so without one the answer is yes.
+    /// </summary>
     /// <exception cref="OdinRetryLaterException">The service could not be asked</exception>
     public async Task<bool> IsCodeRequiredAsync()
     {
         if (!service.IsEnabled)
         {
-            return false;
+            return true;
         }
         var response = await TryCallAsync("invitation-code", async api =>
         {

@@ -745,13 +745,11 @@ public class IdentityRegistrationService : IIdentityRegistrationService
             OdinId = new OdinId(domain),
             Email = email,
             // Only a code gives a plan, never the signup request. What the plan gives comes with it; without it, the
-            // host's default quota and the public web presence a configured code gives. No code where the service lets
-            // people sign up without: no public web presence, which verifying or a plan then turns on.
+            // host's default quota and the public web presence a configured code (or none) gives.
             PlanId = used?.PlanId,
             QuotaBytes = used?.QuotaBytes > 0 ? used.QuotaBytes : null,
             IsCertificateManaged = false, //TODO
-            EnablePublicWebPresence = used?.PublicWebPresence ??
-                                      (code != null ? await CodeGrantsPublicWebPresence(code) : !_invitationCodes.IsEnabled),
+            EnablePublicWebPresence = used?.PublicWebPresence ?? await CodeGrantsPublicWebPresence(code ?? ""),
             Invitation = used?.ToRegistrationInvitation() ?? (code != null ? new RegistrationInvitation(code, null, null) : null),
         };
 
@@ -853,7 +851,7 @@ public class IdentityRegistrationService : IIdentityRegistrationService
     {
         try
         {
-            return TakesInvitationCodes && !await CanSignUpWithoutCodeAsync();
+            return TakesInvitationCodes && await _signupGuard.IsCodeRequiredAsync();
         }
         catch (OdinRetryLaterException)
         {
@@ -879,8 +877,9 @@ public class IdentityRegistrationService : IIdentityRegistrationService
 
     public Task<bool> CodeGrantsPublicWebPresence(string code)
     {
-        var withoutPresence = !string.IsNullOrEmpty(code) &&
-                              MatchesAny(_configuration.Registry.InvitationCodesWithoutPublicWebPresence, code);
+        var withoutPresence = string.IsNullOrEmpty(code)
+            ? _invitationCodes.IsEnabled
+            : MatchesAny(_configuration.Registry.InvitationCodesWithoutPublicWebPresence, code);
         return Task.FromResult(!withoutPresence);
     }
 
@@ -898,7 +897,7 @@ public class IdentityRegistrationService : IIdentityRegistrationService
         var code = NormalizeInvitationCode(input);
         if (code == null)
         {
-            return await CanSignUpWithoutCodeAsync();
+            return !await _signupGuard.IsCodeRequiredAsync();
         }
 
         if (IsConfiguredInvitationCode(code))
@@ -915,10 +914,6 @@ public class IdentityRegistrationService : IIdentityRegistrationService
             ? await _invitationCodes.IsValidAsync(code)
             : InvitationCodeServiceClient.LooksLikeCode(code);
     }
-
-    // Only the service can say so: a host with nothing but configured codes always needs one
-    private async Task<bool> CanSignUpWithoutCodeAsync() =>
-        _invitationCodes.IsEnabled && !await _signupGuard.IsCodeRequiredAsync();
 
     public bool TakesInvitationCodes =>
         _configuration.Registry.InvitationCodes.Count > 0 ||

@@ -209,7 +209,8 @@ public interface IIdentityRegistrationService
 
     /// <summary>
     /// Determines if the invitation code grants a public web presence.
-    /// True unless the code is configured in Registry:InvitationCodesWithoutPublicWebPresence.
+    /// True unless the code is configured in Registry:InvitationCodesWithoutPublicWebPresence, or there is none on a host
+    /// with the invitation-code service: verifying, or a plan, then turns it on.
     /// </summary>
     Task<bool> CodeGrantsPublicWebPresence(string code);
 }
