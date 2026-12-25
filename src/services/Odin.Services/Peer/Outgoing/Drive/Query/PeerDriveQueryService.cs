@@ -218,7 +218,7 @@ public class PeerDriveQueryService(
 
         return new DrivePublicKeyResponse
         {
-            PublicKeyJwk = ZkSeal.PublicKeyJwk(stored.Key.FromBase64()),
+            PublicKeyJwk = stored.PublicKeyJwk(),
             PublicKeyCrc32 = stored.PublicKeyCrc32 ?? 0,
             IsZeroKnowledge = stored.IsZeroKnowledge ?? false,
             SharingModel = stored.SharingModel ?? default,

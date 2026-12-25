@@ -83,8 +83,14 @@ refresh inside a connection's handshake can't outlast the other side's wait for 
   connection's state now: after a disconnect the identity answers as it does the public, and the file loses its drive
   keys (retired), or comes back if the contact was deleted.
 - **When a drive key is looked up** and the file's answer isn't one a send would correct (below).
+- **When a file is sent** to a drive the keys file doesn't list ([file-access.md](file-access.md), "A file is sent
+  with its key locked for each recipient").
 
 ## Reading the keys
+
+The server reads a keys file from storage once for each version of it: what it read is kept in the node's memory by
+the file's version tag for an hour, so a file written again is read again (`ContactKeysService.ReadStoredKeysAsync`).
+A send asks for the keys of every recipient.
 
 **`GET /api/v2/contacts/{odinId}/keys`** gives an app a connected identity's keys file: `{"versionTag": "...",
 "format": 1, "keys": [...]}`, asked of the identity first when there is no file. `versionTag` is the keys file's own, as

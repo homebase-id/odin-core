@@ -488,9 +488,10 @@ The full description, today's and Private Share's, is [file-access.md](file-acce
     `PrivateDrivePeerWritesTests.OnlyOwnerCallersCommentOnAPrivateDrive`)**.
 - **Reactions** need `React` on the drive (`ReactionContentService`, `GroupReactionService`) **(V)**. Their peer rules are
   their own; don't fold them into the file rule (user decision, #1977). They stay allowed on Private drives: Chat
-  needs them. On a zero-knowledge drive a peer's reaction is applied at once, the file, a standard file or a comment,
+  needs them. A peer's reaction is applied as it arrives (on a Server Share drive unless its inbox holds
+  something), the file, a standard file or a comment,
   found in the request's file system without the read rule, asking drive `React` rather than `Read` or `Write`
-  (`PeerIncomingGroupReactionInboxRouterService.TryApplyToZeroKnowledgeDriveAsync`,
+  (`PeerIncomingGroupReactionInboxRouterService.TryApplyAtOnceAsync`,
   `GetServerFileHeaderByGlobalTransitIdSkippingFileAcl(…, permission)`) **(V, tested; I: this group-reaction route has
   no test of its own for a peer holding `React` alone)**.
 - **Read receipts** (transfer history): own rules, hands off (user decision).

@@ -11,6 +11,7 @@ using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Core.Serialization;
 using Odin.Core.Storage;
+using Odin.Core.Storage.Cache;
 using Odin.Core.Time;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
@@ -44,7 +45,8 @@ public class ContactKeysService(
     StandardFileSystem fileSystem,
     CircleNetworkService circleNetworkService,
     IOdinHttpClientFactory odinHttpClientFactory,
-    TenantQuotaGuard quotaGuard)
+    TenantQuotaGuard quotaGuard,
+    ITenantLevel1Cache<ContactKeysService> parsedKeys)
 {
     public const int KeysFileType = 101;
 
@@ -62,6 +64,12 @@ public class ContactKeysService(
     private static readonly TimeSpan KeysRequestTimeout = TimeSpan.FromSeconds(10);
 
     private const int MaxKeysPayloadBytes = 1024 * 1024;
+
+    /// <summary>
+    /// How long a keys file read from storage is kept in this node's memory.  It is kept by the file's version, so what
+    /// is kept is never out of date: a file written again has another version.
+    /// </summary>
+    private static readonly TimeSpan ParsedKeysKept = TimeSpan.FromHours(1);
 
     /// <summary>Test seam: a keys request to this identity fails, as when its server doesn't answer.</summary>
     internal static OdinId? UnreachableForTests;
@@ -275,6 +283,14 @@ public class ContactKeysService(
 
     private async Task<StoredKeys?> ReadStoredKeysAsync(ServerFileHeader header, IOdinContext writeContext)
     {
+        // Read from storage once for each version of the file: a send asks for it once for every recipient
+        var cacheKey = $"{header.FileMetadata.File.FileId}:{header.FileMetadata.VersionTag}";
+        var kept = await parsedKeys.TryGetAsync<StoredKeys>(cacheKey);
+        if (kept.HasValue)
+        {
+            return kept.Value;
+        }
+
         try
         {
             using var stream = await fileSystem.Storage.GetPayloadStreamAsync(header.FileMetadata.File, KeysPayloadKey, null,
@@ -286,8 +302,15 @@ public class ContactKeysService(
 
             var bytes = await stream.ReadAllBytesAsync(MaxKeysPayloadBytes);
             var stored = OdinSystemSerializer.Deserialize<StoredKeys>(bytes.ToStringFromUtf8Bytes());
+            if (stored == null)
+            {
+                return null;
+            }
+
             // An explicit "keys": null reads as none, so the keys are never null past here
-            return stored == null ? null : stored with { VersionTag = header.FileMetadata.VersionTag, Keys = stored.Keys ?? [] };
+            stored = stored with { VersionTag = header.FileMetadata.VersionTag, Keys = stored.Keys ?? [] };
+            await parsedKeys.SetAsync(cacheKey, stored, ParsedKeysKept, EntrySize.Medium);
+            return stored;
         }
         catch (Exception e)
         {
@@ -410,10 +433,11 @@ public record StoredKey : PeerPublicKey
 
     /// <summary>The live write-only key of the drive at <c>/apps/{appSlug}/drives/{driveSlug}</c>, if the keys hold one</summary>
     public static StoredKey? DriveKey(StoredKeys keys, OdinSlug appSlug, OdinSlug driveSlug) =>
-        keys.Keys.FirstOrDefault(k => k.Kind == PeerKeyKinds.DriveWriteOnly && k.Retired == null &&
-                                      k.AppSlug == appSlug.ToString() && k.DriveSlug == driveSlug.ToString());
+        keys.Keys.FirstOrDefault(k => k.IsLiveDriveKey && k.AppSlug == appSlug.ToString() && k.DriveSlug == driveSlug.ToString());
 
     /// <summary>The live write-only key of the drive <paramref name="driveId"/>, if the keys hold one</summary>
     public static StoredKey? DriveKey(StoredKeys keys, Guid driveId) =>
-        keys.Keys.FirstOrDefault(k => k.Kind == PeerKeyKinds.DriveWriteOnly && k.Retired == null && k.DriveId == driveId);
+        keys.Keys.FirstOrDefault(k => k.IsLiveDriveKey && k.DriveId == driveId);
+
+    private bool IsLiveDriveKey => Kind == PeerKeyKinds.DriveWriteOnly && Retired == null;
 }

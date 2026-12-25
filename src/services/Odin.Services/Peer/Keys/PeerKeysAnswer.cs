@@ -65,6 +65,9 @@ public record PeerPublicKey
     /// </summary>
     public bool? IsCommunityChannel { get; init; }
 
+    /// <summary>The key as a JWK, to seal to; of a key that <see cref="IsWellFormed"/></summary>
+    public string PublicKeyJwk() => ZkSeal.PublicKeyJwk(Convert.FromBase64String(Key));
+
     /// <summary>Whether this is a key this server can use: a P-384 key, its 97-byte uncompressed point, with an id</summary>
     public bool IsWellFormed()
     {

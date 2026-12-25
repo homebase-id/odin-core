@@ -243,11 +243,12 @@ names in one place (`SentFileChanges`, from `PeerFileWriter` and `PeerFileUpdate
   discard a co-editor's newer version unseen, and is not judged again **(V, tested)**. One reaching a file already
   deleted is done, whoever deleted it, so a delete sent again after it landed isn't refused by its own tombstone's
   version (I, from the code). The same holds for a comment **(V, tested)** and
-  for a community channel's post **(V)**; a drive with an inbox refuses a delete naming a version, as the inbox writes
-  it later and checks nothing **(V, tested)**. So on a Private Share drive a member's own new file with no share is
+  for a community channel's post **(V)**; a drive with an inbox refuses a delete naming a version, as a delete
+  there checks none **(V, tested)**. So on a Private Share drive a member's own new file with no share is
   theirs to delete as its sender **(V, tested)**. A delete of a file already deleted does nothing **(V)**. On a Server
-  Share drive a peer's delete goes as before: through the inbox, or on a drive marked as a community channel the
-  original sender's alone, at once (below).
+  Share drive a peer's delete is written as it arrives, whoever has changed the file since, and waits in the inbox
+  only while it holds something (`PeerDirectWrites.WaitsInInboxAsync`) **(V, tested)**; on a drive marked as a
+  community channel it is the original sender's alone, at once (below).
 - **A deleted file stays deleted,** on every drive. An update of it, or the whole file sent again, is refused with
   nothing written, and the sender's transfer history says `recipientIdentityReturnedFileDeleted` (95): final, nothing
   to send again (`SentFileChanges.RefuseForDeletedCopyAsync`, a 404 with `errorCode: fileDeleted` between the servers)
@@ -352,18 +353,19 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
   YouAuth caller) as well as a peer's (`CommentFileStorageService.AssertCanWriteToDrive` / `CanWriteToDrive`) **(V,
   tested for a peer who may read the file and holds `Comment`)**.
 - **Reactions** need drive `React` and never pass the read rule, locally or from a peer: a peer's reaction finds the
-  file by global transit id with a drive check only (`ResolveFileId`) **(V)**. On a zero-knowledge drive it is applied
-  at once, the file, a standard file or a comment, found in the request's file system without the read rule by drive
+  file by global transit id with a drive check only (`ResolveFileId`) **(V)**. It is applied as it arrives, on a
+  Server Share drive unless its inbox holds something, the file, a standard file or a comment, found in the request's
+  file system without the read rule by drive
   `React` alone, not `Read` or `Write` (`GetServerFileHeaderByGlobalTransitIdSkippingFileAcl(…, permission)`), and on
   Private Share asks the share's `React` bit too
-  (`PeerIncomingGroupReactionInboxRouterService.TryApplyToZeroKnowledgeDriveAsync`) **(V, tested; I: this route has no
+  (`PeerIncomingGroupReactionInboxRouterService.TryApplyAtOnceAsync`) **(V, tested; I: this route has no
   test of its own for a peer holding `React` alone)**; the reaction summary is changed in one read inside storage,
   without the read rule (`DriveStorageServiceBase.ChangeReactionSummary`, from all three `ReactionPreviewCalculator`
   reaction handlers) **(V)**. Reactions keep rules of their own
   (#1977); whether the drive check is enough is asked in #2058. They stay allowed on Private drives: Chat needs them.
-- **Read receipts** need a drive check and go through the inbox on every drive, zero knowledge too
-  (`PeerDriveIncomingTransferService.MarkFileAsReadAsync`); the inbox then applies them through the read rule
-  (`PeerFileWriter.MarkFileAsRead`) **(V)**.
+- **Read receipts** need a drive check and are marked as they arrive, the file found without the read rule
+  (`PeerDriveIncomingTransferService.MarkFileAsReadAsync`) **(V, tested)**; one that waits behind something in a
+  Server Share drive's inbox is applied from there through the read rule (`PeerFileWriter.MarkFileAsRead`) **(V)**.
 - **The server's own work skips the read rule's ACL part:** `System` passes it, and `UpgradeToByPassAclCheck` makes a
   caller an owner caller for one job: profile attributes, contacts, Shamir, zero-knowledge keys
   (`OdinContextUpgrades.UpgradeToByPassAclCheck`) **(V)**. `GetServerFileHeaderBy…SkippingFileAcl` finds a header without

@@ -234,10 +234,10 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
             AppNotificationOptions notificationOptions,
             UpdateLocale updateLocale,
             IOdinContext odinContext,
+            bool isEncrypted,
             DataSource overrideDataSource = null,
             Guid? expectedVersionTag = null,
-            IReadOnlyDictionary<string, EncryptedKeyHeader> sealedFor = null,
-            bool isEncrypted = false)
+            IReadOnlyDictionary<string, EncryptedKeyHeader> sealedFor = null)
         {
             AssertMaySendTo(recipients, tenantContext.HostOdinId, odinContext);
 
@@ -852,7 +852,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                 return own;
             }
 
-            return new ClientLockedKeyHeader(EncryptedKeyHeader.SealedTo(own, ZkSeal.PublicKeyJwk(key.Key.FromBase64())));
+            return new ClientLockedKeyHeader(EncryptedKeyHeader.SealedTo(own, key.PublicKeyJwk()));
         }
 
         /// <summary>None of <paramref name="recipient"/>'s public keys could be had, to seal a file's key to</summary>
@@ -877,13 +877,13 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
         /// <summary>
         /// The id a recipient's keys file names <paramref name="targetDrive"/> by, when this server seals the file's key for
         /// each recipient (<see cref="KeyHeaderForAsync"/>): for an encrypted standard file whose key it holds
-        /// (<paramref name="own"/>), sent as a file.  Null otherwise: the sender's client sealed it, a deposit or a
-        /// zero-knowledge drive's file goes on as it is, and a comment is never sealed.
+        /// (<paramref name="own"/>), sent as a file.  Null otherwise: a deposit or a zero-knowledge drive's file goes on as
+        /// it is, and a comment is never sealed.
         /// </summary>
         private static Guid? ServerSealedDrive(TargetDrive targetDrive, bool isEncrypted, KeyHeader own,
-            IReadOnlyDictionary<string, EncryptedKeyHeader> sealedFor, TransferFileType transferFileType, FileSystemType fileSystemType)
+            TransferFileType transferFileType, FileSystemType fileSystemType)
         {
-            var seals = isEncrypted && own is not (null or ClientLockedKeyHeader) && sealedFor is not { Count: > 0 } &&
+            var seals = isEncrypted && own is not (null or ClientLockedKeyHeader) &&
                         transferFileType == TransferFileType.Normal && fileSystemType == FileSystemType.Standard &&
                         !UnsealedDrivesForTests.ContainsKey(targetDrive.Alias);
             return seals ? targetDrive.Alias : null;
@@ -926,7 +926,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
             // Sending needs the drive key, except for a deposit: its key header goes on sealed, as it was
             // written, and the recipient's browser opens it.  A zero-knowledge drive has none: its file goes with sealedFor
             var keyHeader = drive.IsZeroKnowledge ? null : Deposits.OpenWithDriveKey(header, odinContext);
-            var sealTo = ServerSealedDrive(targetDrive, header.FileMetadata.IsEncrypted, keyHeader, sealedFor,
+            var sealTo = ServerSealedDrive(targetDrive, header.FileMetadata.IsEncrypted, keyHeader,
                 fileTransferOptions.TransferFileType, fileTransferOptions.FileSystemType);
             var keptOptions = options.ForOutboxItem();
 
@@ -1001,8 +1001,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
         {
             var status = new Dictionary<string, TransferStatus>();
             var outboxItems = new List<OutboxFileItem>();
-            var sealTo = ServerSealedDrive(request.File.TargetDrive, isEncrypted, keyHeader, sealedFor, TransferFileType.Normal,
-                fileSystemType);
+            var sealTo = ServerSealedDrive(request.File.TargetDrive, isEncrypted, keyHeader, TransferFileType.Normal, fileSystemType);
 
             foreach (var recipient in recipients)
             {

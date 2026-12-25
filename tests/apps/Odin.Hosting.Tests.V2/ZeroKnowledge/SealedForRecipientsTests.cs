@@ -98,11 +98,10 @@ public class SealedForRecipientsTests : V2Fixture
         var receipt = await a.Sam.Owner.Drives.Writer.SendReadReceipt(a.Drive.Alias, [samsCopy.FileId]);
         Assert.That(receipt.StatusCode, Is.EqualTo(HttpStatusCode.OK), receipt.Error?.Content);
         await a.Sam.Owner.Sync.DrainOutboxAsync();
-        await a.Frodo.Owner.Sync.ProcessInboxAsync(a.Drive);
 
         var history = await HistoryAsync(a, sent.FileId);
         Assert.That(history.GetHistoryItem(a.Sam.Owner.Identity)?.ReadByRecipientTimestamp, Is.Not.Null,
-            "a receipt needs no key: it lands on the sender's file through the inbox, as on any drive");
+            "a receipt needs no key: it lands on the sender's file as it arrives, as on any drive");
     }
 
     [Test]

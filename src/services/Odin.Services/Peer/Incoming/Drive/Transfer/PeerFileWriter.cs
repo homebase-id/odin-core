@@ -179,25 +179,21 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                 logger.LogDebug("MarkFileAsRead -> Attempted to mark a deleted file as read");
             }
 
-            var update = new UpdateTransferHistoryData()
-            {
-                ReadByRecipientTimestamp = UnixTimeUtc.Now().milliseconds,
-                IsInOutbox = false
-            };
-
             var file = new InternalDriveFileId()
             {
                 FileId = header.FileId,
                 DriveId = item.DriveId
             };
 
-            return await fs.Storage.UpdateTransferHistory(
-                file,
-                item.Sender,
-                update,
-                odinContext,
-                markComplete);
+            return await MarkReadByAsync(fs, file, item.Sender, odinContext, markComplete);
         }
+
+        /// <summary>Says on <paramref name="file"/>'s transfer history that <paramref name="reader"/> has read it, now</summary>
+        internal static Task<bool> MarkReadByAsync(IDriveFileSystem fs, InternalDriveFileId file, OdinId reader, IOdinContext odinContext,
+            WriteSecondDatabaseRowBase markComplete) =>
+            fs.Storage.UpdateTransferHistory(file, reader,
+                new UpdateTransferHistoryData { ReadByRecipientTimestamp = UnixTimeUtc.Now().milliseconds, IsInOutbox = false },
+                odinContext, markComplete);
 
         private async Task<(bool success, List<PayloadDescriptor> payloads)> WriteNewFile(IDriveFileSystem fs, InternalDriveFileId file,
             KeyHeader keyHeader,

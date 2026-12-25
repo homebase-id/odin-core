@@ -52,12 +52,11 @@ The model in short; the reasons, alternatives and work are in
   can't be written at once is refused, never queued **(V)**. It is decided once, on arrival, and reused when the
   transfer finishes (`PeerDriveIncomingTransferService`, `PeerDriveIncomingFileUpdateService`) **(V)**.
 - **No inbox for a peer's files:** only Server Share drives keep one for them (`StorageDrive.HasInbox`). On a
-  zero-knowledge drive a peer's new file, update, delete and reaction are all written at once **(V, tested)**. Read
-  receipts still go through the inbox on every drive (`PeerDriveIncomingTransferService.MarkFileAsReadAsync`)
-  **(V)**. A delete or a reaction finds the file without the read rule
+  zero-knowledge drive a peer's new file, update, delete, reaction and read receipt are all written at once
+  **(V, tested)**. A delete, a reaction or a read receipt finds the file without the read rule
   (`GetServerFileHeaderByGlobalTransitIdSkippingFileAcl`), which would hide a deposit from its sender, in
-  `PeerDriveIncomingTransferService.AcceptDeleteLinkedFileRequestAsync` and
-  `PeerIncomingGroupReactionInboxRouterService.TryApplyToZeroKnowledgeDriveAsync` **(V)**. Who may delete is the rule
+  `PeerDriveIncomingTransferService.AcceptDeleteLinkedFileRequestAsync` and `MarkFileAsReadAsync`, and
+  `PeerIncomingGroupReactionInboxRouterService.TryApplyAtOnceAsync` **(V)**. Who may delete is the rule
   for changing a file you sent: the original sender, or on Private Share a member through a live share with `Write`
   ([file-access.md](file-access.md), "Changing a file you sent") **(V, tested)**. The sender's delete is refused
   unless the file's record of their last write (`ServerMetadata.SendersWrite`) names them and still matches the file's

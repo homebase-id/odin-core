@@ -144,11 +144,9 @@ public class PeerChangesOnArrivalTests : V2Fixture
     {
         var frodo = await LoginAsOwner(Identities.Frodo);
         var sam = await LoginAsOwner(Identities.Sam);
-        var drive = TargetDrive.NewTargetDrive();
-        await frodo.Admin.CreateDrive(drive, "Frodo's", allowAnonymousReads: false);
-        await sam.Admin.CreateDrive(drive, "Sam's", allowAnonymousReads: false);
         const DrivePermission writeAndReact = DrivePermission.Write | DrivePermission.React;
-        await PeerFlow.ConnectAsync(frodo, sam, drive, writeAndReact, writeAndReact);
+        var drive = await PeerFlow.CreatePeerDriveAsync(frodo, sam, writeAndReact, recipientPermissionOnSenderDrive: writeAndReact,
+            allowAnonymousReads: false);
         if (filesGoUnsealed)
         {
             PeerFlow.SendUnsealedTo(drive);
@@ -178,14 +176,10 @@ public class PeerChangesOnArrivalTests : V2Fixture
     private async Task<(CreateFileResult Sent, Guid UniqueId)> SendFileThatWaitsAsync(OwnerSession frodo, OwnerSession sam, TargetDrive drive)
     {
         var uniqueId = Guid.NewGuid();
-        var metadata = Metadata(uniqueId, "waits for Sam");
-        metadata.AllowDistribution = true;
-        var (upload, _, _, _) = await frodo.Drives.Writer.CreateEncryptedFile(drive.Alias, metadata,
-            new TransitOptions { Recipients = [sam.Identity.DomainName] }, null, null, keyHeader: KeyHeader.NewRandom16());
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        var sent = await UploadEncryptedForAsync(frodo, sam, drive, uniqueId, "waits for Sam");
         await frodo.Sync.DrainOutboxAsync();
         Assert.That(await InboxCountAsync(sam, drive), Is.EqualTo(1), "precondition: the file waits");
-        return (upload.Content!, uniqueId);
+        return (sent, uniqueId);
     }
 
     /// <summary>Frodo reacts to his own file and sends the reaction on to Sam; the outbox isn't drained.</summary>

@@ -334,11 +334,7 @@ public class SharedAppSocketTests : V2Fixture
     private static async Task<Guid> SendFileThatWaitsInTheInboxAsync(OwnerSession sender, OwnerSession recipient, TargetDrive drive)
     {
         var uniqueId = Guid.NewGuid();
-        var metadata = ZkTestFiles.Metadata(uniqueId, "waits for an app holding the drive's key");
-        metadata.AllowDistribution = true;
-        var (upload, _, _, _) = await sender.Drives.Writer.CreateEncryptedFile(drive.Alias, metadata,
-            new TransitOptions { Recipients = [recipient.Identity.DomainName] }, null, null, keyHeader: KeyHeader.NewRandom16());
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        await ZkTestFiles.UploadEncryptedForAsync(sender, recipient, drive, uniqueId, "waits for an app holding the drive's key");
         await sender.Sync.DrainOutboxAsync();
         return uniqueId;
     }

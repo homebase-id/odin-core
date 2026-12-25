@@ -147,9 +147,10 @@ public class ServerSealedSendsTests : V2Fixture
     }
 
     [Test]
-    public async Task TheSendersEditOfACopyItsRecipientDeletedIsToldSoAndTheCopyStaysDeleted()
+    public async Task AnEditOrAnotherSendOfACopyItsRecipientDeletedIsToldSoAndTheCopyStaysDeleted([Values] bool sentAgain)
     {
-        // Sam deleted the message for himself.  Frodo's later edit of it isn't written, and Frodo's server is told why
+        // Sam deleted the message for himself.  Frodo's later edit of it, or the stored file sent to Sam again, isn't
+        // written, and Frodo's server is told why
         var a = await ArrangeAsync();
         var uniqueId = Guid.NewGuid();
         var fileKey = KeyHeader.NewRandom16();
@@ -159,36 +160,21 @@ public class ServerSealedSendsTests : V2Fixture
         var deleteForMe = await a.Sam.Owner.Drives.Writer.SoftDeleteFile(a.Drive.Alias, samsCopy, []);
         Assert.That(deleteForMe.StatusCode, Is.EqualTo(HttpStatusCode.OK), deleteForMe.Error?.Content);
 
-        fileKey = WithNewIv(fileKey);
-        var sharedSecret = a.Frodo.Owner.SharedSecret;
-        var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, fileKey,
-            EncryptedKeyHeader.EncryptKeyHeaderAes(fileKey, fileKey.Iv, ref sharedSecret), sent.NewVersionTag, [a.Sam.Owner.Identity], a.Drive,
-            content: "edited");
-        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
-        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        if (sentAgain)
+        {
+            var again = await a.Frodo.Owner.Drives.Writer.SendFile(a.Drive.Alias, sent.FileId, new SendFileRequestV2 { Recipients = [a.Sam.Name] });
+            Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.OK), again.Error?.Content);
+        }
+        else
+        {
+            fileKey = WithNewIv(fileKey);
+            var sharedSecret = a.Frodo.Owner.SharedSecret;
+            var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, fileKey,
+                EncryptedKeyHeader.EncryptKeyHeaderAes(fileKey, fileKey.Iv, ref sharedSecret), sent.NewVersionTag, [a.Sam.Owner.Identity],
+                a.Drive, content: "edited");
+            Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+        }
 
-        var history = await a.Frodo.Owner.Drives.Reader.GetTransferHistoryAsync(a.Drive.Alias, sent.FileId);
-        Assert.That(history.Content!.GetHistoryItem(a.Sam.Owner.Identity)?.LatestTransferStatus,
-            Is.EqualTo(LatestTransferStatus.RecipientIdentityReturnedFileDeleted));
-        Assert.That(await InboxCountAsync(a.Sam.Owner, a.Drive), Is.EqualTo(0));
-        Assert.That((await a.Sam.Owner.Drives.Reader.GetFileHeaderAsync(a.Drive.Alias, samsCopy)).Content?.FileState,
-            Is.EqualTo(FileState.Deleted), "Sam's copy stays deleted");
-    }
-
-    [Test]
-    public async Task AStoredFileSentAgainToARecipientWhoDeletedTheirCopyIsToldSoAndTheCopyStaysDeleted()
-    {
-        // As an edit of it: nothing is written, and Frodo's server is told Sam's copy is deleted
-        var a = await ArrangeAsync();
-        var uniqueId = Guid.NewGuid();
-        var sent = await UploadAsync(a, uniqueId, KeyHeader.NewRandom16(), null, a.Sam);
-        await a.Frodo.Owner.Sync.DrainOutboxAsync();
-        var samsCopy = (await HeaderByUniqueIdAsync(a.Sam.Owner, uniqueId, a.Drive)).FileId;
-        var deleteForMe = await a.Sam.Owner.Drives.Writer.SoftDeleteFile(a.Drive.Alias, samsCopy, []);
-        Assert.That(deleteForMe.StatusCode, Is.EqualTo(HttpStatusCode.OK), deleteForMe.Error?.Content);
-
-        var again = await a.Frodo.Owner.Drives.Writer.SendFile(a.Drive.Alias, sent.FileId, new SendFileRequestV2 { Recipients = [a.Sam.Name] });
-        Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.OK), again.Error?.Content);
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
 
         var history = await a.Frodo.Owner.Drives.Reader.GetTransferHistoryAsync(a.Drive.Alias, sent.FileId);
@@ -202,7 +188,7 @@ public class ServerSealedSendsTests : V2Fixture
     [Test]
     public async Task AnotherFileNamingAUniqueIdTheRecipientsTombstoneKeptIsRefused()
     {
-        // Not the same file sent again, which is done: a file with a global transit id of its own
+        // Not the same file sent again, which is told the copy is deleted: a file with a global transit id of its own
         var a = await ArrangeAsync();
         var uniqueId = Guid.NewGuid();
         var first = await UploadAsync(a, uniqueId, KeyHeader.NewRandom16(), null, a.Sam);
@@ -297,12 +283,8 @@ public class ServerSealedSendsTests : V2Fixture
             "listed by its id");
 
         var uniqueId = Guid.NewGuid();
-        var metadata = Metadata(uniqueId, Content);
-        metadata.AllowDistribution = true;
-        var (upload, _, _, _) = await frodo.Drives.Writer.CreateEncryptedFile(drive.Alias, metadata,
-            new TransitOptions { Recipients = [sam.Identity.DomainName] }, null, null, keyHeader: KeyHeader.NewRandom16());
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
-        var (state, _) = await OutboxItemAsync(frodo, drive.Alias, upload.Content!.FileId, sam.Identity);
+        var upload = await UploadEncryptedForAsync(frodo, sam, drive, uniqueId, Content);
+        var (state, _) = await OutboxItemAsync(frodo, drive.Alias, upload.FileId, sam.Identity);
         Assert.That(state.TransferInstructionSet.SharedSecretEncryptedKeyHeader.Type, Is.EqualTo(EncryptionType.Sealed));
 
         await frodo.Sync.DrainOutboxAsync();
@@ -324,24 +306,20 @@ public class ServerSealedSendsTests : V2Fixture
             "precondition: Frodo's keys file of Sam is from before the grant");
 
         var uniqueId = Guid.NewGuid();
-        var metadata = Metadata(uniqueId, Content);
-        metadata.AllowDistribution = true;
         ContactKeysService.UnreachableForTests = samsServerAnswers ? null : sam.Identity;
-        Refit.ApiResponse<CreateFileResult> upload;
+        CreateFileResult upload;
         try
         {
-            (upload, _, _, _) = await frodo.Drives.Writer.CreateEncryptedFile(drive.Alias, metadata,
-                new TransitOptions { Recipients = [sam.Identity.DomainName] }, null, null, keyHeader: KeyHeader.NewRandom16());
+            upload = await UploadEncryptedForAsync(frodo, sam, drive, uniqueId, Content);
         }
         finally
         {
             ContactKeysService.UnreachableForTests = null;
         }
 
-        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
         await frodo.Sync.DrainOutboxAsync();
         Assert.That(await InboxCountAsync(sam, drive), Is.EqualTo(0), "never sent unsealed, to wait in Sam's inbox");
-        var toSam = (await frodo.Drives.Reader.GetTransferHistoryAsync(drive.Alias, upload.Content!.FileId)).Content!.GetHistoryItem(sam.Identity);
+        var toSam = (await frodo.Drives.Reader.GetTransferHistoryAsync(drive.Alias, upload.FileId)).Content!.GetHistoryItem(sam.Identity);
         if (samsServerAnswers)
         {
             Assert.That(StoredKey.DriveKey(await KeysFileAsync(frodo, sam.Identity), drive.Alias)?.DriveId, Is.EqualTo((Guid?)drive.Alias),
@@ -351,7 +329,7 @@ public class ServerSealedSendsTests : V2Fixture
         }
         else
         {
-            Assert.That(upload.Content.RecipientStatus[sam.Identity.DomainName], Is.EqualTo(TransferStatus.EnqueuedFailed));
+            Assert.That(upload.RecipientStatus[sam.Identity.DomainName], Is.EqualTo(TransferStatus.EnqueuedFailed));
             Assert.That(toSam?.LatestTransferStatus, Is.EqualTo(LatestTransferStatus.RecipientKeysUnavailable),
                 "as with no keys at all: to send again later");
         }

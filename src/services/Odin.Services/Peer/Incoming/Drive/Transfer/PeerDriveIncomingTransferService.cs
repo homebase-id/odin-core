@@ -231,7 +231,7 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
         /// <summary>
         /// A peer's delete of the file with <paramref name="globalTransitId"/>.  With <paramref name="expectedVersionTag"/>,
         /// only of that version: refused (<see cref="OdinClientErrorCode.VersionTagMismatch"/>) when the file has changed since,
-        /// and on a drive with an inbox, where the delete is written later, refused outright, as nothing checks it there.
+        /// and on a drive with an inbox refused outright, as a delete there, written now or from the inbox, checks none.
         /// </summary>
         public async Task<PeerTransferResponse> AcceptDeleteLinkedFileRequestAsync(TargetDrive targetDrive, Guid globalTransitId,
             FileSystemType fileSystemType,
@@ -363,9 +363,8 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                 var fs = FileSystemResolver.ResolveFileSystem(fileSystemType);
                 var header = await GetHeaderForPeerWriteAsync(fs,
                     new GlobalTransitIdFileIdentifier { TargetDrive = targetDrive, GlobalTransitId = globalTransitId }, odinContext);
-                await fs.Storage.UpdateTransferHistory(header.FileMetadata.File, odinContext.GetCallerOdinIdOrFail(),
-                    new UpdateTransferHistoryData { ReadByRecipientTimestamp = UnixTimeUtc.Now().milliseconds, IsInOutbox = false },
-                    odinContext, markComplete: null);
+                await PeerFileWriter.MarkReadByAsync(fs, header.FileMetadata.File, odinContext.GetCallerOdinIdOrFail(), odinContext,
+                    markComplete: null);
                 return new PeerTransferResponse { Code = PeerResponseCode.AcceptedDirectWrite };
             }
 
