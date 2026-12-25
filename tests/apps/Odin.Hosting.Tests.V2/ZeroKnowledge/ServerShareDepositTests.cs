@@ -214,10 +214,11 @@ public class ServerShareDepositTests : V2Fixture
 
     /// <summary>
     /// #2323: a peer's delete, found by its global transit id, lands over a cached "no such file" for that id (the inbox
-    /// dropped it as a delete of a file it doesn't have).
+    /// dropped it as a delete of a file it doesn't have).  Written as it arrives, or from the inbox when it waits there
+    /// behind something: both lookups.
     /// </summary>
     [Test]
-    public async Task ASendersDeleteOverACachedMissOfItsGlobalTransitIdLands()
+    public async Task ASendersDeleteOverACachedMissOfItsGlobalTransitIdLands([Values] bool waitsInTheInbox)
     {
         var (frodo, sam, drive, publicKeyJwk) = await ArrangeAsync();
         var uniqueId = Guid.NewGuid();
@@ -225,10 +226,31 @@ public class ServerShareDepositTests : V2Fixture
         var read = await HeaderByUniqueIdAsync(frodo, uniqueId, drive);
         var globalTransitId = read.FileMetadata.GlobalTransitId!.Value;
 
-        await sam.Drives.PeerWriter.SendDeleteRequestOverPeer(frodo.Identity, drive, globalTransitId);
-        await sam.Sync.DrainOutboxAsync();
-        await ServeCachedMissByGlobalTransitIdAsync(frodo, drive.Alias, globalTransitId);
-        await frodo.Sync.ProcessInboxAsync(drive);
+        if (waitsInTheInbox)
+        {
+            // Something for the delete to wait behind: Sam's update of another file, sent as servers did before they
+            // sealed, which waits for a key holder
+            var otherId = Guid.NewGuid();
+            var (otherKey, _) = await SendDepositAsync(sam, sam, frodo, publicKeyJwk, otherId, Content, remoteDrive: drive);
+            var other = await HeaderByUniqueIdAsync(frodo, otherId, drive);
+            PeerFlow.SendUnsealedTo(drive);
+            await SendUnsealedUpdateAsync(sam, frodo, drive, other.FileMetadata.GlobalTransitId!.Value, otherId, "waits", otherKey);
+            await sam.Sync.DrainOutboxAsync();
+            Assert.That(await InboxCountAsync(frodo, drive), Is.EqualTo(1), "precondition: the inbox holds the update");
+
+            await sam.Drives.PeerWriter.SendDeleteRequestOverPeer(frodo.Identity, drive, globalTransitId);
+            await sam.Sync.DrainOutboxAsync();
+            Assert.That(await InboxCountAsync(frodo, drive), Is.EqualTo(2), "precondition: the delete waits behind it");
+            await ServeCachedMissByGlobalTransitIdAsync(frodo, drive.Alias, globalTransitId);
+            await frodo.Sync.ProcessInboxAsync(drive);
+        }
+        else
+        {
+            await ServeCachedMissByGlobalTransitIdAsync(frodo, drive.Alias, globalTransitId);
+            await sam.Drives.PeerWriter.SendDeleteRequestOverPeer(frodo.Identity, drive, globalTransitId);
+            await sam.Sync.DrainOutboxAsync();
+            Assert.That(await InboxCountAsync(frodo, drive), Is.EqualTo(0), "precondition: written as it arrived");
+        }
 
         await ForgetCachedHeaderRowsAsync(frodo);
         var deleted = await frodo.Drives.Reader.GetFileHeaderAsync(drive.Alias, read.FileId);
@@ -238,10 +260,11 @@ public class ServerShareDepositTests : V2Fixture
     /// <summary>
     /// #2323: a peer's update, found by its global transit id, lands over a cached "no such file" for that id (the update
     /// took the file for missing and created it, which the global transit id's unique index refused, and the inbox
-    /// dropped it as a duplicate).
+    /// dropped it as a duplicate).  Sealed by Sam's server and written as it arrives, or sent as servers did before they
+    /// sealed and written from the inbox: both lookups.
     /// </summary>
     [Test]
-    public async Task ASendersUpdateOverACachedMissOfItsGlobalTransitIdLands()
+    public async Task ASendersUpdateOverACachedMissOfItsGlobalTransitIdLands([Values] bool waitsInTheInbox)
     {
         var (frodo, sam, drive, publicKeyJwk) = await ArrangeAsync();
         var uniqueId = Guid.NewGuid();
@@ -249,9 +272,22 @@ public class ServerShareDepositTests : V2Fixture
         var read = await HeaderByUniqueIdAsync(frodo, uniqueId, drive);
         var globalTransitId = read.FileMetadata.GlobalTransitId!.Value;
 
-        await SendUnsealedUpdateAsync(sam, frodo, drive, globalTransitId, uniqueId, "Sam's, updated", fileKey);
-        await ServeCachedMissByGlobalTransitIdAsync(frodo, drive.Alias, globalTransitId);
-        await frodo.Sync.ProcessInboxAsync(drive);
+        if (waitsInTheInbox)
+        {
+            PeerFlow.SendUnsealedTo(drive);
+            await SendUnsealedUpdateAsync(sam, frodo, drive, globalTransitId, uniqueId, "Sam's, updated", fileKey);
+            await sam.Sync.DrainOutboxAsync();
+            Assert.That(await InboxCountAsync(frodo, drive), Is.EqualTo(1), "precondition: the update waits");
+            await ServeCachedMissByGlobalTransitIdAsync(frodo, drive.Alias, globalTransitId);
+            await frodo.Sync.ProcessInboxAsync(drive);
+        }
+        else
+        {
+            await ServeCachedMissByGlobalTransitIdAsync(frodo, drive.Alias, globalTransitId);
+            await SendUnsealedUpdateAsync(sam, frodo, drive, globalTransitId, uniqueId, "Sam's, updated", fileKey);
+            await sam.Sync.DrainOutboxAsync();
+            Assert.That(await InboxCountAsync(frodo, drive), Is.EqualTo(0), "precondition: written as it arrived");
+        }
 
         await ForgetCachedHeaderRowsAsync(frodo);
         Assert.That(ContentAsOwner(frodo, await HeaderByUniqueIdAsync(frodo, uniqueId, drive)), Is.EqualTo("Sam's, updated"));

@@ -12,8 +12,13 @@ empty. The answer is the caller's own view (`PeerKeysService`), by its own grant
 its circles, and any other caller is answered as the public is.
 
 - the identity's keys: `identitySigning`, `identityOnline`, `identityOffline`;
-- `driveWriteOnly`: the write-only key of every drive the caller may write to, named by the slugs
-  `/apps/{appSlug}/drives/{driveSlug}` names it by. A drive without an app has no slug and isn't listed.
+- `driveWriteOnly`: the write-only key of every drive the caller may write to. Each is named by `driveId`, the
+  drive's id, which a send to the drive names it by on any identity; by `appId`, the app it belongs to; and by
+  `appSlug` and `driveSlug`, as `/apps/{appSlug}/drives/{driveSlug}` names it, each missing when the app or the drive
+  has none. `isCommunityChannel` marks a community channel, which takes no sealed file: the one drive the caller's
+  server doesn't seal a file's key to when its client didn't ([file-access.md](file-access.md), "A file is sent with
+  its key locked for each recipient"). Every writable drive is listed, so a drive the caller's keys file lacks is one
+  granted since the file was fetched: the caller's server fetches the keys again before it sends there.
 
 ```json
 {
@@ -21,9 +26,10 @@ its circles, and any other caller is answered as the public is.
   "keys": [
     { "kind": "identityOnline", "alg": "P-384", "key": "BAx…", "keyId": "crc32c:714933981" },
     { "kind": "driveWriteOnly", "alg": "P-384", "key": "BPq…", "keyId": "zkseal1:1931782891",
-      "publicKeyCrc32": 3423040317, "appSlug": "recovery", "driveSlug": "shard-recovery", "isZeroKnowledge": true,
+      "publicKeyCrc32": 3423040317, "driveId": "2f6d1a0c-…", "appId": "9b1e7c44-…",
+      "appSlug": "recovery", "driveSlug": "shard-recovery", "isZeroKnowledge": true,
       "sharingModel": "private",
-      "callerMayWrite": true }
+      "callerMayWrite": true, "isCommunityChannel": false }
   ]
 }
 ```
@@ -77,8 +83,21 @@ refresh inside a connection's handshake can't outlast the other side's wait for 
   connection's state now: after a disconnect the identity answers as it does the public, and the file loses its drive
   keys (retired), or comes back if the contact was deleted.
 - **When a drive key is looked up** and the file's answer isn't one a send would correct (below).
+- **When a file is sent** to a drive the keys file doesn't list ([file-access.md](file-access.md), "A file is sent
+  with its key locked for each recipient").
+
+An identity that gave no answer to a keys request (unreachable, or it refused) isn't asked again by a send for five
+minutes, remembered in the node's memory; a refresh that gets an answer ends that
+(`ContactKeysService.GetConnectedAsync`). A caller that can't ask, or an answer that couldn't be stored, isn't
+remembered. The same five minutes hold, for that drive, after an answer that still doesn't list the drive a file is
+sent to: granted in that time, it is found once they pass. A drive-key lookup and the keys route below ask every time, as
+before.
 
 ## Reading the keys
+
+The server reads a keys file from storage once for each version of it: what it read is kept in the node's memory by
+the file's version tag for an hour, so a file written again is read again (`ContactKeysService.ReadStoredKeysAsync`).
+A send asks for the keys of every recipient.
 
 **`GET /api/v2/contacts/{odinId}/keys`** gives an app a connected identity's keys file: `{"versionTag": "...",
 "format": 1, "keys": [...]}`, asked of the identity first when there is no file. `versionTag` is the keys file's own, as

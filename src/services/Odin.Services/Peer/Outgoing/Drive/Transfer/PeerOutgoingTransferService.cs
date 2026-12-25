@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -16,19 +17,23 @@ using Odin.Services.Background;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Configuration;
+using Odin.Services.Contacts;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Shares;
 using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem;
+using Odin.Services.Drives.FileSystem.Base;
 using Odin.Services.Drives.FileSystem.Base.Update;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Peer.Encryption;
+using Odin.Services.Peer.Keys;
 using Odin.Services.Peer.Incoming.Drive.Transfer.FileUpdate;
 using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox;
 using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox.Files;
+using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.Util;
 using Odin.Services.Apps.Platform;
 
@@ -44,6 +49,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
         ILogger<PeerOutgoingTransferService> logger,
         IBackgroundServiceNotifier<PeerOutboxProcessorBackgroundService> backgroundServiceNotifier,
         PushNotificationService pushNotificationService,
+        ContactKeysService contactKeysService,
         OdinConfiguration odinConfiguration)
         : PeerServiceBase(odinHttpClientFactory, circleNetworkService, fileSystemResolver, odinConfiguration)
     {
@@ -228,6 +234,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
             AppNotificationOptions notificationOptions,
             UpdateLocale updateLocale,
             IOdinContext odinContext,
+            bool isEncrypted,
             DataSource overrideDataSource = null,
             Guid? expectedVersionTag = null,
             IReadOnlyDictionary<string, EncryptedKeyHeader> sealedFor = null)
@@ -256,7 +263,8 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                 updateLocale,
                 odinContext,
                 overrideDataSource,
-                sealedFor);
+                sealedFor,
+                isEncrypted);
 
             //TODO: change this to a batch update of the transfer history
             foreach (var item in outboxItems)
@@ -811,10 +819,89 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
 
         /// <summary>
         /// The key header <paramref name="recipient"/> is sent: the one the sender's client sealed for them, passed on as it
-        /// came, or else the file's own, to lock with their shared secret.
+        /// came; or the file's own, sealed by this server to their drive's write-only key (<paramref name="sealTo"/>,
+        /// <see cref="ServerSealedDrive"/>), and otherwise as it is, to lock with their shared secret.
         /// </summary>
-        private static KeyHeader KeyHeaderFor(OdinId recipient, IReadOnlyDictionary<string, EncryptedKeyHeader> sealedFor, KeyHeader own) =>
-            sealedFor is { Count: > 0 } ? new ClientLockedKeyHeader(sealedFor[recipient.DomainName]) : own;
+        /// <remarks>
+        /// A recipient's keys file lists every drive this identity may write to.  A file to any of them is sealed, and
+        /// their server writes it at once whether or not this identity may read the drive; all but a community channel
+        /// (<see cref="PeerPublicKey.IsCommunityChannel"/>), which takes no sealed file.  A drive the file doesn't list was
+        /// granted since it was fetched, or the file is from before drives were listed by id: their keys are fetched again
+        /// first.  With no keys to be had (no file or not this drive in it, and they don't answer) the send to them fails
+        /// rather than go unsealed (<see cref="RecipientKeysUnavailableException"/>).
+        /// </remarks>
+        private async Task<KeyHeader> KeyHeaderForAsync(OdinId recipient, IReadOnlyDictionary<string, EncryptedKeyHeader> sealedFor,
+            KeyHeader own, Guid? sealTo, IOdinContext odinContext)
+        {
+            if (sealedFor is { Count: > 0 })
+            {
+                return new ClientLockedKeyHeader(sealedFor[recipient.DomainName]);
+            }
+
+            if (sealTo is not { } driveId)
+            {
+                return own;
+            }
+
+            var keys = await contactKeysService.GetConnectedAsync(recipient, odinContext,
+                           usable: stored => StoredKey.DriveKey(stored, driveId) != null, sendingToDrive: driveId)
+                       ?? throw new RecipientKeysUnavailableException(recipient);
+            // Not listed even now: they don't let this identity write there, and will say so
+            if (StoredKey.DriveKey(keys, driveId) is not { IsCommunityChannel: not true } key || !key.IsWellFormed())
+            {
+                return own;
+            }
+
+            return new ClientLockedKeyHeader(EncryptedKeyHeader.SealedTo(own, key.PublicKeyJwk()));
+        }
+
+        /// <summary>None of <paramref name="recipient"/>'s public keys could be had, to seal a file's key to</summary>
+        private sealed class RecipientKeysUnavailableException(OdinId recipient)
+            : OdinClientException($"No public keys could be had for {recipient}, to seal the file's key to",
+                OdinClientErrorCode.RemoteServerOfflineOrUnavailable);
+
+        /// <summary>
+        /// Says on <paramref name="file"/>'s transfer history that it wasn't queued for <paramref name="recipient"/>, whose
+        /// keys couldn't be had (<see cref="LatestTransferStatus.RecipientKeysUnavailable"/>): a failed send the sender's
+        /// client sees on the file, and makes again later (<see cref="SendStoredFileAsync"/>).
+        /// </summary>
+        private async Task MarkKeysUnavailableAsync(IDriveFileSystem fs, InternalDriveFileId file, OdinId recipient,
+            IOdinContext odinContext)
+        {
+            // Best effort: the upload's answer says it too, and a failure here must not lose the other recipients' sends
+            try
+            {
+                await fs.Storage.InitiateTransferHistoryAsync(file, recipient, odinContext);
+                await fs.Storage.UpdateTransferHistory(file, recipient,
+                    new UpdateTransferHistoryData { LatestTransferStatus = LatestTransferStatus.RecipientKeysUnavailable, IsInOutbox = false },
+                    odinContext, markComplete: null);
+            }
+            catch (Exception e)
+            {
+                logger.LogError(e, "Could not record on file {file} that the keys of {recipient} couldn't be had", file, recipient);
+            }
+        }
+
+        /// <summary>
+        /// The id a recipient's keys file names <paramref name="targetDrive"/> by, when this server seals the file's key for
+        /// each recipient (<see cref="KeyHeaderForAsync"/>): for an encrypted standard file whose key it holds
+        /// (<paramref name="own"/>), sent as a file.  Null otherwise: a deposit or a zero-knowledge drive's file goes on as
+        /// it is, and a comment is never sealed.
+        /// </summary>
+        private static Guid? ServerSealedDrive(TargetDrive targetDrive, bool isEncrypted, KeyHeader own,
+            TransferFileType transferFileType, FileSystemType fileSystemType)
+        {
+            var seals = isEncrypted && own is not (null or ClientLockedKeyHeader) &&
+                        transferFileType == TransferFileType.Normal && fileSystemType == FileSystemType.Standard &&
+                        !UnsealedDrivesForTests.ContainsKey(targetDrive.Alias);
+            return seals ? targetDrive.Alias : null;
+        }
+
+        /// <summary>
+        /// Test seam: a file sent to one of these drives isn't sealed by this server, as servers sent files before they
+        /// sealed them.  It waits in the recipient's inbox, which must still process what it holds from then.
+        /// </summary>
+        internal static readonly ConcurrentDictionary<Guid, bool> UnsealedDrivesForTests = new();
 
         private async Task<(Dictionary<string, TransferStatus> transferStatus, IEnumerable<OutboxFileItem>)> CreateOutboxItems(
             InternalDriveFileId internalFile,
@@ -847,6 +934,8 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
             // Sending needs the drive key, except for a deposit: its key header goes on sealed, as it was
             // written, and the recipient's browser opens it.  A zero-knowledge drive has none: its file goes with sealedFor
             var keyHeader = drive.IsZeroKnowledge ? null : Deposits.OpenWithDriveKey(header, odinContext);
+            var sealTo = ServerSealedDrive(targetDrive, header.FileMetadata.IsEncrypted, keyHeader,
+                fileTransferOptions.TransferFileType, fileTransferOptions.FileSystemType);
             var keptOptions = options.ForOutboxItem();
 
             foreach (var recipient in recipients)
@@ -872,7 +961,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                             OriginalTransitOptions = keptOptions,
                             EncryptedClientAuthToken = encryptedClientAccessToken,
                             TransferInstructionSet = CreateTransferInstructionSet(
-                                KeyHeaderFor(recipient, sealedFor, keyHeader),
+                                await KeyHeaderForAsync(recipient, sealedFor, keyHeader, sealTo, odinContext),
                                 clientAuthToken,
                                 targetDrive,
                                 fileTransferOptions.TransferFileType,
@@ -889,6 +978,12 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                     });
 
                     status.Add(recipient, TransferStatus.Enqueued);
+                }
+                catch (RecipientKeysUnavailableException ex)
+                {
+                    logger.LogInformation("Not queued: {msg}", ex.Message);
+                    await MarkKeysUnavailableAsync(fs, internalFile, recipient, odinContext);
+                    status.Add(recipient, TransferStatus.EnqueuedFailed);
                 }
                 catch (Exception ex)
                 {
@@ -909,10 +1004,12 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                 FileSystemType fileSystemType,
                 UpdateLocale updateLocale,
                 IOdinContext odinContext, DataSource overrideDataSource,
-                IReadOnlyDictionary<string, EncryptedKeyHeader> sealedFor)
+                IReadOnlyDictionary<string, EncryptedKeyHeader> sealedFor,
+                bool isEncrypted)
         {
             var status = new Dictionary<string, TransferStatus>();
             var outboxItems = new List<OutboxFileItem>();
+            var sealTo = ServerSealedDrive(request.File.TargetDrive, isEncrypted, keyHeader, TransferFileType.Normal, fileSystemType);
 
             foreach (var recipient in recipients)
             {
@@ -928,7 +1025,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                     {
                         FileSystemType = fileSystemType,
                         EncryptedKeyHeader = EncryptedKeyHeader.EncryptKeyHeaderAes(
-                            KeyHeaderFor(recipient, sealedFor, keyHeader), iv, ref ss),
+                            await KeyHeaderForAsync(recipient, sealedFor, keyHeader, sealTo, odinContext), iv, ref ss),
                         Request = request
                     };
 
@@ -959,6 +1056,18 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                     });
 
                     status.Add(recipient, TransferStatus.Enqueued);
+                }
+                catch (RecipientKeysUnavailableException ex)
+                {
+                    logger.LogInformation("Not queued: {msg}", ex.Message);
+                    // An update of a file on the recipient's drive alone has no file here to say it on
+                    if (updateLocale != UpdateLocale.Peer)
+                    {
+                        await MarkKeysUnavailableAsync(_fileSystemResolver.ResolveFileSystem(fileSystemType), sourceFile, recipient,
+                            odinContext);
+                    }
+
+                    status.Add(recipient, TransferStatus.EnqueuedFailed);
                 }
                 catch (Exception ex)
                 {

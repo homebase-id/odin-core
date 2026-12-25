@@ -488,9 +488,10 @@ The full description, today's and Private Share's, is [file-access.md](file-acce
     `PrivateDrivePeerWritesTests.OnlyOwnerCallersCommentOnAPrivateDrive`)**.
 - **Reactions** need `React` on the drive (`ReactionContentService`, `GroupReactionService`) **(V)**. Their peer rules are
   their own; don't fold them into the file rule (user decision, #1977). They stay allowed on Private drives: Chat
-  needs them. On a zero-knowledge drive a peer's reaction is applied at once, the file, a standard file or a comment,
+  needs them. A peer's reaction is applied as it arrives (on a Server Share drive unless its inbox holds
+  something), the file, a standard file or a comment,
   found in the request's file system without the read rule, asking drive `React` rather than `Read` or `Write`
-  (`PeerIncomingGroupReactionInboxRouterService.TryApplyToZeroKnowledgeDriveAsync`,
+  (`PeerIncomingGroupReactionInboxRouterService.TryApplyAtOnceAsync`,
   `GetServerFileHeaderByGlobalTransitIdSkippingFileAcl(…, permission)`) **(V, tested; I: this group-reaction route has
   no test of its own for a peer holding `React` alone)**.
 - **Read receipts** (transfer history): own rules, hands off (user decision).
@@ -630,8 +631,10 @@ thumbnails are all encrypted with FileKey, each with its own IV **(V)**. Only th
   locks it as its own on a read whose request carries DrvK, before the read rule
   ([zero-knowledge-drives.md](zero-knowledge-drives.md), "Server Share") **(V, tested)**.
   Only a Server Share drive needs an inbox for a peer's files, since only there does the server re-lock what arrives;
-  the plan is to remove it there too, later. Read receipts go through the inbox on every drive
-  (`PeerDriveIncomingTransferService.MarkFileAsReadAsync`) **(V)**.
+  the plan is to remove it there too, later. A sender's server seals so itself, for each recipient whose keys file
+  lists the drive, when its client didn't ([file-access.md](file-access.md)) **(V, tested)**. A delete, a read receipt
+  and a reaction need no key: each is applied as it arrives, and waits in the inbox only while it holds something
+  (`PeerDirectWrites.WaitsInInboxAsync`) **(V, tested)**.
 - **Zero-knowledge drive:** by a client, and the server opens neither kind: by a device holding DrvK
   (`type: zkDrive`), or sealed to the drive's write-only public key by anyone with Write (`type: sealed`,
   a deposit) **(V)**. A caller holding DrvK may transform `sealed` into `zkDrive`, keeping the file's version tag

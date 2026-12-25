@@ -90,6 +90,7 @@ public abstract class OutboxWorkerBase(
             case LatestTransferStatus.RecipientIdentityReturnedVersionTagMismatch:
             case LatestTransferStatus.RecipientIdentityReturnedInvalidKeyHeader:
             case LatestTransferStatus.RecipientIdentityReturnedSealedToUnknownKey:
+            case LatestTransferStatus.RecipientIdentityReturnedFileDeleted:
             case LatestTransferStatus.SendingServerTooManyAttempts:
                 return await GiveUpAsync(odinContext, e);
 
@@ -186,6 +187,12 @@ public abstract class OutboxWorkerBase(
                     LatestTransferStatus.RecipientIdentityReturnedInvalidKeyHeader,
                 _ => LatestTransferStatus.RecipientIdentityReturnedBadRequest
             };
+        }
+
+        // Their copy of the file is deleted: the 404 with its own code that a read of a deleted file's payload gets
+        if (response.StatusCode == HttpStatusCode.NotFound && response.ErrorCode() == OdinClientErrorCode.FileDeleted)
+        {
+            return LatestTransferStatus.RecipientIdentityReturnedFileDeleted;
         }
 
         // Its own status so the sender's apps can say "waiting for room" rather than "failed"

@@ -59,6 +59,20 @@ public class ZkDriveFilesReplaceTests
     }
 
     [Test]
+    public void APeerWhoseRequestCarriesTheDrivesKeyReplacesTheServersOwnKeyHeaderWithASealedOne()
+    {
+        // The owner's own file: anyone else's sealed key header is refused, as its key would be lost to the owner
+        var existing = Encrypted(EncryptionType.Aes);
+        AssertReplace(existing, Sam, allowed: false);
+        Assert.DoesNotThrow(() => ZkDriveFiles.AssertMayReplace(existing, Sealed(), Sam, writerHoldsDriveKey: true),
+            "they may read the file, and could send the same change unsealed");
+
+        // Never a zero-knowledge drive's own key header, which no peer's request opens
+        Assert.Throws<OdinClientException>(() => ZkDriveFiles.AssertMayReplace(Encrypted(EncryptionType.ZkDrive), Sealed(), Sam,
+            writerHoldsDriveKey: true));
+    }
+
+    [Test]
     public void ASealedKeyHeaderMayReplaceAnUnencryptedFile() =>
         Assert.DoesNotThrow(() => ZkDriveFiles.AssertMayReplace(new ServerFileHeader
         {

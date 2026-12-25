@@ -98,8 +98,8 @@ public enum LatestTransferStatus
     /// </summary>
     RecipientIdentityOutOfStorage = 85,
 
-    // 90 to 99: the recipient's server refused it for good.  90 gives no reason; 91 and up each give one the sender's
-    // client can act on.  The unused values are kept for further reasons.
+    // 90 to 99: the recipient's server didn't take it, and the outbox won't try again.  90 gives no reason; 91 and up each
+    // give one the sender's client can act on.  The unused values are kept for further reasons.
 
     /// <summary>
     /// Indicates the recipient server detected a bad request from the sending server
@@ -124,6 +124,20 @@ public enum LatestTransferStatus
     /// key again, seal to it and send again, once: a second refusal is a failure.
     /// </summary>
     RecipientIdentityReturnedSealedToUnknownKey = 93,
+
+    /// <summary>
+    /// The recipient's server gave none of its public keys, which the file's key is sealed to (it didn't answer, and this
+    /// server holds none from before), so the file was not queued for the recipient.  Send the stored file to that
+    /// recipient again later.
+    /// </summary>
+    RecipientKeysUnavailable = 94,
+
+    /// <summary>
+    /// The recipient has deleted their copy of the file, so a change of it, or the file sent again, was not written: the
+    /// copy stays deleted.  Nothing to send again.  In the file's totals the recipient counts as delivered, not failed
+    /// (<see cref="TransferHistorySummary"/>): only this status tells their delete.
+    /// </summary>
+    RecipientIdentityReturnedFileDeleted = 95,
 
     /// <summary>
     /// Something bad happened on the server

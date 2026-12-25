@@ -39,7 +39,7 @@ internal static class PeerDirectWrites
         if (sentKeyHeader?.IsPassedOnAsSent() == true)
         {
             // An older version of this file, not sealed, may still wait in the inbox and would later be written over this one
-            return (await inbox.GetPendingCountAsync(drive.Id)).TotalItems == 0;
+            return !await WaitsInInboxAsync(drive, inbox);
         }
 
         //S2210 - comments cannot fall back to inbox
@@ -50,6 +50,14 @@ internal static class PeerDirectWrites
 
         return false;
     }
+
+    /// <summary>
+    /// Whether a peer's change that needs no key (a delete, a read receipt, a reaction, a sealed file) waits in the drive's
+    /// inbox: only while the inbox holds something, which it must not overtake.  An empty inbox takes none of them, so they
+    /// are applied as they arrive; a zero-knowledge drive has no inbox.
+    /// </summary>
+    public static async Task<bool> WaitsInInboxAsync(StorageDrive drive, TransitInboxBoxStorage inbox) =>
+        drive.HasInbox && (await inbox.GetPendingCountAsync(drive.Id)).TotalItems > 0;
 
     internal static bool IsPeerToken(IOdinContext odinContext) =>
         string.Equals(odinContext.AuthContext, PeerAuthContexts.TransitCapi, StringComparison.OrdinalIgnoreCase) ||

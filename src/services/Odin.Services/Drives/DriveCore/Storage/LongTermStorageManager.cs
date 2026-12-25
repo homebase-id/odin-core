@@ -160,10 +160,9 @@ namespace Odin.Services.Drives.DriveCore.Storage
                     // A recipient the outbox is still retrying (server down, out of storage, ...) is pending, not
                     // failed. It counts as failed only once it has left the outbox: given up on, it becomes
                     // SendingServerTooManyAttempts (or another unrecoverable status) with IsInOutbox = false
-                    TotalFailed = fileTransferHistory.Count(h => !h.IsInOutbox &&
-                                                                 h.LatestTransferStatus != LatestTransferStatus.Delivered &&
+                    TotalFailed = fileTransferHistory.Count(h => !h.IsInOutbox && !ReachedRecipient(h.LatestTransferStatus) &&
                                                                  h.LatestTransferStatus != LatestTransferStatus.None),
-                    TotalDelivered = fileTransferHistory.Count(h => h.LatestTransferStatus == LatestTransferStatus.Delivered),
+                    TotalDelivered = fileTransferHistory.Count(h => ReachedRecipient(h.LatestTransferStatus)),
                     TotalReadByRecipient = fileTransferHistory.Count(h => h.IsReadByRecipient)
                 }
             };
@@ -176,6 +175,14 @@ namespace Odin.Services.Drives.DriveCore.Storage
 
             return (history, new UnixTimeUtc(modified));
         }
+
+        /// <summary>
+        /// Whether a recipient counts as delivered in a file's totals: also one who has since deleted their copy, whose own
+        /// status says so (<see cref="LatestTransferStatus.RecipientIdentityReturnedFileDeleted"/>).  The file reached them,
+        /// and the totals, which an app shows a message's state from, don't tell their delete apart.
+        /// </summary>
+        private static bool ReachedRecipient(LatestTransferStatus status) =>
+            status is LatestTransferStatus.Delivered or LatestTransferStatus.RecipientIdentityReturnedFileDeleted;
 
         public async Task DeleteTransferHistoryAsync(StorageDrive drive, Guid fileId)
         {

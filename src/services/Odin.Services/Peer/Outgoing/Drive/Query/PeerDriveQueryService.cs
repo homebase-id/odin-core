@@ -164,14 +164,16 @@ public class PeerDriveQueryService(
     }
 
     /// <summary>
-    /// After <paramref name="recipient"/> refused a send: sealed to a key the drive doesn't hold (93), or for access (40,
-    /// the keys file may still say the caller may write).  Forgets this identity's copies of its drive keys and asks it
-    /// for its keys again with the outbox item's <paramref name="token"/>.
+    /// After <paramref name="recipient"/> refused a send: sealed to a key the drive doesn't hold (93), sealed for a drive
+    /// that takes no sealed file (it was marked a community channel since the keys were fetched), or for access (40, the
+    /// keys file may still say the caller may write).  Forgets this identity's copies of its drive keys and asks it for
+    /// its keys again with the outbox item's <paramref name="token"/>.
     /// </summary>
     public async Task RenewDriveKeysAfterRefusalAsync(ApiResponse<PeerTransferResponse> response, OdinId recipient,
         ClientAuthenticationToken token, IOdinContext odinContext)
     {
-        if (response.ErrorCode() == OdinClientErrorCode.SealedToUnknownKey || response.StatusCode == HttpStatusCode.Forbidden)
+        if (response.ErrorCode() is OdinClientErrorCode.SealedToUnknownKey or OdinClientErrorCode.DepositNeedsZeroKnowledgeDrive ||
+            response.StatusCode == HttpStatusCode.Forbidden)
         {
             await ForgetDriveKeysAsync(recipient);
             await contactKeysService.TryRefreshAsync(recipient, odinContext, token);
@@ -218,7 +220,7 @@ public class PeerDriveQueryService(
 
         return new DrivePublicKeyResponse
         {
-            PublicKeyJwk = ZkSeal.PublicKeyJwk(stored.Key.FromBase64()),
+            PublicKeyJwk = stored.PublicKeyJwk(),
             PublicKeyCrc32 = stored.PublicKeyCrc32 ?? 0,
             IsZeroKnowledge = stored.IsZeroKnowledge ?? false,
             SharingModel = stored.SharingModel ?? default,

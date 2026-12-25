@@ -271,7 +271,7 @@ The rules from selective-share-plan.md, "Who may write" and "A member adds a fil
   a drive still marked as a community channel only the original sender deletes; the delete is of the version judged
   (`expectedVersionTag`), and a write that lands in between is judged again, once, rather than lost
   (`PeerDriveIncomingTransferService.DeleteAtOnceAsync`) **(V)**. A peer's reaction there too
-  (`PeerIncomingGroupReactionInboxRouterService.TryApplyToZeroKnowledgeDriveAsync`): its lookup asks drive `React`, not
+  (`PeerIncomingGroupReactionInboxRouterService.TryApplyAtOnceAsync`): its lookup asks drive `React`, not
   `Read` or `Write` (`GetServerFileHeaderByGlobalTransitIdSkippingFileAcl(…, permission)`), in the request's file
   system, so reactions to comments work; the summary is changed in one read inside storage
   (`DriveStorageServiceBase.ChangeReactionSummary`, all three `ReactionPreviewCalculator` reaction handlers) **(V; I:
