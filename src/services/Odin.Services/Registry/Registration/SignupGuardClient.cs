@@ -39,7 +39,7 @@ public record SignupCheck(SignupAnswer Answer, bool InvitationCodeNeeded, bool T
 internal record SignupGuardCheckRequest(string Ip, string Server, string? PassId);
 internal record SignupGuardPassRequest(string Domain, string Ip, string Server, bool OwnDomain, string? PassId, string? InvitationCode);
 internal record SignupGuardUseRequest(string? PassId, string Domain, string Server);
-internal record SignupGuardAnswerResponse(string? Answer, string? PassId = null, UnixTimeUtc? ExpiresAt = null);
+internal record SignupGuardPassResponse(string? Answer, string? PassId = null, UnixTimeUtc? ExpiresAt = null);
 // A service from before codes could be optional does not say, and they always are required there
 internal record SignupGuardCheckResponse(string? Answer, bool CodeRequired = true);
 internal record SignupGuardValidateResponse(bool Valid);
@@ -56,7 +56,7 @@ internal interface ISignupGuardApi
     Task<SignupGuardCheckResponse> Check([Body] SignupGuardCheckRequest request);
 
     [Post("/api/v1/signup-guard/request")]
-    Task<SignupGuardAnswerResponse> Request([Body] SignupGuardPassRequest request);
+    Task<SignupGuardPassResponse> Request([Body] SignupGuardPassRequest request);
 
     [Post("/api/v1/signup-guard/validate")]
     Task<SignupGuardValidateResponse> Validate([Body] SignupGuardUseRequest request);
@@ -96,8 +96,9 @@ public class SignupGuardClient(
         {
             return (SignupAnswer.Pass, true);
         }
-        var response = await TryCallAsync("check", api => api.Check(new SignupGuardCheckRequest(ip, Server, passId)));
-        return (ToAnswer(response?.Answer), response?.CodeRequired ?? true);
+        var response = await TryCallAsync("check", api => api.Check(new SignupGuardCheckRequest(ip, Server, passId)))
+                       ?? new SignupGuardCheckResponse(null);
+        return (ToAnswer(response.Answer), response.CodeRequired);
     }
 
     /// <summary>
