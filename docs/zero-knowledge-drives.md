@@ -280,7 +280,10 @@ a reader gets the share key differs:
   since their last write (`ZkDriveFiles.AssertMayReplace`), which is sealed and converted again **(V, tested)**. On
   a Server Share drive a peer whose request carries the drive's key (they may read it) replaces the server's own key
   header with a sealed one whoever wrote the file last, as they would with an unsealed one: their server seals
-  whatever it sends, and the version tag they name is checked as for any change **(V, tested)**. A
+  whatever it sends, and the version tag they name is checked as for any change **(V, tested)**. A whole file sent
+  again sealed under the IV its stored key header has is the file as it was sent before (its sender's change kept
+  its key header, as an archival status does), so it needs no new IV, where an update always does (`PeerFileWriter`)
+  **(V, tested)**. A
   sender's unsealed change of a deposit no one has read yet makes it the server's own first, where the request can open
   it, as a read would (`PeerFileWriter`) **(V, tested)**
   ([server-share-sealed-arrivals-plan.md](server-share-sealed-arrivals-plan.md)). A deposit comes only from a caller

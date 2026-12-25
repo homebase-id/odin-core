@@ -317,8 +317,8 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
       kind their drive is and whether or not the sender may read it. For an encrypted standard file, new, updated or
       sent again; the drive is found by its id. When the keys file doesn't list the drive (it was granted since, or
       the file is from before drives were listed by id), the keys are fetched again first, inside the upload, which
-      waits for each such recipient in turn (10 seconds at most); one who gave no keys isn't asked again for five
-      minutes (`ContactKeysService.GetConnectedAsync`). With no keys to be had for a recipient (no keys file or not
+      waits for each such recipient in turn (10 seconds at most); one who gave no keys, or whose answer still
+      doesn't list the drive, isn't asked again for five minutes (`ContactKeysService.GetConnectedAsync`). With no keys to be had for a recipient (no keys file or not
       this drive in it, and they don't answer), the file isn't queued for them rather than go unsealed: the upload answers
       `EnqueuedFailed` for them, and the file's transfer history says `recipientKeysUnavailable` (94), a failed send, so
       the client sends the stored file to them again later (`POST …/files/{fileId}/send`). A file sent from the

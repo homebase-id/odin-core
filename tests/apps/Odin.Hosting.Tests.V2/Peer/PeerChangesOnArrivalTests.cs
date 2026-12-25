@@ -116,6 +116,25 @@ public class PeerChangesOnArrivalTests : V2Fixture
     }
 
     [Test]
+    public async Task WhileTheInboxHoldsAFileAReadReceiptWaitsBehindItAndIsMarkedWhenTheInboxIsDrained()
+    {
+        // Sam's receipt for Frodo's file arrives while Frodo's inbox holds a file of Sam's: it waits, and the inbox marks it
+        var (frodo, sam, drive) = await ArrangeAsync(filesGoUnsealed: true);
+        var (sent, samsCopy) = await SendUnencryptedAsync(frodo, sam, drive);
+        await SendFileThatWaitsAsync(sam, frodo, drive);
+
+        var receipt = await sam.Drives.Writer.SendReadReceipt(drive.Alias, [samsCopy]);
+        Assert.That(receipt.StatusCode, Is.EqualTo(HttpStatusCode.OK), receipt.Error?.Content);
+        await sam.Sync.DrainOutboxAsync();
+        Assert.That(await InboxCountAsync(frodo, drive), Is.EqualTo(2), "queued behind the file");
+
+        await frodo.Sync.ProcessInboxAsync(drive);
+        Assert.That(await InboxCountAsync(frodo, drive), Is.EqualTo(0));
+        var history = await frodo.Drives.Reader.GetTransferHistoryAsync(drive.Alias, sent.FileId);
+        Assert.That(history.Content!.GetHistoryItem(sam.Identity)?.ReadByRecipientTimestamp, Is.Not.Null, "marked from the inbox");
+    }
+
+    [Test]
     public async Task OnceTheInboxIsDrainedNothingMoreOfTheseGoesIn()
     {
         var (frodo, sam, drive) = await ArrangeAsync(filesGoUnsealed: true);

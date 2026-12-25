@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Core.Serialization;
@@ -312,7 +313,19 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                 // load, would make it: then an unsealed change fits it as any server-locked file's, and this check sees the
                 // header the overwrite does (docs/server-share-sealed-arrivals-plan.md, step 1b)
                 await fs.Storage.ConvertDepositsAsync(drive, [stored], odinContext);
-                ZkDriveFiles.AssertFitsUpdate(stored, keyHeader, writeContext);
+
+                // Sealed under the IV the stored key header has, it is the file as it was sent before, its sender's own
+                // change having kept its key header (an archival status, say): nothing was encrypted anew, so there is
+                // no IV to rotate, only whose key header it replaces
+                if (keyHeader is ClientLockedKeyHeader && stored.EncryptedKeyHeader?.Iv is { } storedIv &&
+                    ByteArrayUtil.EquiByteArrayCompare(keyHeader.Iv, storedIv))
+                {
+                    ZkDriveFiles.AssertMayReplace(stored, keyHeader, writeContext);
+                }
+                else
+                {
+                    ZkDriveFiles.AssertFitsUpdate(stored, keyHeader, writeContext);
+                }
             }
 
             // The tag the header write replaces, which its SQL checks again, and the one it gives the file

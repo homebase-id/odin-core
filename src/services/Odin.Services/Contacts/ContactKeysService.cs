@@ -72,13 +72,16 @@ public class ContactKeysService(
     private static readonly TimeSpan ParsedKeysKept = TimeSpan.FromHours(1);
 
     /// <summary>
-    /// How long a lookup doesn't ask an identity again after it couldn't be had its keys from (kept in this node's
-    /// memory): a send to someone whose server is down waits for the request once, not on every send.  A refresh that
-    /// gets an answer ends it.
+    /// How long a lookup that asks for it (a send's: <c>notAskedAgainSoon</c>) doesn't ask an identity again, kept in this
+    /// node's memory, after it gave no answer to a keys request, or gave one that was no more use to the lookup than the
+    /// file: a send to someone whose server is down waits for the request once, not on every send, and a drive their
+    /// answer doesn't list isn't asked for on every send.  A refresh that gets an answer ends the first.
     /// </summary>
-    private static readonly TimeSpan NoAnswerRemembered = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan NotAskedAgainFor = TimeSpan.FromMinutes(5);
 
     private static string NoAnswerKey(OdinId odinId) => $"no-answer:{odinId.DomainName}";
+
+    private static string NoUseKey(OdinId odinId) => $"no-use:{odinId.DomainName}";
 
     /// <summary>Test seam: a keys request to this identity fails, as when its server doesn't answer.</summary>
     internal static OdinId? UnreachableForTests;
@@ -91,9 +94,12 @@ public class ContactKeysService(
     /// <summary>
     /// A connected identity's keys, from its keys file: asked of the identity first when there is none, or when
     /// <paramref name="usable"/> says the stored keys won't do.  Null when <paramref name="odinId"/> isn't connected, or
-    /// nothing could be had.
+    /// nothing could be had.  With <paramref name="notAskedAgainSoon"/>, as a send asks, an identity that was asked in
+    /// the last minutes and gave no answer, or none of more use than the file, isn't asked again yet
+    /// (<see cref="NotAskedAgainFor"/>).
     /// </summary>
-    public async Task<StoredKeys?> GetConnectedAsync(OdinId odinId, IOdinContext odinContext, Func<StoredKeys, bool>? usable = null)
+    public async Task<StoredKeys?> GetConnectedAsync(OdinId odinId, IOdinContext odinContext, Func<StoredKeys, bool>? usable = null,
+        bool notAskedAgainSoon = false)
     {
         var icr = await circleNetworkService.GetIcrAsync(odinId, odinContext, overrideHack: true);
         if (!icr.IsConnected())
@@ -107,28 +113,37 @@ public class ContactKeysService(
             return stored;
         }
 
-        // Asked a moment ago, and nothing could be had: not asked again yet
-        if ((await memory.TryGetAsync<bool>(NoAnswerKey(odinId))).HasValue)
+        if (notAskedAgainSoon)
         {
-            return null;
+            // Asked a moment ago, and nothing could be had: not asked again yet
+            if ((await memory.TryGetAsync<bool>(NoAnswerKey(odinId))).HasValue)
+            {
+                return null;
+            }
+
+            // Asked a moment ago, and the answer was no more use than the file (it lists no such drive, say): not asked
+            // again yet, and the file stands as it is
+            if (stored != null && (await memory.TryGetAsync<bool>(NoUseKey(odinId))).HasValue)
+            {
+                return stored;
+            }
         }
 
         var refreshed = await TryRefreshAsync(odinId, odinContext, token: null, icr);
         if (refreshed != null)
         {
+            if (notAskedAgainSoon && usable?.Invoke(refreshed) == false)
+            {
+                await memory.SetAsync(NoUseKey(odinId), true, NotAskedAgainFor);
+            }
+
             return refreshed;
         }
 
         // A refresh that failed may have lost the race to write the file to another refresh (the connection's own, or
         // another send's), maybe on another node: then the file as it is now is the answer, if it will do
         var raced = await ReadAsync(odinId, odinContext, confirmAMiss: true);
-        if (raced != null && usable?.Invoke(raced) != false)
-        {
-            return raced;
-        }
-
-        await memory.SetAsync(NoAnswerKey(odinId), true, NoAnswerRemembered);
-        return null;
+        return raced != null && usable?.Invoke(raced) != false ? raced : null;
     }
 
     /// <summary>Whether this identity is connected to <paramref name="odinId"/></summary>
@@ -193,7 +208,26 @@ public class ContactKeysService(
         catch (Exception e)
         {
             logger.LogInformation(e, "Refreshing the keys of {odinId} failed; the keys file stays as it was", odinId);
+
+            // Only when the identity itself gave no answer: not when this caller can't ask, or the answer couldn't be stored
+            if (e is NoAnswerException)
+            {
+                await memory.SetAsync(NoAnswerKey(odinId), true, NotAskedAgainFor);
+            }
+
             return null;
+        }
+    }
+
+    /// <summary>The identity gave no keys when asked: unreachable, or it refused the request</summary>
+    private sealed class NoAnswerException : OdinClientException
+    {
+        public NoAnswerException(string message) : base(message)
+        {
+        }
+
+        public NoAnswerException(string message, Exception inner) : base(message, inner)
+        {
         }
     }
 
@@ -231,15 +265,24 @@ public class ContactKeysService(
     {
         if (UnreachableForTests == odinId)
         {
-            throw new OdinClientException($"{odinId} gave no keys ({nameof(UnreachableForTests)})");
+            throw new NoAnswerException($"{odinId} gave no keys ({nameof(UnreachableForTests)})");
         }
 
-        var client = await odinHttpClientFactory.CreateClientUsingAccessTokenAsync<IPeerKeysHttpClient>(odinId, token,
-            timeout: KeysRequestTimeout);
-        var response = await client.GetKeys();
+        Refit.ApiResponse<PeerKeysAnswer> response;
+        try
+        {
+            var client = await odinHttpClientFactory.CreateClientUsingAccessTokenAsync<IPeerKeysHttpClient>(odinId, token,
+                timeout: KeysRequestTimeout);
+            response = await client.GetKeys();
+        }
+        catch (Exception e)
+        {
+            throw new NoAnswerException($"{odinId} gave no keys ({e.Message})", e);
+        }
+
         if (!response.IsSuccessStatusCode || response.Content == null)
         {
-            throw new OdinClientException($"{odinId} gave no keys ({response.StatusCode})");
+            throw new NoAnswerException($"{odinId} gave no keys ({response.StatusCode})");
         }
 
         // A newer format is one this server would misread

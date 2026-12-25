@@ -194,6 +194,33 @@ public class ServerSealedSendsTests : V2Fixture
     }
 
     [Test]
+    public async Task AStoredFileSentAgainAfterAChangeThatKeepsItsKeyHeaderIsWrittenAgain()
+    {
+        // Frodo archives his copy: a new version tag, the same key header and IV.  Sent to Sam again, it is the file Sam
+        // has, sealed under the IV it was sealed under before: nothing was encrypted anew, so nothing to rotate
+        var a = await ArrangeAsync();
+        var uniqueId = Guid.NewGuid();
+        var sent = await UploadAsync(a, uniqueId, KeyHeader.NewRandom16(), null, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        Assert.That(ContentAsOwner(a.Sam.Owner, await HeaderByUniqueIdAsync(a.Sam.Owner, uniqueId, a.Drive)), Is.EqualTo(Content));
+
+        var archive = await a.Frodo.Owner.Drives.Writer.UpdateArchivalStatusBatch(a.Drive.Alias, new UpdateArchivalStatusBatchRequestV2
+        {
+            ArchivalStatus = 2,
+            Files = [new FileVersionTagV2 { FileId = sent.FileId, VersionTag = sent.NewVersionTag }]
+        });
+        Assert.That(archive.StatusCode, Is.EqualTo(HttpStatusCode.OK), archive.Error?.Content);
+
+        var again = await a.Frodo.Owner.Drives.Writer.SendFile(a.Drive.Alias, sent.FileId, new SendFileRequestV2 { Recipients = [a.Sam.Name] });
+        Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.OK), again.Error?.Content);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        var history = await a.Frodo.Owner.Drives.Reader.GetTransferHistoryAsync(a.Drive.Alias, sent.FileId);
+        Assert.That(history.Content!.GetHistoryItem(a.Sam.Owner.Identity)?.LatestTransferStatus, Is.EqualTo(LatestTransferStatus.Delivered));
+        Assert.That(ContentAsOwner(a.Sam.Owner, await HeaderByUniqueIdAsync(a.Sam.Owner, uniqueId, a.Drive)), Is.EqualTo(Content));
+    }
+
+    [Test]
     public async Task AnotherFileNamingAUniqueIdTheRecipientsTombstoneKeptIsRefused()
     {
         // Not the same file sent again, which is told the copy is deleted: a file with a global transit id of its own
@@ -340,6 +367,35 @@ public class ServerSealedSendsTests : V2Fixture
             Assert.That(upload.RecipientStatus[sam.Identity.DomainName], Is.EqualTo(TransferStatus.EnqueuedFailed));
             Assert.That(toSam?.LatestTransferStatus, Is.EqualTo(LatestTransferStatus.RecipientKeysUnavailable),
                 "as with no keys at all: to send again later");
+        }
+    }
+
+    [Test]
+    public async Task ARecipientWhoseAnswerDoesNotListTheDriveIsNotAskedAgainOnTheNextSend()
+    {
+        // Sam grants Frodo nothing on the drive, so Sam's keys answer never lists it.  Frodo's first send asks, in case his
+        // keys file is old; his next doesn't ask again, which shows as Sam's server not answering making no difference
+        var drive = TargetDrive.NewTargetDrive();
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        await frodo.Admin.CreateDrive(drive, "Frodo's", allowAnonymousReads: false);
+        await sam.Admin.CreateDrive(drive, "Sam's", allowAnonymousReads: false);
+        await PeerFlow.ConnectAsync(frodo, sam);
+
+        var first = await UploadEncryptedForAsync(frodo, sam, drive, Guid.NewGuid(), Content);
+        Assert.That(first.RecipientStatus[sam.Identity.DomainName], Is.EqualTo(TransferStatus.Enqueued),
+            "asked, not listed: sent as it is, for Sam's server to refuse");
+
+        ContactKeysService.UnreachableForTests = sam.Identity;
+        try
+        {
+            var second = await UploadEncryptedForAsync(frodo, sam, drive, Guid.NewGuid(), Content);
+            Assert.That(second.RecipientStatus[sam.Identity.DomainName], Is.EqualTo(TransferStatus.Enqueued),
+                "not asked again: had it asked, Sam's silence would have left the file not queued");
+        }
+        finally
+        {
+            ContactKeysService.UnreachableForTests = null;
         }
     }
 

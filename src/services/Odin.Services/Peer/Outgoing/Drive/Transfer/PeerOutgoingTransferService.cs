@@ -844,7 +844,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
             }
 
             var keys = await contactKeysService.GetConnectedAsync(recipient, odinContext,
-                           usable: stored => StoredKey.DriveKey(stored, driveId) != null)
+                           usable: stored => StoredKey.DriveKey(stored, driveId) != null, notAskedAgainSoon: true)
                        ?? throw new RecipientKeysUnavailableException(recipient);
             // Not listed even now: they don't let this identity write there, and will say so
             if (StoredKey.DriveKey(keys, driveId) is not { IsCommunityChannel: not true } key || !key.IsWellFormed())
@@ -865,13 +865,21 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
         /// keys couldn't be had (<see cref="LatestTransferStatus.RecipientKeysUnavailable"/>): a failed send the sender's
         /// client sees on the file, and makes again later (<see cref="SendStoredFileAsync"/>).
         /// </summary>
-        private static async Task MarkKeysUnavailableAsync(IDriveFileSystem fs, InternalDriveFileId file, OdinId recipient,
+        private async Task MarkKeysUnavailableAsync(IDriveFileSystem fs, InternalDriveFileId file, OdinId recipient,
             IOdinContext odinContext)
         {
-            await fs.Storage.InitiateTransferHistoryAsync(file, recipient, odinContext);
-            await fs.Storage.UpdateTransferHistory(file, recipient,
-                new UpdateTransferHistoryData { LatestTransferStatus = LatestTransferStatus.RecipientKeysUnavailable, IsInOutbox = false },
-                odinContext, markComplete: null);
+            // Best effort: the upload's answer says it too, and a failure here must not lose the other recipients' sends
+            try
+            {
+                await fs.Storage.InitiateTransferHistoryAsync(file, recipient, odinContext);
+                await fs.Storage.UpdateTransferHistory(file, recipient,
+                    new UpdateTransferHistoryData { LatestTransferStatus = LatestTransferStatus.RecipientKeysUnavailable, IsInOutbox = false },
+                    odinContext, markComplete: null);
+            }
+            catch (Exception e)
+            {
+                logger.LogError(e, "Could not record on file {file} that the keys of {recipient} couldn't be had", file, recipient);
+            }
         }
 
         /// <summary>
