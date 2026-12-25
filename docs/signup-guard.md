@@ -13,13 +13,14 @@ without the service asks nothing and lets everyone sign up, as before.
 
 | Endpoint (`/api/registration/v1/registration`) | Does |
 |---|---|
-| `GET check-signup` | whether to show the form at all. Counts nothing. Someone who has a good pass is always let on |
+| `GET check-signup` | whether to show the form at all, and whether with an invitation code. Counts nothing. Someone who has a good pass is always let on |
 | `POST request-signup-pass/{domain}` | the real check, once a name is chosen. Counts, and gives the pass for that exact name. Needs a valid invitation code first, where codes are needed, and a name nobody has (412) |
 | `create-managed-domain`, `create-own-domain-zone` | refuse before any DNS is made, unless the pass is good for that name |
 | `create-identity-on-domain` | uses the pass up; a pass creates one identity. Given back if creating fails |
 
-- **Answers:** both of the first two answer `{ answer, passId, expiresAt }`, where `answer` is `pass`, `busy`, `later` or
-  `unavailable`. `passId` is there after `request-signup-pass` says `pass`, on a host with the guard.
+- **Answers:** the first two have an `answer`: `pass`, `busy`, `later` or `unavailable`. `request-signup-pass` adds `passId` and
+  `expiresAt` to a `pass`, on a host with the guard. `check-signup` adds `invitationCodeNeeded` and `takesInvitationCodes`, from
+  the same one call to the service, since the page waits for both.
 - **The pass goes in the `Signup-Pass` header** of all four `POST`s, and of `check-signup` once there is one. Not in the query, which is logged: whoever has a pass can
   use it. Asking again with a pass that is still good for the name keeps it, and counts nothing.
 - **Refusals:** without a good pass, a create call is a 400 with `errorCode` `signupPassNotValid`. The page then asks for a new pass **for the same name** and
@@ -36,12 +37,12 @@ without the service asks nothing and lets everyone sign up, as before.
 An invitation code is required until an admin turns that off for this host, on the service's sign-up guard page. odin-core asks
 (`POST /api/v1/signup-guard/invitation-code`) each time it matters, so the switch works at once, also for a sign-up under way.
 
-- `is-invitation-code-needed` is then false, and an empty code is accepted. One that is entered must still be valid.
-  `takes-invitation-codes` tells the page to keep a field for it.
+- `check-signup` and `is-invitation-code-needed` then say that no code is needed, and an empty code is accepted. One that is
+  entered must still be valid. `takesInvitationCodes` tells the page to keep a field for it.
 - Someone without a code gets no plan, the host's default quota, and **no public home page**: verifying a card or a plan with one,
   in the hosting service, turns it on.
-- When the service cannot be asked, `is-invitation-code-needed` answers 503 and not a guess, so an open page keeps what it
-  knew; nobody can sign up meanwhile. With a service older than the switch a code is required, as on a host with only
+- When the service cannot be asked, `is-invitation-code-needed` answers 503 and not a guess, so an open page, which
+  asks it again when it is refused, keeps what it knew; nobody can sign up meanwhile. With a service older than the switch a code is required, as on a host with only
   configured codes (`Registry:InvitationCodes`) and no service.
 
 ## Order to ship

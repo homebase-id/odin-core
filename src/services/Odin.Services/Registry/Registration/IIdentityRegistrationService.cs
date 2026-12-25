@@ -74,9 +74,10 @@ public interface IIdentityRegistrationService
     Task<Guid> CreateIdentityOnDomainAsync(AsciiDomainName domain, string email, string invitationCode, string signupPassId);
 
     /// <summary>
-    /// Whether the visitor could sign up now, for the page to show its form or not. Counts nothing (docs/signup-guard.md).
+    /// Whether the visitor could sign up now, for the page to show its form or not, and with an invitation code or not.
+    /// Counts nothing (docs/signup-guard.md).
     /// </summary>
-    Task<SignupAnswer> CheckSignupAsync(string ip, string signupPassId);
+    Task<SignupCheck> CheckSignupAsync(string ip, string signupPassId);
 
     /// <summary>
     /// Whether the name could still become an identity here, by the registry alone. Its DNS may be made already: the visitor
@@ -189,11 +190,6 @@ public interface IIdentityRegistrationService
     /// </summary>
     /// <exception cref="OdinRetryLaterException">The invitation-code service, which has the switch, could not be asked</exception>
     Task<bool> IsInvitationCodeNeeded();
-
-    /// <summary>
-    /// Whether this host knows invitation codes at all: one can be entered then, needed or not, and must be valid
-    /// </summary>
-    bool TakesInvitationCodes { get; }
 
     /// <summary>
     /// Determines if the invitation code is valid

@@ -210,7 +210,9 @@ public class IdentityRegistrationServiceTest
                 "/api/v1/invitation-codes/use" => Used
                     ? new { used = true, code = UsedCode() }
                     : new { used = false, code = (object?)null },
-                "/api/v1/signup-guard/check" => new { answer = GuardAnswer },
+                "/api/v1/signup-guard/check" => CodeRequired == null
+                    ? new { answer = GuardAnswer }
+                    : new { answer = GuardAnswer, codeRequired = CodeRequired },
                 "/api/v1/signup-guard/request" => GuardAnswer == "pass"
                     ? new { answer = GuardAnswer, passId = "pass-1", expiresAt = 1234L }
                     : new { answer = GuardAnswer },
@@ -533,7 +535,7 @@ public class IdentityRegistrationServiceTest
         var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodes([], []));
         CaptureRegistration();
 
-        Assert.That(await registration.CheckSignupAsync("203.0.113.7", null), Is.EqualTo(SignupAnswer.Pass));
+        Assert.That(await registration.CheckSignupAsync("203.0.113.7", null), Is.EqualTo(new SignupCheck(SignupAnswer.Pass, false, false)));
         Assert.That(await registration.RequestSignupPassAsync(D("frodo.example.com"), "203.0.113.7", null, null),
             Is.EqualTo(new SignupPass(SignupAnswer.Pass)));
         await registration.AssertSignupPassAsync(D("frodo.example.com"), null);
@@ -551,7 +553,7 @@ public class IdentityRegistrationServiceTest
         service.GuardAnswer = answer;
         var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService());
 
-        Assert.That(await registration.CheckSignupAsync("203.0.113.7", null), Is.EqualTo(expected));
+        Assert.That((await registration.CheckSignupAsync("203.0.113.7", null)).Answer, Is.EqualTo(expected));
         Assert.That(service.Bodies.Single(), Does.Contain("203.0.113.7").And.Contain("provisioning.example.com"));
         var pass = await registration.RequestSignupPassAsync(D("frodo.example.com"), "203.0.113.7", null, ServiceCode);
         Assert.That(pass.Answer, Is.EqualTo(expected));
@@ -611,7 +613,7 @@ public class IdentityRegistrationServiceTest
         service.GuardUnreachable = true;
         var e = Assert.ThrowsAsync<OdinRetryLaterException>(() => registration.AssertSignupPassAsync(D("frodo.example.com"), "pass-1"));
         Assert.That(e!.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
-        Assert.That(await registration.CheckSignupAsync("203.0.113.7", null), Is.EqualTo(SignupAnswer.Unavailable));
+        Assert.That((await registration.CheckSignupAsync("203.0.113.7", null)).Answer, Is.EqualTo(SignupAnswer.Unavailable));
     }
 
     [TestCase(false)]
@@ -675,8 +677,9 @@ public class IdentityRegistrationServiceTest
         var service = UseInvitationCodeService();
         var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService(["configured"]));
         service.CodeRequired = required;
+        Assert.That(await registration.CheckSignupAsync("203.0.113.7", null), Is.EqualTo(new SignupCheck(SignupAnswer.Pass, needed, true)));
+        Assert.That(service.Calls, Has.Count.EqualTo(1), "the page waits for one call only");
         Assert.That(await registration.IsInvitationCodeNeeded(), Is.EqualTo(needed));
-        Assert.That(registration.TakesInvitationCodes, Is.True);
         Assert.That(await registration.IsValidInvitationCode(" "), Is.EqualTo(!needed));
         Assert.That(await registration.IsInvitationCodeWorthUsing(null!), Is.EqualTo(!needed));
 

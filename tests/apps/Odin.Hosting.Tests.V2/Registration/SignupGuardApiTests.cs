@@ -84,7 +84,9 @@ public class SignupGuardApiTests : V2Fixture
     {
         _guard.CodeRequired = required;
         Assert.That((bool)await JsonOf(await SendAsync(HttpMethod.Get, "is-invitation-code-needed")), Is.EqualTo(required));
-        Assert.That((bool)await JsonOf(await SendAsync(HttpMethod.Get, "takes-invitation-codes")), Is.True);
+        var check = await JsonOf(await SendAsync(HttpMethod.Get, "check-signup"));
+        Assert.That((bool)check["invitationCodeNeeded"]!, Is.EqualTo(required));
+        Assert.That((bool)check["takesInvitationCodes"]!, Is.True);
 
         var expected = required ? HttpStatusCode.BadRequest : HttpStatusCode.OK;
         Assert.That((await SendAsync(HttpMethod.Post, "request-signup-pass/frodo.example.com")).StatusCode, Is.EqualTo(expected));
@@ -193,7 +195,7 @@ public class SignupGuardApiTests : V2Fixture
             var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!;
             object answer = request.RequestUri!.AbsolutePath switch
             {
-                "/api/v1/signup-guard/check" => new { answer = Full && (string?)body["passId"] != GoodPass ? "busy" : "pass" },
+                "/api/v1/signup-guard/check" => new { answer = Full && (string?)body["passId"] != GoodPass ? "busy" : "pass", codeRequired = CodeRequired },
                 "/api/v1/signup-guard/request" => new { answer = "pass", passId = GoodPass, expiresAt = 1234 },
                 "/api/v1/signup-guard/validate" => new { valid = (string?)body["passId"] == GoodPass },
                 "/api/v1/signup-guard/invitation-code" => new { required = CodeRequired },

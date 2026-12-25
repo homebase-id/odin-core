@@ -31,10 +31,17 @@ public enum SignupAnswer
 /// <param name="PassId">What creating this one name needs; a secret of the visitor's. Null without the guard</param>
 public record SignupPass(SignupAnswer Answer, string? PassId = null, UnixTimeUtc? ExpiresAt = null);
 
+/// <summary>What the sign-up page needs to know as it opens. The codes only mean something when they can sign up.</summary>
+/// <param name="InvitationCodeNeeded">Signing up takes an invitation code</param>
+/// <param name="TakesInvitationCodes">One can be entered, needed or not, and must be valid</param>
+public record SignupCheck(SignupAnswer Answer, bool InvitationCodeNeeded, bool TakesInvitationCodes);
+
 internal record SignupGuardCheckRequest(string Ip, string Server, string? PassId);
 internal record SignupGuardPassRequest(string Domain, string Ip, string Server, bool OwnDomain, string? PassId, string? InvitationCode);
 internal record SignupGuardUseRequest(string? PassId, string Domain, string Server);
 internal record SignupGuardAnswerResponse(string? Answer, string? PassId = null, UnixTimeUtc? ExpiresAt = null);
+// A service from before codes could be optional does not say, and they always are required there
+internal record SignupGuardCheckResponse(string? Answer, bool CodeRequired = true);
 internal record SignupGuardValidateResponse(bool Valid);
 internal record SignupGuardUseResponse(bool Used);
 internal record SignupGuardCodeRequest(string Server);
@@ -46,7 +53,7 @@ internal record SignupGuardCodeResponse(bool Required = true);
 internal interface ISignupGuardApi
 {
     [Post("/api/v1/signup-guard/check")]
-    Task<SignupGuardAnswerResponse> Check([Body] SignupGuardCheckRequest request);
+    Task<SignupGuardCheckResponse> Check([Body] SignupGuardCheckRequest request);
 
     [Post("/api/v1/signup-guard/request")]
     Task<SignupGuardAnswerResponse> Request([Body] SignupGuardPassRequest request);
@@ -80,16 +87,17 @@ public class SignupGuardClient(
 {
     /// <summary>
     /// Whether the visitor could sign up now, for the page to show its form or not. Counts nothing, and promises nothing.
-    /// With a pass that is still good they can go on, whatever the limits are at.
+    /// With a pass that is still good they can go on, whatever the limits are at. In the same call, since the page waits for
+    /// both: what <see cref="IsCodeRequiredAsync"/> says.
     /// </summary>
-    public async Task<SignupAnswer> CheckAsync(string ip, string? passId)
+    public async Task<(SignupAnswer Answer, bool CodeRequired)> CheckAsync(string ip, string? passId)
     {
         if (!service.IsEnabled)
         {
-            return SignupAnswer.Pass;
+            return (SignupAnswer.Pass, true);
         }
         var response = await TryCallAsync("check", api => api.Check(new SignupGuardCheckRequest(ip, Server, passId)));
-        return ToAnswer(response);
+        return (ToAnswer(response?.Answer), response?.CodeRequired ?? true);
     }
 
     /// <summary>
@@ -130,7 +138,7 @@ public class SignupGuardClient(
         }
         var response = await TryCallAsync("request", api => api.Request(
             new SignupGuardPassRequest(domain.DomainName, ip, Server, ownDomain, passId, invitationCode)));
-        return new SignupPass(ToAnswer(response), response?.PassId, response?.ExpiresAt);
+        return new SignupPass(ToAnswer(response?.Answer), response?.PassId, response?.ExpiresAt);
     }
 
     /// <summary>Makes sure the pass is good for this name, without using it: before anything is made for a sign-up.</summary>
@@ -185,7 +193,7 @@ public class SignupGuardClient(
     private string Server => configuration.Registry.ProvisioningDomain;
 
     // An answer from a newer service that this does not know is not taken for a yes
-    private static SignupAnswer ToAnswer(SignupGuardAnswerResponse? response) => response?.Answer switch
+    private static SignupAnswer ToAnswer(string? answer) => answer switch
     {
         "pass" => SignupAnswer.Pass,
         "busy" => SignupAnswer.Busy,

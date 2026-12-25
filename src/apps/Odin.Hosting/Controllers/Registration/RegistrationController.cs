@@ -130,13 +130,14 @@ public class RegistrationController : ControllerBase
 
     /// <summary>
     /// Whether this visitor could sign up now, for the page to show its form or not: pass, busy, later or unavailable.
+    /// Also whether that takes an invitation code, and whether one can be entered.
     /// Counts nothing. Someone who already has a pass sends it, and can go on whatever the limits are at.
     /// </summary>
     /// <returns></returns>
     [HttpGet("check-signup")]
     public async Task<IActionResult> CheckSignup([FromHeader(Name = SignupPassHeader)] string signupPassId)
     {
-        return new JsonResult(new SignupPass(await _regService.CheckSignupAsync(VisitorIp, signupPassId)));
+        return new JsonResult(await _regService.CheckSignupAsync(VisitorIp, signupPassId));
     }
 
     /// <summary>
@@ -382,16 +383,6 @@ public class RegistrationController : ControllerBase
     public async Task<IActionResult> IsInvitationCodeNeeded()
     {
         return Ok(await _regService.IsInvitationCodeNeeded());
-    }
-
-    /// <summary>
-    /// Whether this host takes invitation codes, needed or not: the page then has a field for one
-    /// </summary>
-    /// <returns></returns>
-    [HttpGet("takes-invitation-codes")]
-    public IActionResult TakesInvitationCodes()
-    {
-        return Ok(_regService.TakesInvitationCodes);
     }
 
     /// <summary>

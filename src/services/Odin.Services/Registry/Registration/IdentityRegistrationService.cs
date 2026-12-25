@@ -818,9 +818,10 @@ public class IdentityRegistrationService : IIdentityRegistrationService
 
     //
 
-    public Task<SignupAnswer> CheckSignupAsync(string ip, string? signupPassId)
+    public async Task<SignupCheck> CheckSignupAsync(string ip, string? signupPassId)
     {
-        return _signupGuard.CheckAsync(ip, signupPassId);
+        var (answer, codeRequired) = await _signupGuard.CheckAsync(ip, signupPassId);
+        return new SignupCheck(answer, TakesInvitationCodes && codeRequired, TakesInvitationCodes);
     }
 
     //
@@ -915,7 +916,7 @@ public class IdentityRegistrationService : IIdentityRegistrationService
             : InvitationCodeServiceClient.LooksLikeCode(code);
     }
 
-    public bool TakesInvitationCodes =>
+    private bool TakesInvitationCodes =>
         _configuration.Registry.InvitationCodes.Count > 0 ||
         _configuration.Registry.InvitationCodesWithoutPublicWebPresence.Count > 0 ||
         _invitationCodes.IsEnabled;
