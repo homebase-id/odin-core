@@ -36,14 +36,19 @@ public record SignupPass(SignupAnswer Answer, string? PassId = null, UnixTimeUtc
 /// <param name="TakesInvitationCodes">One can be entered, needed or not, and must be valid</param>
 public record SignupCheck(SignupAnswer Answer, bool InvitationCodeNeeded, bool TakesInvitationCodes);
 
+/// <summary>
+/// The plan a new identity without an invitation code starts on, with what it gives now (docs/hosting-plans.md)
+/// </summary>
+public record SignupPlan(string? PlanId, long? QuotaBytes, bool? PublicWebPresence);
+
 internal record SignupGuardCheckRequest(string Ip, string Server, string? PassId);
 internal record SignupGuardPassRequest(string Domain, string Ip, string Server, bool OwnDomain, string? PassId, string? InvitationCode);
-internal record SignupGuardUseRequest(string? PassId, string Domain, string Server);
+internal record SignupGuardUseRequest(string? PassId, string Domain, string Server, bool WithoutCode = false);
 internal record SignupGuardPassResponse(string? Answer, string? PassId = null, UnixTimeUtc? ExpiresAt = null);
 // A service from before codes could be optional does not say, and they always are required there
 internal record SignupGuardCheckResponse(string? Answer, bool CodeRequired = true);
 internal record SignupGuardValidateResponse(bool Valid);
-internal record SignupGuardUseResponse(bool Used);
+internal record SignupGuardUseResponse(bool Used, SignupPlan? Plan = null);
 internal record SignupGuardCodeRequest(string Server);
 internal record SignupGuardCodeResponse(bool Required = true);
 
@@ -155,21 +160,25 @@ public class SignupGuardClient(
     }
 
     /// <summary>Uses the pass up, for creating the identity it was given for.</summary>
+    /// <param name="withoutCode">No invitation code gives them a plan</param>
+    /// <returns>The plan they start on without a code; null with one, without the service, or when it has none for them</returns>
     /// <exception cref="OdinClientException">It is not good for this name, or was used</exception>
     /// <exception cref="OdinRetryLaterException">The service could not be asked</exception>
-    public async Task UseAsync(string? passId, AsciiDomainName domain)
+    public async Task<SignupPlan?> UseAsync(string? passId, AsciiDomainName domain, bool withoutCode)
     {
         if (!service.IsEnabled)
         {
-            return;
+            return null;
         }
-        var response = await TryCallAsync("use", api => api.Use(new SignupGuardUseRequest(passId, domain.DomainName, Server)));
+        var response = await TryCallAsync("use",
+            api => api.Use(new SignupGuardUseRequest(passId, domain.DomainName, Server, withoutCode)));
         if (response == null)
         {
             // It may have been used without us hearing so, and they are about to be told to try again
             await TryUndoUseAsync(passId, domain);
         }
         Assert(InvitationCodeServiceClient.Answered(response).Used);
+        return response?.Plan;
     }
 
     /// <summary>

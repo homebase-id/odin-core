@@ -173,6 +173,9 @@ public class IdentityRegistrationServiceTest
         public bool GuardUnreachable;
         public bool CodesUnreachable;
 
+        // The plan someone without a code starts on; null is a service that names none
+        public object? StartPlan;
+
         // Whether a code is required; null is a service from before there was a switch for it
         public bool? CodeRequired;
 
@@ -217,7 +220,10 @@ public class IdentityRegistrationServiceTest
                     ? new { answer = GuardAnswer, passId = "pass-1", expiresAt = 1234L }
                     : new { answer = GuardAnswer },
                 "/api/v1/signup-guard/validate" => new { valid = GoodPass },
-                "/api/v1/signup-guard/use" => new { used = GoodPass },
+                "/api/v1/signup-guard/use" => new
+                {
+                    used = GoodPass, plan = body.Contains("\"withoutCode\":true") ? StartPlan : null,
+                },
                 "/api/v1/signup-guard/invitation-code" => new { required = CodeRequired },
                 _ => new { }
             };
@@ -715,6 +721,25 @@ public class IdentityRegistrationServiceTest
 
         await registration.CreateIdentityOnDomainAsync(D("sam.example.com"), "sam@example.com", "configured", "pass-1");
         Assert.That(captured()!.EnablePublicWebPresence, Is.True);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ItShouldStartASignupWithoutACodeOnThePlanTheServiceSays(bool publicWebPresence)
+    {
+        var service = UseInvitationCodeService();
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService(["configured"]));
+        service.CodeRequired = false;
+        service.StartPlan = new { planId = "free", quotaBytes = 5368709120, publicWebPresence };
+        var captured = CaptureRegistration();
+
+        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", " ", "pass-1");
+        Assert.That(captured()!.PlanId, Is.EqualTo("free"));
+        Assert.That(captured()!.QuotaBytes, Is.EqualTo(5368709120));
+        Assert.That(captured()!.EnablePublicWebPresence, Is.EqualTo(publicWebPresence));
+
+        await registration.CreateIdentityOnDomainAsync(D("sam.example.com"), "sam@example.com", "configured", "pass-1");
+        Assert.That(captured()!.PlanId, Is.Null, "a code of this host's own configuration gives none, as before");
     }
 
     //

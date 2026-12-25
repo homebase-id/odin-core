@@ -39,8 +39,9 @@ An invitation code is required until an admin turns that off for this host, on t
 
 - `check-signup` and `is-invitation-code-needed` then say that no code is needed, and an empty code is accepted. One that is
   entered must still be valid. `takesInvitationCodes` tells the page to keep a field for it.
-- Someone without a code gets no plan, the host's default quota, and **no public home page**: verifying a card or a plan with one,
-  in the hosting service, turns it on.
+- Someone without a code starts on the service's **free plan**, with what it gives then: using the pass up (`withoutCode`)
+  answers it, and it is stored on the registration like a code's (`docs/hosting-plans.md`). A service that names none leaves
+  no plan, the host's default quota and **no public home page**, until a plan or verifying a card there turns it on.
 - When the service cannot be asked, `is-invitation-code-needed` answers 503 and not a guess, so an open page, which
   asks it again when it is refused, keeps what it knew; nobody can sign up meanwhile. With a service older than the switch a code is required, as on a host with only
   configured codes (`Registry:InvitationCodes`) and no service.

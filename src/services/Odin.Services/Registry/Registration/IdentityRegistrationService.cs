@@ -726,11 +726,11 @@ public class IdentityRegistrationService : IIdentityRegistrationService
             throw new OdinSystemException($"Identity {domain} already exists");
         }
 
-        await _signupGuard.UseAsync(signupPassId, domain);
+        var code = NormalizeInvitationCode(invitationCode);
+        var startPlan = await _signupGuard.UseAsync(signupPassId, domain, withoutCode: code == null);
 
         // A code from the invitation-code service is used up here, not when it was checked: two signups
         // racing for its last use must not both get it. Codes from config are not counted.
-        var code = NormalizeInvitationCode(invitationCode);
         InvitationCodeUse? used = null;
         if (code != null && IsServiceCode(code))
         {
@@ -746,17 +746,19 @@ public class IdentityRegistrationService : IIdentityRegistrationService
             }
         }
 
+        var quotaBytes = used?.QuotaBytes ?? startPlan?.QuotaBytes;
         var request = new IdentityRegistrationRequest()
         {
             Id = null, // Sanity
             OdinId = new OdinId(domain),
             Email = email,
-            // Only a code gives a plan, never the signup request. What the plan gives comes with it; without it, the
-            // host's default quota and the public web presence a configured code (or none) gives.
-            PlanId = used?.PlanId,
-            QuotaBytes = used?.QuotaBytes > 0 ? used.QuotaBytes : null,
+            // The service gives the plan, by the code or for having none, never the signup request. What the plan gives
+            // comes with it; without it, the host's default quota and the public web presence a configured code (or none) gives.
+            PlanId = used?.PlanId ?? startPlan?.PlanId,
+            QuotaBytes = quotaBytes > 0 ? quotaBytes : null,
             IsCertificateManaged = false, //TODO
-            EnablePublicWebPresence = used?.PublicWebPresence ?? await CodeGrantsPublicWebPresence(code ?? ""),
+            EnablePublicWebPresence = used?.PublicWebPresence ?? startPlan?.PublicWebPresence ??
+                                      await CodeGrantsPublicWebPresence(code ?? ""),
             Invitation = used?.ToRegistrationInvitation() ?? (code != null ? new RegistrationInvitation(code, null, null) : null),
         };
 
