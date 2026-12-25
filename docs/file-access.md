@@ -243,12 +243,20 @@ names in one place (`SentFileChanges`, from `PeerFileWriter` and `PeerFileUpdate
   discard a co-editor's newer version unseen, and is not judged again **(V, tested)**. One reaching a file already
   deleted is done, whoever deleted it, so a delete sent again after it landed isn't refused by its own tombstone's
   version (I, from the code). The same holds for a comment **(V, tested)** and
-  for a community channel's post **(V)**; a drive with an inbox refuses a delete naming a version, as the inbox writes
-  it later and checks nothing **(V, tested)**. So on a Private Share drive a member's own new file with no share is
+  for a community channel's post **(V)**; a drive with an inbox refuses a delete naming a version, as a delete
+  there checks none **(V, tested)**. So on a Private Share drive a member's own new file with no share is
   theirs to delete as its sender **(V, tested)**. A delete of a file already deleted does nothing **(V)**. On a Server
-  Share drive a peer's delete goes as before: through the inbox, or on a drive marked as a community channel the
-  original sender's alone, at once (below).
-- **A deleted file stays deleted:** its change is refused ("File is deleted") **(V)**.
+  Share drive a peer's delete is written as it arrives, whoever has changed the file since, and waits in the inbox
+  only while it holds something (`PeerDirectWrites.WaitsInInboxAsync`) **(V, tested)**; on a drive marked as a
+  community channel it is the original sender's alone, at once (below).
+- **A deleted file stays deleted,** on every drive. An update of it, or the whole file sent again, is refused with
+  nothing written, and the sender's transfer history says `recipientIdentityReturnedFileDeleted` (95): final, nothing
+  to send again (`SentFileChanges.RefuseForDeletedCopyAsync`, a 404 with `errorCode: fileDeleted` between the servers)
+  **(V, tested)**. In the file's totals that recipient counts as delivered, not failed, and keeps having read it, so
+  an app showing a message's state from the totals doesn't tell their delete apart; only the recipient's own status
+  says it (`LongTermStorageManager.UpdateTransferHistorySummary`) **(V, tested)**. One that waited in the inbox, its sender answered when it was queued, is done with nothing written
+  (I, from the code). Another file, with a global transit id of its own, that names a unique id a tombstone kept is
+  refused as before ("File is deleted", access denied) **(V, tested)**.
 - **A file received before this rule has no record of its sender's write,** so a sender who can only write it can't
   change it. There is no fallback: chat edits are short-lived, and clients update.
 - **A refused change isn't retried** (`OutboxWorkerBase.cs:86`) **(V)**.
@@ -302,8 +310,22 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
   member's update never creates a file: one with no stored file to update, standard or comment, is refused
   (`PeerFileUpdateWriter`) **(V)**.
 - **A file is sent with its key locked for each recipient**, in one of two ways (`ZkDriveFiles.AssertMayBeSent`) **(V, tested)**:
-  - *By the sender's server:* it opens the file's key with the drive's storage key and locks it with each
-    connection's shared secret. Only a Server Share drive's server can. The recipient's drive must be Server Share too.
+  - *By the sender's server:* it opens the file's key with the drive's storage key, which only a Server Share
+    drive's server can, and locks it for each recipient (`PeerOutgoingTransferService.KeyHeaderForAsync`):
+    - *sealed to the recipient's drive public key*, for every drive their keys file lists but a community channel
+      (`isCommunityChannel`, [contact-keys.md](contact-keys.md)): a deposit on their drive, written at once, whatever
+      kind their drive is and whether or not the sender may read it. For an encrypted standard file, new, updated or
+      sent again; the drive is found by its id. When the keys file doesn't list the drive (it was granted since, or
+      the file is from before drives were listed by id), the keys are fetched again first, inside the upload, which
+      waits for each such recipient in turn (10 seconds at most); one who gave no keys, or whose answer still
+      doesn't list the drive, isn't asked again for five minutes (`ContactKeysService.GetConnectedAsync`). With no keys to be had for a recipient (no keys file or not
+      this drive in it, and they don't answer), the file isn't queued for them rather than go unsealed: the upload answers
+      `EnqueuedFailed` for them, and the file's transfer history says `recipientKeysUnavailable` (94), a failed send, so
+      the client sends the stored file to them again later (`POST …/files/{fileId}/send`). A file sent from the
+      transient drive (a write to another identity's drive) has no stored file: its upload answers `EnqueuedFailed`
+      and its client uploads it again;
+    - *with the connection's shared secret* otherwise: a community channel, which takes no sealed file, and a
+      comment. The recipient's drive must be Server Share.
     Sending a new or stored file takes the drive's key even when the file is unencrypted; an upload, one that
     overwrites a file included, asks for it before it stores anything (`FileSystemStreamWriterBase`). A change sent
     through the update route doesn't open it (`FileSystemUpdateWriterBase`).
@@ -337,18 +359,19 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
   YouAuth caller) as well as a peer's (`CommentFileStorageService.AssertCanWriteToDrive` / `CanWriteToDrive`) **(V,
   tested for a peer who may read the file and holds `Comment`)**.
 - **Reactions** need drive `React` and never pass the read rule, locally or from a peer: a peer's reaction finds the
-  file by global transit id with a drive check only (`ResolveFileId`) **(V)**. On a zero-knowledge drive it is applied
-  at once, the file, a standard file or a comment, found in the request's file system without the read rule by drive
+  file by global transit id with a drive check only (`ResolveFileId`) **(V)**. It is applied as it arrives, on a
+  Server Share drive unless its inbox holds something, the file, a standard file or a comment, found in the request's
+  file system without the read rule by drive
   `React` alone, not `Read` or `Write` (`GetServerFileHeaderByGlobalTransitIdSkippingFileAcl(…, permission)`), and on
   Private Share asks the share's `React` bit too
-  (`PeerIncomingGroupReactionInboxRouterService.TryApplyToZeroKnowledgeDriveAsync`) **(V, tested; I: this route has no
+  (`PeerIncomingGroupReactionInboxRouterService.TryApplyAtOnceAsync`) **(V, tested; I: this route has no
   test of its own for a peer holding `React` alone)**; the reaction summary is changed in one read inside storage,
   without the read rule (`DriveStorageServiceBase.ChangeReactionSummary`, from all three `ReactionPreviewCalculator`
   reaction handlers) **(V)**. Reactions keep rules of their own
   (#1977); whether the drive check is enough is asked in #2058. They stay allowed on Private drives: Chat needs them.
-- **Read receipts** need a drive check and go through the inbox on every drive, zero knowledge too
-  (`PeerDriveIncomingTransferService.MarkFileAsReadAsync`); the inbox then applies them through the read rule
-  (`PeerFileWriter.MarkFileAsRead`) **(V)**.
+- **Read receipts** need a drive check and are marked as they arrive, the file found without the read rule
+  (`PeerDriveIncomingTransferService.MarkFileAsReadAsync`) **(V, tested)**; one that waits behind something in a
+  Server Share drive's inbox is applied from there through the read rule (`PeerFileWriter.MarkFileAsRead`) **(V)**.
 - **The server's own work skips the read rule's ACL part:** `System` passes it, and `UpgradeToByPassAclCheck` makes a
   caller an owner caller for one job: profile attributes, contacts, Shamir, zero-knowledge keys
   (`OdinContextUpgrades.UpgradeToByPassAclCheck`) **(V)**. `GetServerFileHeaderBy…SkippingFileAcl` finds a header without

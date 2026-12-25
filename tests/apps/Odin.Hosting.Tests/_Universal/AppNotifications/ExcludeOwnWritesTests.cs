@@ -23,7 +23,9 @@ using Odin.Services.Base;
 using Odin.Services.Contacts;
 using Odin.Services.Drives;
 using Odin.Services.Drives.FileSystem.Base.Upload;
+using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Outgoing.Drive;
+using Odin.Services.Peer.Outgoing.Drive.Transfer;
 using Odin.Services.Apps.Platform;
 
 namespace Odin.Hosting.Tests._Universal.AppNotifications;
@@ -207,19 +209,31 @@ public class ExcludeOwnWritesTests
 
         try
         {
-            // Into the sender's inbox before any of its sockets is connected, so only the request below drains it
+            // A receipt is marked as it arrives unless the inbox holds something it must wait behind: here a file of the
+            // recipient's, sent as servers did before they sealed, which waits for a key holder.  Both are in the
+            // sender's inbox before any of its sockets is connected, so only the request below drains it
+            PeerOutgoingTransferService.UnsealedDrivesForTests[drive.Alias] = true;
             var (file, copy) = await SendFileAsync(sender, recipient, drive);
+            await SendFileThatWaitsAsync(recipient, sender, drive);
             await SendReadReceiptAsync(recipient, copy);
-            await WaitForInboxItemAsync(sender, drive);
+            await WaitForInboxItemsAsync(sender, drive, 2);
 
             var socket = await ConnectAsync(sender, sender.GetTokenContext(), drive, excludeOwnWrites: true);
             try
             {
-                // Drained by a request made with the socket's own token; the receipt is the recipient's write
+                // Drained by a request made with the socket's own token; the receipt is the recipient's write, and
+                // comes after the events of the file it waited behind
                 var drain = await sender.DriveRedux.ProcessInbox(drive);
                 Assert.That(drain.IsSuccessStatusCode, Is.True, $"process inbox failed: {drain.StatusCode}");
 
-                Assert.That(await NextEventsAsync(socket, 1), Is.EqualTo($"fileModified {file.FileId}"));
+                var receipt = $"fileModified {file.FileId}";
+                var seen = new List<string>();
+                while (seen.Count < 4 && seen.LastOrDefault() != receipt)
+                {
+                    seen.Add(await NextEventsAsync(socket, 1));
+                }
+
+                Assert.That(seen, Does.Contain(receipt));
             }
             finally
             {
@@ -233,7 +247,7 @@ public class ExcludeOwnWritesTests
     }
 
     [Test]
-    public async Task APeersReadReceiptArrivesWhenTheServerDrainsTheInboxForTheSocket()
+    public async Task APeersReadReceiptArrivesWhenItIsMarkedAsItArrives()
     {
         var sender = _scaffold.CreateOwnerApiClientRedux(TestIdentities.Frodo);
         var recipient = _scaffold.CreateOwnerApiClientRedux(TestIdentities.Samwise);
@@ -247,7 +261,7 @@ public class ExcludeOwnWritesTests
             var (file, copy) = await SendFileAsync(sender, recipient, drive);
             socket = await ConnectAsync(sender, sender.GetTokenContext(), drive, excludeOwnWrites: true);
 
-            // No ProcessInbox: when the receipt arrives the server drains the inbox with a connected socket's context
+            // No ProcessInbox: the inbox is empty, so the receipt is marked as it arrives, in the recipient's request
             await SendReadReceiptAsync(recipient, copy);
 
             Assert.That(await NextEventsAsync(socket, 1), Is.EqualTo($"fileModified {file.FileId}"));
@@ -334,7 +348,8 @@ public class ExcludeOwnWritesTests
     }
 
     /// <summary>
-    /// The recipient marks its copy read; the receipt goes to the sender's inbox (a receipt is never written directly)
+    /// The recipient marks its copy read; the receipt is marked on the sender's file as it arrives, or waits in the
+    /// sender's inbox while that holds something
     /// </summary>
     private static async Task SendReadReceiptAsync(OwnerApiClientRedux recipient, ExternalFileIdentifier copy)
     {
@@ -342,9 +357,24 @@ public class ExcludeOwnWritesTests
         Assert.That(receipt.IsSuccessStatusCode, Is.True, $"read receipt failed: {receipt.StatusCode}");
     }
 
-    private static Task WaitForInboxItemAsync(OwnerApiClientRedux owner, TargetDrive drive) =>
-        Poll.UntilAsync(async () => (await owner.DriveRedux.GetDriveStatus(drive)).Content?.Inbox.TotalItems > 0,
-            TimeSpan.FromSeconds(15), () => $"nothing arrived in {owner.Identity.OdinId}'s inbox");
+    private static Task WaitForInboxItemsAsync(OwnerApiClientRedux owner, TargetDrive drive, int count) =>
+        Poll.UntilAsync(async () => (await owner.DriveRedux.GetDriveStatus(drive)).Content?.Inbox.TotalItems >= count,
+            TimeSpan.FromSeconds(15), () => $"fewer than {count} items arrived in {owner.Identity.OdinId}'s inbox");
+
+    /// <summary>
+    /// An encrypted file from <paramref name="sender"/> that waits in <paramref name="recipient"/>'s inbox for a key holder:
+    /// the drive is in <see cref="PeerOutgoingTransferService.UnsealedDrivesForTests"/>, and neither reads the other's
+    /// </summary>
+    private static async Task SendFileThatWaitsAsync(OwnerApiClientRedux sender, OwnerApiClientRedux recipient, TargetDrive drive)
+    {
+        var metadata = SampleMetadataData.Create(fileType: 100);
+        metadata.AllowDistribution = true;
+        metadata.AppData.Content = "waits in the inbox";
+        var (upload, _) = await sender.DriveRedux.UploadNewEncryptedMetadata(metadata, new StorageOptions { Drive = drive },
+            new TransitOptions { Recipients = [recipient.Identity.OdinId] }, KeyHeader.NewRandom16());
+        Assert.That(upload.IsSuccessStatusCode, Is.True, $"upload failed: {upload.StatusCode}");
+        await sender.DriveRedux.WaitForEmptyOutbox(drive);
+    }
 
     /// <summary>
     /// The drive on both, and the two connected, each in a circle that may write to it on the other (the sender sends

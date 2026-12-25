@@ -15,8 +15,8 @@ namespace Odin.Services.Peer.Keys;
 
 /// <summary>
 /// Answers another identity's <c>POST /api/peer/v1/host/keys</c>: this identity's public keys, and the write-only key of
-/// every drive the caller may write to, named by slug as <c>/apps/{appSlug}/drives/{driveSlug}</c> names it.  The keys are
-/// public; the drive list is the caller's own grants.
+/// every drive the caller may write to, named by its id, and by slug as <c>/apps/{appSlug}/drives/{driveSlug}</c> names it
+/// when it has an app and slugs.  The keys are public; the drive list is the caller's own grants.
 /// </summary>
 public class PeerKeysService(
     PublicPrivateKeyService identityKeys,
@@ -35,21 +35,18 @@ public class PeerKeysService(
         var apps = new Dictionary<Guid, RedactedAppRegistration?>();
         foreach (var drive in (await driveManager.GetDrivesAsync(PageOptions.All, odinContext)).Results)
         {
-            // A drive without an app has no slug to be named by
-            if (drive.WriteOnlyKeyPair == null || !drive.DriveSlug.HasValue ||
-                !await fileSystem.Storage.CanWriteToDrive(drive.Id, odinContext))
+            // Every drive the caller may write to is listed, so one their keys file lacks is one they were granted since
+            // it was fetched
+            if (drive.WriteOnlyKeyPair == null || !await fileSystem.Storage.CanWriteToDrive(drive.Id, odinContext))
             {
                 continue;
             }
 
-            if (!apps.TryGetValue(drive.AppId, out var app))
+            // A drive from before drives had an owning app has none
+            RedactedAppRegistration? app = null;
+            if (drive.AppId != Guid.Empty && !apps.TryGetValue(drive.AppId, out app))
             {
                 app = apps[drive.AppId] = await appRegistrationService.GetAppRegistration(drive.AppId, odinContext);
-            }
-
-            if (app == null || !app.AppSlug.HasValue)
-            {
-                continue;
             }
 
             var rawKey = ZkSeal.RawPublicKey(drive.WriteOnlyKeyPair.PublicKeyJwk());
@@ -60,11 +57,14 @@ public class PeerKeysService(
                 Key = rawKey.ToBase64(),
                 KeyId = DriveKeyId(rawKey),
                 PublicKeyCrc32 = drive.WriteOnlyKeyPair.crc32c,
-                AppSlug = app.AppSlug.ToString(),
-                DriveSlug = drive.DriveSlug.ToString(),
+                DriveId = drive.Id,
+                AppId = drive.AppId == Guid.Empty ? null : drive.AppId,
+                AppSlug = app?.AppSlug.HasValue == true ? app.AppSlug.ToString() : null,
+                DriveSlug = drive.DriveSlug.HasValue ? drive.DriveSlug.ToString() : null,
                 IsZeroKnowledge = drive.IsZeroKnowledge,
                 SharingModel = drive.SharingModel,
-                CallerMayWrite = true
+                CallerMayWrite = true,
+                IsCommunityChannel = drive.IsCollaborationDrive()
             });
         }
 

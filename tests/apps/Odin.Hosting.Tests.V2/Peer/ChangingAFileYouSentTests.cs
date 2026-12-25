@@ -146,6 +146,30 @@ public class ChangingAFileYouSentTests : V2Fixture
         Assert.That((await HeaderAsync(frodo, drive, sent.Gtid)).FileMetadata.AppData.Content, Is.EqualTo(pippinsChange));
     }
 
+    [Test]
+    public async Task ASenderWhoMayReadTheDriveChangesTheirFileAfterItsOwnerDidByNamingItsVersionTag()
+    {
+        // Pippin may read and write Frodo's drive, which is no channel.  Frodo edits the file Pippin sent; Pippin's next
+        // change lands when it names the version tag the file has now, as a member who may read it does.  His server seals
+        // it, as any file he sends: sealed or not, it is his to change, his request carrying the drive's key
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var pippin = await LoginAsOwner(Identities.Pippin);
+        var drive = await PeerFlow.CreatePeerDriveAsync(pippin, frodo, DrivePermission.ReadWrite, "read and written by Pippin",
+            allowAnonymousReads: false);
+        var sent = await SendAsync(pippin, frodo, drive, "Pippin's");
+        var frodos = await HeaderAsync(frodo, drive, sent.Gtid);
+        var (frodosEdit, _) = await UpdateAsync(frodo, null, new FileIdentifier { FileId = frodos.FileId, TargetDrive = drive },
+            frodos.FileMetadata.VersionTag, "Frodo's edit", sent.FileKey);
+        var edited = await HeaderAsync(frodo, drive, sent.Gtid);
+
+        await UpdateAsync(pippin, frodo, OnPeer(drive, sent), null, "Pippin's, naming no tag", sent.FileKey);
+        Assert.That((await HeaderAsync(frodo, drive, sent.Gtid)).FileMetadata.AppData.Content, Is.EqualTo(frodosEdit),
+            "refused: Frodo wrote it since Pippin");
+        var (pippinsChange, _) = await UpdateAsync(pippin, frodo, OnPeer(drive, sent), edited.FileMetadata.VersionTag,
+            "Pippin's, naming its tag", sent.FileKey);
+        Assert.That((await HeaderAsync(frodo, drive, sent.Gtid)).FileMetadata.AppData.Content, Is.EqualTo(pippinsChange));
+    }
+
     /// <summary>A file sent: its global transit id, encrypted content and file key, and the sender's copy and its tag.</summary>
     private record Sent(Guid Gtid, string Content, KeyHeader FileKey, Guid FileId, Guid VersionTag);
 

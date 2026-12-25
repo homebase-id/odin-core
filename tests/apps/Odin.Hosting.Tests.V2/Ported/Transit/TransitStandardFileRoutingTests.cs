@@ -112,6 +112,9 @@ public class TransitStandardFileRoutingTests : V2Fixture
                 sender does not have storage key
                 Should succeed
                 File goes to inbox (S1210, S1220)
+
+            The file is sent as before servers sealed (PeerFlow.SendUnsealedTo), which an inbox may still hold.  Sealed,
+            as a server sends it today, it is written at once (ServerSealedSendsTests).
          */
 
         var sender = await LoginAsOwner(Identities.Frodo);
@@ -123,6 +126,7 @@ public class TransitStandardFileRoutingTests : V2Fixture
 
         var targetDrive = await PeerFlow.CreatePeerDriveAsync(sender, recipient, drivePermissions,
             label: "Target drive", allowAnonymousReads: false);
+        PeerFlow.SendUnsealedTo(targetDrive);
         var (uploadResult, encryptedJsonContent64) = await SendStandardFileAsync(sender,
             targetDrive, uploadedContent, encrypted: isEncrypted, recipient);
 

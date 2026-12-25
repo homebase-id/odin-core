@@ -11,6 +11,7 @@ using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Core.Serialization;
 using Odin.Core.Storage;
+using Odin.Core.Storage.Cache;
 using Odin.Core.Time;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
@@ -44,7 +45,8 @@ public class ContactKeysService(
     StandardFileSystem fileSystem,
     CircleNetworkService circleNetworkService,
     IOdinHttpClientFactory odinHttpClientFactory,
-    TenantQuotaGuard quotaGuard)
+    TenantQuotaGuard quotaGuard,
+    ITenantLevel1Cache<ContactKeysService> memory)
 {
     public const int KeysFileType = 101;
 
@@ -63,6 +65,27 @@ public class ContactKeysService(
 
     private const int MaxKeysPayloadBytes = 1024 * 1024;
 
+    /// <summary>
+    /// How long a keys file read from storage is kept in this node's memory.  It is kept by the file's version, so what
+    /// is kept is never out of date: a file written again has another version.
+    /// </summary>
+    private static readonly TimeSpan ParsedKeysKept = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// How long a send's lookup (<c>sendingToDrive</c>) doesn't ask an identity again, kept in this node's memory, after
+    /// it gave no answer to a keys request, or gave one that was no more use for that drive than the file: a send to
+    /// someone whose server is down waits for the request once, not on every send, and a drive their answer doesn't list
+    /// isn't asked for on every send.  A refresh that gets an answer ends the first.
+    /// </summary>
+    private static readonly TimeSpan NotAskedAgainFor = TimeSpan.FromMinutes(5);
+
+    private static string NoAnswerKey(OdinId odinId) => $"no-answer:{odinId.DomainName}";
+
+    private static string NoUseKey(OdinId odinId, Guid driveId) => $"no-use:{odinId.DomainName}:{driveId:N}";
+
+    /// <summary>Test seam: a keys request to this identity fails, as when its server doesn't answer.</summary>
+    internal static OdinId? UnreachableForTests;
+
     private static readonly TargetDrive Drive = ContactsApp.ContactDrive;
     private static Guid DriveId => Drive.Alias;
 
@@ -71,9 +94,12 @@ public class ContactKeysService(
     /// <summary>
     /// A connected identity's keys, from its keys file: asked of the identity first when there is none, or when
     /// <paramref name="usable"/> says the stored keys won't do.  Null when <paramref name="odinId"/> isn't connected, or
-    /// nothing could be had.
+    /// nothing could be had.  With <paramref name="sendingToDrive"/>, as a send asks, an identity that was asked in the
+    /// last minutes and gave no answer, or none of more use for that drive than the file, isn't asked again yet
+    /// (<see cref="NotAskedAgainFor"/>).
     /// </summary>
-    public async Task<StoredKeys?> GetConnectedAsync(OdinId odinId, IOdinContext odinContext, Func<StoredKeys, bool>? usable = null)
+    public async Task<StoredKeys?> GetConnectedAsync(OdinId odinId, IOdinContext odinContext, Func<StoredKeys, bool>? usable = null,
+        Guid? sendingToDrive = null)
     {
         var icr = await circleNetworkService.GetIcrAsync(odinId, odinContext, overrideHack: true);
         if (!icr.IsConnected())
@@ -87,14 +113,35 @@ public class ContactKeysService(
             return stored;
         }
 
-        var refreshed = await TryRefreshAsync(odinId, odinContext, token: null, icr);
-        if (refreshed != null || stored != null)
+        if (sendingToDrive is { } driveId)
         {
+            // Asked a moment ago, and nothing could be had: not asked again yet
+            if ((await memory.TryGetAsync<bool>(NoAnswerKey(odinId))).HasValue)
+            {
+                return null;
+            }
+
+            // Asked a moment ago, and the answer was no more use than the file (it lists no such drive, say): not asked
+            // again yet, and the file stands as it is
+            if (stored != null && (await memory.TryGetAsync<bool>(NoUseKey(odinId, driveId))).HasValue)
+            {
+                return stored;
+            }
+        }
+
+        var refreshed = await TryRefreshAsync(odinId, odinContext, token: null, icr);
+        if (refreshed != null)
+        {
+            if (sendingToDrive is { } notListed && usable?.Invoke(refreshed) == false)
+            {
+                await memory.SetAsync(NoUseKey(odinId, notListed), true, NotAskedAgainFor);
+            }
+
             return refreshed;
         }
 
-        // With no file, a refresh that failed may have lost the race to write the first one to another refresh (the
-        // connection's own, say), maybe on another node: then that file is the answer, if it will do
+        // A refresh that failed may have lost the race to write the file to another refresh (the connection's own, or
+        // another send's), maybe on another node: then the file as it is now is the answer, if it will do
         var raced = await ReadAsync(odinId, odinContext, confirmAMiss: true);
         return raced != null && usable?.Invoke(raced) != false ? raced : null;
     }
@@ -161,7 +208,26 @@ public class ContactKeysService(
         catch (Exception e)
         {
             logger.LogInformation(e, "Refreshing the keys of {odinId} failed; the keys file stays as it was", odinId);
+
+            // Only when the identity itself gave no answer: not when this caller can't ask, or the answer couldn't be stored
+            if (e is NoAnswerException)
+            {
+                await memory.SetAsync(NoAnswerKey(odinId), true, NotAskedAgainFor);
+            }
+
             return null;
+        }
+    }
+
+    /// <summary>The identity gave no keys when asked: unreachable, or it refused the request</summary>
+    private sealed class NoAnswerException : OdinClientException
+    {
+        public NoAnswerException(string message) : base(message)
+        {
+        }
+
+        public NoAnswerException(string message, Exception inner) : base(message, inner)
+        {
         }
     }
 
@@ -197,12 +263,26 @@ public class ContactKeysService(
 
     private async Task<StoredKeys> RefreshAsync(OdinId odinId, ClientAuthenticationToken token, IOdinContext odinContext)
     {
-        var client = await odinHttpClientFactory.CreateClientUsingAccessTokenAsync<IPeerKeysHttpClient>(odinId, token,
-            timeout: KeysRequestTimeout);
-        var response = await client.GetKeys();
+        if (UnreachableForTests == odinId)
+        {
+            throw new NoAnswerException($"{odinId} gave no keys ({nameof(UnreachableForTests)})");
+        }
+
+        Refit.ApiResponse<PeerKeysAnswer> response;
+        try
+        {
+            var client = await odinHttpClientFactory.CreateClientUsingAccessTokenAsync<IPeerKeysHttpClient>(odinId, token,
+                timeout: KeysRequestTimeout);
+            response = await client.GetKeys();
+        }
+        catch (Exception e)
+        {
+            throw new NoAnswerException($"{odinId} gave no keys ({e.Message})", e);
+        }
+
         if (!response.IsSuccessStatusCode || response.Content == null)
         {
-            throw new OdinClientException($"{odinId} gave no keys ({response.StatusCode})");
+            throw new NoAnswerException($"{odinId} gave no keys ({response.StatusCode})");
         }
 
         // A newer format is one this server would misread
@@ -210,6 +290,8 @@ public class ContactKeysService(
         {
             throw new OdinClientException($"{odinId} gave its keys in format {response.Content.Format}");
         }
+
+        await memory.RemoveAsync(NoAnswerKey(odinId));
 
         var writeContext = WriteContext(odinContext);
         var existing = await fileSystem.Query.GetServerFileHeaderByClientUniqueIdSkippingFileAcl(DriveId, ToKeysUniqueId(odinId),
@@ -267,6 +349,14 @@ public class ContactKeysService(
 
     private async Task<StoredKeys?> ReadStoredKeysAsync(ServerFileHeader header, IOdinContext writeContext)
     {
+        // Read from storage once for each version of the file: a send asks for it once for every recipient
+        var cacheKey = $"{header.FileMetadata.File.FileId}:{header.FileMetadata.VersionTag}";
+        var kept = await memory.TryGetAsync<StoredKeys>(cacheKey);
+        if (kept.HasValue)
+        {
+            return kept.Value;
+        }
+
         try
         {
             using var stream = await fileSystem.Storage.GetPayloadStreamAsync(header.FileMetadata.File, KeysPayloadKey, null,
@@ -278,8 +368,15 @@ public class ContactKeysService(
 
             var bytes = await stream.ReadAllBytesAsync(MaxKeysPayloadBytes);
             var stored = OdinSystemSerializer.Deserialize<StoredKeys>(bytes.ToStringFromUtf8Bytes());
+            if (stored == null)
+            {
+                return null;
+            }
+
             // An explicit "keys": null reads as none, so the keys are never null past here
-            return stored == null ? null : stored with { VersionTag = header.FileMetadata.VersionTag, Keys = stored.Keys ?? [] };
+            stored = stored with { VersionTag = header.FileMetadata.VersionTag, Keys = stored.Keys ?? [] };
+            await memory.SetAsync(cacheKey, stored, ParsedKeysKept, EntrySize.Medium);
+            return stored;
         }
         catch (Exception e)
         {
@@ -402,6 +499,11 @@ public record StoredKey : PeerPublicKey
 
     /// <summary>The live write-only key of the drive at <c>/apps/{appSlug}/drives/{driveSlug}</c>, if the keys hold one</summary>
     public static StoredKey? DriveKey(StoredKeys keys, OdinSlug appSlug, OdinSlug driveSlug) =>
-        keys.Keys.FirstOrDefault(k => k.Kind == PeerKeyKinds.DriveWriteOnly && k.Retired == null &&
-                                      k.AppSlug == appSlug.ToString() && k.DriveSlug == driveSlug.ToString());
+        keys.Keys.FirstOrDefault(k => k.IsLiveDriveKey && k.AppSlug == appSlug.ToString() && k.DriveSlug == driveSlug.ToString());
+
+    /// <summary>The live write-only key of the drive <paramref name="driveId"/>, if the keys hold one</summary>
+    public static StoredKey? DriveKey(StoredKeys keys, Guid driveId) =>
+        keys.Keys.FirstOrDefault(k => k.IsLiveDriveKey && k.DriveId == driveId);
+
+    private bool IsLiveDriveKey => Kind == PeerKeyKinds.DriveWriteOnly && Retired == null;
 }

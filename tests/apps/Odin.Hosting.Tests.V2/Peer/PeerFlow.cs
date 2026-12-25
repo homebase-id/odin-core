@@ -11,6 +11,7 @@ using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Drives;
+using Odin.Services.Peer.Outgoing.Drive.Transfer;
 
 namespace Odin.Hosting.Tests.V2.Peer;
 
@@ -119,6 +120,31 @@ public static class PeerFlow
         var accept = await b.Connections.AcceptConnectionRequest(a.Identity);
         Assert.That(accept.StatusCode, Is.EqualTo(HttpStatusCode.OK));
     }
+
+    /// <summary>
+    /// Connects the two with no drive, and only then grants each <paramref name="permission"/> on the other's
+    /// <paramref name="drive"/>.  Each server's keys file of the other was written as they connected, so it doesn't list
+    /// the drive until it is fetched again.
+    /// </summary>
+    public static async Task ConnectThenGrantAsync(OwnerSession a, OwnerSession b, TargetDrive drive, DrivePermission permission)
+    {
+        await ConnectAsync(a, b);
+        foreach (var (owner, other) in new[] { (a, b), (b, a) })
+        {
+            var circleId = Guid.NewGuid();
+            await EnsureCircleAsync(owner, circleId, $"peer-later-{circleId:N}", drive, permission);
+            var grant = await owner.Connections.GrantCircle(circleId, other.Identity);
+            Assert.That(grant.IsSuccessStatusCode, Is.True, $"GrantCircle on {owner.Identity} failed: {grant.StatusCode}");
+        }
+    }
+
+    /// <summary>
+    /// From here on an encrypted file sent to <paramref name="drive"/> isn't sealed by its sender's server, as servers sent
+    /// files before they sealed them: it waits in the recipient's inbox for a key holder.  For tests of what an inbox
+    /// still holding such files does; nothing a server sends today gets there.
+    /// </summary>
+    public static void SendUnsealedTo(TargetDrive drive) =>
+        PeerOutgoingTransferService.UnsealedDrivesForTests[drive.Alias] = true;
 
     /// <summary>
     /// The counterpart to <see cref="ConnectAsync(OwnerSession, OwnerSession)"/>: severs both sides.

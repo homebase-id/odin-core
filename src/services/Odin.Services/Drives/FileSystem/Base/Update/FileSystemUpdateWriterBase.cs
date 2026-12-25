@@ -286,7 +286,7 @@ public abstract class FileSystemUpdateWriterBase : IUploadPartWriter
 
             var existingHeader = await FileSystem.Storage.GetServerFileHeader(Package.InternalFile, odinContext);
 
-            var recipientStatus = await ProcessTransitInstructions(Package, Package.PeerTarget, keyHeader, odinContext);
+            var recipientStatus = await ProcessTransitInstructions(Package, Package.PeerTarget, keyHeader, metadata.IsEncrypted, odinContext);
 
             return new FileUpdateResult
             {
@@ -327,7 +327,7 @@ public abstract class FileSystemUpdateWriterBase : IUploadPartWriter
                 odinContext, sourceArea: StagingArea.Upload);
 
             var recipientStatus = await _peerOutgoingTransferService.SendFromTransientDriveAsync(Package.InternalFile, FileSystem,
-                () => ProcessTransitInstructions(Package, Package.PeerTarget, keyHeader, odinContext, expectedVersionTag),
+                () => ProcessTransitInstructions(Package, Package.PeerTarget, keyHeader, metadata.IsEncrypted, odinContext, expectedVersionTag),
                 odinContext);
 
             return new FileUpdateResult()
@@ -430,6 +430,7 @@ public abstract class FileSystemUpdateWriterBase : IUploadPartWriter
     protected virtual async Task<Dictionary<string, TransferStatus>> ProcessTransitInstructions(FileUpdatePackage package,
         FileIdentifier targetFile,
         KeyHeader keyHeader,
+        bool isEncrypted,
         IOdinContext odinContext,
         Guid? expectedVersionTag = null)
     {
@@ -453,7 +454,8 @@ public abstract class FileSystemUpdateWriterBase : IUploadPartWriter
                 odinContext,
                 overrideDataSource: null,
                 expectedVersionTag: expectedVersionTag,
-                sealedFor: package.InstructionSet.RecipientKeyHeaders);
+                sealedFor: package.InstructionSet.RecipientKeyHeaders,
+                isEncrypted: isEncrypted);
         }
 
         return recipientStatus;

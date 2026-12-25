@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Core.Serialization;
@@ -179,25 +180,21 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                 logger.LogDebug("MarkFileAsRead -> Attempted to mark a deleted file as read");
             }
 
-            var update = new UpdateTransferHistoryData()
-            {
-                ReadByRecipientTimestamp = UnixTimeUtc.Now().milliseconds,
-                IsInOutbox = false
-            };
-
             var file = new InternalDriveFileId()
             {
                 FileId = header.FileId,
                 DriveId = item.DriveId
             };
 
-            return await fs.Storage.UpdateTransferHistory(
-                file,
-                item.Sender,
-                update,
-                odinContext,
-                markComplete);
+            return await MarkReadByAsync(fs, file, item.Sender, odinContext, markComplete);
         }
+
+        /// <summary>Says on <paramref name="file"/>'s transfer history that <paramref name="reader"/> has read it, now</summary>
+        internal static Task<bool> MarkReadByAsync(IDriveFileSystem fs, InternalDriveFileId file, OdinId reader, IOdinContext odinContext,
+            WriteSecondDatabaseRowBase markComplete) =>
+            fs.Storage.UpdateTransferHistory(file, reader,
+                new UpdateTransferHistoryData { ReadByRecipientTimestamp = UnixTimeUtc.Now().milliseconds, IsInOutbox = false },
+                odinContext, markComplete);
 
         private async Task<(bool success, List<PayloadDescriptor> payloads)> WriteNewFile(IDriveFileSystem fs, InternalDriveFileId file,
             KeyHeader keyHeader,
@@ -281,6 +278,14 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                     markComplete);
             }
 
+            // A copy its recipient has deleted stays deleted, and the sender of that file again is told so, as of its
+            // update (PeerFileUpdateWriter; docs/file-access.md, "Changing a file you sent").  Another file naming a unique
+            // id a tombstone kept isn't that one sent again: it goes on to be refused as any file its sender may not change
+            if (stored.FileMetadata.FileState == FileState.Deleted && stored.FileMetadata.GlobalTransitId == newMetadata.GlobalTransitId)
+            {
+                return await SentFileChanges.RefuseForDeletedCopyAsync(fs, file, newMetadata.Payloads, markComplete, odinContext);
+            }
+
             var sender = (OdinId)newMetadata.SenderOdinId;
             var sendersVersionTag = newMetadata.VersionTag.GetValueOrDefault();
             var (writeContext, alreadyLanded) = await SentFileChanges.PrepareChangeAsync(fs, drive, stored, sender,
@@ -308,7 +313,21 @@ namespace Odin.Services.Peer.Incoming.Drive.Transfer
                 // load, would make it: then an unsealed change fits it as any server-locked file's, and this check sees the
                 // header the overwrite does (docs/server-share-sealed-arrivals-plan.md, step 1b)
                 await fs.Storage.ConvertDepositsAsync(drive, [stored], odinContext);
-                ZkDriveFiles.AssertFitsUpdate(stored, keyHeader, writeContext);
+
+                // On a Server Share drive, sealed under the IV the stored key header has, it is the file as it was sent
+                // before, its sender's own change having kept its key header (an archival status, say): nothing was
+                // encrypted anew, so there is no IV to rotate, only whose key header it replaces.  As before its
+                // sender's server sealed it, when it came unsealed and no IV was asked of it.  A zero-knowledge drive's
+                // file, and a comment, keep the rule of an update
+                if (!drive.IsZeroKnowledge && keyHeader is ClientLockedKeyHeader { IsSealed: true } &&
+                    stored.EncryptedKeyHeader?.Iv is { } storedIv && ByteArrayUtil.EquiByteArrayCompare(keyHeader.Iv, storedIv))
+                {
+                    ZkDriveFiles.AssertMayReplace(stored, keyHeader, writeContext);
+                }
+                else
+                {
+                    ZkDriveFiles.AssertFitsUpdate(stored, keyHeader, writeContext);
+                }
             }
 
             // The tag the header write replaces, which its SQL checks again, and the one it gives the file

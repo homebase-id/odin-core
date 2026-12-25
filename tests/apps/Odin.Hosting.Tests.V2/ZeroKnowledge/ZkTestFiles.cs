@@ -43,6 +43,21 @@ internal static class ZkTestFiles
         return metadata;
     }
 
+    /// <summary>
+    /// <paramref name="sender"/>'s encrypted file sent to <paramref name="recipient"/>'s <paramref name="drive"/>, with no
+    /// key header sealed by a client: the sender's server locks its key for them.  The outbox isn't drained.
+    /// </summary>
+    public static async Task<CreateFileResult> UploadEncryptedForAsync(OwnerSession sender, OwnerSession recipient, TargetDrive drive,
+        Guid uniqueId, string content)
+    {
+        var metadata = Metadata(uniqueId, content);
+        metadata.AllowDistribution = true;
+        var (upload, _, _, _) = await sender.Drives.Writer.CreateEncryptedFile(drive.Alias, metadata,
+            new TransitOptions { Recipients = [recipient.Identity.DomainName] }, null, null, keyHeader: KeyHeader.NewRandom16());
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        return upload.Content!;
+    }
+
     public static QueryBatchRequest QueryFor(Guid uniqueId) => new()
     {
         QueryParams = new FileQueryParamsV1 { ClientUniqueIdAtLeastOne = [uniqueId] },

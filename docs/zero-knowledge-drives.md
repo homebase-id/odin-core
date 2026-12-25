@@ -52,12 +52,11 @@ The model in short; the reasons, alternatives and work are in
   can't be written at once is refused, never queued **(V)**. It is decided once, on arrival, and reused when the
   transfer finishes (`PeerDriveIncomingTransferService`, `PeerDriveIncomingFileUpdateService`) **(V)**.
 - **No inbox for a peer's files:** only Server Share drives keep one for them (`StorageDrive.HasInbox`). On a
-  zero-knowledge drive a peer's new file, update, delete and reaction are all written at once **(V, tested)**. Read
-  receipts still go through the inbox on every drive (`PeerDriveIncomingTransferService.MarkFileAsReadAsync`)
-  **(V)**. A delete or a reaction finds the file without the read rule
+  zero-knowledge drive a peer's new file, update, delete, reaction and read receipt are all written at once
+  **(V, tested)**. A delete, a reaction or a read receipt finds the file without the read rule
   (`GetServerFileHeaderByGlobalTransitIdSkippingFileAcl`), which would hide a deposit from its sender, in
-  `PeerDriveIncomingTransferService.AcceptDeleteLinkedFileRequestAsync` and
-  `PeerIncomingGroupReactionInboxRouterService.TryApplyToZeroKnowledgeDriveAsync` **(V)**. Who may delete is the rule
+  `PeerDriveIncomingTransferService.AcceptDeleteLinkedFileRequestAsync` and `MarkFileAsReadAsync`, and
+  `PeerIncomingGroupReactionInboxRouterService.TryApplyAtOnceAsync` **(V)**. Who may delete is the rule
   for changing a file you sent: the original sender, or on Private Share a member through a live share with `Write`
   ([file-access.md](file-access.md), "Changing a file you sent") **(V, tested)**. The sender's delete is refused
   unless the file's record of their last write (`ServerMetadata.SendersWrite`) names them and still matches the file's
@@ -188,7 +187,9 @@ Naming notes:
   the file (`RecipientKeyHeaders`). The sender's server passes each recipient theirs, unopened, and each outbox
   item keeps only its own recipient's. The recipient's server stores it as a deposit, as received
   (`ZkDriveFiles.AssertMayBeSent`) **(V, tested)**. The sender's update and delete reach the recipients the same
-  way, and a read receipt lands on the sender's file through the inbox **(V, tested)**.
+  way, and a read receipt lands on the sender's file as it arrives **(V, tested)**. A file sent from a Server Share
+  drive with no key headers is sealed for a Private drive's owner by the sender's server
+  ([file-access.md](file-access.md)) **(V, tested)**.
 - **A seal to a key the recipient's drive no longer holds** is refused by the recipient's server, for that recipient
   alone, and the sender's file says so in its transfer history. The client fetches the key again, seals the same file
   key to it and sends the stored file to that recipient again (`…/files/{fileId}/send`) **(V, tested)**.
@@ -276,7 +277,13 @@ a reader gets the share key differs:
   shards stay sealed (`StorageDrive.ShardsStaySealed`, which the transform asks too) **(V, tested)**. One set of deposit rules
   holds on every drive that takes one: sealed to the current write-only key, payloads allowed, never a comment, and a
   sealed key header replaces a sealed one, or the sender's own converted one while no one else has changed the file
-  since their last write (`ZkDriveFiles.AssertMayReplace`), which is sealed and converted again **(V, tested)**. A
+  since their last write (`ZkDriveFiles.AssertMayReplace`), which is sealed and converted again **(V, tested)**. On
+  a Server Share drive a peer whose request carries the drive's key (they may read it) replaces the server's own key
+  header with a sealed one whoever wrote the file last, as they would with an unsealed one: their server seals
+  whatever it sends, and the version tag they name is checked as for any change **(V, tested)**. On a Server Share drive a whole file sent
+  again sealed under the IV its stored key header has is the file as it was sent before (its sender's change kept
+  its key header, as an archival status does), so it needs no new IV, where an update always does (`PeerFileWriter`)
+  **(V, tested)**. A
   sender's unsealed change of a deposit no one has read yet makes it the server's own first, where the request can open
   it, as a read would (`PeerFileWriter`) **(V, tested)**
   ([server-share-sealed-arrivals-plan.md](server-share-sealed-arrivals-plan.md)). A deposit comes only from a caller

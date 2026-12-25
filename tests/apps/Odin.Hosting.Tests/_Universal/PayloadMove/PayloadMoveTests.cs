@@ -259,7 +259,9 @@ public class PayloadMoveTests
         await PrepareScenarioAsync(sender, recipient, targetDrive);
         try
         {
-            // Encrypted, so the recipient cannot write it straight to the drive and queues it in its Inbox
+            // Encrypted and sent as servers did before they sealed (a sealed file is written at once), so the recipient
+            // cannot write it straight to the drive and queues it in its Inbox, as items from then still are
+            Odin.Services.Peer.Outgoing.Drive.Transfer.PeerOutgoingTransferService.UnsealedDrivesForTests[targetDrive.Alias] = true;
             var payload = SamplePayloadDefinitions.GetPayloadDefinitionWithThumbnail1();
             payload.Iv = ByteArrayUtil.GetRndByteArray(16);
             var metadata = new UploadFileMetadata

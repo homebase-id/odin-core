@@ -20,6 +20,7 @@ using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base.Upload;
+using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Outgoing.Drive;
 using Odin.Services.Peer.Outgoing.Drive.Transfer;
 
@@ -222,6 +223,9 @@ public class DeleteFileIdBatchPeerTestsV2
         var upload = await UploadAndDistributeMetadata(senderOwner, targetDrive, fileType: 480, [recipient.OdinId]);
         await AssertRecipientHasFile(recipientOwner, upload, expectedState: FileState.Active);
 
+        // A delete is written as it arrives while the inbox is empty: this one waits behind a file that waits there
+        await HoldRecipientsInboxAsync(senderOwner, targetDrive, recipient.OdinId);
+
         // Sender invokes V2 delete-batch with the recipient.
         await senderCallerContext.Initialize(senderOwner);
         var v2Writer = new DriveWriterV2Client(sender.OdinId, senderCallerContext.GetFactory());
@@ -289,6 +293,9 @@ public class DeleteFileIdBatchPeerTestsV2
         var upload = await UploadAndDistributeMetadata(senderOwner, targetDrive, fileType: 481, [recipient.OdinId]);
         await AssertRecipientHasFile(recipientOwner, upload, expectedState: FileState.Active);
 
+        // A delete is written as it arrives while the inbox is empty: this one waits behind a file that waits there
+        await HoldRecipientsInboxAsync(senderOwner, targetDrive, recipient.OdinId);
+
         await senderCallerContext.Initialize(senderOwner);
         var v2Writer = new DriveWriterV2Client(sender.OdinId, senderCallerContext.GetFactory());
 
@@ -348,6 +355,9 @@ public class DeleteFileIdBatchPeerTestsV2
 
         var upload = await UploadAndDistributeMetadata(senderOwner, targetDrive, fileType: 482, [recipient.OdinId]);
         await AssertRecipientHasFile(recipientOwner, upload, expectedState: FileState.Active);
+
+        // A delete is written as it arrives while the inbox is empty: this one waits behind a file that waits there
+        await HoldRecipientsInboxAsync(senderOwner, targetDrive, recipient.OdinId);
 
         // Sender deletes via V2; delete lands in Sam's inbox.
         await senderCallerContext.Initialize(senderOwner);
@@ -417,6 +427,9 @@ public class DeleteFileIdBatchPeerTestsV2
 
         var upload = await UploadAndDistributeMetadata(senderOwner, targetDrive, fileType: 483, [recipient.OdinId]);
         await AssertRecipientHasFile(recipientOwner, upload, expectedState: FileState.Active);
+
+        // A delete is written as it arrives while the inbox is empty: this one waits behind a file that waits there
+        await HoldRecipientsInboxAsync(senderOwner, targetDrive, recipient.OdinId);
 
         await senderCallerContext.Initialize(senderOwner);
         var v2Writer = new DriveWriterV2Client(sender.OdinId, senderCallerContext.GetFactory());
@@ -545,6 +558,21 @@ public class DeleteFileIdBatchPeerTestsV2
         }
 
         return uploadResult;
+    }
+
+    /// <summary>
+    /// Puts a file of the sender's into the recipient's inbox, where it waits for a key holder, so a delete sent after it
+    /// waits behind it.  Sent as servers did before they sealed: a sealed file is written at once.
+    /// </summary>
+    private static async Task HoldRecipientsInboxAsync(OwnerApiClientRedux senderOwner, TargetDrive targetDrive, OdinId recipient)
+    {
+        PeerOutgoingTransferService.UnsealedDrivesForTests[targetDrive.Alias] = true;
+        var metadata = SampleMetadataData.Create(fileType: 499, acl: AccessControlList.Connected, allowDistribution: true);
+        metadata.AppData.Content = "waits in the inbox";
+        var (response, _) = await senderOwner.DriveRedux.UploadNewEncryptedMetadata(metadata, new StorageOptions { Drive = targetDrive },
+            new TransitOptions { Recipients = [recipient.ToString()] }, KeyHeader.NewRandom16());
+        ClassicAssert.IsTrue(response.IsSuccessStatusCode, $"upload of the file that waits failed: {response.StatusCode}");
+        await senderOwner.DriveRedux.WaitForEmptyOutbox(targetDrive);
     }
 
     private static TestIdentity LookupTestIdentity(OdinId id)
