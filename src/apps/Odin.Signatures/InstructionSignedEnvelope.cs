@@ -13,6 +13,11 @@ namespace Odin.Signatures
         public const string ENVELOPE_SUB_TYPE_ATTESTATION = "attestation";
         public const string ENVELOPE_SUB_TYPE_KEY_REGISTRATION = "key registration";
 
+        /// <summary>
+        /// The name of an instruction's one content: the canonical JSON (RFC 8785) of the envelope's AdditionalInfo.
+        /// </summary>
+        public const string CONTENT_NAME = "AdditionalInfo";
+
         public static SignedEnvelope VerifyInstructionEnvelope(string instructionSignedEnvelope)
         {
             if (instructionSignedEnvelope.Length < 10)
@@ -29,13 +34,11 @@ namespace Odin.Signatures
                 throw new ArgumentException($"Unable to parse JSON {ex.Message}");
             }
 
-            // Verify the embedded signature
-            if (signedEnvelope.VerifyEnvelopeSignatures() == false)
-                throw new ArgumentException($"Unable to verify signatures.");
-
-            // Verify the contentNonce
-            if ((signedEnvelope.Envelope.ContentNonce.Length < 16) || (signedEnvelope.Envelope.ContentNonce.Length > 32))
-                throw new ArgumentException($"Envelope.ContentNonce unexpected");
+            // Verify the embedded signature. This says the envelope is intact, not whose key signed it:
+            // the caller compares the key with the identity's own.
+            var intact = signedEnvelope.CheckIntact();
+            if (intact.Intact == false)
+                throw new ArgumentException($"Unable to verify signatures. {intact.Problem}");
 
             AsciiDomainName id;
             try
@@ -69,21 +72,24 @@ namespace Odin.Signatures
                 // { "identity", identity.DomainName },
                 { "requestTimestampSeconds", UnixTimeUtc.Now().seconds },
                 { "expirationTimestampSeconds", UnixTimeUtc.Now().AddSeconds(3600*24*14).seconds },
-                { "usagePolicyUrl", USAGEPOLICY_URL },
-                { "data", instructionData }  // Insert data relevant for the request here
+                { "usagePolicyUrl", USAGEPOLICY_URL }
             };
+
+            // Insert data relevant for the request here. A member that has no value is left out
+            if (instructionData != null)
+                additionalInfo["data"] = instructionData;
 
             // Make sure it's valid
             if (EnvelopeData.VerifyAdditionalInfoTypes(additionalInfo) == false)
                 throw new Exception("Invalid additional data");
 
-            string doc = EnvelopeData.StringifyData(additionalInfo); // The document content is the whole of additionalInfo
-            byte[] content = doc.ToUtf8ByteArray();
+            // The document content is the whole of additionalInfo, as canonical JSON
+            byte[] content = CanonicalJson.Serialize(additionalInfo);
 
             // Create an Envelope for this document
             var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeInstruction, envelopeSubType);
             envelope.SetAdditionalInfo(additionalInfo);
-            envelope.CalculateContentHash(content);
+            envelope.AddContent(CONTENT_NAME, content);
 
             var signedEnvelope = new SignedEnvelope() { Envelope = envelope };
 

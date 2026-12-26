@@ -208,14 +208,12 @@ public class RegisterKeyController : ControllerBase
         //
         try
         {
-            signedEnvelope = JsonSerializer.Deserialize<SignedEnvelope>(model.SignedRegistrationInstructionEnvelopeJson);
+            signedEnvelope = SignedEnvelope.Deserialize(model.SignedRegistrationInstructionEnvelopeJson);
         }
         catch (Exception ex)
         {
             return BadRequest($"Can't deserialize: {ex.Message}");
         }
-        if (signedEnvelope == null)
-            return BadRequest($"Unable to deserialize envelope");
 
         // 030. Verify envelope
         if (signedEnvelope.Envelope.EnvelopeType != EnvelopeData.EnvelopeTypeInstruction)
@@ -224,8 +222,9 @@ public class RegisterKeyController : ControllerBase
             return BadRequest($"Instruction envelope subtype must be {InstructionSignedEnvelope.ENVELOPE_SUB_TYPE_KEY_REGISTRATION}");
         if (signedEnvelope.Signatures.Count != 1)
             return BadRequest($"Expecting precisely one signature, but found {signedEnvelope.Signatures.Count}");
-        if (signedEnvelope.VerifyEnvelopeSignatures() == false)
-            return BadRequest($"Unable to verify the signature");
+        var intact = signedEnvelope.CheckIntact();
+        if (intact.Intact == false)
+            return BadRequest($"Unable to verify the signature: {intact.Problem}");
 
         var domain = new AsciiDomainName(signedEnvelope.Signatures[0].Identity);
 
@@ -291,7 +290,7 @@ public class RegisterKeyController : ControllerBase
         var previousHashBase64 = lastRowRecord.recordHash.ToBase64();
 
         var preregisteredEntry = new PendingRegistrationData(signedEnvelope, previousHashBase64);
-        if (_pendingRegistrationCache.TryAdd(signedEnvelope.Envelope.ContentNonce.ToBase64(), preregisteredEntry) == false)
+        if (_pendingRegistrationCache.TryAdd(signedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64(), preregisteredEntry) == false)
             return BadRequest("You appear to have sent a duplicate request");
 
         CleanupPendingRegistrationCache(); // Remove any old cache entries

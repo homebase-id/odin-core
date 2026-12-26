@@ -1,60 +1,56 @@
-﻿using Odin.Core.Cryptography.Crypto;
-using Odin.Core;
+﻿using Odin.Core;
 using Odin.Core.Time;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Odin.Core.Identity;
-using System.Text.Json.Serialization;
-using Odin.Core.Cryptography.Data;
-using System.Text;
-using System.Text.Json;
 
 namespace Odin.Signatures
 {
     /// <summary>
-    /// This envelope is designed to contain information about a document and to be used 
-    /// for signature purposes. I.e. the envelope is signed, rather than the raw document 
-    /// stream. The envelope contains a SHA-256 of the raw document stream.
+    /// The envelope describes what is being signed. People sign the envelope, not the document itself, so a
+    /// large document never has to be sent around to be signed, and one structure serves any kind of content.
+    /// See SPEC.md for the format and for what each member is for.
     /// </summary>
     public class EnvelopeData
     {
+        public const int CurrentVersion = 2;
+
         public const string EnvelopeTypeDocument = "document";       // A document
         public const string EnvelopeTypeContract = "contract";       // A contract between seveal parties
         public const string EnvelopeTypeAttestation = "attestation"; // An attestation, e.g. attesting legal name.
         public const string EnvelopeTypeInstruction = "instruction"; // Instruction to have something carried out
         public const string EnvelopeTypeSmartContract = "smart contract"; // A smart contract
 
-
-        [JsonPropertyOrder(1)]
-        public const int Version = 1;
-
-        [JsonPropertyOrder(2)]
-        public byte[] ContentHash { get; set; }
-
-        [JsonPropertyOrder(3)]
-        public long ContentLength { get; set; }
-
-        [JsonPropertyOrder(4)]
-        public byte[] ContentNonce { get; set; }
-
-        [JsonPropertyOrder(5)]
-        public string ContentHashAlgorithm { get; set; }
+        /// <summary>Which edition of the format this is. A reader refuses one it does not know.</summary>
+        public int Version { get; set; } = CurrentVersion;
 
         /// <summary>
         /// EnvelopeType should be one of the constants EnvelopeType... above. More to come.
         /// </summary>
-        [JsonPropertyOrder(6)]
         public string EnvelopeType { get; set; }
 
-        [JsonPropertyOrder(7)]
+        /// <summary>A finer kind the app chooses. Optional.</summary>
         public string EnvelopeSubType { get; set; }
 
-        [JsonPropertyOrder(8)]
+        /// <summary>When the envelope was made, as its maker states it.</summary>
         public UnixTimeUtc TimeStamp { get; set; }
 
-        [JsonPropertyOrder(9)]
-        public SortedDictionary<string, object> AdditionalInfo { get; set; } // I had to drop checking validity here, too much trouble
+        /// <summary>One entry for each stream of bytes the signatures stand for. At least one.</summary>
+        public List<EnvelopeContent> Contents { get; set; } = new List<EnvelopeContent>();
+
+        /// <summary>
+        /// Who is meant to sign. Optional: null when the envelope has no list. With a list only the identities
+        /// on it may sign, and the envelope is complete when each has.
+        /// </summary>
+        public List<OdinId> Signers { get; set; }
+
+        /// <summary>
+        /// Whatever the app wants signed along with the content. Optional. Values are text, whole numbers,
+        /// true/false, objects (a dictionary of string to object) and lists; an amount goes in as text.
+        /// </summary>
+        public SortedDictionary<string, object> AdditionalInfo { get; set; }
 
 
         public EnvelopeData()
@@ -64,8 +60,8 @@ namespace Odin.Signatures
 
         /// <summary>
         /// Constructor to use.
-        /// After construction, possibly SetAdditionalInfo() and then finally remember to use CalculateContentHash()
-        /// even if you have an empty document
+        /// After construction, possibly SetAdditionalInfo() and SetSigners(), and then AddContent() for each
+        /// stream of bytes the envelope stands for, even if you have an empty document
         /// </summary>
         /// <param name="envelopeType"></param>
         /// <param name="envelopeSubType"></param>
@@ -74,176 +70,28 @@ namespace Odin.Signatures
             EnvelopeType = envelopeType;
             EnvelopeSubType = envelopeSubType;
             TimeStamp = UnixTimeUtc.Now();
-            ContentNonce = ByteArrayUtil.GetRndByteArray(32);
-        }
-
-
-        public string GetCompactSortedJson()
-        {
-            return System.Text.Json.JsonSerializer.Serialize(this);
         }
 
 
         /// <summary>
-        /// Converts a SortedDictionary into a string in a predictable and consistent manner.
-        /// The function iteratively appends keys and values from the SortedDictionary to a StringBuilder.
-        /// If a value is another SortedDictionary, the function calls itself recursively.
+        /// The canonical JSON (RFC 8785) of the envelope: the bytes whose SHA-256 a signer's DataHash is.
         /// </summary>
-        /// <param name="data">The SortedDictionary to be converted into a string.</param>
-        /// <returns>A string representation of the SortedDictionary. Each key-value pair is represented as 'key:value'.
-        /// Pairs are separated by commas. If a value is a SortedDictionary, it is represented as 'key:{nested key:nested value,...}'.
-        /// The string does not have a trailing comma. The keys and values are sorted as per their natural ordering in the SortedDictionary.</returns>
-        public static string StringifyData(SortedDictionary<string, object> data)
+        /// <exception cref="SignedEnvelopeException">The envelope is not one the format allows</exception>
+        public byte[] GetCanonicalJson()
         {
-            StringBuilder sb = new StringBuilder();
-
-            foreach (KeyValuePair<string, object> entry in data)
-            {
-                if (sb.Length > 0)
-                {
-                    sb.Append(",");
-                }
-
-                sb.Append(entry.Key);
-                sb.Append(":");
-
-                if (entry.Value is SortedDictionary<string, object> nestedDict)
-                {
-                    sb.Append("{");
-                    sb.Append(StringifyData(nestedDict));
-                    sb.Append("}");
-                }
-                else if (entry.Value == null)
-                {
-                    sb.Append("null");
-                }
-                else
-                {
-                    sb.Append(entry.Value.ToString());
-                }
-            }
-
-            return sb.ToString();
+            ThrowIfProblem();
+            return CanonicalJson.Serialize(ToCanonicalObject());
         }
 
-
-        public static T GetValueFromJsonObject<T>(object value)
-        {
-            if (value is JsonElement element)
-            {
-                if (typeof(T) == typeof(string))
-                {
-                    return (T)(object)(element.GetString() ?? "");
-                }
-                else if (typeof(T) == typeof(int))
-                {
-                    return (T)(object)element.GetInt32();
-                }
-                else if (typeof(T) == typeof(bool))
-                {
-                    return (T)(object)element.GetBoolean();
-                }
-                else if (typeof(T) == typeof(long))
-                {
-                    return (T)(object)element.GetInt64();
-                }
-                else if (typeof(T) == typeof(double))
-                {
-                    return (T)(object)element.GetDouble();
-                }
-                else if (typeof(T) == typeof(float))
-                {
-                    return (T)(object)element.GetSingle();
-                }
-                // Add more types as needed...
-            }
-            throw new KeyNotFoundException($"'{value}' not able to convert type.");
-        }
 
         /// <summary>
-        /// Can be used to convert from a JSON type to a C# type for the atomic types we support
-        /// </summary>
-        /// <typeparam name="T"></typeparam>
-        /// <param name="dict"></param>
-        /// <param name="key"></param>
-        /// <returns></returns>
-        /// <exception cref="KeyNotFoundException"></exception>
-        public static T GetValueFromJsonElement<T>(SortedDictionary<string, object> dict, string key)
-        {
-            if (dict.TryGetValue(key, out var value))
-            {
-                if (value is JsonElement element)
-                {
-                    return GetValueFromJsonObject<T>(value);
-                }
-            }
-
-            throw new KeyNotFoundException($"Key '{key}' not found in the dictionary or value is not of the expected type.");
-        }
-
-        /// <summary>
-        /// Can be used to verify if the JSON object is valid
-        /// </summary>
-        /// <param name="obj"></param>
-        /// <returns></returns>
-        public static bool IsAtomicJsonType(object obj)
-        {
-            return obj == null ||
-                   obj is string ||
-                   obj is bool ||
-                   obj is int ||
-                   obj is long ||
-                   obj is double ||
-                   obj is float;
-        }
-
-        /// <summary>
-        /// 
+        /// Can be used to verify that the free-form info holds only values the format allows
         /// </summary>
         /// <param name="additionalInfo"></param>
-        /// <returns></returns>
-        /// <exception cref="ArgumentException"></exception>
+        /// <returns>true when it does, or when there is none</returns>
         public static bool VerifyAdditionalInfoTypes(SortedDictionary<string, object> additionalInfo)
         {
-            if (additionalInfo == null)
-                return true;
-
-            foreach (var kvp in additionalInfo)
-            {
-                if (kvp.Value is SortedDictionary<string, object> nestedDict)
-                {
-                    if (!VerifyAdditionalInfoTypes(nestedDict))  // Use recursion here
-                        return false;
-                }
-                else if (!IsAtomicJsonType(kvp.Value))
-                    return false;
-            }
-
-            return true;
-        }
-
-
-        /// <summary>
-        /// Use to create a new signature for this envelope
-        /// </summary>
-        /// <param name="identity"></param>
-        /// <param name="keyPwd"></param>
-        /// <param name="eccKey"></param>
-        /// <returns></returns>
-        public SignatureData SignEnvelope(OdinId identity, SensitiveByteArray keyPwd, EccFullKeyData eccKey)
-        {
-            if (ContentNonce == null)
-                throw new Exception("You must call CalculateContentHash before signing");
-            var envelopeJson = GetCompactSortedJson();
-            var signature = SignatureData.NewSignature(envelopeJson.ToUtf8ByteArray(), identity, keyPwd, eccKey);
-            return signature;
-        }
-
-
-        public bool VerifyEnvelopeSignature(SignatureData signature)
-        {
-            var envelopeJson = GetCompactSortedJson();
-            return SignatureData.Verify(signature, envelopeJson.ToUtf8ByteArray());
+            return additionalInfo == null || CanonicalJson.FindProblem(additionalInfo) == null;
         }
 
 
@@ -252,72 +100,192 @@ namespace Odin.Signatures
             if (AdditionalInfo != null)
                 throw new ArgumentException($"Trying to overwrite {nameof(AdditionalInfo)}");
 
-            if (!VerifyAdditionalInfoTypes(AdditionalInfo))
-                throw new ArgumentException($"Invalid type in {nameof(AdditionalInfo)}");
+            if (additionalInfo != null)
+            {
+                var problem = CanonicalJson.FindProblem(additionalInfo);
+                if (problem != null)
+                    throw new ArgumentException($"Invalid type in {nameof(AdditionalInfo)}: {problem}");
+            }
 
-            AdditionalInfo = additionalInfo; 
+            AdditionalInfo = additionalInfo;
         }
 
 
         /// <summary>
-        /// Calculates the SHA256 hash of the provided content stream and a randomly generated nonce value.
-        /// The hash serves as a unique representation (digest) of the content, and is embedded in the envelope
-        /// rather than having to insert or save the whole file. 
-        /// The function also sets various properties of the envelope object based on the input and computed hash.
+        /// States who is meant to sign. The list is part of what every signer signs.
         /// </summary>
-        /// <param name="content">The content stream to be hashed.</param>
-        /// <param name="contentType">The type of content that is being hashed, e.g. attestation, document.</param>
-        /// <param name="additionalInfo">Additional relevant information for the content. This could be metadata like 'author', 'title', etc.</param>
-        /// <exception cref="ArgumentNullException">Thrown when the content stream is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when an invalid type is present in AdditionalInfo.</exception>
-        public void CalculateContentHash(Stream content)
+        public void SetSigners(IEnumerable<OdinId> signers)
         {
-            if (content == null)
-                throw new ArgumentNullException(nameof(content));
+            if (signers == null)
+                throw new ArgumentNullException(nameof(signers));
+            if (Signers != null)
+                throw new ArgumentException($"Trying to overwrite {nameof(Signers)}");
 
-            if (ContentNonce == null)
-                throw new Exception("Was the constructor used incorrectly?");
+            var list = signers.ToList();
+            var problem = FindSignersProblem(list);
+            if (problem != null)
+                throw new ArgumentException(problem);
 
-            if (ContentHash != null)
-                throw new Exception("You already calculated the content hash");
+            Signers = list;
+        }
 
-            (ContentHash, ContentLength) = HashUtil.StreamSHA256(content, ContentNonce);
-            ContentHashAlgorithm = HashUtil.SHA256Algorithm;
-            TimeStamp = UnixTimeUtc.Now();
+
+        /// <summary>
+        /// Adds a stream of bytes to the envelope by its SHA256 hash and a randomly generated nonce value.
+        /// The hash serves as a unique representation (digest) of the content, and is embedded in the envelope
+        /// rather than having to insert or save the whole file.
+        /// </summary>
+        /// <param name="name">What the content is, for people and apps: a file name or a payload's name</param>
+        /// <param name="content">The content stream to be hashed.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the name or the content stream is null.</exception>
+        public EnvelopeContent AddContent(string name, Stream content)
+        {
+            var entry = new EnvelopeContent(name, content);
+            Contents.Add(entry);
+            return entry;
         }
 
         /// <summary>
-        /// Make an envelope from a file.
+        /// Adds a file to the envelope, under its file name.
         /// </summary>
-        /// <param name="documentFilename"></param>
-        /// <param name="additionalInfo">For example, "author", "title", whatever is important for the document</param>
+        /// <param name="contentFileName"></param>
         /// <exception cref="ArgumentNullException"></exception>
-        public void CalculateContentHash(string contentFileName)
+        public EnvelopeContent AddContentFromFile(string contentFileName)
         {
             if (string.IsNullOrEmpty(contentFileName))
                 throw new ArgumentNullException(nameof(contentFileName));
 
             using (var fileStream = File.OpenRead(contentFileName))
             {
-                CalculateContentHash(fileStream);
+                return AddContent(Path.GetFileName(contentFileName), fileStream);
             }
         }
 
         /// <summary>
-        /// Make an envelope from a small memory byte[]
+        /// Adds a small memory byte[] to the envelope
         /// </summary>
+        /// <param name="name"></param>
         /// <param name="content"></param>
-        /// <param name="additionalInfo"></param>
         /// <exception cref="ArgumentNullException"></exception>
-        public void CalculateContentHash(byte[] content)
+        public EnvelopeContent AddContent(string name, byte[] content)
         {
             if (content == null)
                 throw new ArgumentNullException(nameof(content));
 
             using (var memoryStream = new MemoryStream(content))
             {
-                CalculateContentHash(memoryStream);
+                return AddContent(name, memoryStream);
             }
+        }
+
+
+        /// <summary>
+        /// What keeps the envelope from being one the format allows, or null when it is fine: the version, the
+        /// members that have to be there, the algorithms, the list of signers and the values of the free-form info.
+        /// </summary>
+        public string FindProblem()
+        {
+            if (Version != CurrentVersion)
+                return $"The envelope has the version {Version}; the one known is {CurrentVersion}";
+            if (EnvelopeType == null)
+                return "The envelope has no EnvelopeType";
+            if (TimeStamp.milliseconds > CanonicalJson.MaxNumber || TimeStamp.milliseconds < -CanonicalJson.MaxNumber)
+                return "The envelope has a TimeStamp that is not a time";
+            if (Contents == null || Contents.Count < 1)
+                return "The envelope has no Contents; it needs at least one";
+
+            for (var i = 0; i < Contents.Count; i++)
+            {
+                var problem = Contents[i] == null ? $"Contents[{i}] is missing" : Contents[i].FindProblem($"Contents[{i}]");
+                if (problem != null)
+                    return problem;
+            }
+
+            if (Signers != null)
+            {
+                var problem = FindSignersProblem(Signers);
+                if (problem != null)
+                    return problem;
+            }
+
+            if (AdditionalInfo != null)
+            {
+                var problem = CanonicalJson.FindProblem(AdditionalInfo);
+                if (problem != null)
+                    return $"Invalid type in {nameof(AdditionalInfo)}: {problem}";
+            }
+
+            // What is left is text: the type, the subtype and the names
+            return CanonicalJson.FindProblem(ToCanonicalObject());
+        }
+
+        internal void ThrowIfProblem()
+        {
+            var problem = FindProblem();
+            if (problem != null)
+                throw new SignedEnvelopeException(problem);
+        }
+
+        private static string FindSignersProblem(List<OdinId> signers)
+        {
+            if (signers.Count < 1)
+                return "The Signers list is empty; an envelope anyone may sign has no list";
+            if (signers.Any(s => !s.HasValue()))
+                return "The Signers list holds an entry that is not an identity";
+            if (signers.Select(s => s.DomainName).Distinct(StringComparer.Ordinal).Count() != signers.Count)
+                return "The Signers list names an identity twice";
+            return null;
+        }
+
+        internal SortedDictionary<string, object> ToCanonicalObject()
+        {
+            var o = new SortedDictionary<string, object>(StringComparer.Ordinal)
+            {
+                { nameof(Version), (long)Version },
+                { nameof(EnvelopeType), EnvelopeType },
+                { nameof(TimeStamp), TimeStamp.milliseconds },
+                { nameof(Contents), Contents.Select(c => (object)c.ToCanonicalObject()).ToList() }
+            };
+
+            // A member that has no value is left out
+            if (EnvelopeSubType != null)
+                o[nameof(EnvelopeSubType)] = EnvelopeSubType;
+            if (Signers != null)
+                o[nameof(Signers)] = Signers.Select(s => (object)s.DomainName).ToList();
+            if (AdditionalInfo != null)
+                o[nameof(AdditionalInfo)] = AdditionalInfo;
+
+            return o;
+        }
+
+        internal static EnvelopeData FromCanonicalObject(object value)
+        {
+            const string where = "Envelope";
+            var members = new Members(value, where,
+                nameof(Version), nameof(EnvelopeType), nameof(EnvelopeSubType), nameof(TimeStamp),
+                nameof(Contents), nameof(Signers), nameof(AdditionalInfo));
+
+            if (!members.Has(nameof(Version)))
+                throw new SignedEnvelopeException($"{where} has no Version: it is the prototype's format, which is no longer read");
+            var version = members.Number(nameof(Version));
+            if (version != CurrentVersion)
+                throw new SignedEnvelopeException($"{where} has the version {version}; the one known is {CurrentVersion}");
+
+            var envelope = new EnvelopeData
+            {
+                Version = CurrentVersion,
+                EnvelopeType = members.Text(nameof(EnvelopeType)),
+                EnvelopeSubType = members.OptionalText(nameof(EnvelopeSubType)),
+                TimeStamp = new UnixTimeUtc(members.Number(nameof(TimeStamp))),
+                Contents = members.List(nameof(Contents))
+                    .Select((c, i) => EnvelopeContent.FromCanonicalObject(c, $"{where}.Contents[{i}]")).ToList(),
+                Signers = members.OptionalList(nameof(Signers))
+                    ?.Select((s, i) => Members.ReadIdentity(s, $"{where}.Signers[{i}]")).ToList(),
+                AdditionalInfo = members.OptionalObject(nameof(AdditionalInfo))
+            };
+
+            envelope.ThrowIfProblem();
+            return envelope;
         }
     }
 }

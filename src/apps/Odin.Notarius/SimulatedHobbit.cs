@@ -88,13 +88,13 @@ namespace Odin.Notarius
             if (EnvelopeData.VerifyAdditionalInfoTypes(additionalInfo) == false)
                 throw new Exception("Invalid additional data");
 
-            string doc = EnvelopeData.StringifyData(additionalInfo); // The document content is the whole of additionalInfo
-            byte[] content = doc.ToUtf8ByteArray(); // This would really more likely be a file
+            // The document content is the whole of additionalInfo. This would really more likely be a file
+            byte[] content = CanonicalJson.Serialize(additionalInfo);
 
             // Create an Envelope for this document
             var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, "test");
             envelope.SetAdditionalInfo(additionalInfo);
-            envelope.CalculateContentHash(content);
+            envelope.AddContent("legal_contractv11.docx", content);
 
             // TODO: Envelope.Verify()
 
@@ -171,7 +171,7 @@ namespace Odin.Notarius
             {
                 var hobbit = HobbitSimulator.GetSimulatedHobbit(new AsciiDomainName(signedInstruction.Signatures[0].Identity)); // TODO FIGURE OUT WHICH ONE
                 var signatureBase64 = hobbit.SignPreviousHashForPublicKeyChainBase64(previousHashBase64);
-                var model = new NotarizeCompleteModel() { EnvelopeIdBase64 = signedInstruction.Envelope.ContentNonce.ToBase64(), SignedPreviousHashBase64 = signatureBase64 };
+                var model = new NotarizeCompleteModel() { EnvelopeIdBase64 = signedInstruction.Envelope.Contents[0].ContentNonce.ToBase64(), SignedPreviousHashBase64 = signatureBase64 };
                 r2 = await webApi.PostNotaryRegistrationComplete(model);
 
                 // Check it got received OK
@@ -202,11 +202,9 @@ namespace Odin.Notarius
             //
 
             ActionResult r3 = new ObjectResult(null) { StatusCode = StatusCodes.Status500InternalServerError };
-            var signedEnvelope = JsonSerializer.Deserialize<SignedEnvelope>(json);
-            if (signedEnvelope == null)
-                throw new Exception("can't deserialize result");
+            var signedEnvelope = SignedEnvelope.Deserialize(json);
 
-            var r4 = await webApi.GetVerifyNotarizedDocument(signedEnvelope.NotariusPublicus.Signature.ToBase64());
+            var r4 = await webApi.GetVerifyNotarizedDocument(signedEnvelope.NotariusPublicus[^1].Signature.ToBase64());
 
             return r4; 
         }

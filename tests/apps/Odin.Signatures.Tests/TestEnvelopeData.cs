@@ -3,13 +3,13 @@ using Odin.Core.Cryptography.Crypto;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading.Tasks;
 using Odin.Core;
 using Odin.Core.Identity;
-using System.Text;
 using Odin.Core.Util;
-using NodaTime;
-using Odin.Core.Time;
-using System.Globalization;
 using NUnit.Framework.Legacy;
 using Odin.Signatures;
 using Odin.Core.Cryptography.Data;
@@ -25,7 +25,7 @@ namespace Odin.Tests
         /// the whole document.
         /// </summary>
         [Test]
-        public void Envelope_Signature_Example()
+        public async Task Envelope_Signature_Example()
         {
             // Let's say we have a document (possibly a file)
             byte[] document = new byte[] { 1, 2, 3, 4, 5 };
@@ -33,9 +33,9 @@ namespace Odin.Tests
             var additionalInfo = new SortedDictionary<string, object> { { "title", "test document" }, { "serialno", 42 } };
 
             // Create an Envelope for this document
-            var envelope = new EnvelopeData("test", "");
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, "test");
             envelope.SetAdditionalInfo(additionalInfo);
-            envelope.CalculateContentHash(document);
+            envelope.AddContent("document.bin", document);
 
             // Create an identity and keys needed
             OdinId testIdentity = new OdinId("odin.valhalla.com");
@@ -60,12 +60,31 @@ namespace Odin.Tests
             SensitiveByteArray testKeyPwd3 = new SensitiveByteArray(Guid.NewGuid().ToByteArray());
             EccFullKeyData testEccKey3 = new EccFullKeyData(testKeyPwd3, EccKeySize.P384, 1);
 
-            // Yet another identity, but we skip it for now. POC.
-            signedEnvelope.SignNotariusPublicus(testIdentity3, testKeyPwd3, testEccKey3);
+            // The notary closes the envelope. Before it does, it checks every signature and asks whether each
+            // key is that identity's signing key; here the answer comes from the keys made above.
+            var signingKeys = new Dictionary<string, string>
+            {
+                { "odin.valhalla.com", testEccKey.PublicKeyJwkBase64Url() },
+                { "thor.valhalla.com", testEccKey2.PublicKeyJwkBase64Url() },
+                { "notarius.publicus.com", testEccKey3.PublicKeyJwkBase64Url() }
+            };
+            SigningKeyCheck isSigningKeyOf = (identity, publicKeyJwkBase64Url) =>
+                Task.FromResult(Es384.IsSameKey(signingKeys[identity.DomainName], publicKeyJwkBase64Url));
 
-            signedEnvelope.VerifyEnvelopeSignatures();
+            await signedEnvelope.SignNotariusPublicusAsync(testIdentity3, testKeyPwd3, testEccKey3, isSigningKeyOf);
+
+            // Checking gives two results: is it intact, and are the keys confirmed
+            var intact = signedEnvelope.CheckIntact();
+            Assert.That(intact.Problem, Is.Null);
+            Assert.That(intact.Intact, Is.True);
+            var keys = await signedEnvelope.CheckKeysConfirmedAsync(isSigningKeyOf);
+            Assert.That(keys.KeysConfirmed, Is.True);
+
+            // Anyone who holds the envelope and the document can check the document against it
+            Assert.That(signedEnvelope.Envelope.Contents[0].Matches(document), Is.True);
 
             string s = signedEnvelope.GetCompactSortedJson();
+            Assert.That(SignedEnvelope.Deserialize(s).CheckIntact().Problem, Is.Null);
         }
 
 
@@ -108,7 +127,7 @@ namespace Odin.Tests
                 throw new Exception("Phone number");
 
             var address = new SortedDictionary<string, object>
-            { 
+            {
                 { "street", "Bag End" },
                 { "city", "Hobbiton" },
                 { "region", "The Shire" },
@@ -122,68 +141,291 @@ namespace Odin.Tests
 
 
         [Test]
-        public void CalculateDocumentHash_WithByteArray_CorrectlyInitializesProperties()
+        public void AddContent_WithByteArray_CorrectlyInitializesProperties()
         {
             // Arrange
             byte[] document = new byte[] { 1, 2, 3, 4, 5 };
             var additionalInfo = new SortedDictionary<string, object> { { "title", "test document" }, { "serialno", 7 } };
-            var envelope = new EnvelopeData("test", "");
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, "test");
 
             // Act
             envelope.SetAdditionalInfo(additionalInfo);
-            envelope.CalculateContentHash(document);
+            var content = envelope.AddContent("document.bin", document);
 
             // Assert
-            ClassicAssert.IsNotNull(envelope.ContentHash);
-            ClassicAssert.IsNotNull(envelope.ContentNonce);
-            ClassicAssert.AreEqual(HashUtil.SHA256Algorithm, envelope.ContentHashAlgorithm);
+            Assert.That(envelope.Contents, Is.EqualTo(new[] { content }));
+            Assert.That(content.Name, Is.EqualTo("document.bin"));
+            ClassicAssert.IsNotNull(content.ContentHash);
+            Assert.That(content.ContentNonce.Length, Is.EqualTo(32));
+            ClassicAssert.AreEqual(HashUtil.SHA256Algorithm, content.ContentHashAlgorithm);
             ClassicAssert.IsNotNull(envelope.TimeStamp);
-            ClassicAssert.AreEqual(document.Length, envelope.ContentLength);
+            ClassicAssert.AreEqual(document.Length, content.ContentLength);
             ClassicAssert.AreEqual(additionalInfo, envelope.AdditionalInfo);
+            Assert.That(envelope.Version, Is.EqualTo(2));
+            Assert.That(envelope.FindProblem(), Is.Null);
         }
 
         [Test]
-        public void CalculateDocumentHash_WithByteArray_CorrectlyInitializesProperties2()
+        public void AddContent_WithByteArray_CorrectlyInitializesProperties2()
         {
             // Arrange
             byte[] document = new byte[] { 1, 2, 3, 4, 5 };
-            var envelope = new EnvelopeData("test", "");
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, "test");
 
             // Act
-            envelope.CalculateContentHash(document);
+            var content = envelope.AddContent("document.bin", document);
 
             // Assert
-            ClassicAssert.IsNotNull(envelope.ContentHash);
-            ClassicAssert.IsNotNull(envelope.ContentNonce);
-            ClassicAssert.AreEqual(HashUtil.SHA256Algorithm, envelope.ContentHashAlgorithm);
+            ClassicAssert.IsNotNull(content.ContentHash);
+            ClassicAssert.IsNotNull(content.ContentNonce);
+            ClassicAssert.AreEqual(HashUtil.SHA256Algorithm, content.ContentHashAlgorithm);
             ClassicAssert.IsNotNull(envelope.TimeStamp);
-            ClassicAssert.AreEqual(document.Length, envelope.ContentLength);
+            ClassicAssert.AreEqual(document.Length, content.ContentLength);
             ClassicAssert.AreEqual(null, envelope.AdditionalInfo);
+            ClassicAssert.AreEqual(null, envelope.Signers);
         }
 
         [Test]
-        public void CalculateDocumentHash_WithFileName_CorrectlyInitializesProperties()
+        public void AddContent_WithFileName_CorrectlyInitializesProperties()
         {
             // Arrange
             string fileName = Path.GetTempFileName();
             File.WriteAllBytes(fileName, new byte[] { 1, 2, 3, 4, 5 });
             var additionalInfo = new SortedDictionary<string, object> { { "title", "test document" }, { "author", "Odin" } };
-            var envelope = new EnvelopeData("test", "");
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, "test");
 
             // Act
             envelope.SetAdditionalInfo(additionalInfo);
-            envelope.CalculateContentHash(fileName);
+            var content = envelope.AddContentFromFile(fileName);
 
             // Assert
-            ClassicAssert.IsNotNull(envelope.ContentHash);
-            ClassicAssert.IsNotNull(envelope.ContentNonce);
-            ClassicAssert.AreEqual(HashUtil.SHA256Algorithm, envelope.ContentHashAlgorithm);
+            Assert.That(content.Name, Is.EqualTo(Path.GetFileName(fileName)));
+            ClassicAssert.IsNotNull(content.ContentHash);
+            ClassicAssert.IsNotNull(content.ContentNonce);
+            ClassicAssert.AreEqual(HashUtil.SHA256Algorithm, content.ContentHashAlgorithm);
             ClassicAssert.IsNotNull(envelope.TimeStamp);
-            ClassicAssert.AreEqual(new FileInfo(fileName).Length, envelope.ContentLength);
+            ClassicAssert.AreEqual(new FileInfo(fileName).Length, content.ContentLength);
             ClassicAssert.AreEqual(additionalInfo, envelope.AdditionalInfo);
+            using (var stream = File.OpenRead(fileName))
+                Assert.That(content.Matches(stream), Is.True);
 
             // Clean up
             File.Delete(fileName);
+        }
+
+        //
+        // Rule 1: an envelope describes one or more contents. A content is one stream of bytes with its
+        // name, hash and length.
+        //
+
+        [Test]
+        public void AnEnvelopeDescribesOneOrMoreContents()
+        {
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeContract, "sale");
+            Assert.That(envelope.FindProblem(), Does.Contain("at least one"));
+            Assert.That(() => envelope.GetCanonicalJson(), Throws.TypeOf<SignedEnvelopeException>());
+
+            var contract = Encoding.UTF8.GetBytes("We agree.");
+            var photo = new byte[100_000];
+            Random.Shared.NextBytes(photo);
+            envelope.AddContent("contract.txt", contract);
+            using (var stream = new MemoryStream(photo))
+                envelope.AddContent("boat.jpg", stream);
+
+            Assert.That(envelope.FindProblem(), Is.Null);
+            Assert.That(envelope.Contents.Select(c => c.Name), Is.EqualTo(new[] { "contract.txt", "boat.jpg" }));
+            Assert.That(envelope.Contents.Select(c => c.ContentLength), Is.EqualTo(new[] { 9L, 100_000L }));
+            Assert.That(envelope.Contents[0].ContentNonce, Is.Not.EqualTo(envelope.Contents[1].ContentNonce), "one nonce per content");
+        }
+
+        [Test]
+        public void AContentsHashIsSha256OverItsNonceFollowedByItsBytes()
+        {
+            var bytes = Encoding.UTF8.GetBytes("We agree.");
+            var content = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, null).AddContent("contract.txt", bytes);
+
+            Assert.That(content.ContentHash, Is.EqualTo(SHA256.HashData(content.ContentNonce.Concat(bytes).ToArray())));
+            Assert.That(content.ContentHashAlgorithm, Is.EqualTo("SHA-256"));
+        }
+
+        [Test]
+        public void TheSameBytesGetADifferentHashInEachEnvelope()
+        {
+            var bytes = Encoding.UTF8.GetBytes("We agree.");
+            var one = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, null).AddContent("contract.txt", bytes);
+            var other = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, null).AddContent("contract.txt", bytes);
+
+            Assert.That(one.ContentHash, Is.Not.EqualTo(other.ContentHash));
+        }
+
+        [Test]
+        public void AStreamOfBytesIsCheckedAgainstItsContentEntry()
+        {
+            var bytes = new byte[20_000];
+            Random.Shared.NextBytes(bytes);
+            var content = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, null).AddContent("photo.jpg", bytes);
+
+            using (var same = new MemoryStream(bytes))
+                Assert.That(content.Matches(same), Is.True);
+            Assert.That(content.Matches(bytes), Is.True);
+
+            var oneByteChanged = (byte[])bytes.Clone();
+            oneByteChanged[19_999] ^= 1;
+            using (var changed = new MemoryStream(oneByteChanged))
+                Assert.That(content.Matches(changed), Is.False);
+
+            Assert.That(content.Matches(bytes.Take(19_999).ToArray()), Is.False, "a byte short");
+            Assert.That(content.Matches(bytes.Append((byte)0).ToArray()), Is.False, "a byte long");
+            Assert.That(content.Matches(Array.Empty<byte>()), Is.False);
+
+            // An entry that states another length for the same hash is not a match either
+            content.ContentLength++;
+            Assert.That(content.Matches(bytes), Is.False);
+        }
+
+        [Test]
+        public void AnEmptyDocumentIsAContentToo()
+        {
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, null);
+            var content = envelope.AddContent("empty.txt", Array.Empty<byte>());
+
+            Assert.That(content.ContentLength, Is.EqualTo(0));
+            Assert.That(content.Matches(Array.Empty<byte>()), Is.True);
+            Assert.That(envelope.FindProblem(), Is.Null);
+        }
+
+        private static readonly Dictionary<string, Action<EnvelopeData>> Flaws = new()
+        {
+            { "no content", e => e.Contents.Clear() },
+            { "content without a name", e => e.Contents[0].Name = null },
+            { "unknown content hash algorithm", e => e.Contents[0].ContentHashAlgorithm = "SHA-1" },
+            { "short nonce", e => e.Contents[0].ContentNonce = new byte[16] },
+            { "short hash", e => e.Contents[0].ContentHash = new byte[20] },
+            { "negative length", e => e.Contents[0].ContentLength = -1 },
+            { "unknown version", e => e.Version = 3 },
+            { "the prototype's version", e => e.Version = 1 },
+            { "no type", e => e.EnvelopeType = null },
+            { "empty signers list", e => e.Signers = new List<OdinId>() },
+            { "a signer twice", e => e.Signers = new List<OdinId> { new OdinId("odin.valhalla.com"), new OdinId("odin.valhalla.com") } },
+            { "a decimal in the info", e => e.AdditionalInfo = new SortedDictionary<string, object> { { "price", 1500.5 } } },
+            { "half a surrogate pair in the subtype", e => e.EnvelopeSubType = ((char)0xD800).ToString() }
+        };
+
+        public static IEnumerable<string> FlawNames() => Flaws.Keys;
+
+        [TestCaseSource(nameof(FlawNames))]
+        public void AnEnvelopeTheFormatDoesNotAllowIsNotSigned(string flaw)
+        {
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, "test");
+            envelope.AddContent("document.bin", new byte[] { 1, 2, 3 });
+            Assert.That(envelope.FindProblem(), Is.Null);
+
+            Flaws[flaw](envelope);
+
+            Assert.That(envelope.FindProblem(), Is.Not.Null);
+            Assert.That(() => envelope.GetCanonicalJson(), Throws.TypeOf<SignedEnvelopeException>());
+
+            var pwd = new SensitiveByteArray(Guid.NewGuid().ToByteArray());
+            var signed = new SignedEnvelope { Envelope = envelope };
+            Assert.That(() => signed.CreateEnvelopeSignature(new OdinId("odin.valhalla.com"), pwd, new EccFullKeyData(pwd, EccKeySize.P384, 1)),
+                Throws.TypeOf<SignedEnvelopeException>());
+            Assert.That(signed.CheckIntact().Intact, Is.False);
+        }
+
+        //
+        // Rule 9, the values: text, whole numbers, true/false, objects and lists. No decimals; an amount goes
+        // in as text. Defect: the type check of the free-form info never ran.
+        //
+
+        [Test]
+        public void TheFreeFormInfoTakesTextWholeNumbersTrueFalseObjectsAndLists()
+        {
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeContract, "sale");
+            var info = new SortedDictionary<string, object>
+            {
+                { "title", "Sale of a boat" },
+                { "price", "1500.00 EUR" }, // an amount goes in as text
+                { "pages", 12 },
+                { "sizeInBytes", 48213L },
+                { "final", true },
+                { "parties", new List<object> { "odin.valhalla.com", "thor.valhalla.com" } },
+                { "boat", new SortedDictionary<string, object> { { "name", "Skíðblaðnir" }, { "berths", 4 } } }
+            };
+
+            Assert.That(EnvelopeData.VerifyAdditionalInfoTypes(info), Is.True);
+            envelope.SetAdditionalInfo(info);
+            envelope.AddContent("contract.pdf", new byte[] { 1 });
+            Assert.That(envelope.FindProblem(), Is.Null);
+        }
+
+        private static readonly object[] BadInfoValues =
+        {
+            1500.5, 1500.5m, 1.5f, DateTime.UnixEpoch, Guid.Empty,
+            new SortedDictionary<string, object> { { "nested", 0.5 } },
+            new List<object> { "fine", 0.5 }
+        };
+
+        [TestCaseSource(nameof(BadInfoValues))]
+        public void TheTypeCheckOfTheFreeFormInfoRunsOnCreating(object value)
+        {
+            var info = new SortedDictionary<string, object> { { "title", "fine" }, { "value", value } };
+
+            Assert.That(EnvelopeData.VerifyAdditionalInfoTypes(info), Is.False);
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, "test");
+            Assert.That(() => envelope.SetAdditionalInfo(info), Throws.ArgumentException);
+            Assert.That(envelope.AdditionalInfo, Is.Null);
+        }
+
+        [Test]
+        public void AMemberOfTheFreeFormInfoWithoutAValueIsRefused()
+        {
+            var info = new SortedDictionary<string, object> { { "title", null } };
+
+            Assert.That(EnvelopeData.VerifyAdditionalInfoTypes(info), Is.False);
+            Assert.That(() => new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, "test").SetAdditionalInfo(info), Throws.ArgumentException);
+        }
+
+        [Test]
+        public void TheFreeFormInfoIsSetOnce()
+        {
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, "test");
+            envelope.SetAdditionalInfo(new SortedDictionary<string, object> { { "title", "one" } });
+            Assert.That(() => envelope.SetAdditionalInfo(new SortedDictionary<string, object> { { "title", "two" } }), Throws.ArgumentException);
+        }
+
+        //
+        // The canonical JSON of an envelope: members sorted, a member without a value left out
+        //
+
+        [Test]
+        public void TheCanonicalJsonOfAnEnvelope()
+        {
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeContract, "sale");
+            var content = envelope.AddContent("contract.pdf", new byte[] { 1, 2, 3 });
+            envelope.SetSigners(new[] { new OdinId("thor.valhalla.com"), new OdinId("odin.valhalla.com") });
+            envelope.SetAdditionalInfo(new SortedDictionary<string, object> { { "title", "Sale of a boat" }, { "price", "1500.00 EUR" } });
+
+            Assert.That(Encoding.UTF8.GetString(envelope.GetCanonicalJson()), Is.EqualTo(
+                "{\"AdditionalInfo\":{\"price\":\"1500.00 EUR\",\"title\":\"Sale of a boat\"}," +
+                "\"Contents\":[{\"ContentHash\":\"" + Convert.ToBase64String(content.ContentHash) + "\",\"ContentHashAlgorithm\":\"SHA-256\"," +
+                "\"ContentLength\":3,\"ContentNonce\":\"" + Convert.ToBase64String(content.ContentNonce) + "\",\"Name\":\"contract.pdf\"}]," +
+                "\"EnvelopeSubType\":\"sale\",\"EnvelopeType\":\"contract\"," +
+                "\"Signers\":[\"thor.valhalla.com\",\"odin.valhalla.com\"]," + // a list keeps its order
+                "\"TimeStamp\":" + envelope.TimeStamp.milliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," +
+                "\"Version\":2}"));
+        }
+
+        [Test]
+        public void AMemberThatHasNoValueIsLeftOut()
+        {
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, null);
+            envelope.AddContent("document.bin", new byte[] { 1, 2, 3 });
+
+            var json = Encoding.UTF8.GetString(envelope.GetCanonicalJson());
+
+            Assert.That(json, Does.Not.Contain("null"));
+            Assert.That(json, Does.Not.Contain("EnvelopeSubType").And.Not.Contain("Signers").And.Not.Contain("AdditionalInfo"));
+            Assert.That(json, Does.Contain("\"Version\":2"));
         }
     }
 }

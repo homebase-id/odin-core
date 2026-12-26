@@ -1,0 +1,936 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using NUnit.Framework;
+using Odin.Core;
+using Odin.Core.Cryptography.Data;
+using Odin.Core.Identity;
+using Odin.Core.Time;
+
+namespace Odin.Signatures.Tests
+{
+    /// <summary>
+    /// The rules of issue #2400 for signing, closing and checking a signed envelope, one group of tests a rule.
+    /// </summary>
+    public class SignedEnvelopeRulesTests
+    {
+        private class Party
+        {
+            public readonly OdinId Identity;
+            public readonly SensitiveByteArray Pwd = new SensitiveByteArray(Guid.NewGuid().ToByteArray());
+            public readonly EccFullKeyData Key;
+
+            public Party(string identity)
+            {
+                Identity = new OdinId(identity);
+                Key = new EccFullKeyData(Pwd, EccKeySize.P384, 1);
+            }
+
+            public string Jwk => Key.PublicKeyJwkBase64Url();
+        }
+
+        private Party _odin, _thor, _loki, _notarius, _secondNotarius;
+
+        [SetUp]
+        public void Setup()
+        {
+            _odin = new Party("odin.valhalla.com");
+            _thor = new Party("thor.valhalla.com");
+            _loki = new Party("loki.valhalla.com");
+            _notarius = new Party("notarius.odin.earth");
+            _secondNotarius = new Party("notarius.asgard.earth");
+        }
+
+        // Each identity's signing key, as the caller of the library knows it
+        private SigningKeyCheck KeysOf(params Party[] parties)
+        {
+            return (identity, publicKeyJwkBase64Url) => Task.FromResult(
+                parties.Any(p => p.Identity == identity && Es384.IsSameKey(p.Jwk, publicKeyJwkBase64Url)));
+        }
+
+        private SigningKeyCheck AllKeys => KeysOf(_odin, _thor, _loki, _notarius, _secondNotarius);
+
+        private static readonly byte[] Contract = Encoding.UTF8.GetBytes("We agree.");
+
+        private static SignedEnvelope NewEnvelope(params Party[] signers)
+        {
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeContract, "sale");
+            envelope.AddContent("contract.txt", Contract);
+            envelope.SetAdditionalInfo(new SortedDictionary<string, object> { { "title", "Sale of a boat" }, { "price", "1500.00 EUR" } });
+            if (signers.Length > 0)
+                envelope.SetSigners(signers.Select(s => s.Identity));
+            return new SignedEnvelope { Envelope = envelope };
+        }
+
+        private static void Sign(SignedEnvelope envelope, Party party, string role = null)
+        {
+            envelope.CreateEnvelopeSignature(party.Identity, party.Pwd, party.Key, role);
+        }
+
+        private Task Close(SignedEnvelope envelope, Party notarius = null)
+        {
+            notarius ??= _notarius;
+            return envelope.SignNotariusPublicusAsync(notarius.Identity, notarius.Pwd, notarius.Key, AllKeys);
+        }
+
+        private static void AssertIntact(SignedEnvelope envelope, bool complete)
+        {
+            var result = envelope.CheckIntact();
+            Assert.That(result.Problem, Is.Null);
+            Assert.That(result.Intact, Is.True);
+            Assert.That(result.Complete, Is.EqualTo(complete));
+        }
+
+        private static void AssertNotIntact(SignedEnvelope envelope, string problem)
+        {
+            var result = envelope.CheckIntact();
+            Assert.That(result.Problem, Does.Contain(problem));
+            Assert.That(result.Intact, Is.False);
+            Assert.That(result.Complete, Is.False);
+        }
+
+        private static SignedEnvelope RoundTrip(SignedEnvelope envelope) => SignedEnvelope.Deserialize(envelope.GetCompactSortedJson());
+
+        // What a foreign implementation does: sign the canonical JSON of the members, with no rule applied
+        private static SortedDictionary<string, object> SignedByHand(Party party, byte[] covered, long timeStamp, string role = null)
+        {
+            var signature = new SortedDictionary<string, object>(StringComparer.Ordinal)
+            {
+                { "Version", 2 },
+                { "DataHash", Convert.ToBase64String(SHA256.HashData(covered)) },
+                { "DataHashAlgorithm", "SHA-256" },
+                { "Identity", party.Identity.DomainName },
+                { "PublicKeyJwkBase64Url", party.Jwk },
+                { "TimeStamp", timeStamp },
+                { "SignatureAlgorithm", "ES384" }
+            };
+            if (role != null)
+                signature["Role"] = role;
+            signature["Signature"] = Convert.ToBase64String(Es384.Sign(party.Pwd, party.Key, CanonicalJson.Serialize(signature)));
+            return signature;
+        }
+
+        private static SortedDictionary<string, object> Tree(SignedEnvelope envelope)
+        {
+            return (SortedDictionary<string, object>)CanonicalJson.Parse(envelope.GetCompactSortedJson());
+        }
+
+        private static SignedEnvelope FromTree(SortedDictionary<string, object> tree)
+        {
+            return SignedEnvelope.Deserialize(CanonicalJson.SerializeToString(tree));
+        }
+
+        //
+        // Rule 2, signers: one or more Homebase identities sign, each once. The envelope may list who is meant
+        // to sign; the list is part of what every signer signs, and the envelope is complete when all of them have.
+        //
+
+        [Test]
+        public void OneOrMoreIdentitiesSign()
+        {
+            var envelope = NewEnvelope();
+            AssertNotIntact(envelope, "Nobody has signed");
+
+            Sign(envelope, _odin);
+            AssertIntact(envelope, complete: false);
+
+            Sign(envelope, _thor);
+            Sign(envelope, _loki);
+            AssertIntact(envelope, complete: false); // no Signers list: never "complete"
+            Assert.That(envelope.Signatures.Count, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void AnIdentitySignsOnce()
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin, "seller");
+
+            Assert.That(() => Sign(envelope, _odin, "witness"), Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains("already signed"));
+            Assert.That(envelope.Signatures.Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void AnEnvelopeAnIdentitySignedTwiceIsNotIntact()
+        {
+            // Both signatures are good ones; put together by hand they break the rule
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin, "seller");
+            var tree = Tree(envelope);
+            var second = SignedByHand(_odin, envelope.Envelope.GetCanonicalJson(), envelope.Signatures[0].TimeStamp.milliseconds + 1, "witness");
+            ((List<object>)tree["Signatures"]).Add(second);
+
+            AssertNotIntact(FromTree(tree), "odin.valhalla.com has signed twice");
+        }
+
+        [Test]
+        public void TheEnvelopeIsCompleteWhenAllOnTheListHaveSigned()
+        {
+            var envelope = NewEnvelope(_odin, _thor);
+
+            Sign(envelope, _thor);
+            AssertIntact(envelope, complete: false);
+            AssertIntact(RoundTrip(envelope), complete: false);
+
+            Sign(envelope, _odin);
+            AssertIntact(envelope, complete: true);
+            AssertIntact(RoundTrip(envelope), complete: true);
+        }
+
+        [Test]
+        public void TheListIsPartOfWhatEverySignerSigns()
+        {
+            var envelope = NewEnvelope(_odin, _thor);
+            Sign(envelope, _odin);
+            Sign(envelope, _thor);
+            AssertIntact(envelope, complete: true);
+
+            // Thor is taken off the list: nothing either of them signed
+            var shorter = RoundTrip(envelope);
+            shorter.Envelope.Signers.Remove(_thor.Identity);
+            AssertNotIntact(shorter, "does not cover this envelope");
+
+            // Loki is put on the list
+            var longer = RoundTrip(envelope);
+            longer.Envelope.Signers.Add(_loki.Identity);
+            AssertNotIntact(longer, "does not cover this envelope");
+
+            // The list is taken away
+            var none = RoundTrip(envelope);
+            none.Envelope.Signers = null;
+            AssertNotIntact(none, "does not cover this envelope");
+
+            // The order of the list is part of it too
+            var reordered = RoundTrip(envelope);
+            reordered.Envelope.Signers.Reverse();
+            AssertNotIntact(reordered, "does not cover this envelope");
+        }
+
+        [Test]
+        public void WithAListNobodyElseSigns()
+        {
+            var envelope = NewEnvelope(_odin, _thor);
+            Sign(envelope, _odin);
+
+            Assert.That(() => Sign(envelope, _loki), Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains("not on the Signers list"));
+            Assert.That(envelope.Signatures.Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void AnEnvelopeSignedByOneOutsideTheListIsNotIntact()
+        {
+            // Loki's signature is a good signature of this very envelope
+            var envelope = NewEnvelope(_odin, _thor);
+            Sign(envelope, _odin);
+            Sign(envelope, _thor);
+            var tree = Tree(envelope);
+            ((List<object>)tree["Signatures"]).Add(SignedByHand(_loki, envelope.Envelope.GetCanonicalJson(), UnixTimeUtc.Now().milliseconds));
+
+            AssertNotIntact(FromTree(tree), "loki.valhalla.com has signed and is not on the Signers list");
+        }
+
+        [Test]
+        public void TheListNamesIdentitiesEachOnce()
+        {
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeContract, "sale");
+            Assert.That(() => envelope.SetSigners(new[] { _odin.Identity, _odin.Identity }), Throws.ArgumentException);
+            Assert.That(() => envelope.SetSigners(Array.Empty<OdinId>()), Throws.ArgumentException);
+            Assert.That(envelope.Signers, Is.Null);
+        }
+
+        //
+        // Rule 3: a signature covers the envelope and its own fields
+        //
+
+        [Test]
+        public void ASignatureCoversTheEnvelope()
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin, "seller");
+
+            var signature = envelope.Signatures[0];
+            Assert.That(signature.DataHash, Is.EqualTo(SHA256.HashData(envelope.Envelope.GetCanonicalJson())));
+            Assert.That(signature.Role, Is.EqualTo("seller"));
+            Assert.That(signature.Identity, Is.EqualTo(_odin.Identity));
+            Assert.That(signature.PublicKeyJwkBase64Url, Is.EqualTo(_odin.Jwk));
+            Assert.That(signature.Version, Is.EqualTo(2));
+        }
+
+        private static readonly Dictionary<string, Action<SignedEnvelope>> EnvelopeChanges = new()
+        {
+            { "content hash", e => e.Envelope.Contents[0].ContentHash[5] ^= 1 },
+            { "content length", e => e.Envelope.Contents[0].ContentLength++ },
+            { "content name", e => e.Envelope.Contents[0].Name = "other.txt" },
+            { "content nonce", e => e.Envelope.Contents[0].ContentNonce[0] ^= 1 },
+            { "a content added", e => e.Envelope.AddContent("annex.txt", new byte[] { 1 }) },
+            { "type", e => e.Envelope.EnvelopeType = EnvelopeData.EnvelopeTypeDocument },
+            { "subtype", e => e.Envelope.EnvelopeSubType = "lease" },
+            { "subtype removed", e => e.Envelope.EnvelopeSubType = null },
+            { "time", e => e.Envelope.TimeStamp = e.Envelope.TimeStamp.AddSeconds(1) },
+            { "info", e => e.Envelope.AdditionalInfo["price"] = "15.00 EUR" },
+            { "info removed", e => e.Envelope.AdditionalInfo = null },
+            { "signature role", e => e.Signatures[0].Role = "buyer" },
+            { "signature time", e => e.Signatures[0].TimeStamp = e.Signatures[0].TimeStamp.AddSeconds(-1) },
+            { "signature identity", e => e.Signatures[0].Identity = new OdinId("loki.valhalla.com") },
+            { "signature bytes", e => e.Signatures[0].Signature[95] ^= 1 }
+        };
+
+        public static IEnumerable<string> EnvelopeChangeNames() => EnvelopeChanges.Keys;
+
+        [TestCaseSource(nameof(EnvelopeChangeNames))]
+        public void AChangeAfterSigningShows(string what)
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin, "seller");
+            AssertIntact(envelope, complete: false);
+
+            EnvelopeChanges[what](envelope);
+
+            Assert.That(envelope.CheckIntact().Intact, Is.False, $"intact after a change to the {what}");
+            Assert.That(envelope.CheckIntact().Problem, Is.Not.Null);
+        }
+
+        [Test]
+        public void SignaturesAreOrderedByTimeThenByIdentity()
+        {
+            var envelope = NewEnvelope();
+            var covered = envelope.Envelope.GetCanonicalJson();
+            var tree = Tree(envelope);
+            var signatures = (List<object>)tree["Signatures"];
+            signatures.Add(SignedByHand(_thor, covered, 3000));
+            signatures.Add(SignedByHand(_odin, covered, 3000)); // the same time as thor: by identity
+            signatures.Add(SignedByHand(_loki, covered, 1000));
+
+            var loaded = FromTree(tree);
+
+            Assert.That(loaded.Signatures.Select(s => s.Identity.DomainName),
+                Is.EqualTo(new[] { "loki.valhalla.com", "odin.valhalla.com", "thor.valhalla.com" }));
+            AssertIntact(loaded, complete: false);
+        }
+
+        [Test]
+        public async Task ALoadedEnvelopesSignaturesAreInOrderHoweverTheyWereWritten()
+        {
+            // Defect: the prototype sorted the list while it was still empty
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin);
+            Thread.Sleep(3);
+            Sign(envelope, _thor);
+            await Close(envelope);
+
+            var tree = Tree(envelope);
+            ((List<object>)tree["Signatures"]).Reverse(); // written newest first
+            var json = CanonicalJson.SerializeToString(tree);
+
+            foreach (var loaded in new[] { SignedEnvelope.Deserialize(json), JsonSerializer.Deserialize<SignedEnvelope>(json) })
+            {
+                Assert.That(loaded.Signatures.Select(s => s.Identity.DomainName), Is.EqualTo(new[] { "odin.valhalla.com", "thor.valhalla.com" }));
+                AssertIntact(loaded, complete: false); // the closure covers the signatures in their order
+            }
+        }
+
+        //
+        // Rule 4, closing: a notarius signs the envelope and every signature. After the first closure nobody
+        // else signs. More closures may follow, each covering everything before it.
+        //
+
+        [Test]
+        public async Task AClosureCoversTheEnvelopeAndEverySignature()
+        {
+            var envelope = NewEnvelope(_odin, _thor);
+            Sign(envelope, _odin, "seller");
+            Sign(envelope, _thor, "buyer");
+            await Close(envelope);
+
+            Assert.That(envelope.NotariusPublicus.Count, Is.EqualTo(1));
+            AssertIntact(envelope, complete: true);
+
+            // What it covers, put together by hand: Envelope, Signatures, and NotariusPublicus as an empty list
+            var tree = Tree(envelope);
+            tree["NotariusPublicus"] = new List<object>();
+            var closure = envelope.NotariusPublicus[0];
+            Assert.That(closure.DataHash, Is.EqualTo(SHA256.HashData(CanonicalJson.Serialize(tree))));
+            Assert.That(Es384.Verify(closure.PublicKeyJwkBase64Url, closure.GetBytesToSign(), closure.Signature), Is.True);
+            Assert.That(closure.Identity, Is.EqualTo(_notarius.Identity));
+        }
+
+        [Test]
+        public async Task ASignatureTakenAwayOrChangedAfterTheClosureShows()
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin, "seller");
+            Sign(envelope, _thor, "buyer");
+            await Close(envelope);
+            AssertIntact(envelope, complete: false);
+
+            var removed = RoundTrip(envelope);
+            removed.Signatures.RemoveAt(1);
+            AssertNotIntact(removed, "The closure of notarius.odin.earth does not cover");
+
+            // A signature swapped for another good signature by the same identity
+            var swapped = Tree(envelope);
+            var signatures = (List<object>)swapped["Signatures"];
+            signatures.RemoveAt(signatures.FindIndex(s => (string)((SortedDictionary<string, object>)s)["Identity"] == "thor.valhalla.com"));
+            signatures.Add(SignedByHand(_thor, envelope.Envelope.GetCanonicalJson(), envelope.Signatures[0].TimeStamp.milliseconds, "witness"));
+            AssertNotIntact(FromTree(swapped), "The closure of notarius.odin.earth does not cover");
+        }
+
+        [Test]
+        public async Task AfterTheFirstClosureNobodyElseSigns()
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin);
+            await Close(envelope);
+
+            Assert.That(() => Sign(envelope, _thor), Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains("closed"));
+            Assert.That(() => envelope.PrepareEnvelopeSignature(_thor.Identity, _thor.Jwk), Throws.TypeOf<SignedEnvelopeException>());
+            Assert.That(envelope.Signatures.Count, Is.EqualTo(1));
+            AssertIntact(envelope, complete: false);
+        }
+
+        [Test]
+        public async Task ASignatureAddedAfterTheClosureShows()
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin);
+            await Close(envelope);
+
+            var tree = Tree(envelope);
+            ((List<object>)tree["Signatures"]).Add(SignedByHand(_thor, envelope.Envelope.GetCanonicalJson(), UnixTimeUtc.Now().AddSeconds(5).milliseconds));
+
+            AssertNotIntact(FromTree(tree), "The closure of notarius.odin.earth does not cover");
+        }
+
+        [Test]
+        public void NoSignatureIsNewerThanTheFirstClosure()
+        {
+            // Everything verifies: the closure covers both signatures. But thor's is dated after the closure.
+            var envelope = NewEnvelope();
+            var covered = envelope.Envelope.GetCanonicalJson();
+            var tree = Tree(envelope);
+            var signatures = (List<object>)tree["Signatures"];
+            signatures.Add(SignedByHand(_odin, covered, 1000));
+            signatures.Add(SignedByHand(_thor, covered, 3000));
+            ((List<object>)tree["NotariusPublicus"]).Add(SignedByHand(_notarius, CanonicalJson.Serialize(tree), 2000));
+
+            AssertNotIntact(FromTree(tree), "The signature of thor.valhalla.com is newer than the first closure");
+
+            // Dated at the very time of the closure it is not newer
+            tree = Tree(envelope);
+            signatures = (List<object>)tree["Signatures"];
+            signatures.Add(SignedByHand(_odin, covered, 1000));
+            signatures.Add(SignedByHand(_thor, covered, 2000));
+            ((List<object>)tree["NotariusPublicus"]).Add(SignedByHand(_notarius, CanonicalJson.Serialize(tree), 2000));
+
+            AssertIntact(FromTree(tree), complete: false);
+        }
+
+        [Test]
+        public void ANotariusDoesNotCloseOverASignatureDatedAfterItsOwnTime()
+        {
+            // Closing must not turn an intact envelope into one that is not
+            var envelope = NewEnvelope();
+            var tree = Tree(envelope);
+            ((List<object>)tree["Signatures"]).Add(SignedByHand(_odin, envelope.Envelope.GetCanonicalJson(), UnixTimeUtc.Now().AddSeconds(3600).milliseconds));
+            var signedInTheFuture = FromTree(tree);
+            AssertIntact(signedInTheFuture, complete: false);
+
+            Assert.That(async () => await Close(signedInTheFuture), Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains("dated after the closure"));
+            Assert.That(signedInTheFuture.NotariusPublicus, Is.Empty);
+        }
+
+        [Test]
+        public async Task MoreClosuresMayFollowEachCoveringEverythingBeforeIt()
+        {
+            var envelope = NewEnvelope(_odin);
+            Sign(envelope, _odin);
+            await Close(envelope);
+            await Close(envelope, _secondNotarius);
+            await Close(envelope); // the first notarius again, years later with a newer kind of key, say
+
+            Assert.That(envelope.NotariusPublicus.Select(c => c.Identity.DomainName),
+                Is.EqualTo(new[] { "notarius.odin.earth", "notarius.asgard.earth", "notarius.odin.earth" }));
+            AssertIntact(envelope, complete: true);
+            var loaded = RoundTrip(envelope);
+            AssertIntact(loaded, complete: true);
+
+            // The second covers the envelope, the signatures and the first closure; the third the first two as well
+            for (var i = 0; i < 3; i++)
+            {
+                var tree = Tree(envelope);
+                tree["NotariusPublicus"] = ((List<object>)tree["NotariusPublicus"]).Take(i).ToList();
+                Assert.That(envelope.NotariusPublicus[i].DataHash, Is.EqualTo(SHA256.HashData(CanonicalJson.Serialize(tree))), $"closure {i}");
+            }
+
+            // So an earlier closure cannot be taken away, changed or moved without it showing
+            var firstRemoved = RoundTrip(envelope);
+            firstRemoved.NotariusPublicus.RemoveAt(0);
+            AssertNotIntact(firstRemoved, "does not cover");
+
+            var swapped = RoundTrip(envelope);
+            swapped.NotariusPublicus.Reverse();
+            AssertNotIntact(swapped, "does not cover");
+
+            var firstChanged = RoundTrip(envelope);
+            firstChanged.NotariusPublicus[0].TimeStamp = firstChanged.NotariusPublicus[0].TimeStamp.AddSeconds(1);
+            AssertNotIntact(firstChanged, "does not");
+
+            // The last one can be dropped: what is left is the envelope as it was before that closure
+            var lastRemoved = RoundTrip(envelope);
+            lastRemoved.NotariusPublicus.RemoveAt(2);
+            AssertIntact(lastRemoved, complete: true);
+        }
+
+        //
+        // Rule 5: before closing, the notarius checks every signature and that each key is that identity's
+        // signing key. Defect: the prototype closed an envelope nobody signed.
+        //
+
+        [Test]
+        public void AnEnvelopeNobodySignedIsNotClosed()
+        {
+            var envelope = NewEnvelope();
+
+            Assert.That(async () => await Close(envelope), Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains("Nobody has signed"));
+            Assert.That(envelope.NotariusPublicus, Is.Empty);
+        }
+
+        [Test]
+        public void AnEnvelopeWithASignatureThatDoesNotVerifyIsNotClosed()
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin);
+            Sign(envelope, _thor);
+            envelope.Signatures[1].Signature[3] ^= 1;
+
+            Assert.That(async () => await Close(envelope), Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains("does not verify"));
+            Assert.That(envelope.NotariusPublicus, Is.Empty);
+        }
+
+        [Test]
+        public void AnEnvelopeWithAKeyThatIsNotConfirmedIsNotClosed()
+        {
+            // Loki signs as thor, with a key of his own. The signature verifies with the key it carries.
+            var envelope = NewEnvelope(_odin, _thor);
+            Sign(envelope, _odin);
+            envelope.CreateEnvelopeSignature(_thor.Identity, _loki.Pwd, _loki.Key);
+            AssertIntact(envelope, complete: true);
+
+            Assert.That(async () => await Close(envelope),
+                Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains("the key is not confirmed for thor.valhalla.com"));
+            Assert.That(envelope.NotariusPublicus, Is.Empty);
+        }
+
+        [Test]
+        public void ClosingAsksAboutEveryKey()
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin);
+            Sign(envelope, _thor);
+
+            var asked = new List<string>();
+            SigningKeyCheck check = (identity, key) =>
+            {
+                asked.Add(identity.DomainName);
+                return Task.FromResult(true);
+            };
+
+            Assert.DoesNotThrowAsync(() => envelope.SignNotariusPublicusAsync(_notarius.Identity, _notarius.Pwd, _notarius.Key, check));
+            Assert.That(asked, Is.EquivalentTo(new[] { "odin.valhalla.com", "thor.valhalla.com" }));
+
+            // A second closure asks about the first closure's key as well
+            asked.Clear();
+            Assert.DoesNotThrowAsync(() => envelope.SignNotariusPublicusAsync(_secondNotarius.Identity, _secondNotarius.Pwd, _secondNotarius.Key, check));
+            Assert.That(asked, Is.EquivalentTo(new[] { "odin.valhalla.com", "thor.valhalla.com", "notarius.odin.earth" }));
+
+            Assert.That(async () => await envelope.SignNotariusPublicusAsync(_notarius.Identity, _notarius.Pwd, _notarius.Key, null),
+                Throws.ArgumentNullException, "there is no closing without the check");
+        }
+
+        [Test]
+        public async Task AClosureIsNotMadeWithAP256Key()
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin);
+            var pwd = new SensitiveByteArray(Guid.NewGuid().ToByteArray());
+            var p256 = new EccFullKeyData(pwd, EccKeySize.P256, 1);
+
+            Assert.That(async () => await envelope.SignNotariusPublicusAsync(_notarius.Identity, pwd, p256, AllKeys), Throws.TypeOf<SignedEnvelopeException>());
+            Assert.That(() => envelope.CreateEnvelopeSignature(_thor.Identity, pwd, p256), Throws.TypeOf<SignedEnvelopeException>());
+
+            await Close(envelope);
+            AssertIntact(envelope, complete: false);
+        }
+
+        //
+        // Rule 7: checking gives two results, "intact" and "keys confirmed"
+        //
+
+        [Test]
+        public async Task IntactAndKeysConfirmedAreTwoResults()
+        {
+            // Intact, keys confirmed
+            var good = NewEnvelope(_odin, _thor);
+            Sign(good, _odin);
+            Sign(good, _thor);
+            await Close(good);
+            AssertIntact(good, complete: true);
+            var keys = await good.CheckKeysConfirmedAsync(AllKeys);
+            Assert.That(keys.KeysConfirmed, Is.True);
+            Assert.That(keys.NotConfirmed, Is.Empty);
+
+            // Intact, keys not confirmed: loki signed as thor with his own key
+            var forged = NewEnvelope(_odin, _thor);
+            Sign(forged, _odin);
+            forged.CreateEnvelopeSignature(_thor.Identity, _loki.Pwd, _loki.Key);
+            AssertIntact(forged, complete: true);
+            keys = await forged.CheckKeysConfirmedAsync(AllKeys);
+            Assert.That(keys.KeysConfirmed, Is.False);
+            Assert.That(keys.NotConfirmed, Is.EqualTo(new[] { _thor.Identity }));
+
+            // Not intact, keys confirmed: the content hash was changed after signing
+            var changed = RoundTrip(good);
+            changed.Envelope.Contents[0].ContentHash[0] ^= 1;
+            AssertNotIntact(changed, "does not cover this envelope");
+            keys = await changed.CheckKeysConfirmedAsync(AllKeys);
+            Assert.That(keys.KeysConfirmed, Is.True);
+        }
+
+        [Test]
+        public async Task KeysConfirmedAsksForEverySignatureAndClosure()
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin);
+            Sign(envelope, _thor);
+            await Close(envelope);
+            await Close(envelope, _secondNotarius);
+
+            // The first notarius has replaced its key since: its closure's key is no longer confirmed
+            var keys = await envelope.CheckKeysConfirmedAsync(KeysOf(_odin, _thor, new Party("notarius.odin.earth"), _secondNotarius));
+            Assert.That(keys.KeysConfirmed, Is.False);
+            Assert.That(keys.NotConfirmed.Select(i => i.DomainName), Is.EqualTo(new[] { "notarius.odin.earth" }));
+
+            keys = await envelope.CheckKeysConfirmedAsync(KeysOf(_odin));
+            Assert.That(keys.NotConfirmed.Select(i => i.DomainName),
+                Is.EqualTo(new[] { "thor.valhalla.com", "notarius.odin.earth", "notarius.asgard.earth" }));
+
+            Assert.That(async () => await envelope.CheckKeysConfirmedAsync(null), Throws.ArgumentNullException);
+        }
+
+        [Test]
+        public async Task TheLibraryAsksThroughTheCallersFunctionWithTheKeyTheSignatureCarries()
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin);
+
+            var asked = new List<(string identity, string key)>();
+            await envelope.CheckKeysConfirmedAsync((identity, key) =>
+            {
+                asked.Add((identity.DomainName, key));
+                return Task.FromResult(true);
+            });
+
+            Assert.That(asked, Is.EqualTo(new[] { ("odin.valhalla.com", _odin.Jwk) }));
+        }
+
+        //
+        // Rule 8, versions: every part carries one. A reader refuses a version or an algorithm it doesn't know.
+        //
+
+        [Test]
+        public async Task EveryPartCarriesItsVersion()
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin);
+            await Close(envelope);
+
+            using var json = JsonDocument.Parse(envelope.GetCompactSortedJson());
+            Assert.That(json.RootElement.GetProperty("Envelope").GetProperty("Version").GetInt32(), Is.EqualTo(2));
+            Assert.That(json.RootElement.GetProperty("Signatures")[0].GetProperty("Version").GetInt32(), Is.EqualTo(2));
+            Assert.That(json.RootElement.GetProperty("NotariusPublicus")[0].GetProperty("Version").GetInt32(), Is.EqualTo(2));
+        }
+
+        private static readonly Dictionary<string, Action<SortedDictionary<string, object>>> Refusals = new()
+        {
+            { "no envelope version (the prototype's format)", t => Envelope(t).Remove("Version") },
+            { "envelope version 1", t => Envelope(t)["Version"] = 1 },
+            { "envelope version 3", t => Envelope(t)["Version"] = 3 },
+            { "envelope version as text", t => Envelope(t)["Version"] = "2" },
+            { "no signature version", t => Signature(t).Remove("Version") },
+            { "signature version 3", t => Signature(t)["Version"] = 3 },
+            { "closure version 3", t => Closure(t)["Version"] = 3 },
+            { "unknown signature algorithm", t => Signature(t)["SignatureAlgorithm"] = "ES512" },
+            { "the prototype's signature algorithm", t => Signature(t)["SignatureAlgorithm"] = "SHA-384withECDSA" },
+            { "unknown closure algorithm", t => Closure(t)["SignatureAlgorithm"] = "ML-DSA-65" },
+            { "unknown data hash algorithm", t => Signature(t)["DataHashAlgorithm"] = "SHA-512" },
+            { "unknown content hash algorithm", t => Content(t)["ContentHashAlgorithm"] = "SHA-1" },
+            { "unknown member in the envelope", t => Envelope(t)["Comment"] = "hello" },
+            { "unknown member in a signature", t => Signature(t)["Comment"] = "hello" },
+            { "unknown member in a content", t => Content(t)["Comment"] = "hello" },
+            { "unknown member beside the envelope", t => t["Comment"] = "hello" },
+            { "the prototype's content members", t => Envelope(t)["ContentLength"] = 5 },
+            { "no envelope", t => t.Remove("Envelope") },
+            { "no contents", t => Envelope(t).Remove("Contents") },
+            { "empty contents", t => Envelope(t)["Contents"] = new List<object>() },
+            { "no content name", t => Content(t).Remove("Name") },
+            { "no envelope type", t => Envelope(t).Remove("EnvelopeType") },
+            { "no time", t => Envelope(t).Remove("TimeStamp") },
+            { "time as text", t => Envelope(t)["TimeStamp"] = "1798292214554" },
+            { "no signature", t => Signature(t).Remove("Signature") },
+            { "no identity", t => Signature(t).Remove("Identity") },
+            { "no public key", t => Signature(t).Remove("PublicKeyJwkBase64Url") },
+            { "identity not in lower case", t => Signature(t)["Identity"] = "Odin.Valhalla.com" },
+            { "identity that is no domain name", t => Signature(t)["Identity"] = "odin" },
+            { "signer not in lower case", t => Envelope(t)["Signers"] = new List<object> { "ODIN.valhalla.com" } },
+            { "signers not a list", t => Envelope(t)["Signers"] = "odin.valhalla.com" },
+            { "empty signers", t => Envelope(t)["Signers"] = new List<object>() },
+            { "a signer twice", t => Envelope(t)["Signers"] = new List<object> { "odin.valhalla.com", "odin.valhalla.com" } },
+            { "base64 without padding", t => Signature(t)["DataHash"] = ((string)Signature(t)["DataHash"]).TrimEnd('=') },
+            { "base64url", t => Content(t)["ContentNonce"] = Base64UrlEncoder.Encode(new byte[] { 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff }) },
+            { "short nonce", t => Content(t)["ContentNonce"] = Convert.ToBase64String(new byte[16]) },
+            { "signature in DER", t => Signature(t)["Signature"] = Convert.ToBase64String(new byte[] { 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01 }) },
+            { "role not text", t => Signature(t)["Role"] = 7 },
+            { "info not an object", t => Envelope(t)["AdditionalInfo"] = "title" },
+            { "signatures not a list", t => t["Signatures"] = Signature(t) }
+        };
+
+        private static SortedDictionary<string, object> Envelope(SortedDictionary<string, object> t) => (SortedDictionary<string, object>)t["Envelope"];
+        private static SortedDictionary<string, object> Content(SortedDictionary<string, object> t) => (SortedDictionary<string, object>)((List<object>)Envelope(t)["Contents"])[0];
+        private static SortedDictionary<string, object> Signature(SortedDictionary<string, object> t) => (SortedDictionary<string, object>)((List<object>)t["Signatures"])[0];
+        private static SortedDictionary<string, object> Closure(SortedDictionary<string, object> t) => (SortedDictionary<string, object>)((List<object>)t["NotariusPublicus"])[0];
+
+        public static IEnumerable<string> RefusalNames() => Refusals.Keys;
+
+        [TestCaseSource(nameof(RefusalNames))]
+        public async Task AReaderRefuses(string what)
+        {
+            var envelope = NewEnvelope(_odin);
+            Sign(envelope, _odin, "seller");
+            await Close(envelope);
+            var tree = Tree(envelope);
+            Assert.That(() => FromTree(tree), Throws.Nothing);
+
+            Refusals[what](tree);
+            var json = CanonicalJson.SerializeToString(tree);
+
+            Assert.That(() => SignedEnvelope.Deserialize(json), Throws.TypeOf<SignedEnvelopeException>());
+            Assert.That(() => JsonSerializer.Deserialize<SignedEnvelope>(json), Throws.TypeOf<SignedEnvelopeException>(),
+                "the serializer must not be a way around the reader");
+        }
+
+        [TestCase("{\"Envelope\":{\"Version\":2,\"EnvelopeType\":\"document\",\"TimeStamp\":1.5,\"Contents\":[]}}")]
+        [TestCase("{\"Envelope\":null}")]
+        [TestCase("[]")]
+        [TestCase("\"envelope\"")]
+        [TestCase("")]
+        [TestCase("{")]
+        public void AReaderRefusesWhatIsNoSignedEnvelope(string json)
+        {
+            Assert.That(() => SignedEnvelope.Deserialize(json), Throws.TypeOf<SignedEnvelopeException>());
+        }
+
+        [Test]
+        public void ThePrototypesEnvelopeIsRefused()
+        {
+            // As the prototype wrote it (from a run of the old code): no Version anywhere
+            const string prototype =
+                "{\"Envelope\":{\"ContentHash\":\"wQDAUkOsbLQqVlrvwR5h2NyrFpvBDvNffAK3xZrtLIM=\",\"ContentLength\":3," +
+                "\"ContentNonce\":\"0TZ20qynxi2ZHDLS9LozhvMA5SvCaqv6fnWZd2badIs=\",\"ContentHashAlgorithm\":\"SHA-256\"," +
+                "\"EnvelopeType\":\"test\",\"EnvelopeSubType\":\"\",\"TimeStamp\":1798295335726}," +
+                "\"Signatures\":[{\"DataHash\":\"UAsPFoQ6KKsS5gm81wY/rLJN1Iwb9kSD3dcNGRAoem4=\",\"DataHashAlgorithm\":\"SHA-256\"," +
+                "\"Identity\":\"odin.valhalla.com\",\"PublicKeyJwkBase64Url\":\"eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6Ii1GVVpjS3hUZUx2RFZkeFBNalQ2VmdMWnlJYkdLN0hnR3VUNjZIY3p1eHZfdzhpM0x2M2RMblVweUpGTUFudWEiLCJ5IjoiUDJyeDN1Q2NfSk1EVVFVOG1iLVZWX0lDVURMV3gyTmJwVV9Lb255V1llaURkWEtQMmtIUU5XVEpfaGZ3c2NaVCJ9\"," +
+                "\"TimeStamp\":1798295335738,\"SignatureAlgorithm\":\"SHA-384withECDSA\"," +
+                "\"Signature\":\"MGUCMQC6dJDWwGoPqFA8IZy3BJ2YSvWDZHvOpF4+tFO7aIfQAvBUveolOVZmbUQfMk9kZagCMB3d5+hIppQQW3uWuODjhiSB1SBXCVf6gk6HzHmF9He6dnu/VvAKXV58MfeJAVKNMg==\"}]}";
+
+            Assert.That(() => SignedEnvelope.Deserialize(prototype), Throws.TypeOf<SignedEnvelopeException>());
+            Assert.That(() => JsonSerializer.Deserialize<SignedEnvelope>(prototype), Throws.TypeOf<SignedEnvelopeException>());
+        }
+
+        [Test]
+        public void AnUnknownVersionOrAlgorithmSetInCodeIsNotIntact()
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin);
+
+            envelope.Signatures[0].SignatureAlgorithm = "SHA-384withECDSA";
+            AssertNotIntact(envelope, "the one known is ES384");
+            envelope.Signatures[0].SignatureAlgorithm = "ES384";
+            AssertIntact(envelope, complete: false);
+
+            envelope.Signatures[0].Version = 3;
+            AssertNotIntact(envelope, "version 3");
+            envelope.Signatures[0].Version = 2;
+
+            envelope.Envelope.Version = 1;
+            AssertNotIntact(envelope, "version 1");
+        }
+
+        //
+        // Rule 6 and the acceptance criterion: an envelope written with one formatting (whitespace, member
+        // order, escapes) verifies when read back from another
+        //
+
+        [Test]
+        public async Task AnEnvelopeWrittenWithAnotherFormattingVerifies()
+        {
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeContract, "salg");
+            envelope.AddContent("kontrakt på båd.pdf", Contract);
+            envelope.SetSigners(new[] { _odin.Identity, _thor.Identity });
+            envelope.SetAdditionalInfo(new SortedDictionary<string, object>
+            {
+                { "titel", "Salg af båd: \"Skíðblaðnir\"" },
+                { "pris", "1500,00 kr." },
+                { "sider", 12 },
+                { "note", "line one\nline two\ttabbed \\ slashed / and €" },
+                { "parter", new List<object> { "odin.valhalla.com", "thor.valhalla.com" } },
+                { "båd", new SortedDictionary<string, object> { { "køjer", 4 }, { "sødygtig", true } } }
+            });
+            var signed = new SignedEnvelope { Envelope = envelope };
+            Sign(signed, _odin, "sælger");
+            Sign(signed, _thor, "køber");
+            await Close(signed);
+
+            var compact = signed.GetCompactSortedJson();
+
+            // 1. Indented, by .NET's writer, which also escapes everything outside ASCII and the characters " < > & ' +
+            var indented = JsonSerializer.Serialize(JsonNode.Parse(compact), new JsonSerializerOptions { WriteIndented = true });
+            Assert.That(indented, Does.Contain("\n").And.Contain("\\u00E5").And.Not.Contain("å"));
+
+            // 2. Members in the opposite order at every level, every character of every text as an escape,
+            //    and whitespace everywhere it may go
+            var reversed = WriteAnotherWay(JsonNode.Parse(compact));
+            Assert.That(reversed.IndexOf(Escaped("Signatures"), StringComparison.Ordinal), Is.GreaterThan(0)
+                .And.LessThan(reversed.IndexOf(Escaped("Envelope"), StringComparison.Ordinal)));
+            Assert.That(reversed, Does.Not.Contain("salg").And.Not.Contain("Envelope"));
+
+            foreach (var json in new[] { compact, indented, reversed })
+            {
+                var loaded = SignedEnvelope.Deserialize(json);
+                AssertIntact(loaded, complete: true);
+                Assert.That((await loaded.CheckKeysConfirmedAsync(AllKeys)).KeysConfirmed, Is.True);
+                Assert.That(loaded.Envelope.AdditionalInfo["titel"], Is.EqualTo("Salg af båd: \"Skíðblaðnir\""));
+                Assert.That(loaded.Envelope.Contents[0].Matches(Contract), Is.True);
+
+                // Whatever it was read from, it is written the one way
+                Assert.That(loaded.GetCompactSortedJson(), Is.EqualTo(compact));
+
+                // The same through the serializer
+                AssertIntact(JsonSerializer.Deserialize<SignedEnvelope>(json), complete: true);
+            }
+
+            Assert.That(JsonSerializer.Serialize(signed), Is.EqualTo(compact));
+        }
+
+        // Members last to first, text as \uXXXX escapes, numbers and literals as they are, whitespace between all tokens
+        private static string WriteAnotherWay(JsonNode node)
+        {
+            switch (node)
+            {
+                case JsonObject o:
+                    return " {\r\n" + string.Join(" ,\t", o.Reverse().Select(m => Escaped(m.Key) + " :  " + WriteAnotherWay(m.Value))) + "\n } ";
+                case JsonArray a:
+                    return " [ " + string.Join("\n,", a.Select(WriteAnotherWay)) + " ] ";
+                case JsonValue v when v.GetValueKind() == JsonValueKind.String:
+                    return Escaped(v.GetValue<string>());
+                default:
+                    return node.ToJsonString();
+            }
+        }
+
+        private static string Escaped(string text)
+        {
+            return "\"" + string.Concat(text.Select(c => "\\" + "u" + ((int)c).ToString("X4"))) + "\"";
+        }
+
+        [Test]
+        public void ListsWithNothingInThemMayBeLeftOut()
+        {
+            var envelope = NewEnvelope();
+            var tree = Tree(envelope);
+            Assert.That(tree["Signatures"], Is.Empty);
+            Assert.That(tree["NotariusPublicus"], Is.Empty);
+
+            tree.Remove("Signatures");
+            tree.Remove("NotariusPublicus");
+            var loaded = FromTree(tree);
+
+            Assert.That(loaded.Signatures, Is.Empty);
+            Assert.That(loaded.NotariusPublicus, Is.Empty);
+            Sign(loaded, _odin);
+            AssertIntact(loaded, complete: false);
+        }
+
+        //
+        // Two steps to sign: the library hands out the bytes to sign and takes back a signature made elsewhere
+        //
+
+        [Test]
+        public async Task TheEnvelopeIsSignedAndClosedInTwoStepsWithSignaturesMadeElsewhere()
+        {
+            // "Elsewhere" holds the private keys and knows nothing of the format
+            using var odinsKey = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+            using var notariusKey = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+            static string Jwk(ECDsa key)
+            {
+                var p = key.ExportParameters(false);
+                return Base64UrlEncoder.Encode("{\"kty\":\"EC\",\"crv\":\"P-384\",\"x\":\"" + Base64UrlEncoder.Encode(p.Q.X) + "\",\"y\":\"" + Base64UrlEncoder.Encode(p.Q.Y) + "\"}");
+            }
+
+            static byte[] SignElsewhere(ECDsa key, byte[] bytes) =>
+                key.SignData(bytes, HashAlgorithmName.SHA384, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+
+            var envelope = NewEnvelope(_odin);
+
+            var prepared = envelope.PrepareEnvelopeSignature(_odin.Identity, Jwk(odinsKey), "seller");
+            Assert.That(envelope.Signatures, Is.Empty, "nothing is added until the signature is back");
+            envelope.AddEnvelopeSignature(prepared, SignElsewhere(odinsKey, prepared.GetBytesToSign()));
+            AssertIntact(envelope, complete: true);
+
+            SigningKeyCheck keys = (identity, key) => Task.FromResult(Es384.IsSameKey(key, identity == _odin.Identity ? Jwk(odinsKey) : Jwk(notariusKey)));
+            var closure = await envelope.PrepareNotariusPublicusAsync(_notarius.Identity, Jwk(notariusKey), keys);
+            Assert.That(envelope.NotariusPublicus, Is.Empty);
+            envelope.AddNotariusPublicus(closure, SignElsewhere(notariusKey, closure.GetBytesToSign()));
+
+            AssertIntact(envelope, complete: true);
+            AssertIntact(RoundTrip(envelope), complete: true);
+            Assert.That((await envelope.CheckKeysConfirmedAsync(keys)).KeysConfirmed, Is.True);
+        }
+
+        [Test]
+        public async Task AStepTwoThatDoesNotFitStepOneIsRefused()
+        {
+            var envelope = NewEnvelope(_odin, _thor);
+            var prepared = envelope.PrepareEnvelopeSignature(_odin.Identity, _odin.Jwk);
+
+            // A signature by another key, or over other bytes
+            Assert.That(() => envelope.AddEnvelopeSignature(prepared, Es384.Sign(_thor.Pwd, _thor.Key, prepared.GetBytesToSign())), Throws.TypeOf<SignedEnvelopeException>());
+            Assert.That(() => envelope.AddEnvelopeSignature(prepared, Es384.Sign(_odin.Pwd, _odin.Key, Contract)), Throws.TypeOf<SignedEnvelopeException>());
+            Assert.That(envelope.Signatures, Is.Empty);
+
+            // The envelope changed between the steps
+            envelope.Envelope.AdditionalInfo["price"] = "1.00 EUR";
+            Assert.That(() => envelope.AddEnvelopeSignature(prepared, Es384.Sign(_odin.Pwd, _odin.Key, prepared.GetBytesToSign())),
+                Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains("does not cover this envelope"));
+            envelope.Envelope.AdditionalInfo["price"] = "1500.00 EUR";
+
+            // The same prepared signature handed in twice
+            envelope.AddEnvelopeSignature(prepared, Es384.Sign(_odin.Pwd, _odin.Key, prepared.GetBytesToSign()));
+            Assert.That(() => envelope.AddEnvelopeSignature(prepared, Es384.Sign(_odin.Pwd, _odin.Key, prepared.GetBytesToSign())),
+                Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains("already signed"));
+
+            // A closure prepared before another signature came in
+            var closure = await envelope.PrepareNotariusPublicusAsync(_notarius.Identity, _notarius.Jwk, AllKeys);
+            Sign(envelope, _thor);
+            Assert.That(() => envelope.AddNotariusPublicus(closure, Es384.Sign(_notarius.Pwd, _notarius.Key, closure.GetBytesToSign())),
+                Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains("does not cover"));
+            Assert.That(envelope.NotariusPublicus, Is.Empty);
+            AssertIntact(envelope, complete: true);
+        }
+    }
+}

@@ -4,229 +4,440 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.Tasks;
 using Odin.Core.Cryptography.Data;
 using Odin.Core.Identity;
 
-/* JSON outline of a signed envelope
+/* JSON outline of a signed envelope. SPEC.md in this folder describes the format, what is signed and how
+   it is checked; the folder vectors holds examples that must verify and ones that must not.
         {
             "Envelope": {
-                "ContentHash": "FrEU5YYYjwVSGGNUpVwmnsiZOuTuXlpHHulHrCVrMxE=",
-                "Nonce": "Yg9LSbBLFCKGivA+KOzxQEyjbj2wbx2Nucr2ElhDFoI=",
-                "ContentHashAlgorithm": "SHA-256",
-                "ContentType": "test",
-                "TimeStamp": 1689613008423,
-                "Length": 5,
-                "AdditionalInfo": {
-                    "serialno": 42,
-                    "title": "test document"
-                }
+                "Version": 2,
+                "EnvelopeType": "contract",
+                "EnvelopeSubType": "sale",
+                "TimeStamp": 1798292214554,
+                "Contents": [
+                    {
+                        "Name": "contract.pdf",
+                        "ContentHash": "<base64>",
+                        "ContentHashAlgorithm": "SHA-256",
+                        "ContentLength": 48213,
+                        "ContentNonce": "<base64, 32 bytes>"
+                    }
+                ],
+                "Signers": ["odin.valhalla.com", "thor.valhalla.com"],
+                "AdditionalInfo": { "title": "Sale of a boat", "price": "1500.00 EUR" }
             },
             "Signatures": [
                 {
-                    "DataHash": "JX4cQYJKbHhDJBM9AsYoLq/m+36kuDRjuE4xZ4SPrME=",
+                    "Version": 2,
+                    "DataHash": "<base64>",
                     "DataHashAlgorithm": "SHA-256",
                     "Identity": "odin.valhalla.com",
-                    "PublicKeyDer": "<public key in DER format>",
-                    "TimeStamp": 1689613008535,
-                    "SignatureAlgorithm": "SHA-384withECDSA",
-                    "Signature": "<signature>"
-                },
-                {
-                    "DataHash": "JX4cQYJKbHhDJBM9AsYoLq/m+36kuDRjuE4xZ4SPrME=",
-                    "DataHashAlgorithm": "SHA-256",
-                    "Identity": "thor.valhalla.com",
-                    "PublicKeyDer": "<public key in DER format>",
-                    "TimeStamp": 1689613008574,
-                    "SignatureAlgorithm": "SHA-384withECDSA",
-                    "Signature": "<signature>"
+                    "PublicKeyJwkBase64Url": "<base64url of the JWK>",
+                    "TimeStamp": 1798292214638,
+                    "SignatureAlgorithm": "ES384",
+                    "Role": "seller",
+                    "Signature": "<base64 of the raw signature, 96 bytes>"
                 }
             ],
-            "NotariusPublicus": {
-                "DataHash": "L1q/x5APRQyEPq+X3OdqOEWH8yWfuPig3WGxztAOVAI=",
-                "DataHashAlgorithm": "SHA-256",
-                "Identity": "notarius.publicus.com",
-                "PublicKeyDer": "<public key in DER format>",
-                "TimeStamp": 1689613008613,
-                "SignatureAlgorithm": "SHA-384withECDSA",
-                "Signature": "<signature>"
-            }
+            "NotariusPublicus": [
+                { the same members as a signature }
+            ]
         }
 */
 
 namespace Odin.Signatures
 {
     /// <summary>
-    /// This envelope is designed to contain information about a document and to be used 
-    /// for signature purposes. I.e. the envelope is signed, rather than the raw document 
-    /// stream. The envelope contains a SHA-256 of the raw document stream.
+    /// Answers whether a key is an identity's signing key. The library asks through this and makes no network
+    /// calls itself: the caller decides whom to ask (the identity, a key chain).
     /// </summary>
+    /// <param name="identity">The identity a signature or closure names</param>
+    /// <param name="publicKeyJwkBase64Url">The key that signature carries; compare with <see cref="Es384.IsSameKey"/></param>
+    public delegate Task<bool> SigningKeyCheck(OdinId identity, string publicKeyJwkBase64Url);
+
+    /// <summary>The first of the two results of checking a signed envelope.</summary>
+    public class EnvelopeIntactResult
+    {
+        /// <summary>
+        /// Versions and algorithms are known; there is at least one signature; every signature and closure
+        /// verifies against what it covers with the key it carries; no identity signs twice; with a Signers
+        /// list, nobody outside it has signed; no signature is newer than the first closure.
+        /// Says nothing about whose the keys are: that is the second result.
+        /// </summary>
+        public bool Intact { get; init; }
+
+        /// <summary>The envelope is intact, it has a Signers list and all on it have signed.</summary>
+        public bool Complete { get; init; }
+
+        /// <summary>Why the envelope is not intact; null when it is.</summary>
+        public string Problem { get; init; }
+    }
+
+    /// <summary>The second of the two results of checking a signed envelope.</summary>
+    public class EnvelopeKeysResult
+    {
+        /// <summary>For every signature and closure, the key is that identity's signing key.</summary>
+        public bool KeysConfirmed { get; init; }
+
+        /// <summary>The identities whose key was not confirmed.</summary>
+        public List<OdinId> NotConfirmed { get; init; }
+    }
+
+    /// <summary>
+    /// An envelope that describes one or more contents, the signatures of any number of identities on it, and
+    /// the closures of a notarius publicus. The envelope is signed, rather than the raw document stream.
+    /// </summary>
+    [JsonConverter(typeof(SignedEnvelopeJsonConverter))]
     public class SignedEnvelope
     {
         // The original envelope
-        [JsonPropertyOrder(1)]
-        public const int Version = 1;
-
-        // The original envelope
-        [JsonPropertyOrder(2)]
         public EnvelopeData Envelope { get; set; }
 
-        // List of signatures on this envelope
-        [JsonPropertyOrder(3)]
+        // List of signatures on this envelope, ordered by TimeStamp, then by Identity
         public List<SignatureData> Signatures { get; set; } = new List<SignatureData>();
 
-        // Optional Notarius Publicus signature
-        [JsonPropertyOrder(4)]
-        public SignatureData NotariusPublicus { get; set; }
-
+        // The closures by a Notarius Publicus, in the order they were made. Empty until the envelope is closed
+        public List<SignatureData> NotariusPublicus { get; set; } = new List<SignatureData>();
 
 
         public SignedEnvelope()
         {
-            // Sort the list by the timestamp in the SignatureData when loaded from the DB
-            Signatures = Signatures.OrderBy(s => s.TimeStamp.milliseconds).ToList();
         }
 
+        private List<SignatureData> SignatureList => Signatures ??= new List<SignatureData>();
+        private List<SignatureData> ClosureList => NotariusPublicus ??= new List<SignatureData>();
 
-        public void CreateEnvelopeSignature(OdinId identity, SensitiveByteArray keyPwd, EccFullKeyData eccKey)
+
+        //
+        // Signing
+        //
+
+        /// <summary>
+        /// Signs the envelope as the identity, with a key on P-384.
+        /// </summary>
+        /// <param name="role">Optional: in what capacity the identity signs</param>
+        /// <exception cref="SignedEnvelopeException">The identity may not sign: see <see cref="PrepareEnvelopeSignature"/></exception>
+        public void CreateEnvelopeSignature(OdinId identity, SensitiveByteArray keyPwd, EccFullKeyData eccKey, string role = null)
+        {
+            if (eccKey == null)
+                throw new ArgumentNullException(nameof(eccKey));
+
+            var prepared = PrepareEnvelopeSignature(identity, eccKey.PublicKeyJwkBase64Url(), role);
+            AddEnvelopeSignature(prepared, Es384.Sign(keyPwd, eccKey, prepared.GetBytesToSign()));
+        }
+
+        /// <summary>
+        /// Step one of two, for a signature made elsewhere (by the identity server's signing service, say):
+        /// hands out the signature without its Signature. Sign its <see cref="SignatureData.GetBytesToSign"/>
+        /// with ES384 and hand both to <see cref="AddEnvelopeSignature"/>.
+        /// </summary>
+        /// <exception cref="SignedEnvelopeException">
+        /// The identity may not sign: the envelope is closed, the identity has signed already, it is not on the
+        /// Signers list, the key is not on P-384, or the envelope is not one the format allows.
+        /// </exception>
+        public SignatureData PrepareEnvelopeSignature(OdinId identity, string publicKeyJwkBase64Url, string role = null)
+        {
+            ThrowIfMayNotSign(identity);
+            return SignatureData.Prepare(Envelope.GetCanonicalJson(), identity, publicKeyJwkBase64Url, role);
+        }
+
+        /// <summary>
+        /// Step two of two: adds the prepared signature with the raw signature (96 bytes) made over its bytes to
+        /// sign. Refused when it does not verify or the envelope has changed since it was prepared.
+        /// </summary>
+        public void AddEnvelopeSignature(SignatureData prepared, byte[] rawSignature)
+        {
+            if (prepared == null)
+                throw new ArgumentNullException(nameof(prepared));
+
+            ThrowIfMayNotSign(prepared.Identity);
+            if (!prepared.Covers(ByteArrayUtil.CalculateSHA256Hash(Envelope.GetCanonicalJson())))
+                throw new SignedEnvelopeException("The prepared signature does not cover this envelope");
+
+            prepared.SetSignature(rawSignature);
+            SignatureList.Add(prepared);
+            Signatures = InOrder(Signatures);
+        }
+
+        private void ThrowIfMayNotSign(OdinId identity)
         {
             if (Envelope == null)
                 throw new ArgumentNullException(nameof(Envelope));
+            Envelope.ThrowIfProblem();
 
-            var signature = Envelope.SignEnvelope(identity, keyPwd, eccKey);
-            Signatures.Add(signature);
-            // Sort the list by the timestamp in the SignatureData
-            Signatures = Signatures.OrderBy(s => s.TimeStamp.milliseconds).ToList();
+            if (!identity.HasValue())
+                throw new SignedEnvelopeException("A signature needs an identity");
+            if (ClosureList.Count > 0)
+                throw new SignedEnvelopeException("The envelope is closed: after the first closure nobody else signs");
+            if (SignatureList.Any(s => s.Identity == identity))
+                throw new SignedEnvelopeException($"{identity.DomainName} has already signed: an identity signs once");
+            if (Envelope.Signers != null && !Envelope.Signers.Contains(identity))
+                throw new SignedEnvelopeException($"{identity.DomainName} is not on the Signers list");
+        }
+
+
+        //
+        // Closing
+        //
+
+        /// <summary>
+        /// Closes the envelope as a notarius publicus: a signature over the envelope, every signature and the
+        /// closures before this one. Before closing, every signature is checked and every key is confirmed
+        /// through <paramref name="isSigningKeyOf"/>.
+        /// </summary>
+        /// <exception cref="SignedEnvelopeException">Not closed: the envelope is not intact, or a key is not confirmed</exception>
+        public async Task SignNotariusPublicusAsync(OdinId identity, SensitiveByteArray keyPwd, EccFullKeyData eccKey,
+            SigningKeyCheck isSigningKeyOf, string role = null)
+        {
+            if (eccKey == null)
+                throw new ArgumentNullException(nameof(eccKey));
+
+            var prepared = await PrepareNotariusPublicusAsync(identity, eccKey.PublicKeyJwkBase64Url(), isSigningKeyOf, role);
+            AddNotariusPublicus(prepared, Es384.Sign(keyPwd, eccKey, prepared.GetBytesToSign()));
         }
 
         /// <summary>
-        /// Verifies all signatures within the envelope. Returns false if no signatures
+        /// Step one of two of closing with a signature made elsewhere: runs both checks and hands out the
+        /// closure without its Signature. See <see cref="PrepareEnvelopeSignature"/>.
         /// </summary>
-        /// <returns>true is OK, false if not verified</returns>
-        public bool VerifyEnvelopeSignatures()
+        public async Task<SignatureData> PrepareNotariusPublicusAsync(OdinId identity, string publicKeyJwkBase64Url,
+            SigningKeyCheck isSigningKeyOf, string role = null)
         {
-            if ((Signatures == null) || (Signatures.Count < 1))
-                return false;
+            var intact = CheckIntact();
+            if (!intact.Intact)
+                throw new SignedEnvelopeException($"Not closed: {intact.Problem}");
 
-            foreach (var signature in Signatures)
-            {
-                if (Envelope.VerifyEnvelopeSignature(signature) == false)
-                    return false;
-            }
+            var keys = await CheckKeysConfirmedAsync(isSigningKeyOf);
+            if (!keys.KeysConfirmed)
+                throw new SignedEnvelopeException(
+                    $"Not closed: the key is not confirmed for {string.Join(", ", keys.NotConfirmed.Select(i => i.DomainName))}");
 
-            if (NotariusPublicus != null)
-            {
-                if (VerifyNotariusPublicus() == false)
-                    return false;
-
-                // TODO: Call out to Odin's key chain to verify the public keys
-
-            }
-
-            return true;
+            var prepared = SignatureData.Prepare(GetBytesClosureCovers(ClosureList.Count), identity, publicKeyJwkBase64Url, role);
+            ThrowIfSignedAfter(prepared);
+            return prepared;
         }
 
-        private string GetJsonForNotariusPublicusSignature()
+        /// <summary>
+        /// Step two of two: adds the prepared closure with the raw signature made over its bytes to sign.
+        /// Refused when it does not verify or anything has changed since it was prepared.
+        /// </summary>
+        public void AddNotariusPublicus(SignatureData prepared, byte[] rawSignature)
         {
-            var copyForSigning = new SignedEnvelope
+            if (prepared == null)
+                throw new ArgumentNullException(nameof(prepared));
+
+            if (!prepared.Covers(ByteArrayUtil.CalculateSHA256Hash(GetBytesClosureCovers(ClosureList.Count))))
+                throw new SignedEnvelopeException("The prepared closure does not cover this envelope and its signatures");
+            ThrowIfSignedAfter(prepared);
+
+            prepared.SetSignature(rawSignature);
+            ClosureList.Add(prepared);
+        }
+
+        // Closing must leave the envelope intact, and no signature may be newer than the first closure
+        private void ThrowIfSignedAfter(SignatureData closure)
+        {
+            if (ClosureList.Count > 0)
+                return;
+
+            var late = SignatureList.FirstOrDefault(s => s.TimeStamp > closure.TimeStamp);
+            if (late != null)
+                throw new SignedEnvelopeException($"Not closed: the signature of {late.Identity.DomainName} is dated after the closure");
+        }
+
+        /// <summary>
+        /// What closure number <paramref name="closuresBefore"/> (0 for the first) covers: the canonical JSON of
+        /// an object holding Envelope, Signatures and NotariusPublicus with the closures before it.
+        /// </summary>
+        private byte[] GetBytesClosureCovers(int closuresBefore)
+        {
+            return CanonicalJson.Serialize(ToCanonicalObject(closuresBefore));
+        }
+
+
+        //
+        // Checking
+        //
+
+        /// <summary>
+        /// The first check: is the envelope intact, and is it complete. Makes no statement about whose the
+        /// keys are; for that see <see cref="CheckKeysConfirmedAsync"/>.
+        /// </summary>
+        public EnvelopeIntactResult CheckIntact()
+        {
+            var problem = FindIntactProblem();
+            var intact = problem == null;
+
+            return new EnvelopeIntactResult
             {
-                Envelope = Envelope,
-                Signatures = Signatures,
-                NotariusPublicus = null  // I forgot what's the whole point of this copyForSigning?
+                Intact = intact,
+                Complete = intact && Envelope.Signers != null &&
+                           Envelope.Signers.All(signer => SignatureList.Any(s => s.Identity == signer)),
+                Problem = problem
             };
-            return copyForSigning.GetCompactSortedJson();
         }
 
         /// <summary>
-        /// Consider adding an argument for the original data to verify the correctness of the envelope.
-        /// Maybe. Maybe not.
+        /// The second check: for every signature and closure, is the key that identity's signing key. The
+        /// answer comes from the function the caller supplies.
         /// </summary>
-        /// <param name="identity"></param>
-        /// <param name="keyPwd"></param>
-        /// <param name="eccKey"></param>
-        /// <exception cref="ArgumentException"></exception>
-        /// <exception cref="Exception"></exception>
-        public void SignNotariusPublicus(OdinId identity, SensitiveByteArray keyPwd, EccFullKeyData eccKey)
+        public async Task<EnvelopeKeysResult> CheckKeysConfirmedAsync(SigningKeyCheck isSigningKeyOf)
         {
-            if (NotariusPublicus != null)
-                throw new ArgumentException("Notary Public has already signed");
+            if (isSigningKeyOf == null)
+                throw new ArgumentNullException(nameof(isSigningKeyOf));
 
-            // Validate all the signatures on the envelope
-            foreach (var signature in Signatures)
+            var notConfirmed = new List<OdinId>();
+            foreach (var signature in SignatureList.Concat(ClosureList).ToList())
             {
-                if (Envelope.VerifyEnvelopeSignature(signature) == false)
-                    throw new Exception($"Invalid signature by {signature.Identity.DomainName}");
+                if (!await isSigningKeyOf(signature.Identity, signature.PublicKeyJwkBase64Url))
+                    notConfirmed.Add(signature.Identity);
             }
 
-            var forSigningJson = GetJsonForNotariusPublicusSignature();
-            NotariusPublicus = SignatureData.NewSignature(forSigningJson.ToUtf8ByteArray(), identity, keyPwd, eccKey);
+            return new EnvelopeKeysResult { KeysConfirmed = notConfirmed.Count == 0, NotConfirmed = notConfirmed };
         }
 
-        public bool VerifyNotariusPublicus()
+        private string FindIntactProblem()
         {
-            if (NotariusPublicus == null)
-                throw new ArgumentNullException("Notary Public missing");
+            if (Envelope == null)
+                return "There is no envelope";
 
-            var forSigningJson = GetJsonForNotariusPublicusSignature();
-            return SignatureData.Verify(NotariusPublicus, forSigningJson.ToUtf8ByteArray());
+            var problem = Envelope.FindProblem();
+            if (problem != null)
+                return problem;
+
+            if (SignatureList.Count < 1)
+                return "Nobody has signed the envelope";
+
+            var closures = ClosureList;
+            if (Signatures.Concat(closures).Any(s => s == null))
+                return "A signature is missing from its list";
+
+            problem = Signatures.Concat(closures).Select(s => s.FindProblem()).FirstOrDefault(p => p != null);
+            if (problem != null)
+                return problem;
+
+            var envelopeHash = ByteArrayUtil.CalculateSHA256Hash(Envelope.GetCanonicalJson());
+            foreach (var signature in Signatures)
+            {
+                if (!signature.Covers(envelopeHash))
+                    return $"The signature of {signature.Identity.DomainName} does not cover this envelope";
+                if (!signature.VerifySignature())
+                    return $"The signature of {signature.Identity.DomainName} does not verify";
+            }
+
+            var twice = Signatures.GroupBy(s => s.Identity.DomainName).FirstOrDefault(g => g.Count() > 1);
+            if (twice != null)
+                return $"{twice.Key} has signed twice";
+
+            if (Envelope.Signers != null)
+            {
+                var outsider = Signatures.FirstOrDefault(s => !Envelope.Signers.Contains(s.Identity));
+                if (outsider != null)
+                    return $"{outsider.Identity.DomainName} has signed and is not on the Signers list";
+            }
+
+            for (var i = 0; i < closures.Count; i++)
+            {
+                if (!closures[i].Covers(ByteArrayUtil.CalculateSHA256Hash(GetBytesClosureCovers(i))))
+                    return $"The closure of {closures[i].Identity.DomainName} does not cover this envelope and what was signed before it";
+                if (!closures[i].VerifySignature())
+                    return $"The closure of {closures[i].Identity.DomainName} does not verify";
+            }
+
+            if (closures.Count > 0)
+            {
+                var late = Signatures.FirstOrDefault(s => s.TimeStamp > closures[0].TimeStamp);
+                if (late != null)
+                    return $"The signature of {late.Identity.DomainName} is newer than the first closure";
+            }
+
+            return null;
         }
 
+
+        //
+        // Writing and reading
+        //
+
+        /// <summary>
+        /// The signed envelope as JSON, written as canonical JSON (RFC 8785): compact, members sorted. Any other
+        /// formatting of the same values reads back the same, because what is signed is always the canonical
+        /// form, never the text as it was written.
+        /// </summary>
         public string GetCompactSortedJson()
         {
-            var options = new JsonSerializerOptions
-            {
-                DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-            };
-            return JsonSerializer.Serialize(this, options);
+            if (Envelope == null)
+                throw new ArgumentNullException(nameof(Envelope));
+            Envelope.ThrowIfProblem();
+
+            return CanonicalJson.SerializeToString(ToCanonicalObject(ClosureList.Count));
         }
 
-        public static SortedDictionary<string, object> ConvertJsonObjectToSortedDict(object jsonObject)
-        {
-            var result = new SortedDictionary<string, object>();
-
-            if (jsonObject is JsonElement jsonElement && jsonElement.ValueKind == JsonValueKind.Object)
-            {
-                foreach (var property in jsonElement.EnumerateObject())
-                {
-                    result[property.Name] = property.Value.ValueKind == JsonValueKind.Object ?
-                                            (object)property.Value as string :
-                                            property.Value.ToString();
-                }
-            }
-
-            return result;
-        }
-
-        public static SortedDictionary<string, object> ConvertNestedObjectsToDicts(SortedDictionary<string, object> original)
-        {
-            if (original == null)
-                return null;
-
-            var result = new SortedDictionary<string, object>();
-            foreach (var kvp in original)
-            {
-                if (kvp.Value is JsonElement jsonElement && jsonElement.ValueKind == JsonValueKind.Object)
-                {
-                    var jsonString = jsonElement.GetRawText();
-                    var nestedDict = JsonSerializer.Deserialize<SortedDictionary<string, object>>(jsonString);
-                    result[kvp.Key] = ConvertNestedObjectsToDicts(nestedDict);
-                }
-                else
-                {
-                    result[kvp.Key] = kvp.Value;
-                }
-            }
-            return result;
-        }
-
+        /// <summary>
+        /// Reads a signed envelope from JSON in any formatting. Refuses what is not a version 2 signed envelope:
+        /// no version or one it does not know, an algorithm it does not know, a member it does not know, a
+        /// missing member, a value the format does not allow. Whether the signatures hold is then
+        /// <see cref="CheckIntact"/>.
+        /// </summary>
+        /// <exception cref="SignedEnvelopeException">The JSON is refused; the message says why</exception>
         public static SignedEnvelope Deserialize(string json)
         {
-            SignedEnvelope signedEnvelope = JsonSerializer.Deserialize<SignedEnvelope>(json);
+            var members = new Members(CanonicalJson.Parse(json), "The signed envelope",
+                nameof(Envelope), nameof(Signatures), nameof(NotariusPublicus));
 
-            // Replaced nested sortedDicts with SortedDictionary
-            signedEnvelope.Envelope.AdditionalInfo = ConvertNestedObjectsToDicts(signedEnvelope.Envelope.AdditionalInfo);
-
-            return signedEnvelope;
+            return new SignedEnvelope
+            {
+                Envelope = EnvelopeData.FromCanonicalObject(members.Value(nameof(Envelope))),
+                // A loaded envelope's signatures are put in order, whatever order they were written in
+                Signatures = InOrder(ReadSignatures(members, nameof(Signatures))),
+                NotariusPublicus = ReadSignatures(members, nameof(NotariusPublicus))
+            };
         }
 
+        private static List<SignatureData> ReadSignatures(Members members, string name)
+        {
+            // A list with nothing in it may be left out
+            var list = members.OptionalList(name) ?? new List<object>();
+            return list.Select((s, i) => SignatureData.FromCanonicalObject(s, $"{name}[{i}]")).ToList();
+        }
+
+        // By TimeStamp, then by Identity
+        private static List<SignatureData> InOrder(IEnumerable<SignatureData> signatures)
+        {
+            return signatures
+                .OrderBy(s => s.TimeStamp.milliseconds)
+                .ThenBy(s => s.Identity.DomainName, StringComparer.Ordinal)
+                .ToList();
+        }
+
+        private SortedDictionary<string, object> ToCanonicalObject(int closures)
+        {
+            return new SortedDictionary<string, object>(StringComparer.Ordinal)
+            {
+                { nameof(Envelope), Envelope.ToCanonicalObject() },
+                { nameof(Signatures), InOrder(SignatureList).Select(s => (object)s.ToCanonicalObject(withSignature: true)).ToList() },
+                { nameof(NotariusPublicus), ClosureList.Take(closures).Select(s => (object)s.ToCanonicalObject(withSignature: true)).ToList() }
+            };
+        }
+    }
+
+    /// <summary>
+    /// Makes System.Text.Json read and write a signed envelope the same way <see cref="SignedEnvelope.Deserialize"/>
+    /// and <see cref="SignedEnvelope.GetCompactSortedJson"/> do, so no path skips the checks made on reading.
+    /// </summary>
+    public class SignedEnvelopeJsonConverter : JsonConverter<SignedEnvelope>
+    {
+        public override SignedEnvelope Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            using var document = JsonDocument.ParseValue(ref reader);
+            return SignedEnvelope.Deserialize(document.RootElement.GetRawText());
+        }
+
+        public override void Write(Utf8JsonWriter writer, SignedEnvelope value, JsonSerializerOptions options)
+        {
+            writer.WriteRawValue(value.GetCompactSortedJson());
+        }
     }
 }

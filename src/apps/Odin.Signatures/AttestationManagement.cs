@@ -23,11 +23,17 @@ namespace Odin.Signatures
         public const string JsonKeyBirthdate = "Birthdate";
         public const string JsonKeyNationality = "Nationality";
 
+        /// <summary>
+        /// The name of an attestation's one content: the canonical JSON (RFC 8785) of the data attested, the
+        /// member "data" of the envelope's AdditionalInfo.
+        /// </summary>
+        public const string CONTENT_NAME = "AdditionalInfo.data";
+
         public static bool VerifyAttestation(SignedEnvelope attestation)
         {
             // Don't know if we'll need more checks...
-            //
-            return attestation.VerifyEnvelopeSignatures();
+            // This says the attestation is intact, not whose key signed it.
+            return attestation.CheckIntact().Intact;
         }
 
         private static SignedEnvelope Attestation(EccFullKeyData eccKey, SensitiveByteArray pwd, AsciiDomainName identity, SortedDictionary<string, object> dataToAttest, byte[] attestationId)
@@ -61,16 +67,16 @@ namespace Odin.Signatures
             };
 
             // Make sure it's valid
-            EnvelopeData.VerifyAdditionalInfoTypes(additionalInfo);
+            if (EnvelopeData.VerifyAdditionalInfoTypes(additionalInfo) == false)
+                throw new ArgumentException("Invalid attestation data. A value is of a type the envelope does not allow.");
 
-            SortedDictionary<string, object> data = (SortedDictionary<string, object>)additionalInfo["data"];
-            string doc = EnvelopeData.StringifyData(data);
-            byte[] content = doc.ToUtf8ByteArray();
+            // The document content is the data attested, as canonical JSON
+            byte[] content = CanonicalJson.Serialize(dataToAttest);
 
             // Create an Envelope for this document, we calculate the HASH based on the data attested
             var envelope = new EnvelopeData(CONTENTTYPE_ATTESTATION, "");
             envelope.SetAdditionalInfo(additionalInfo);
-            envelope.CalculateContentHash(content);
+            envelope.AddContent(CONTENT_NAME, content);
 
             // Create an identity and keys needed
             OdinId authorityIdentity = new OdinId(AUTHORITY_IDENTITY);
@@ -170,7 +176,7 @@ namespace Odin.Signatures
         {
             var dataToAttest = new SortedDictionary<string, object>
             {
-                { JsonKeyBirthdate, birthdate.ToString("yyyy-MM-dd") }
+                { JsonKeyBirthdate, birthdate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) }
             };
 
             return Attestation(eccKey, pwd, identity, dataToAttest, attestationId);

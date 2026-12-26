@@ -96,7 +96,7 @@ namespace Odin.Attestation
             // Let's build the envelope that Frodo will send
             var signedEnvelope = SimulateFrodo.RequestEnvelope(dataToAttest);
 
-            SaveLocally(signedEnvelope.Envelope.ContentNonce.ToBase64());
+            SaveLocally(signedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64());
 
             // Todd, call the attestation server via HttpClient(Factory)
             // Here I had to hack it
@@ -135,7 +135,7 @@ namespace Odin.Attestation
             List<SignedEnvelope> attestationList;
             try
             {
-                attestationList = jsonList.Select(json => JsonSerializer.Deserialize<SignedEnvelope>(json)!).ToList();
+                attestationList = jsonList.Select(json => SignedEnvelope.Deserialize(json)).ToList();
             }
             catch (Exception ex)
             {
@@ -147,7 +147,7 @@ namespace Odin.Attestation
             //
             for (int i = 0; i < attestationList.Count; i++)
             {
-                if (attestationList[i].VerifyEnvelopeSignatures() == false)
+                if (attestationList[i].CheckIntact().Intact == false)
                     throw new Exception($"Unable to verify signature for element {i}");
 
                 if (attestationList[i].Signatures[0].Identity != AttestationManagement.AUTHORITY_IDENTITY)
