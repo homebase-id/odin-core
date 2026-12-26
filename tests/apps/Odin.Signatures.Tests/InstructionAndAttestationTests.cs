@@ -12,7 +12,8 @@ namespace Odin.Signatures.Tests
 {
     /// <summary>
     /// Rule 11: instructions and attestations use the same envelope; their content is the canonical JSON of
-    /// their data. And the defects in the two classes.
+    /// their data. The data keeps its nested objects, its types are checked, and what is written and hashed
+    /// does not follow the machine's culture.
     /// </summary>
     public class InstructionAndAttestationTests
     {
@@ -69,9 +70,8 @@ namespace Odin.Signatures.Tests
             Assert.That(info.Keys, Is.EquivalentTo(new[] { "requested", "expiration", "usagePolicyUrl" }));
 
             // The one spelling of the envelope's own times: UTC, to the second
-            const string theOneSpelling = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$";
-            Assert.That(info["requested"], Is.TypeOf<string>().And.Match(theOneSpelling));
-            Assert.That(info["expiration"], Is.TypeOf<string>().And.Match(theOneSpelling));
+            Assert.That(info["requested"], Is.TypeOf<string>().And.Match(TheOneSpelling));
+            Assert.That(info["expiration"], Is.TypeOf<string>().And.Match(TheOneSpelling));
 
             var requested = At((string)info["requested"]);
             Assert.That(requested.seconds, Is.InRange(before, after));
@@ -94,7 +94,7 @@ namespace Odin.Signatures.Tests
 
             Assert.That(loaded.Envelope.Contents[0].Matches(CanonicalJson.Serialize(loaded.Envelope.AdditionalInfo)), Is.True);
 
-            // Defect: a nested object (the address) read back from a request came out as null
+            // A nested object (the address) read back from a request is whole
             var data = (SortedDictionary<string, object>)loaded.Envelope.AdditionalInfo["data"];
             var address = (SortedDictionary<string, object>)data[AttestationManagement.JsonKeyResidentialAddress];
             Assert.That(address["street"], Is.EqualTo("Bag End"));
@@ -196,7 +196,7 @@ namespace Odin.Signatures.Tests
         [Test]
         public void AnAttestationChecksTheTypesOfItsData()
         {
-            // Defect: the result of the type check was ignored
+            // The type check of the data decides: a value of a type the envelope does not allow is refused
             var (pwd, key) = NewKey();
             var address = Address();
             address["since"] = DateTime.UnixEpoch;
@@ -217,7 +217,7 @@ namespace Odin.Signatures.Tests
         [TestCase("da-DK")]
         public void ABirthdateIsWrittenTheSameUnderEveryCulture(string culture)
         {
-            // Defect: the date was formatted without a fixed culture
+            // The date is written with the invariant culture, whatever the machine's is
             var (pwd, key) = NewKey();
             var saved = CultureInfo.CurrentCulture;
             try
@@ -240,7 +240,7 @@ namespace Odin.Signatures.Tests
         [Test]
         public void WhatAnInstructionHashesDoesNotFollowTheCulture()
         {
-            // Defect: the hashed text followed the machine's language settings
+            // The hashed text is canonical JSON, which does not follow the machine's language settings
             var (pwd, key) = NewKey();
             var saved = CultureInfo.CurrentCulture;
             try

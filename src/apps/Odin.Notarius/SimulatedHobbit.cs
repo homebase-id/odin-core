@@ -3,7 +3,6 @@ using Odin.Core;
 using Odin.Core.Cryptography.Data;
 using Odin.Signatures;
 using Odin.Core.Identity;
-using Odin.Core.Time;
 using Odin.Core.Util;
 using System.Text.Json;
 using Odin.Notarius.Controllers;
@@ -79,9 +78,7 @@ namespace Odin.Notarius
             var additionalInfo = new SortedDictionary<string, object>
             {
                 // { "identity", identity.DomainName },
-                { "filename", "legal_contractv11.docx" },
-                { "somedata", UnixTimeUtc.Now().seconds },
-                { "otherdata", UnixTimeUtc.Now().AddSeconds(3600*24*14).seconds }
+                { "filename", "legal_contractv11.docx" }
             };
 
             // The document content is the whole of additionalInfo. This would really more likely be a file

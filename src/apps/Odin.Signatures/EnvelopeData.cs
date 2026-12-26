@@ -203,8 +203,9 @@ namespace Odin.Signatures
                 return $"The envelope has the version {Version}; the one known is {CurrentVersion}";
             if (EnvelopeType == null)
                 return "The envelope has no EnvelopeType";
-            if (!IsoTime.CanWrite(TimeStamp))
-                return "The envelope has a TimeStamp outside the years 0001 to 9999";
+            var timeProblem = IsoTime.FindProblem(TimeStamp, "The envelope");
+            if (timeProblem != null)
+                return timeProblem;
             if (Contents == null || Contents.Count < 1)
                 return "The envelope has no Contents; it needs at least one";
 

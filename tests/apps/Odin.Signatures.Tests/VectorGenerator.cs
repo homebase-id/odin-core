@@ -136,47 +136,47 @@ namespace Odin.Signatures.Tests
 
             t = Tree(NewEnvelope(new[] { Odin, Thor }));
             var covered = CanonicalJson.Serialize(Envelope(t));
-            Signatures(t).Add(ByHand(Odin, covered, OdinSignsAt, "seller"));
-            Signatures(t).Add(ByHand(Loki, covered, ThorSignsAt, "buyer"));
+            SignaturesOf(t).Add(ByHand(Odin, covered, OdinSignsAt, "seller"));
+            SignaturesOf(t).Add(ByHand(Loki, covered, ThorSignsAt, "buyer"));
             Write("invalid", "signer-outside-the-list", "loki.valhalla.com has signed (a good signature of this envelope) and is not on the Signers list.", t);
 
             t = Tree(NewEnvelope(new[] { Odin, Thor }));
             covered = CanonicalJson.Serialize(Envelope(t));
-            Signatures(t).Add(ByHand(Odin, covered, OdinSignsAt, "seller"));
-            Signatures(t).Add(ByHand(Thor, covered, FiveMinutesAndASecondAfterClosing, "buyer"));
-            Closures(t).Add(ByHand(Notarius, CanonicalJson.Serialize(t), ClosedAt));
+            SignaturesOf(t).Add(ByHand(Odin, covered, OdinSignsAt, "seller"));
+            SignaturesOf(t).Add(ByHand(Thor, covered, FiveMinutesAndASecondAfterClosing, "buyer"));
+            ClosuresOf(t).Add(ByHand(Notarius, CanonicalJson.Serialize(t), ClosedAt));
             Write("invalid", "signature-after-closure", "Every signature verifies and the closure covers both, but thor's signature is dated five minutes and one second after the first closure: one second more than the clock tolerance.", t);
 
             t = Tree(await OneSignerClosed());
-            Signatures(t).Add(ByHand(Thor, CanonicalJson.Serialize(Envelope(t)), ThorSignsAt, "buyer"));
+            SignaturesOf(t).Add(ByHand(Thor, CanonicalJson.Serialize(Envelope(t)), ThorSignsAt, "buyer"));
             Write("invalid", "signature-added-after-closure", "thor's signature (a good one, dated before the closure) was added after the envelope was closed: the closure does not cover it.", t);
 
             t = Tree(NewEnvelope(new[] { Odin }));
             Envelope(t)["Version"] = 3;
-            Signatures(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller"));
+            SignaturesOf(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller"));
             Write("invalid", "unknown-version", "The envelope has Version 3. It is signed as such, so the version is all that is wrong with it.", t);
 
             t = Tree(NewEnvelope(new[] { Odin }));
-            Signatures(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller", version: 3));
+            SignaturesOf(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller", version: 3));
             Write("invalid", "unknown-signature-version", "The signature has Version 3, and is signed as such.", t);
 
             t = Tree(NewEnvelope(new[] { Odin }));
             Envelope(t).Remove("Version");
-            Signatures(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller"));
+            SignaturesOf(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller"));
             Write("invalid", "no-version", "The envelope has no Version, which is required. It is signed as such.", t);
 
             t = Tree(NewEnvelope(new[] { Odin }));
-            Signatures(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller", signatureAlgorithm: "ES512"));
+            SignaturesOf(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller", signatureAlgorithm: "ES512"));
             Write("invalid", "unknown-algorithm", "The SignatureAlgorithm is ES512, which this version does not know, and the signature is signed as such.", t);
 
             t = Tree(NewEnvelope(new[] { Odin }));
-            Signatures(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller", dataHashAlgorithm: "SHA-512"));
+            SignaturesOf(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller", dataHashAlgorithm: "SHA-512"));
             Write("invalid", "unknown-hash-algorithm", "The DataHashAlgorithm is SHA-512, and the signature is signed as such.", t);
 
             t = Tree(NewEnvelope(signers: null));
             covered = CanonicalJson.Serialize(Envelope(t));
-            Signatures(t).Add(ByHand(Odin, covered, OdinSignsAt, "seller"));
-            Signatures(t).Add(ByHand(Odin, covered, ThorSignsAt, "witness"));
+            SignaturesOf(t).Add(ByHand(Odin, covered, OdinSignsAt, "seller"));
+            SignaturesOf(t).Add(ByHand(Odin, covered, ThorSignsAt, "witness"));
             Write("invalid", "identity-signs-twice", "odin.valhalla.com has signed twice, as seller and as witness. Both are good signatures.", t);
 
             Write("invalid", "nobody-signed", "No signature.", Tree(NewEnvelope(new[] { Odin, Thor })));
@@ -203,7 +203,7 @@ namespace Odin.Signatures.Tests
                     DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
             }
 
-            Signatures(t).Add(byP256);
+            SignaturesOf(t).Add(byP256);
             Write("invalid", "key-on-another-curve", "The key is on P-256 and the signature is ECDSA with SHA-256 (64 bytes), named ES384.", t);
 
             var json = PrettyText(Tree(oneSigner)).Replace("\"price\": \"1500.00 EUR\"", "\"price\": 1500.5");
@@ -220,20 +220,20 @@ namespace Odin.Signatures.Tests
 
             t = Tree(NewEnvelope(signers: null));
             Envelope(t)["Comment"] = "not a member of the format";
-            Signatures(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller"));
+            SignaturesOf(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller"));
             Write("invalid", "unknown-member", "The envelope has a member this version does not know. It is signed as such.", t);
 
             t = Tree(NewEnvelope(signers: null));
             Envelope(t)["TimeStamp"] = At(EnvelopeTime).milliseconds;
-            Signatures(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller"));
+            SignaturesOf(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller"));
             Write("invalid", "timestamp-is-a-number", "The envelope's TimeStamp is a number, the milliseconds since 1970, not text. It is signed as such.", t);
 
             t = Tree(NewEnvelope(signers: null));
-            Signatures(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), "2026-12-26T14:17:02.000Z", "seller"));
+            SignaturesOf(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), "2026-12-26T14:17:02.000Z", "seller"));
             Write("invalid", "timestamp-with-a-fraction", "The TimeStamp of the signature is written with a fraction of a second, 2026-12-26T14:17:02.000Z: a real time in another spelling. It is signed as such.", t);
 
             t = Tree(NewEnvelope(signers: null));
-            Signatures(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), "2026-12-26T14:17:02+00:00", "seller"));
+            SignaturesOf(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), "2026-12-26T14:17:02+00:00", "seller"));
             Write("invalid", "timestamp-with-an-offset", "The TimeStamp of the signature is written with an offset for UTC, 2026-12-26T14:17:02+00:00, where the one spelling has a Z. It is signed as such.", t);
         }
 
@@ -303,9 +303,6 @@ namespace Odin.Signatures.Tests
             var (pwd, key) = _keys[identity];
             return SignedByHand(identity, pwd, key, covered, at, role, version, signatureAlgorithm, dataHashAlgorithm, sign);
         }
-
-        private static List<object> Signatures(SortedDictionary<string, object> t) => (List<object>)t["Signatures"];
-        private static List<object> Closures(SortedDictionary<string, object> t) => (List<object>)t["NotariusPublicus"];
 
         //
         // Writing files

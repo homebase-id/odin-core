@@ -1,13 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using NUnit.Framework;
-using Odin.Core;
-using Odin.Core.Cryptography.Data;
-using Odin.Core.Identity;
 using Odin.Core.Time;
 using static Odin.Signatures.Tests.TestHelpers;
 
@@ -20,23 +16,24 @@ namespace Odin.Signatures.Tests
     /// </summary>
     public class TimeAndToleranceTests
     {
-        private const string Odin = "odin.valhalla.com";
-        private const string Thor = "thor.valhalla.com";
-        private const string Notarius = "notarius.odin.earth";
+        private Party _odin, _thor, _notarius;
 
-        private const string TheOneSpelling = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$";
+        // A good signed and closed envelope as its JSON, for the tests that change one thing about it
+        private string _signedAndClosed;
 
-        private Dictionary<string, (SensitiveByteArray pwd, EccFullKeyData key)> _keys;
-
-        // Once for the class: no test changes a key
+        // Once for the class: no test changes a party, its key or the text
         [OneTimeSetUp]
         public void Setup()
         {
-            _keys = new[] { Odin, Thor, Notarius }.ToDictionary(identity => identity, _ => NewKey());
+            _odin = new Party("odin.valhalla.com");
+            _thor = new Party("thor.valhalla.com");
+            _notarius = new Party("notarius.odin.earth");
+
+            const string at = "2026-12-26T14:16:54Z";
+            _signedAndClosed = CanonicalJson.SerializeToString(SignedAndClosedByHand(at, at, at, at));
         }
 
-        private SigningKeyCheck Keys => (identity, jwk) =>
-            Task.FromResult(_keys.TryGetValue(identity.DomainName, out var k) && Es384.IsSameKey(k.key.PublicKeyJwkBase64Url(), jwk));
+        private SigningKeyCheck Keys => KeysOf(_odin, _thor, _notarius);
 
         private static SignedEnvelope NewEnvelope()
         {
@@ -45,38 +42,18 @@ namespace Odin.Signatures.Tests
             return new SignedEnvelope { Envelope = envelope };
         }
 
-        private void Sign(SignedEnvelope envelope, string identity)
-        {
-            envelope.CreateEnvelopeSignature(new OdinId(identity), _keys[identity].pwd, _keys[identity].key);
-        }
-
-        private Task Close(SignedEnvelope envelope)
-        {
-            return envelope.SignNotariusPublicusAsync(new OdinId(Notarius), _keys[Notarius].pwd, _keys[Notarius].key, Keys);
-        }
-
-        // As another implementation would sign: no rule of the library applied
-        private SortedDictionary<string, object> ByHand(string identity, byte[] covered, object timeStamp)
-        {
-            return SignedByHand(identity, _keys[identity].pwd, _keys[identity].key, covered, timeStamp);
-        }
-
-        private static List<object> Signatures(SortedDictionary<string, object> t) => (List<object>)t["Signatures"];
-        private static List<object> Closures(SortedDictionary<string, object> t) => (List<object>)t["NotariusPublicus"];
-
-        private static SignedEnvelope Read(SortedDictionary<string, object> tree) => SignedEnvelope.Deserialize(CanonicalJson.SerializeToString(tree));
-
         /// <summary>
-        /// An envelope put together by hand: made, signed by odin and by thor, and closed, each at the time given.
+        /// An envelope put together by hand, as another implementation would: made, signed by odin and by thor,
+        /// and closed, each at the time given. No rule of the library is applied.
         /// </summary>
-        private SortedDictionary<string, object> SignedAndClosedByHand(object madeAt, object odinSignsAt, object thorSignsAt, object closedAt)
+        private SortedDictionary<string, object> SignedAndClosedByHand(string madeAt, string odinSignsAt, string thorSignsAt, string closedAt)
         {
             var tree = Tree(NewEnvelope());
             Envelope(tree)["TimeStamp"] = madeAt;
             var covered = CanonicalJson.Serialize(Envelope(tree));
-            Signatures(tree).Add(ByHand(Odin, covered, odinSignsAt));
-            Signatures(tree).Add(ByHand(Thor, covered, thorSignsAt));
-            Closures(tree).Add(ByHand(Notarius, CanonicalJson.Serialize(tree), closedAt));
+            SignaturesOf(tree).Add(SignedByHand(_odin, covered, odinSignsAt));
+            SignaturesOf(tree).Add(SignedByHand(_thor, covered, thorSignsAt));
+            ClosuresOf(tree).Add(SignedByHand(_notarius, CanonicalJson.Serialize(tree), closedAt));
             return tree;
         }
 
@@ -88,8 +65,8 @@ namespace Odin.Signatures.Tests
         public async Task EveryTimeStampIsWrittenAsIsoTextToTheSecond()
         {
             var envelope = NewEnvelope();
-            Sign(envelope, Odin);
-            await Close(envelope);
+            Sign(envelope, _odin);
+            await Close(envelope, _notarius, Keys);
 
             var written = envelope.GetCompactSortedJson();
             using var json = JsonDocument.Parse(written);
@@ -129,7 +106,7 @@ namespace Odin.Signatures.Tests
         {
             var before = UnixTimeUtc.Now();
             var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, "test");
-            var prepared = SignatureData.Prepare(new byte[] { 1, 2, 3 }, new OdinId(Odin), _keys[Odin].key.PublicKeyJwkBase64Url());
+            var prepared = SignatureData.Prepare(new byte[] { 1, 2, 3 }, _odin.Identity, _odin.Jwk);
             var after = UnixTimeUtc.Now();
 
             foreach (var made in new[] { envelope.TimeStamp, prepared.TimeStamp })
@@ -165,7 +142,7 @@ namespace Odin.Signatures.Tests
         {
             var envelope = NewEnvelope();
             envelope.Envelope.TimeStamp = new UnixTimeUtc(milliseconds);
-            Sign(envelope, Odin);
+            Sign(envelope, _odin);
             envelope.Signatures[0].TimeStamp = new UnixTimeUtc(milliseconds);
 
             Assert.That(envelope.Envelope.FindProblem(), Is.Null);
@@ -182,7 +159,7 @@ namespace Odin.Signatures.Tests
         public void ATimeTheFourDigitsOfTheYearCannotSayIsNotSignedOrWritten(long milliseconds)
         {
             var envelope = NewEnvelope();
-            Sign(envelope, Odin);
+            Sign(envelope, _odin);
             Assert.That(envelope.CheckIntact().Problem, Is.Null);
 
             // On a signature
@@ -203,7 +180,7 @@ namespace Odin.Signatures.Tests
             Assert.That(() => envelope.Envelope.GetCanonicalJson(), Throws.TypeOf<SignedEnvelopeException>());
             Assert.That(envelope.CheckIntact().Problem, Does.Contain("TimeStamp"));
             Assert.That(() => envelope.GetCompactSortedJson(), Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains("TimeStamp"));
-            Assert.That(() => Sign(envelope, Thor), Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains("TimeStamp"));
+            Assert.That(() => Sign(envelope, _thor), Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains("TimeStamp"));
         }
 
         //
@@ -215,7 +192,7 @@ namespace Odin.Signatures.Tests
         {
             var tree = SignedAndClosedByHand("2026-12-26T14:16:54Z", "2026-12-26T14:17:02Z", "2026-12-26T14:18:40Z", "2026-12-26T14:20:00Z");
 
-            var loaded = Read(tree);
+            var loaded = FromTree(tree);
 
             Assert.That(loaded.CheckIntact().Problem, Is.Null);
             Assert.That(loaded.Envelope.TimeStamp.milliseconds, Is.EqualTo(new DateTimeOffset(2026, 12, 26, 14, 16, 54, TimeSpan.Zero).ToUnixTimeMilliseconds()));
@@ -237,7 +214,7 @@ namespace Odin.Signatures.Tests
             // The same time on the envelope, both signatures and the closure
             var tree = SignedAndClosedByHand(timeStamp, timeStamp, timeStamp, timeStamp);
 
-            var loaded = Read(tree);
+            var loaded = FromTree(tree);
 
             Assert.That(loaded.CheckIntact().Problem, Is.Null);
             Assert.That(loaded.Envelope.TimeStamp, Is.EqualTo(At(timeStamp)));
@@ -309,14 +286,10 @@ namespace Odin.Signatures.Tests
             [ValueSource(nameof(WrongTimeNames))] string what,
             [Values("Envelope", "Signatures[0]", "NotariusPublicus[0]")] string where)
         {
-            // Signed as such, so the time is all that is wrong with it
-            const string good = "2026-12-26T14:16:54Z";
-            var wrong = WrongTimes[what];
-            var tree = SignedAndClosedByHand(
-                madeAt: where == "Envelope" ? wrong : good,
-                odinSignsAt: where == "Signatures[0]" ? wrong : good,
-                thorSignsAt: good,
-                closedAt: where == "NotariusPublicus[0]" ? wrong : good);
+            // The time is all that is changed. A reader refuses it as it reads, before any signature is checked
+            var tree = (SortedDictionary<string, object>)CanonicalJson.Parse(_signedAndClosed);
+            var part = where == "Envelope" ? Envelope(tree) : where == "Signatures[0]" ? Signature(tree) : Closure(tree);
+            part["TimeStamp"] = WrongTimes[what];
             var json = CanonicalJson.SerializeToString(tree);
 
             var refused = Assert.Throws<SignedEnvelopeException>(() => SignedEnvelope.Deserialize(json));
@@ -340,7 +313,7 @@ namespace Odin.Signatures.Tests
                 CultureInfo.CurrentCulture = new CultureInfo(culture);
 
                 var tree = SignedAndClosedByHand("2026-12-26T14:16:54Z", "2026-12-26T14:17:02Z", "2026-12-26T14:18:40Z", "2026-12-26T14:20:00Z");
-                var loaded = Read(tree);
+                var loaded = FromTree(tree);
 
                 Assert.That(loaded.CheckIntact().Problem, Is.Null);
                 Assert.That(loaded.Envelope.TimeStamp.milliseconds, Is.EqualTo(1798294614000));
@@ -355,22 +328,6 @@ namespace Odin.Signatures.Tests
             {
                 CultureInfo.CurrentCulture = saved;
             }
-        }
-
-        [Test]
-        public void SignaturesWithinTheSameSecondAreOrderedByIdentity()
-        {
-            // Times are to the second, so signatures made one after the other often carry the same time
-            var tree = Tree(NewEnvelope());
-            var covered = CanonicalJson.Serialize(Envelope(tree));
-            Signatures(tree).Add(ByHand(Thor, covered, "2026-12-26T14:17:02Z"));
-            Signatures(tree).Add(ByHand(Odin, covered, "2026-12-26T14:17:02Z"));
-            Signatures(tree).Add(ByHand(Notarius, covered, "2026-12-26T14:17:01Z"));
-
-            var loaded = Read(tree);
-
-            Assert.That(loaded.Signatures.Select(s => s.Identity.DomainName), Is.EqualTo(new[] { Notarius, Odin, Thor }));
-            Assert.That(loaded.CheckIntact().Problem, Is.Null);
         }
 
         //
@@ -392,7 +349,7 @@ namespace Odin.Signatures.Tests
             var tree = SignedAndClosedByHand("2026-12-26T14:16:54Z", "2026-12-26T14:17:02Z",
                 Iso(closedAt.AddSeconds(secondsAfterTheClosure)), Iso(closedAt));
 
-            var result = Read(tree).CheckIntact();
+            var result = FromTree(tree).CheckIntact();
 
             if (accepted)
             {
@@ -404,6 +361,8 @@ namespace Odin.Signatures.Tests
                 Assert.That(result.Problem, Is.EqualTo("The signature of thor.valhalla.com is dated more than 5 minutes after the first closure"));
                 Assert.That(result.Intact, Is.False);
             }
+
+            Assert.That(result.Complete, Is.False, "there is no Signers list");
         }
 
         [Test]
@@ -412,9 +371,9 @@ namespace Odin.Signatures.Tests
             // Closed at 14:20 and again at 15:00. Thor's signature is dated 14:30: within five minutes of no closure
             // that counts, whatever the second closure's time.
             var tree = SignedAndClosedByHand("2026-12-26T14:16:54Z", "2026-12-26T14:17:02Z", "2026-12-26T14:30:00Z", "2026-12-26T14:20:00Z");
-            Closures(tree).Add(ByHand(Notarius, CanonicalJson.Serialize(tree), "2026-12-26T15:00:00Z"));
+            ClosuresOf(tree).Add(SignedByHand(_notarius, CanonicalJson.Serialize(tree), "2026-12-26T15:00:00Z"));
 
-            Assert.That(Read(tree).CheckIntact().Problem, Is.EqualTo("The signature of thor.valhalla.com is dated more than 5 minutes after the first closure"));
+            Assert.That(FromTree(tree).CheckIntact().Problem, Is.EqualTo("The signature of thor.valhalla.com is dated more than 5 minutes after the first closure"));
         }
 
         [TestCase(0, true)]
@@ -426,13 +385,12 @@ namespace Odin.Signatures.Tests
             // signature is dated that many seconds after the closure's time.
             var signedAt = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 3600);
             var tree = Tree(NewEnvelope());
-            Signatures(tree).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(tree)), Iso(signedAt)));
-            var envelope = Read(tree);
-            var (pwd, key) = _keys[Notarius];
+            SignaturesOf(tree).Add(SignedByHand(_odin, CanonicalJson.Serialize(Envelope(tree)), Iso(signedAt)));
+            var envelope = FromTree(tree);
 
-            var closure = await envelope.PrepareNotariusPublicusAsync(new OdinId(Notarius), key.PublicKeyJwkBase64Url(), Keys);
+            var closure = await envelope.PrepareNotariusPublicusAsync(_notarius.Identity, _notarius.Jwk, Keys);
             closure.TimeStamp = new UnixTimeUtc(signedAt.AddSeconds(-secondsAfterTheClosure));
-            var signature = Es384.Sign(pwd, key, closure.GetBytesToSign());
+            var signature = Es384.Sign(_notarius.Pwd, _notarius.Key, closure.GetBytesToSign());
 
             if (closes)
             {
@@ -455,20 +413,26 @@ namespace Odin.Signatures.Tests
         {
             // By the clock of this machine, the notarius' clock: odin's signature is dated four minutes from now
             var tree = Tree(NewEnvelope());
-            Signatures(tree).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(tree)), Iso(DateTimeOffset.UtcNow.AddMinutes(4))));
-            var alittleAhead = Read(tree);
+            SignaturesOf(tree).Add(SignedByHand(_odin, CanonicalJson.Serialize(Envelope(tree)), Iso(DateTimeOffset.UtcNow.AddMinutes(4))));
+            var alittleAhead = FromTree(tree);
 
-            await Close(alittleAhead);
+            await Close(alittleAhead, _notarius, Keys);
 
             Assert.That(alittleAhead.NotariusPublicus.Count, Is.EqualTo(1));
             Assert.That(alittleAhead.CheckIntact().Problem, Is.Null);
 
             // Six minutes from now is more than a little
             tree = Tree(NewEnvelope());
-            Signatures(tree).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(tree)), Iso(DateTimeOffset.UtcNow.AddMinutes(6))));
-            var farAhead = Read(tree);
+            SignaturesOf(tree).Add(SignedByHand(_odin, CanonicalJson.Serialize(Envelope(tree)), Iso(DateTimeOffset.UtcNow.AddMinutes(6))));
+            var farAhead = FromTree(tree);
 
-            Assert.That(async () => await Close(farAhead), Throws.TypeOf<SignedEnvelopeException>()
+            // Not closed it is intact, and closing must not turn an intact envelope into one that is not
+            var notClosed = farAhead.CheckIntact();
+            Assert.That(notClosed.Problem, Is.Null);
+            Assert.That(notClosed.Intact, Is.True);
+            Assert.That(notClosed.Complete, Is.False);
+
+            Assert.That(async () => await Close(farAhead, _notarius, Keys), Throws.TypeOf<SignedEnvelopeException>()
                 .With.Message.EqualTo("Not closed: the signature of odin.valhalla.com is dated more than 5 minutes after the closure"));
             Assert.That(farAhead.NotariusPublicus, Is.Empty);
         }

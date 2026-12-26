@@ -197,7 +197,7 @@ public class SignatureDataTest
 
     //
     // Rule 8: a reader refuses a version or an algorithm it doesn't know.
-    // Defect: the algorithm names in a signature are not checked.
+    // The algorithm names in a signature are checked.
     //
 
     [TestCase("SHA-256", "ES512")]
@@ -247,7 +247,7 @@ public class SignatureDataTest
 
     //
     // Rule 10: encodings follow the browser: raw signatures, standard algorithm names, keys as JWK.
-    // Defect: a P-256 key is labelled P-384.
+    // A key is on the curve its algorithm names: a P-256 key does not sign as ES384.
     //
 
     [Test]

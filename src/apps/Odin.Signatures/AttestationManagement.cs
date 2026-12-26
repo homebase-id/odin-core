@@ -1,12 +1,10 @@
-﻿using NodaTime;
-using Odin.Core;
+﻿using Odin.Core;
 using Odin.Core.Cryptography.Data;
 using Odin.Core.Identity;
 using Odin.Core.Time;
 using Odin.Core.Util;
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Text;
 
 namespace Odin.Signatures
@@ -50,12 +48,13 @@ namespace Odin.Signatures
             }
 
             // Let's say we have a document (possibly a file)
-            // We want some additional information in the envelope
+            // We want some additional information in the envelope. It expires five years of 365 days from today (UTC)
+            var today = DateOnly.FromDateTime(UnixTimeUtc.Now().ToDateTimeOffset().UtcDateTime);
             var additionalInfo = new SortedDictionary<string, object>
             {
                 { "identity", identity.DomainName },
-                { "issued", ((Instant) UnixTimeUtc.Now()).InUtc().Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
-                { "expiration", ((Instant) UnixTimeUtc.Now().AddSeconds(3600*24*365*5)).InUtc().Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
+                { "issued", IsoTime.WriteDate(today) },
+                { "expiration", IsoTime.WriteDate(today.AddDays(365*5)) },
                 { "authority", AUTHORITY_IDENTITY },
                 { "URL", VERIFYURL },
                 { "attestationFormat", ATTESTATIONTYPE_PERSONALINFO },
@@ -166,7 +165,7 @@ namespace Odin.Signatures
         {
             var dataToAttest = new SortedDictionary<string, object>
             {
-                { JsonKeyBirthdate, birthdate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) }
+                { JsonKeyBirthdate, IsoTime.WriteDate(birthdate) }
             };
 
             return Attestation(eccKey, pwd, identity, dataToAttest, attestationId);

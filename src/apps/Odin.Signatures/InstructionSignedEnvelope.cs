@@ -18,6 +18,9 @@ namespace Odin.Signatures
         /// </summary>
         public const string CONTENT_NAME = "AdditionalInfo";
 
+        // An instruction is taken when it was signed this long before or after now, by this machine's clock
+        private const int FreshMinutes = 20;
+
         public static SignedEnvelope VerifyInstructionEnvelope(string instructionSignedEnvelope)
         {
             SignedEnvelope signedEnvelope;
@@ -40,7 +43,9 @@ namespace Odin.Signatures
             if (signedEnvelope.Envelope.EnvelopeType != EnvelopeData.EnvelopeTypeInstruction)
                 throw new ArgumentException($"EnvelopeType must be '{EnvelopeData.EnvelopeTypeInstruction}'");
 
-            if (signedEnvelope.Signatures[0].TimeStamp < UnixTimeUtc.Now().AddMinutes(-20) || signedEnvelope.Signatures[0].TimeStamp > UnixTimeUtc.Now().AddMinutes(+20))
+            var now = UnixTimeUtc.Now();
+            var signedAt = signedEnvelope.Signatures[0].TimeStamp;
+            if (signedAt < now.AddMinutes(-FreshMinutes) || signedAt > now.AddMinutes(FreshMinutes))
                 throw new ArgumentException($"Your clock is too much out of sync or request too old");
 
 

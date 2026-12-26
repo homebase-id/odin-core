@@ -182,11 +182,9 @@ namespace Odin.Signatures
                 return $"{who} needs a public key on {Es384.Curve} as a base64url JWK, the curve of {Es384.Name}";
             if (signed && (Signature == null || Signature.Length != Es384.SignatureLength))
                 return $"{who} needs a raw Signature of {Es384.SignatureLength} bytes";
-            if (!IsoTime.CanWrite(TimeStamp))
-                return $"{who} has a TimeStamp outside the years 0001 to 9999";
 
-            // What is left are the values: the text of the role
-            return CanonicalJson.FindProblem(ToCanonicalObject(withSignature: false));
+            // Then the time, and what is left are the values: the text of the role
+            return IsoTime.FindProblem(TimeStamp, who) ?? CanonicalJson.FindProblem(ToCanonicalObject(withSignature: false));
         }
 
         // A signature read from a document says where in the document it stands

@@ -306,7 +306,6 @@ namespace Odin.Tests
             { "negative length", e => e.Contents[0].ContentLength = -1 },
             { "unknown version", e => e.Version = 3 },
             { "version 0", e => e.Version = 0 },
-            { "a time after the year 9999", e => e.TimeStamp = new UnixTimeUtc(253402300800000) },
             { "no type", e => e.EnvelopeType = null },
             { "empty signers list", e => e.Signers = new List<OdinId>() },
             { "a signer twice", e => e.Signers = new List<OdinId> { new OdinId("odin.valhalla.com"), new OdinId("odin.valhalla.com") } },
@@ -337,7 +336,7 @@ namespace Odin.Tests
 
         //
         // Rule 9, the values: text, whole numbers, true/false, objects and lists. No decimals; an amount goes
-        // in as text. Defect: the type check of the free-form info never ran.
+        // in as text. The type check of the free-form info runs when the info is set.
         //
 
         [Test]
