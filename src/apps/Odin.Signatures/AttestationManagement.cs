@@ -1,12 +1,10 @@
-﻿using NodaTime;
-using Odin.Core;
+﻿using Odin.Core;
 using Odin.Core.Cryptography.Data;
 using Odin.Core.Identity;
 using Odin.Core.Time;
 using Odin.Core.Util;
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Text;
 
 namespace Odin.Signatures
@@ -23,11 +21,25 @@ namespace Odin.Signatures
         public const string JsonKeyBirthdate = "Birthdate";
         public const string JsonKeyNationality = "Nationality";
 
+        /// <summary>
+        /// The name of an attestation's one content: the canonical JSON (RFC 8785) of the data attested, the
+        /// member "data" of the envelope's AdditionalInfo.
+        /// </summary>
+        public const string CONTENT_NAME = "AdditionalInfo.data";
+
+        /// <summary>
+        /// Whether the envelope is an attestation: intact, of the attestation type, and its one content is named
+        /// <see cref="CONTENT_NAME"/> and is the canonical JSON of the data attested, the object "data" of its
+        /// AdditionalInfo. This does not say whose key signed it.
+        /// </summary>
         public static bool VerifyAttestation(SignedEnvelope attestation)
         {
-            // Don't know if we'll need more checks...
-            //
-            return attestation.VerifyEnvelopeSignatures();
+            if (!attestation.CheckIntact().Intact || attestation.Envelope.EnvelopeType != EnvelopeData.EnvelopeTypeAttestation)
+                return false;
+
+            object data = null;
+            attestation.Envelope.AdditionalInfo?.TryGetValue("data", out data);
+            return attestation.Envelope.FindOneContentProblem(CONTENT_NAME, data as IDictionary<string, object>) == null;
         }
 
         private static SignedEnvelope Attestation(EccFullKeyData eccKey, SensitiveByteArray pwd, AsciiDomainName identity, SortedDictionary<string, object> dataToAttest, byte[] attestationId)
@@ -37,8 +49,6 @@ namespace Odin.Signatures
             const string ATTESTATIONTYPE_PERSONALINFO = "personalInfo";
             string USAGEPOLICY_URL = $"https://{identity.DomainName}/policies/attestation-usage-policy";
 
-            const string CONTENTTYPE_ATTESTATION = "attestation";
-
             // Verify dataToAttest is not null and contains data
             if (dataToAttest == null || dataToAttest.Count == 0)
             {
@@ -46,12 +56,13 @@ namespace Odin.Signatures
             }
 
             // Let's say we have a document (possibly a file)
-            // We want some additional information in the envelope
+            // We want some additional information in the envelope. It expires five years of 365 days from today (UTC)
+            var today = DateOnly.FromDateTime(UnixTimeUtc.Now().ToDateTimeOffset().UtcDateTime);
             var additionalInfo = new SortedDictionary<string, object>
             {
                 { "identity", identity.DomainName },
-                { "issued", ((Instant) UnixTimeUtc.Now()).InUtc().Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
-                { "expiration", ((Instant) UnixTimeUtc.Now().AddSeconds(3600*24*365*5)).InUtc().Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
+                { "issued", IsoTime.WriteDate(today) },
+                { "expiration", IsoTime.WriteDate(today.AddDays(365*5)) },
                 { "authority", AUTHORITY_IDENTITY },
                 { "URL", VERIFYURL },
                 { "attestationFormat", ATTESTATIONTYPE_PERSONALINFO },
@@ -60,17 +71,13 @@ namespace Odin.Signatures
                 { "data", dataToAttest }  // Insert dataToAttest here
             };
 
-            // Make sure it's valid
-            EnvelopeData.VerifyAdditionalInfoTypes(additionalInfo);
-
-            SortedDictionary<string, object> data = (SortedDictionary<string, object>)additionalInfo["data"];
-            string doc = EnvelopeData.StringifyData(data);
-            byte[] content = doc.ToUtf8ByteArray();
-
-            // Create an Envelope for this document, we calculate the HASH based on the data attested
-            var envelope = new EnvelopeData(CONTENTTYPE_ATTESTATION, "");
+            // Create an Envelope for this document. Setting the info makes sure it's valid: it refuses a value
+            // of a type the envelope does not allow
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeAttestation, "");
             envelope.SetAdditionalInfo(additionalInfo);
-            envelope.CalculateContentHash(content);
+
+            // The document content is the data attested, as canonical JSON: we calculate the HASH based on it
+            envelope.AddContent(CONTENT_NAME, CanonicalJson.Serialize(dataToAttest));
 
             // Create an identity and keys needed
             OdinId authorityIdentity = new OdinId(AUTHORITY_IDENTITY);
@@ -79,10 +86,6 @@ namespace Odin.Signatures
 
             //  Now let's sign the envelope.
             signedEnvelope.CreateEnvelopeSignature(authorityIdentity, pwd, eccKey);
-
-
-            // For michael to look at the JSON
-            // string s = signedEnvelope.GetCompactSortedJson();
 
             return signedEnvelope;
         }
@@ -170,7 +173,7 @@ namespace Odin.Signatures
         {
             var dataToAttest = new SortedDictionary<string, object>
             {
-                { JsonKeyBirthdate, birthdate.ToString("yyyy-MM-dd") }
+                { JsonKeyBirthdate, IsoTime.WriteDate(birthdate) }
             };
 
             return Attestation(eccKey, pwd, identity, dataToAttest, attestationId);

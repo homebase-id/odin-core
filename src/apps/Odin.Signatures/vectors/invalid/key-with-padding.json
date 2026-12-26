@@ -1,0 +1,50 @@
+{
+  "description": "The PublicKeyJwkBase64Url ends with =: it is written with padding, and a key text is base64url without. Without the = it is odin's key, as a browser exports it. The signature is odin's and is signed as such.",
+  "intact": false,
+  "complete": false,
+  "signedEnvelope": {
+    "Envelope": {
+      "Version": 1,
+      "EnvelopeType": "contract",
+      "EnvelopeSubType": "sale",
+      "TimeStamp": "2026-12-26T14:16:54Z",
+      "Contents": [
+        {
+          "Name": "contract.txt",
+          "ContentHash": "s0YMOxUbaKWOHfMk1z5TyeCmodaYpNwLxHHkdIHU+jU=",
+          "ContentHashAlgorithm": "SHA-256",
+          "ContentLength": 34,
+          "ContentNonce": "kLWsicsGA2Pk9UficvWKhQZMJdJbhNJ1KSFowAi4nf4="
+        }
+      ],
+      "AdditionalInfo": {
+        "boat": {
+          "berths": 4,
+          "name": "Skíðblaðnir"
+        },
+        "final": true,
+        "pages": 1,
+        "price": "1500.00 EUR",
+        "title": "Sale of a boat",
+        "witnesses": [
+          "Huginn",
+          "Muninn"
+        ]
+      }
+    },
+    "Signatures": [
+      {
+        "Version": 1,
+        "DataHash": "HGm3ahZqT5WTsYGEeqdrwA8OzdG3vWHeqytD6Mhj9vU=",
+        "DataHashAlgorithm": "SHA-256",
+        "Identity": "odin.valhalla.com",
+        "PublicKeyJwkBase64Url": "eyJjcnYiOiJQLTM4NCIsImV4dCI6dHJ1ZSwia2V5X29wcyI6WyJ2ZXJpZnkiXSwia3R5IjoiRUMiLCJ4IjoiVXdfVHlIOUduWTFLT0lkaXJGVElyZE9paHB1d0JfSmdXc09CTEhDdEdyOF91bk9rZ19nbTZEa1lGQm1NRTBEaiIsInkiOiJqVWo0cmdRM3Zyakp4b3hXeXM5azhWaWFZMXF1eElCLVNpOGJfWlN2aUtoT25RRFppN3RtdWNyQWFmZnVDYlZhIn0=",
+        "TimeStamp": "2026-12-26T14:17:02Z",
+        "SignatureAlgorithm": "ES384",
+        "Role": "seller",
+        "Signature": "CtTDfpkmJKwUWcmjWUFJKAG37/o4D1z486Q+DjGJgwcGd6xvgx5MW8bwU7j5wXLtPvE8BttFUVKdGCLUf0sdZEIJFDEQEoiNaMOGYakUK5ECagiN2RqF1VBTPpFg7Vy4"
+      }
+    ],
+    "NotariusPublicus": []
+  }
+}

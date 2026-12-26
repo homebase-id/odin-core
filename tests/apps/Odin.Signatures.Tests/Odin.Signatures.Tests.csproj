@@ -17,4 +17,9 @@
         <ProjectReference Include="../../../src/apps/Odin.Signatures/Odin.Signatures.csproj" />
     </ItemGroup>
 
+    <!-- The test vectors live beside the library and its spec, where other languages can use the same files -->
+    <ItemGroup>
+        <None Include="../../../src/apps/Odin.Signatures/vectors/**/*.json" LinkBase="vectors" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+
 </Project>

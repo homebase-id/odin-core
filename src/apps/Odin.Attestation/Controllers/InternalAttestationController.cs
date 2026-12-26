@@ -2,6 +2,7 @@
 // Also, make a ledgerVerify
 
 
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Odin.Attestation.Database;
@@ -103,6 +104,12 @@ public class InternalAttestationController : ControllerBase
 
 
 
+    // A value of the request's data that has to be text
+    private static string TextOf(object value)
+    {
+        return value as string ?? throw new Exception("the value is not text");
+    }
+
     /// <summary>
     /// Based on a verified request contract from an identity, generate a list of attestations.
     /// </summary>
@@ -121,6 +128,9 @@ public class InternalAttestationController : ControllerBase
 
         SortedDictionary<string, object>? dataObject = requestEnvelope.Envelope.AdditionalInfo["data"] as SortedDictionary<string, object>;
 
+        // The attestations carry the ID of the request: the nonce of the request's one content
+        var attestationId = requestEnvelope.Envelope.GetEnvelopeId();
+
         //
         // Parse the additional info in the request and generate a series of attestations
         //
@@ -129,7 +139,7 @@ public class InternalAttestationController : ControllerBase
         // We always verify the fact it's a human
         try
         {
-            var attestation = AttestationManagement.AttestHuman(_eccKey, _eccPwd, identity, requestEnvelope.Envelope.ContentNonce);
+            var attestation = AttestationManagement.AttestHuman(_eccKey, _eccPwd, identity, attestationId);
             attestationList.Add(attestation);
         }
         catch (Exception ex)
@@ -142,8 +152,8 @@ public class InternalAttestationController : ControllerBase
         {
             try
             {
-                string legalName = EnvelopeData.GetValueFromJsonObject<string>(legalNameObject);
-                var attestation = AttestationManagement.AttestLegalName(_eccKey, _eccPwd, identity, requestEnvelope.Envelope.ContentNonce, legalName);
+                string legalName = TextOf(legalNameObject);
+                var attestation = AttestationManagement.AttestLegalName(_eccKey, _eccPwd, identity, attestationId, legalName);
                 attestationList.Add(attestation);
             }
             catch (Exception ex)
@@ -157,8 +167,8 @@ public class InternalAttestationController : ControllerBase
         {
             try
             {
-                string subsetLegalName = EnvelopeData.GetValueFromJsonObject<string>(subsetLegalNameObject);
-                var attestation = AttestationManagement.AttestSubsetLegalName(_eccKey, _eccPwd, identity, requestEnvelope.Envelope.ContentNonce, subsetLegalName);
+                string subsetLegalName = TextOf(subsetLegalNameObject);
+                var attestation = AttestationManagement.AttestSubsetLegalName(_eccKey, _eccPwd, identity, attestationId, subsetLegalName);
                 attestationList.Add(attestation);
             }
             catch (Exception ex)
@@ -172,8 +182,8 @@ public class InternalAttestationController : ControllerBase
         {
             try
             {
-                string nationality = EnvelopeData.GetValueFromJsonObject<string>(nationalityObject);
-                var attestation = AttestationManagement.AttestNationality(_eccKey, _eccPwd, identity, requestEnvelope.Envelope.ContentNonce, nationality);
+                string nationality = TextOf(nationalityObject);
+                var attestation = AttestationManagement.AttestNationality(_eccKey, _eccPwd, identity, attestationId, nationality);
                 attestationList.Add(attestation);
             }
             catch (Exception ex)
@@ -187,8 +197,8 @@ public class InternalAttestationController : ControllerBase
         {
             try
             {
-                string phoneNumber = EnvelopeData.GetValueFromJsonObject<string>(phoneObject);
-                var attestation = AttestationManagement.AttestPhoneNumber(_eccKey, _eccPwd, identity, requestEnvelope.Envelope.ContentNonce, phoneNumber);
+                string phoneNumber = TextOf(phoneObject);
+                var attestation = AttestationManagement.AttestPhoneNumber(_eccKey, _eccPwd, identity, attestationId, phoneNumber);
                 attestationList.Add(attestation);
             }
             catch (Exception ex)
@@ -202,8 +212,8 @@ public class InternalAttestationController : ControllerBase
         {
             try
             {
-                string email = EnvelopeData.GetValueFromJsonObject<string>(emailObject);
-                var attestation = AttestationManagement.AttestEmailAddress(_eccKey, _eccPwd, identity, requestEnvelope.Envelope.ContentNonce, email);
+                string email = TextOf(emailObject);
+                var attestation = AttestationManagement.AttestEmailAddress(_eccKey, _eccPwd, identity, attestationId, email);
                 attestationList.Add(attestation);
             }
             catch (Exception ex)
@@ -217,9 +227,9 @@ public class InternalAttestationController : ControllerBase
         {
             try
             {
-                string bday = EnvelopeData.GetValueFromJsonObject<string>(birthDateObject);
+                string bday = TextOf(birthDateObject);
 
-                var attestation = AttestationManagement.AttestBirthdate(_eccKey, _eccPwd, identity, requestEnvelope.Envelope.ContentNonce, DateOnly.FromDateTime(DateTime.Parse(bday)));
+                var attestation = AttestationManagement.AttestBirthdate(_eccKey, _eccPwd, identity, attestationId, DateOnly.ParseExact(bday, "yyyy-MM-dd", CultureInfo.InvariantCulture));
                 attestationList.Add(attestation);
             }
             catch (Exception ex)
@@ -233,10 +243,10 @@ public class InternalAttestationController : ControllerBase
         {
             try
             {
-                var addressDict = SignedEnvelope.ConvertJsonObjectToSortedDict(addressObject);
+                var addressDict = addressObject as SortedDictionary<string, object>;
                 if (addressDict == null)
-                    throw new Exception("address is null");
-                var attestation = AttestationManagement.AttestResidentialAddress(_eccKey, _eccPwd, identity, requestEnvelope.Envelope.ContentNonce, addressDict);
+                    throw new Exception("address is not an object");
+                var attestation = AttestationManagement.AttestResidentialAddress(_eccKey, _eccPwd, identity, attestationId, addressDict);
                 attestationList.Add(attestation);
             }
             catch (Exception ex)

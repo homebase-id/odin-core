@@ -123,7 +123,8 @@ public class AttestationRequestController : ControllerBase
         //
         var publicKeyBase64Url = GetIdentityPublicKey(requestorId);
 
-        if (publicKeyBase64Url != signedEnvelope.Signatures[0].PublicKeyJwkBase64Url)
+        // The same key, however each is written
+        if (!Es384.IsSameKey(publicKeyBase64Url, signedEnvelope.Signatures[0].PublicKeyJwkBase64Url))
             return BadRequest($"Identity public key does not match the request");
 
         // Ok, now we know for certain that the request came from the same identity
@@ -133,7 +134,7 @@ public class AttestationRequestController : ControllerBase
 
         // Save request in database for later administrative staff review
         //
-        var r = new AttestationRequestRecord() { attestationId = signedEnvelope.Envelope.ContentNonce.ToBase64(), requestEnvelope = signedEnvelope.GetCompactSortedJson(), timestamp = UnixTimeUtc.Now() };
+        var r = new AttestationRequestRecord() { attestationId = signedEnvelope.Envelope.GetEnvelopeId().ToBase64(), requestEnvelope = signedEnvelope.GetCompactSortedJson(), timestamp = UnixTimeUtc.Now() };
 
         try
         {

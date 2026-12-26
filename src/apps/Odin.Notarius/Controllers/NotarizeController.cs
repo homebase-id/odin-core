@@ -28,6 +28,7 @@ public class NotarizeController : ControllerBase
     private readonly NotaryDatabase _db;
     private static SemaphoreSlim _semaphore = new SemaphoreSlim(1, 1);
     private readonly bool _simulate = true;
+    private const string SigningKeyPath = "/api/guest/v1/public/keys/signing"; // PublicKeyController in Odin.Hosting
     public static UnixTimeUtc simulateTime = 0;
     private ConcurrentDictionary<string, PendingRegistrationData> _pendingRegistrationCache;
     private static OdinId _notaryIdentity;
@@ -121,6 +122,42 @@ public class NotarizeController : ControllerBase
 
     }
 
+    /// <summary>
+    /// Asks an identity for its current public signing key, the one its identity server serves at
+    /// GET /api/guest/v1/public/keys/signing, and returns it as a base64url JWK.
+    /// </summary>
+    private async Task<string> GetSigningKeyOfIdentityAsync(AsciiDomainName identity)
+    {
+        if (_simulate)
+        {
+            var hobbit = HobbitSimulator.GetSimulatedHobbit(identity);
+            return hobbit.GetPublicKey();
+        }
+
+        var httpClient = _httpClientFactory.CreateClient();
+        httpClient.BaseAddress = new Uri("https://" + identity.DomainName);
+
+        var response = await httpClient.GetAsync(SigningKeyPath);
+        response.EnsureSuccessStatusCode();
+
+        // The answer holds the key in DER form, base64: { "publicKey": "...", "crc32": ..., "expiration": ... }
+        using var answer = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var publicKeyDer = answer.RootElement.EnumerateObject()
+            .First(member => string.Equals(member.Name, "publicKey", StringComparison.OrdinalIgnoreCase))
+            .Value.GetBytesFromBase64();
+
+        return new EccPublicKeyData { publicKey = publicKeyDer }.PublicKeyJwkBase64Url();
+    }
+
+    /// <summary>
+    /// The "keys confirmed" check of a signed envelope: is the key a signature carries the identity's
+    /// current public signing key. A key the identity has since replaced is not confirmed.
+    /// </summary>
+    private async Task<bool> IsSigningKeyOfAsync(OdinId identity, string publicKeyJwkBase64Url)
+    {
+        return Es384.IsSameKey(await GetSigningKeyOfIdentityAsync(identity.AsciiDomain), publicKeyJwkBase64Url);
+    }
+
     private async Task<NotaryChainRecord> TryGetLastLinkOrThrowAsync()
     {
         try
@@ -163,14 +200,13 @@ public class NotarizeController : ControllerBase
     /// 010. Deserialize the json into a signedEnvelope class
     /// 020. Verify the envelope:
     ///        Verify it's a document or contract (don't know yet if this makes sense)
-    ///        Verify at least one signature
     ///        Verify no Notary Public already present
-    ///        Verify validity of all embedded signatures
-    ///        TODO Call each signatory to verify match of their current public signing key
+    ///        Verify the envelope is intact: at least one signature, validity of all embedded signatures
     ///        TODO Call the KeyChain service to verify proper registration of each public signing key
     /// 030. Verify the requestor has a public key to make sure it's a reasonably valid request - right now the requestor doesn't have to be a signatory.
     /// 040. Limit number of notary public requests
-    /// 050. Notarize the document
+    /// 050. Notarize the document. Before closing, each signatory is asked for its current public signing key;
+    ///      if a key in the envelope is not that key, it is not confirmed and the document is not notarized
     /// 060. Server fetches last row
     /// 070. Store in memory dictionary and return previousHash
     ///
@@ -200,53 +236,32 @@ public class NotarizeController : ControllerBase
         //
         try
         {
-            signedEnvelope = JsonSerializer.Deserialize<SignedEnvelope>(model.SignedEnvelopeJson);
+            signedEnvelope = SignedEnvelope.Deserialize(model.SignedEnvelopeJson);
         }
         catch (Exception ex)
         {
             return BadRequest($"Can't deserialize: {ex.Message}");
         }
-        if (signedEnvelope == null)
-            return BadRequest($"Unable to deserialize envelope");
 
         // 020. Verify envelope
         if ((signedEnvelope.Envelope.EnvelopeType != EnvelopeData.EnvelopeTypeDocument) && (signedEnvelope.Envelope.EnvelopeType != EnvelopeData.EnvelopeTypeContract))
-            return BadRequest($"Envelope type must be {EnvelopeData.EnvelopeTypeInstruction} or {EnvelopeData.EnvelopeTypeContract}");
-        if (signedEnvelope.Signatures.Count < 1)
-            return BadRequest($"Expecting at least one signature, but found {signedEnvelope.Signatures.Count}");
-        if (signedEnvelope.NotariusPublicus != null)
+            return BadRequest($"Envelope type must be {EnvelopeData.EnvelopeTypeDocument} or {EnvelopeData.EnvelopeTypeContract}");
+        if (signedEnvelope.NotariusPublicus.Count > 0)
             return BadRequest($"Envelope already has a notary public section");
-        if (signedEnvelope.VerifyEnvelopeSignatures() == false)
-            return BadRequest($"Unable to verify the signatures");
+        var intact = signedEnvelope.CheckIntact();
+        if (intact.Intact == false)
+            return BadRequest($"Unable to verify the signatures: {intact.Problem}");
 
-        // TODO: Call each signatory and check their public key matches
         // TODO: Call the keyChain service and check that the public key is registered
 
         // 030. Fetch the requestor's public key to validate authenticity of the request
         //
-        var _httpClient = _httpClientFactory.CreateClient();
-        _httpClient.BaseAddress = new Uri("https://" + requestor.DomainName);
-
         EccPublicKeyData publicKey;
 
         try
         {
             // Get the requestor's public ECC key for signing
-            // /api/v1/PublicKey/SignatureValidation
-            string publicKeyJwkBase64Url;
-
-            if (_simulate)
-            {
-                var hobbit = HobbitSimulator.GetSimulatedHobbit(requestor);
-                publicKeyJwkBase64Url = hobbit!.GetPublicKey();
-            }
-            else
-            {
-                var response = await _httpClient.GetAsync("/api/v1/PublicKey/SignatureValidation");
-                publicKeyJwkBase64Url = await response.Content.ReadAsStringAsync();
-            }
-
-            publicKey = EccPublicKeyData.FromJwkBase64UrlPublicKey(publicKeyJwkBase64Url);
+            publicKey = EccPublicKeyData.FromJwkBase64UrlPublicKey(await GetSigningKeyOfIdentityAsync(requestor));
         }
         catch (Exception e)
         {
@@ -273,11 +288,16 @@ public class NotarizeController : ControllerBase
                 return StatusCode(429, "Try again later: at most 2 notarizations per identity per 30 days.");
         }
 
-        // 050 Notarize the document
+        // 050 Notarize the document. Before closing, every signature is checked again and each signatory
+        // is asked for its current public signing key. A key that is not, or is no longer, that identity's
+        // signing key is not confirmed, and then we refuse to close.
         try
         {
-            signedEnvelope.SignNotariusPublicus(_notaryIdentity, _pwd, _ecc);
-            signedEnvelope.VerifyNotariusPublicus();
+            await signedEnvelope.SignNotariusPublicusAsync(_notaryIdentity, _pwd, _ecc, IsSigningKeyOfAsync);
+        }
+        catch (SignedEnvelopeException e)
+        {
+            return BadRequest($"Unable to notarize your document: {e.Message}");
         }
         catch (Exception e)
         {
@@ -300,7 +320,7 @@ public class NotarizeController : ControllerBase
         var previousHashBase64 = lastRowRecord.recordHash.ToBase64();
 
         var preregisteredEntry = new PendingRegistrationData(signedEnvelope, previousHashBase64, requestor, publicKey.PublicKeyJwkBase64Url());
-        if (_pendingRegistrationCache.TryAdd(signedEnvelope.Envelope.ContentNonce.ToBase64(), preregisteredEntry) == false)
+        if (_pendingRegistrationCache.TryAdd(signedEnvelope.Envelope.GetEnvelopeId().ToBase64(), preregisteredEntry) == false)
             return BadRequest("You appear to have sent a duplicate request");
 
         CleanupPendingRegistrationCache(); // Remove any old cache entries
@@ -352,7 +372,7 @@ public class NotarizeController : ControllerBase
             identity = preregisteredEntry.requestor.DomainName,
             previousHash = Convert.FromBase64String(preregisteredEntry.previousHashBase64),
             timestamp = UnixTimeUtc.Now(),
-            notarySignature = preregisteredEntry.envelope.NotariusPublicus.Signature
+            notarySignature = preregisteredEntry.envelope.NotariusPublicus[^1].Signature // the closure made in Begin
         };
 
         if (simulateTime != 0)

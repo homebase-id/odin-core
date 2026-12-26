@@ -65,7 +65,7 @@ public class NotaryControllerTest
     {
         var hobbit = HobbitSimulator.GetSimulatedHobbit("frodobaggins.me");
         var (signedDocument, hashToSignBase64) = await BeginNotarizeHelper(hobbit);
-        signedDocument.VerifyEnvelopeSignatures();
+        Assert.That(signedDocument.CheckIntact().Problem, Is.Null);
     }
 
     [Test]
@@ -77,7 +77,7 @@ public class NotaryControllerTest
         var (signedDocument, hashToSignBase64) = await BeginNotarizeHelper(hobbit);
         
         // We have a normally signed document and no notary public signature
-        ClassicAssert.IsTrue(signedDocument.NotariusPublicus == null);
+        Assert.That(signedDocument.NotariusPublicus.Count, Is.EqualTo(0));
 
         var notarySignedDocument = await CompleteNotarizeHelper(hobbit, signedDocument, hashToSignBase64);
     }
@@ -91,7 +91,7 @@ public class NotaryControllerTest
         var (signedDocument, hashToSignBase64) = await BeginNotarizeHelper(hobbit, HttpStatusCode.OK);
 
         // We have a normally signed document and no notary public signature
-        ClassicAssert.IsTrue(signedDocument.NotariusPublicus == null);
+        Assert.That(signedDocument.NotariusPublicus.Count, Is.EqualTo(0));
 
         var notarySignedDocument = await CompleteNotarizeHelper(hobbit, signedDocument, hashToSignBase64);
 
@@ -99,6 +99,86 @@ public class NotaryControllerTest
         var (notarizedDocument, hash2ToSignBase64) = await BeginNotarizeHelper(hobbit, notarySignedDocument, HttpStatusCode.BadRequest);
     }
 
+
+
+    [Test]
+    // The notary asks each signatory for its current public signing key before it closes. Pippin signed
+    // with a key that is no longer his: the key is not confirmed and the notary refuses to close.
+    public async Task RefusesToNotarizeWhenAKeyIsNotConfirmedTest()
+    {
+        var frodo = HobbitSimulator.GetSimulatedHobbit("frodobaggins.me");
+        var pippin = HobbitSimulator.GetSimulatedHobbit("pippintook.me"); // no other test uses pippin
+        var signedDocument = SimulatedHobbit.DocumentSignedEnvelope(new List<SimulatedHobbit> { frodo, pippin });
+        Assert.That(signedDocument.CheckIntact().Problem, Is.Null);
+
+        // Pippin replaces his signing key
+        var newPwd = ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray();
+        pippin.OverwriteKey(newPwd, new EccFullKeyData(newPwd, EccKeySize.P384, 1));
+
+        var postBody = new NotarizeBeginModel()
+        {
+            RequestorIdentity = frodo.DomainName,
+            SignedEnvelopeJson = signedDocument.GetCompactSortedJson()
+        };
+        var postContent = new StringContent(JsonSerializer.Serialize(postBody), Encoding.UTF8, "application/json");
+        var response = await _client.PostAsync("/Notarize/NotaryRegistrationBegin", postContent);
+        var answer = await response.Content.ReadAsStringAsync();
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), answer);
+        Assert.That(answer, Does.Contain("the key is not confirmed for pippintook.me"));
+
+        // Nothing was notarized: there is nothing to complete
+        var completeBody = new NotarizeCompleteModel()
+        {
+            EnvelopeIdBase64 = signedDocument.Envelope.GetEnvelopeId().ToBase64(),
+            SignedPreviousHashBase64 = Convert.ToBase64String(new byte[32])
+        };
+        postContent = new StringContent(JsonSerializer.Serialize(completeBody), Encoding.UTF8, "application/json");
+        response = await _client.PostAsync("/Notarize/NotaryRegistrationComplete", postContent);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
+    }
+
+    [Test]
+    // Only a document or a contract is notarized, and the answer names those two
+    public async Task RefusesToNotarizeAnotherTypeAndNamesTheTypesItTakesTest()
+    {
+        var frodo = HobbitSimulator.GetSimulatedHobbit("frodobaggins.me");
+        var signedDocument = SimulatedHobbit.DocumentSignedEnvelope(new List<SimulatedHobbit> { frodo });
+        signedDocument.Envelope.EnvelopeType = EnvelopeData.EnvelopeTypeInstruction;
+
+        var postBody = new NotarizeBeginModel()
+        {
+            RequestorIdentity = frodo.DomainName,
+            SignedEnvelopeJson = signedDocument.GetCompactSortedJson()
+        };
+        var postContent = new StringContent(JsonSerializer.Serialize(postBody), Encoding.UTF8, "application/json");
+        var response = await _client.PostAsync("/Notarize/NotaryRegistrationBegin", postContent);
+        var answer = await response.Content.ReadAsStringAsync();
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), answer);
+        Assert.That(answer, Is.EqualTo("Envelope type must be document or contract"));
+    }
+
+    [Test]
+    // An envelope whose signature does not verify is not notarized
+    public async Task RefusesToNotarizeWhenNotIntactTest()
+    {
+        var frodo = HobbitSimulator.GetSimulatedHobbit("frodobaggins.me");
+        var signedDocument = SimulatedHobbit.DocumentSignedEnvelope(new List<SimulatedHobbit> { frodo });
+        signedDocument.Envelope.Contents[0].ContentHash[0] ^= 1; // the document was changed after it was signed
+
+        var postBody = new NotarizeBeginModel()
+        {
+            RequestorIdentity = frodo.DomainName,
+            SignedEnvelopeJson = signedDocument.GetCompactSortedJson()
+        };
+        var postContent = new StringContent(JsonSerializer.Serialize(postBody), Encoding.UTF8, "application/json");
+        var response = await _client.PostAsync("/Notarize/NotaryRegistrationBegin", postContent);
+        var answer = await response.Content.ReadAsStringAsync();
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), answer);
+        Assert.That(answer, Does.Contain("does not cover this envelope"));
+    }
 
 
     // Test that we can successfully begin a key registration
@@ -153,7 +233,7 @@ public class NotaryControllerTest
         // Wrap the string inside a JSON object
         var postBody = new NotarizeCompleteModel()
         {
-            EnvelopeIdBase64 = signedDocument.Envelope.ContentNonce.ToBase64(),
+            EnvelopeIdBase64 = signedDocument.Envelope.GetEnvelopeId().ToBase64(),
             SignedPreviousHashBase64 = signatureBase64
         };
 
@@ -163,12 +243,19 @@ public class NotaryControllerTest
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
         var resultString = await response.Content.ReadAsStringAsync();
-        var notarizedDocument = JsonSerializer.Deserialize<SignedEnvelope>(resultString);
+        var notarizedDocument = SignedEnvelope.Deserialize(resultString);
 
-        ClassicAssert.NotNull(notarizedDocument);
-        ClassicAssert.IsTrue(notarizedDocument.NotariusPublicus != null);
-        ClassicAssert.IsTrue(notarizedDocument.VerifyEnvelopeSignatures());
-        ClassicAssert.IsTrue(notarizedDocument.VerifyNotariusPublicus());
+        // One closure, by the notary, and the envelope with it is intact: the closure verifies over the
+        // envelope and its signatures
+        Assert.That(notarizedDocument.NotariusPublicus.Select(c => c.Identity.DomainName), Is.EqualTo(new[] { "notarius.odin.earth" }));
+        Assert.That(notarizedDocument.CheckIntact().Problem, Is.Null);
+        Assert.That(notarizedDocument.NotariusPublicus[0].Signature.Length, Is.EqualTo(Es384.SignatureLength));
+
+        // And every key in it is the signing key of the identity it names
+        var keys = await notarizedDocument.CheckKeysConfirmedAsync((identity, publicKeyJwkBase64Url) =>
+            Task.FromResult(identity.DomainName == "notarius.odin.earth" ||
+                            Es384.IsSameKey(HobbitSimulator.GetSimulatedHobbit(identity.DomainName).GetPublicKey(), publicKeyJwkBase64Url)));
+        Assert.That(keys.NotConfirmed.Select(i => i.DomainName), Is.Empty);
 
         return notarizedDocument;
     }

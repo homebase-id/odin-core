@@ -116,16 +116,9 @@ public class RegisterKeyController : ControllerBase
             return BadRequest($"Invalid identity {ex.Message}");
         }
 
-        EccPublicKeyData publicKey;
-
-        try
-        {
-            publicKey = EccPublicKeyData.FromJwkBase64UrlPublicKey(PublicKeyJwkBase64Url);
-        }
-        catch (Exception)
-        {
+        // The key as the one who asks writes it: a browser's export of it is the same key as the plain form a row holds
+        if (!Es384.IsPublicKey(PublicKeyJwkBase64Url))
             return BadRequest("Invalid public key");
-        }
 
         // TODO some snowy day... have multiple entries and find the range
         // for the given key {creationTime to replaceTime}.
@@ -133,7 +126,7 @@ public class RegisterKeyController : ControllerBase
 
         for (int i = 0; i < list.Count; i++)
         {
-            if (list[i].publicKeyJwkBase64Url == PublicKeyJwkBase64Url)
+            if (Es384.IsSameKey(list[i].publicKeyJwkBase64Url, PublicKeyJwkBase64Url))
             {
                 var vr = new VerifyKeyResult() { keyCreatedTime = list[i].timestamp };
                 if (i + 1 < list.Count)
@@ -208,24 +201,33 @@ public class RegisterKeyController : ControllerBase
         //
         try
         {
-            signedEnvelope = JsonSerializer.Deserialize<SignedEnvelope>(model.SignedRegistrationInstructionEnvelopeJson);
+            signedEnvelope = SignedEnvelope.Deserialize(model.SignedRegistrationInstructionEnvelopeJson);
         }
         catch (Exception ex)
         {
             return BadRequest($"Can't deserialize: {ex.Message}");
         }
-        if (signedEnvelope == null)
-            return BadRequest($"Unable to deserialize envelope");
 
-        // 030. Verify envelope
+        // 030. Verify envelope. What costs nothing comes first: no signature is checked for an envelope
+        // that is refused anyway
         if (signedEnvelope.Envelope.EnvelopeType != EnvelopeData.EnvelopeTypeInstruction)
             return BadRequest($"Envelope type must be {EnvelopeData.EnvelopeTypeInstruction}");
         if (signedEnvelope.Envelope.EnvelopeSubType != InstructionSignedEnvelope.ENVELOPE_SUB_TYPE_KEY_REGISTRATION)
             return BadRequest($"Instruction envelope subtype must be {InstructionSignedEnvelope.ENVELOPE_SUB_TYPE_KEY_REGISTRATION}");
         if (signedEnvelope.Signatures.Count != 1)
             return BadRequest($"Expecting precisely one signature, but found {signedEnvelope.Signatures.Count}");
-        if (signedEnvelope.VerifyEnvelopeSignatures() == false)
-            return BadRequest($"Unable to verify the signature");
+        if (signedEnvelope.NotariusPublicus.Count > 0)
+            return BadRequest($"An instruction envelope carries no closure, but found {signedEnvelope.NotariusPublicus.Count}");
+
+        // Then the library's check of an instruction: intact, its one content is its AdditionalInfo, signed just now
+        try
+        {
+            InstructionSignedEnvelope.VerifyInstructionEnvelope(signedEnvelope);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest($"Unable to verify the instruction: {ex.Message}");
+        }
 
         var domain = new AsciiDomainName(signedEnvelope.Signatures[0].Identity);
 
@@ -260,8 +262,8 @@ public class RegisterKeyController : ControllerBase
             return BadRequest($"Getting the public key of [api.{domain.DomainName}] failed: {e.Message}");
         }
 
-        // Validate that the public key is the same as in the request
-        if (signedEnvelope.Signatures[0].PublicKeyJwkBase64Url != publicKey.PublicKeyJwkBase64Url())
+        // Validate that the public key is the same as in the request, however each is written
+        if (!Es384.IsSameKey(signedEnvelope.Signatures[0].PublicKeyJwkBase64Url, publicKey.PublicKeyJwkBase64Url()))
             return BadRequest($"The public key of [{domain.DomainName}] didn't match the public key in the instruction envelope");
 
         //
@@ -291,7 +293,7 @@ public class RegisterKeyController : ControllerBase
         var previousHashBase64 = lastRowRecord.recordHash.ToBase64();
 
         var preregisteredEntry = new PendingRegistrationData(signedEnvelope, previousHashBase64);
-        if (_pendingRegistrationCache.TryAdd(signedEnvelope.Envelope.ContentNonce.ToBase64(), preregisteredEntry) == false)
+        if (_pendingRegistrationCache.TryAdd(signedEnvelope.Envelope.GetEnvelopeId().ToBase64(), preregisteredEntry) == false)
             return BadRequest("You appear to have sent a duplicate request");
 
         CleanupPendingRegistrationCache(); // Remove any old cache entries
@@ -338,9 +340,11 @@ public class RegisterKeyController : ControllerBase
         if (UnixTimeUtc.Now().seconds - preregisteredEntry.timestamp.seconds > 60)
             return BadRequest("Expired. Too old");
 
+        // The signature may carry its key as a browser exports it. The chain row holds the key with its four
+        // members only, the form EccPublicKeyData writes and reads back
         var newRecordToInsert = new KeyChainRecord()
         {
-            publicKeyJwkBase64Url = preregisteredEntry.envelope.Signatures[0].PublicKeyJwkBase64Url,
+            publicKeyJwkBase64Url = Es384.PlainPublicKeyJwkBase64Url(preregisteredEntry.envelope.Signatures[0].PublicKeyJwkBase64Url),
             identity = preregisteredEntry.envelope.Signatures[0].Identity,
             previousHash = Convert.FromBase64String(preregisteredEntry.previousHashBase64),
             timestamp = UnixTimeUtc.Now()
@@ -380,7 +384,7 @@ public class RegisterKeyController : ControllerBase
 
 
             // 0120 Verify the signed previousHash
-            var publicKey = EccPublicKeyData.FromJwkBase64UrlPublicKey(preregisteredEntry.envelope.Signatures[0].PublicKeyJwkBase64Url);
+            var publicKey = EccPublicKeyData.FromJwkBase64UrlPublicKey(newRecordToInsert.publicKeyJwkBase64Url);
             if ( publicKey.VerifySignature(ByteArrayUtil.Combine("PublicKeyChain-".ToUtf8ByteArray(), newRecordToInsert.previousHash), newRecordToInsert.signedPreviousHash) == false)
                 return BadRequest("Signature invalid.");
 
