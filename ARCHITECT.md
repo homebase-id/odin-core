@@ -13,9 +13,13 @@ What holds for every change today.
   ask first, with what it is for and what was tried without it.
 - **A new field in a data structure is discussed first.** That is any structure that is stored or sent: a file's
   header and metadata, an API request or response, what goes to another identity's server.
+- **A new API route is discussed first,** and an existing API is reused where it can do the job.
+- **A permission rule follows [`docs/security-model.md`](docs/security-model.md).** Read it before adding, changing or
+  centralizing a check.
 - **The database: no ORM, and both SQLite and PostgreSQL.** A table is defined once and its CRUD class is made by the
   SQL generator (the files marked "auto generated": change the definition, not the file). Other queries are SQL
   written by hand beside it. Everything runs on both databases.
+- **Cryptography goes through the existing types.** Keys, IVs and envelope encryption are not handled outside them.
 - **AES-GCM is preferred for encrypting data; AES-CBC stays for video streaming.**
 - **A file's version tag is the reliable mark that its content changed.** `updated` also moves when a reaction, the
   transfer history, the local app data or a share changes. Which of the two a client reads depends on what it is
