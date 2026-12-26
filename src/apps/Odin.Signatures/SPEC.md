@@ -167,7 +167,7 @@ Rules for all of it:
 A value is one of:
 
 - **text**;
-- **a whole number** from -9007199254740992 to 9007199254740992 (plus or minus 2 to the 53rd);
+- **a whole number** from -9007199254740991 to 9007199254740991 (2 to the 53rd, less one);
 - **true** or **false**;
 - **an object:** members with a name and a value, no name twice;
 - **a list** of values.
@@ -175,8 +175,8 @@ A value is one of:
 There is no `null` and there are no decimals. An amount goes in as text: `"1500.00 EUR"`.
 
 **A number is read as a browser reads it:** as an IEEE 754 double. `2`, `2.0` and `20e-1` are the same number, 2. A
-number whose double is not whole, or is beyond the range, is refused: `1.5`, `2e-3`, `9007199254740994`, `1e400`.
-One oddity follows: `9007199254740993` is read as 9007199254740992, because that is the double it rounds to.
+number whose double is not whole, or is beyond the range, is refused: `1.5`, `2e-3`, `9007199254740992`, `1e400`.
+Within the range every number is a double of its own, so no number is read as another.
 
 **Text is Unicode.** Half of a surrogate pair is refused, written out or as an escape.
 
@@ -275,6 +275,12 @@ just before closing, with `NotariusPublicus` written as `[]`.
 
 **More closures may follow.** Each covers everything before it: the envelope, the signatures and the earlier
 closures. A document can be closed again years later, by the same notarius or another.
+
+**A closure can be taken off again.** A closure is not part of what a signer signs, so removing every closure leaves
+the envelope and its signatures as they were. That is how somebody signs an envelope that was closed before everyone
+had signed: the closures are removed, the missing signer signs, and a notarius closes again over all the signatures.
+A copy kept from before still verifies with the closures it has. A notarius may close an envelope whose `Signers`
+list is not complete: the envelope is then intact and not complete.
 
 **Before it closes, a notarius runs [the two checks](#the-two-checks):** that the envelope is intact, and that the
 keys are confirmed. If either fails it does not close. The first notarius also does not close when a signature is
@@ -375,6 +381,7 @@ an implementation checks these and does not reproduce them.
 | sign | `SignedEnvelope.CreateEnvelopeSignature(identity, keyPassword, key, role)` |
 | sign in two steps | `PrepareEnvelopeSignature`, sign the result's `GetBytesToSign()`, then `AddEnvelopeSignature` |
 | close | `SignNotariusPublicusAsync(identity, keyPassword, key, isSigningKeyOf)`, or in two steps `PrepareNotariusPublicusAsync` and `AddNotariusPublicus` |
+| take the closures off again | `RemoveClosures()`, then sign and close anew |
 | write and read | `GetCompactSortedJson()` and `SignedEnvelope.Deserialize(json)`; a refused document throws `SignedEnvelopeException` |
 | check | `CheckIntact()` gives `Intact`, `Complete` and `Problem`; `CheckKeysConfirmedAsync(isSigningKeyOf)` gives `KeysConfirmed` and `NotConfirmed` |
 | get canonical JSON | `CanonicalJson.Serialize(value)` and `CanonicalJson.Parse(json)` |

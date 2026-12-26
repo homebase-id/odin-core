@@ -15,8 +15,11 @@ namespace Odin.Signatures
     /// </summary>
     public static class CanonicalJson
     {
-        /// <summary>The largest whole number, 2 to the 53rd; the smallest is its negative.</summary>
-        public const long MaxNumber = 1L << 53;
+        /// <summary>
+        /// The largest whole number, 2 to the 53rd less one; the smallest is its negative. Every number in that range
+        /// is a double of its own, so none is read as another.
+        /// </summary>
+        public const long MaxNumber = (1L << 53) - 1;
 
         private const int MaxDepth = 64;
 
@@ -60,7 +63,7 @@ namespace Odin.Signatures
         /// Reads a JSON text into objects (<see cref="SortedDictionary{TKey,TValue}"/>), lists
         /// (<see cref="List{T}"/>), text, whole numbers (<see cref="long"/>) and true/false. Any formatting is
         /// read: whitespace, member order and escapes do not matter. Refused: null, a number that is not whole
-        /// or is beyond 2 to the 53rd, a member name used twice, text that is not valid Unicode.
+        /// or is beyond the range, a member name used twice, text that is not valid Unicode.
         /// </summary>
         /// <exception cref="SignedEnvelopeException">Not JSON, or a value the format does not allow</exception>
         public static object Parse(string json)
@@ -158,7 +161,7 @@ namespace Odin.Signatures
         private static void WriteNumber(StringBuilder sb, long number, string path)
         {
             if (number > MaxNumber || number < -MaxNumber)
-                throw new SignedEnvelopeException($"{path} is a number beyond plus or minus 2 to the 53rd");
+                throw new SignedEnvelopeException($"{path} is a number beyond plus or minus {MaxNumber}");
 
             sb.Append(number.ToString(CultureInfo.InvariantCulture));
         }
@@ -279,14 +282,14 @@ namespace Odin.Signatures
         }
 
         // A number is read the way a browser reads it, as an IEEE 754 double, so that 2, 2.0 and 20e-1 are the
-        // same number on every platform. It has to come out whole and within plus or minus 2 to the 53rd.
+        // same number on every platform. It has to come out whole and within the range.
         private static long ReadNumber(string raw, string path)
         {
             if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ||
                 double.IsNaN(number) || double.IsInfinity(number) ||
                 number != Math.Truncate(number) || number > MaxNumber || number < -MaxNumber)
             {
-                throw new SignedEnvelopeException($"{path} is {raw}: a number has to be whole and within plus or minus 2 to the 53rd");
+                throw new SignedEnvelopeException($"{path} is {raw}: a number has to be whole and within plus or minus {MaxNumber}");
             }
 
             return (long)number;

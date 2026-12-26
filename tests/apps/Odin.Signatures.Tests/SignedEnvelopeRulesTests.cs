@@ -395,6 +395,25 @@ namespace Odin.Signatures.Tests
         }
 
         [Test]
+        public async Task TheClosuresAreTakenOffSomebodyElseSignsAndTheEnvelopeIsClosedAgain()
+        {
+            var envelope = NewEnvelope(_odin, _thor);
+            Sign(envelope, _odin);
+            await Close(envelope);
+            AssertIntact(envelope, complete: false); // closed before everyone on the list had signed
+            var closedEarly = RoundTrip(envelope);
+
+            envelope.RemoveClosures();
+            Sign(envelope, _thor);
+            await Close(envelope);
+
+            Assert.That(envelope.NotariusPublicus.Count, Is.EqualTo(1));
+            AssertIntact(envelope, complete: true);
+            AssertIntact(RoundTrip(envelope), complete: true);
+            AssertIntact(closedEarly, complete: false); // the copy from before still verifies as it was
+        }
+
+        [Test]
         public async Task ASignatureAddedAfterTheClosureShows()
         {
             var envelope = NewEnvelope();

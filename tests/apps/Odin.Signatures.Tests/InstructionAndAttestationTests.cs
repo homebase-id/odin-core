@@ -223,7 +223,7 @@ namespace Odin.Signatures.Tests
             var saved = CultureInfo.CurrentCulture;
             try
             {
-                var data = new SortedDictionary<string, object> { { "count", -1234567 }, { "big", 9007199254740992L }, { "yes", true } };
+                var data = new SortedDictionary<string, object> { { "count", -1234567 }, { "big", 9007199254740991L }, { "yes", true } };
 
                 CultureInfo.CurrentCulture = new CultureInfo("da-DK");
                 Assert.That(1.5.ToString(), Is.EqualTo("1,5"), "the test does not run under a comma culture");
@@ -238,7 +238,7 @@ namespace Odin.Signatures.Tests
                 loaded = InstructionSignedEnvelope.VerifyInstructionEnvelope(danishJson);
                 Assert.That(loaded.GetCompactSortedJson(), Is.EqualTo(danishJson));
                 Assert.That(CanonicalJson.SerializeToString(loaded.Envelope.AdditionalInfo["data"]),
-                    Is.EqualTo("{\"big\":9007199254740992,\"count\":-1234567,\"yes\":true}"));
+                    Is.EqualTo("{\"big\":9007199254740991,\"count\":-1234567,\"yes\":true}"));
                 Assert.That(loaded.Envelope.Contents[0].Matches(CanonicalJson.Serialize(loaded.Envelope.AdditionalInfo)), Is.True);
             }
             finally

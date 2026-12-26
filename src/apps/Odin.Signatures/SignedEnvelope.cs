@@ -236,6 +236,16 @@ namespace Odin.Signatures
             ClosureList.Add(prepared);
         }
 
+        /// <summary>
+        /// Takes every closure off again, so that somebody else can sign and a notarius can close anew over all
+        /// the signatures. The signatures stay as they are: a closure is not part of what a signer signs. A copy
+        /// of the envelope kept from before still verifies with the closures it has.
+        /// </summary>
+        public void RemoveClosures()
+        {
+            ClosureList.Clear();
+        }
+
         // Closing must leave the envelope intact, and no signature may be newer than the first closure
         private void ThrowIfSignedAfter(SignatureData closure)
         {

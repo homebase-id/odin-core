@@ -52,7 +52,7 @@ namespace Odin.Signatures.Tests
         public void TheVectorFileHoldsTheRfcVectors()
         {
             // A vector file that lost its entries would pass the tests above with nothing tested
-            Assert.That(Canonical().Count(), Is.GreaterThanOrEqualTo(11));
+            Assert.That(Canonical().Count(), Is.GreaterThanOrEqualTo(10));
             Assert.That(Refused().Count(), Is.GreaterThanOrEqualTo(15));
             Assert.That(Canonical().Count(c => c.TestName.Contains("RFC 8785")), Is.GreaterThanOrEqualTo(5));
         }
@@ -64,7 +64,7 @@ namespace Odin.Signatures.Tests
             {
                 { "title", "Salg af båd" },
                 { "pages", 12 },
-                { "bytes", 9007199254740992L },
+                { "bytes", 9007199254740991L },
                 { "final", true },
                 { "draft", false },
                 { "parties", new List<object> { "odin.valhalla.com", "thor.valhalla.com" } },
@@ -74,7 +74,7 @@ namespace Odin.Signatures.Tests
             };
 
             Assert.That(CanonicalJson.SerializeToString(value), Is.EqualTo(
-                "{\"boat\":{\"lengthMeters\":9,\"name\":\"Skíðblaðnir\"},\"bytes\":9007199254740992,\"counts\":[3,1,2],\"draft\":false,\"final\":true," +
+                "{\"boat\":{\"lengthMeters\":9,\"name\":\"Skíðblaðnir\"},\"bytes\":9007199254740991,\"counts\":[3,1,2],\"draft\":false,\"final\":true," +
                 "\"pages\":12,\"parties\":[\"odin.valhalla.com\",\"thor.valhalla.com\"],\"tags\":[\"boat\",\"sale\"],\"title\":\"Salg af båd\"}"));
         }
 
@@ -115,10 +115,10 @@ namespace Odin.Signatures.Tests
         }
 
         [Test]
-        public void ANumberBeyondTwoToThe53rdIsRefused()
+        public void ANumberBeyondTheRangeIsRefused()
         {
             Assert.That(CanonicalJson.SerializeToString(new List<object> { CanonicalJson.MaxNumber, -CanonicalJson.MaxNumber }),
-                Is.EqualTo("[9007199254740992,-9007199254740992]"));
+                Is.EqualTo("[9007199254740991,-9007199254740991]"));
             Assert.That(() => CanonicalJson.Serialize(new List<object> { CanonicalJson.MaxNumber + 1 }), Throws.TypeOf<SignedEnvelopeException>());
             Assert.That(() => CanonicalJson.Serialize(new List<object> { -CanonicalJson.MaxNumber - 1 }), Throws.TypeOf<SignedEnvelopeException>());
             Assert.That(() => CanonicalJson.Serialize(new List<object> { long.MaxValue }), Throws.TypeOf<SignedEnvelopeException>());
