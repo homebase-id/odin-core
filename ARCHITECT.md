@@ -9,6 +9,10 @@ What holds for every change today.
 
 - **Drive types behave the same.** Prefer one rule for every drive type over a rule per type. A difference needs a
   reason a reader can check.
+- **The database schema changes only after it is discussed.** A table, a column, an index or a migration: stop and
+  ask first, with what it is for and what was tried without it.
+- **A new field in a data structure is discussed first.** That is any structure that is stored or sent: a file's
+  header and metadata, an API request or response, what goes to another identity's server.
 
 ## Being replaced
 
