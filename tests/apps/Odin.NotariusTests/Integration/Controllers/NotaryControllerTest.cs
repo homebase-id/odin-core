@@ -6,7 +6,7 @@ using NUnit.Framework;
 using NUnit.Framework.Legacy;
 using Odin.Core;
 using Odin.Core.Cryptography.Data;
-using Odin.Core.Cryptography.Signatures;
+using Odin.Signatures;
 using Odin.Notarius;
 using Odin.Notarius.Database;
 using Odin.Notarius.Database.Table;

@@ -1,4 +1,5 @@
 ﻿using NodaTime;
+using Odin.Core;
 using Odin.Core.Cryptography.Data;
 using Odin.Core.Identity;
 using Odin.Core.Time;
@@ -8,7 +9,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
-namespace Odin.Core.Cryptography.Signatures
+namespace Odin.Signatures
 {
     public class AttestationManagement
     {

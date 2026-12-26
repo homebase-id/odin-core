@@ -15,6 +15,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="../../core/Odin.Core.Cryptography/Odin.Core.Cryptography.csproj" />
+		<ProjectReference Include="../Odin.Signatures/Odin.Signatures.csproj" />
 		<ProjectReference Include="../../core/Odin.Core.Storage/Odin.Core.Storage.csproj" />
 		<ProjectReference Include="../../core/Odin.Core/Odin.Core.csproj" />
 	</ItemGroup>

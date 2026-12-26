@@ -1,4 +1,5 @@
 ﻿using Odin.Core.Cryptography.Crypto;
+using Odin.Core;
 using Odin.Core.Time;
 using System;
 using System.Collections.Generic;
@@ -9,7 +10,7 @@ using Odin.Core.Cryptography.Data;
 using System.Text;
 using System.Text.Json;
 
-namespace Odin.Core.Cryptography.Signatures
+namespace Odin.Signatures
 {
     /// <summary>
     /// This envelope is designed to contain information about a document and to be used 
