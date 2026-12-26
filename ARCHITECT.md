@@ -13,6 +13,14 @@ What holds for every change today.
   ask first, with what it is for and what was tried without it.
 - **A new field in a data structure is discussed first.** That is any structure that is stored or sent: a file's
   header and metadata, an API request or response, what goes to another identity's server.
+- **The database: no ORM, and both SQLite and PostgreSQL.** A table is defined once and its CRUD class is made by the
+  SQL generator (the files marked "auto generated": change the definition, not the file). Other queries are SQL
+  written by hand beside it. Everything runs on both databases.
+- **AES-GCM is preferred for encrypting data; AES-CBC stays for video streaming.**
+- **A file's version tag is the reliable mark that its content changed.** `updated` also moves when a reaction, the
+  transfer history, the local app data or a share changes. Which of the two a client reads depends on what it is
+  looking for.
+- **No code for older servers,** for the time being: we run the server farm ourselves, so there are none.
 
 ## Being replaced
 
@@ -23,6 +31,7 @@ What exists today and is to go, and what takes its place.
 - **The community moves to a Private Share drive.** There a post is one file on the host's drive, and who may edit it
   is its share row's `Write` bit.
 - **The feed is a hack, to be replaced by drive subscriptions** (below). Build nothing new on the feed's own paths.
+- **The V1 API is to be retired soon;** V2 takes its place. New routes go on V2.
 
 ## Where things are going
 
