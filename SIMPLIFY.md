@@ -12,9 +12,10 @@ those are the review's.
 In this repo, in particular:
 
 - **A helper that already exists**, especially in `Odin.Core` and the services' shared types (CLAUDE.md,
-  "Architecture" and "Key Types").
+  "The project").
 - **DI and scopes.** A new registration or lifetime where an existing one would do (CLAUDE.md, "DI
-  Registration"); DB work fanned out across one scoped connection ("Database").
+  Registration"); DB work fanned out across one scoped connection ("Database work in
+  parallel").
 - **Work on a hot path.** A request, a peer call or a drive query that does extra round trips or reads.
 
 A finding that is a design change rather than a cleanup is filed, not added to the PR.
