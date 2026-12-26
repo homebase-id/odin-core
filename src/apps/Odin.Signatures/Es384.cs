@@ -139,7 +139,9 @@ namespace Odin.Signatures
                 using var ecdsa = ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP384, Q = point });
                 return use(ecdsa);
             }
-            catch (CryptographicException)
+            // Linux and macOS refuse such a point with CryptographicException; Windows with
+            // PlatformNotSupportedException ("the curve or its parameters are not valid for this platform")
+            catch (Exception e) when (e is CryptographicException or PlatformNotSupportedException)
             {
                 return false;
             }
