@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.Json.Serialization;
 using Odin.Core;
 using Odin.Core.Cryptography.Crypto;
 
@@ -10,6 +11,7 @@ namespace Odin.Signatures
     /// One entry of an envelope's Contents: one stream of bytes (a file, or one payload of a Homebase file)
     /// by its name, hash and length. The hash is SHA-256 over the nonce followed by the bytes.
     /// </summary>
+    [JsonConverter(typeof(SignedEnvelopePartJsonConverter<EnvelopeContent>))]
     public class EnvelopeContent
     {
         public const int NonceLength = 32;

@@ -247,6 +247,16 @@ namespace Odin.Signatures.Tests
             SignaturesOf(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), "2026-12-26T14:17:02+00:00", "seller"));
             Write("invalid", "timestamp-with-an-offset", "The TimeStamp of the signature is written with an offset for UTC, 2026-12-26T14:17:02+00:00, where the one spelling has a Z. It is signed as such.", t);
 
+            // An identity is held to the rules of its name. The signature is made with odin's key over the
+            // signature as it is written, so the underscore in the name is all that is wrong
+            t = Tree(NewEnvelope(signers: null));
+            var byAnotherName = ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller", sign: false);
+            byAnotherName["Identity"] = "odin_allfather.valhalla.com";
+            byAnotherName["Signature"] = Convert.ToBase64String(Es384.Sign(_keys[Odin].pwd, _keys[Odin].key, CanonicalJson.Serialize(byAnotherName)));
+            SignaturesOf(t).Add(byAnotherName);
+            Write("invalid", "identity-with-an-underscore",
+                "The Identity of the signature is odin_allfather.valhalla.com: an underscore is not a character of an identity, which holds a to z, 0 to 9, - and . only. With a hyphen in its place the name is one an identity may have. The signature is made with odin's key (keys.json) and is signed as such.", t);
+
             // The key text is base64url without padding. In each of the two the signature is odin's, over the
             // signature as it is written, so the way the key text is written is all that is wrong
             var (x, y) = Coordinates(_keys[Odin].key);

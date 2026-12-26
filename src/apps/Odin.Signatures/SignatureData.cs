@@ -4,6 +4,7 @@ using Odin.Core.Identity;
 using Odin.Core.Time;
 using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 using Odin.Core.Cryptography.Data;
 
 namespace Odin.Signatures
@@ -13,6 +14,7 @@ namespace Odin.Signatures
     /// made over the canonical JSON (RFC 8785) of this object without its Signature member, so it covers the
     /// identity, the key, the time, the algorithms and the role as well. See SPEC.md.
     /// </summary>
+    [JsonConverter(typeof(SignedEnvelopePartJsonConverter<SignatureData>))]
     public class SignatureData
     {
         public const int CurrentVersion = 1;

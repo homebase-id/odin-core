@@ -155,7 +155,16 @@ Rules for all of it:
 - **No other members.** An object of the format holds the members listed for it and no others. Only
   `AdditionalInfo` holds members of the app's choosing.
 - **A member that has no value is left out.** It is never written as `null`.
-- **An identity** is a Homebase identity's domain name as text, in ASCII and in lower case: `odin.valhalla.com`.
+- **An identity** is a Homebase identity's domain name as text: `odin.valhalla.com`. A reader refuses a name that
+  breaks one of these rules, and applies no others:
+  - It is 3 to 255 characters long.
+  - Every character is a lower-case letter `a` to `z`, a digit `0` to `9`, a hyphen `-` or a dot `.`. So there is
+    no upper case, no underscore and nothing outside ASCII: `Odin.valhalla.com` and `odin_a.valhalla.com` are
+    refused.
+  - The dots split the name into labels, and there are 2 to 126 labels: `localhost` is refused.
+  - A label is 1 to 63 characters long. So the name does not start or end with a dot, and no two dots stand
+    together.
+  - A label does not start or end with a hyphen: `-odin.valhalla.com` and `odin-.valhalla.com` are refused.
 - **Bytes** are written as text in standard base64 with padding (RFC 4648 section 4). `PublicKeyJwkBase64Url` alone
   is base64url without padding (RFC 4648 section 5), and so are the `x` and `y` of the JWK in it.
 - **A time** is text: ISO 8601, in UTC, to the second, in exactly one spelling: `2026-12-26T14:16:54Z`. That is
@@ -169,7 +178,7 @@ Rules for all of it:
 - **Times are to the second everywhere,** so what is signed is what is written. A time taken from a clock is cut
   to the whole second it is in when the envelope or the signature is made.
 - **One way to write each value.** The text of an identity, of base64 and of a time is part of what is signed. A
-  reader refuses an identity that is not in lower case; base64 that is not the one standard spelling of its bytes
+  reader refuses an identity that breaks its rules above; base64 that is not the one standard spelling of its bytes
   (missing padding, the base64url alphabet, bits set beyond the last byte); a key text that is not the one
   base64url spelling of its bytes (see [Signing](#signing)); and a time that is not the one spelling of a real
   time: a number, `2026-12-26T14:16:54.000Z`, `2026-12-26T14:16:54+00:00`, `2026-02-30T12:00:00Z`.
@@ -339,8 +348,9 @@ A reader takes a document in any formatting. It refuses a document that is not a
 - an algorithm is not the one this version knows: `SHA-256` for hashes, `ES384` for signatures;
 - a required member is missing, a member has the wrong kind of value, or there is a member this version does not
   know;
-- an identity, base64 or a time is not written the one way: for a `TimeStamp`, anything but the one spelling of a
-  real time, such as a number, a fraction of a second, an offset, or a date that does not exist;
+- an identity breaks [its rules](#the-document);
+- base64 or a time is not written the one way: for a `TimeStamp`, anything but the one spelling of a real time,
+  such as a number, a fraction of a second, an offset, or a date that does not exist;
 - a hash or a nonce is not 32 bytes, a signature is not 96 bytes, a key is not a P-384 JWK or its JWK has a `d`
   member;
 - `Contents` is empty, or `Signers` is empty or names an identity twice;

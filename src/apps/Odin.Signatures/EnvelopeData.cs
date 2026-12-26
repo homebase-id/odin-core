@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json.Serialization;
 using Odin.Core.Identity;
 
 namespace Odin.Signatures
@@ -13,6 +14,7 @@ namespace Odin.Signatures
     /// large document never has to be sent around to be signed, and one structure serves any kind of content.
     /// See SPEC.md for the format and for what each member is for.
     /// </summary>
+    [JsonConverter(typeof(SignedEnvelopePartJsonConverter<EnvelopeData>))]
     public class EnvelopeData
     {
         public const int CurrentVersion = 1;

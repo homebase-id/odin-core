@@ -130,6 +130,7 @@ namespace Odin.Signatures.Tests
         [TestCase("timestamp-is-a-number.json", "Envelope.TimeStamp has to be a time in UTC to the second, written as text")]
         [TestCase("timestamp-with-a-fraction.json", "Signatures[0].TimeStamp has to be a time in UTC to the second, written as text")]
         [TestCase("timestamp-with-an-offset.json", "Signatures[0].TimeStamp has to be a time in UTC to the second, written as text")]
+        [TestCase("identity-with-an-underscore.json", "Signatures[0].Identity has to be an identity: a domain name in lower case")]
         [TestCase("key-with-padding.json", "Signatures[0]: The signature of odin.valhalla.com needs a public key on P-384 as a base64url JWK")]
         [TestCase("key-in-the-standard-alphabet.json", "Signatures[0]: The signature of odin.valhalla.com needs a public key on P-384 as a base64url JWK")]
         [TestCase("key-holds-the-private-key.json", "Signatures[0]: The signature of odin.valhalla.com needs a public key on P-384 as a base64url JWK")]
@@ -196,6 +197,33 @@ namespace Odin.Signatures.Tests
             var rawSignature = Convert.FromBase64String((string)signature["Signature"]);
             signature.Remove("Signature");
             Assert.That(Es384.Verify(withoutD, CanonicalJson.Serialize(signature), rawSignature), Is.True);
+        }
+
+        // The vector whose identity has an underscore is refused for that character alone: with a hyphen in
+        // its place the name is one a reader takes, and the signature is odin's key's over the signature as
+        // the file has it
+        [Test]
+        public void TheVectorWhoseIdentityHasAnUnderscoreIsGoodButForThat()
+        {
+            using var vector = Vectors.Read("invalid", "identity-with-an-underscore.json");
+            var tree = (SortedDictionary<string, object>)CanonicalJson.Parse(vector.RootElement.GetProperty("signedEnvelope").GetRawText());
+            var signature = TestHelpers.Signature(tree);
+            var asWritten = (string)signature["Identity"];
+            Assert.That(asWritten, Is.EqualTo("odin_allfather.valhalla.com"));
+
+            Assert.That(signature["DataHash"], Is.EqualTo(Convert.ToBase64String(SHA256.HashData(CanonicalJson.Serialize(TestHelpers.Envelope(tree))))));
+            var rawSignature = Convert.FromBase64String((string)signature["Signature"]);
+            var withoutSignature = new SortedDictionary<string, object>(signature, StringComparer.Ordinal);
+            withoutSignature.Remove("Signature");
+            Assert.That(Es384.IsSameKey((string)signature["PublicKeyJwkBase64Url"], Vectors.Keys()["odin.valhalla.com"].key.PublicKeyJwkBase64Url()), Is.True);
+            Assert.That(Es384.Verify((string)signature["PublicKeyJwkBase64Url"], CanonicalJson.Serialize(withoutSignature), rawSignature), Is.True);
+
+            // With the one character changed the document is read: every other member is as the format has it.
+            // The signature was made over the name with the underscore, so it no longer verifies
+            signature["Identity"] = asWritten.Replace('_', '-');
+            var read = TestHelpers.FromTree(tree);
+            Assert.That(read.Signatures[0].Identity.DomainName, Is.EqualTo("odin-allfather.valhalla.com"));
+            Assert.That(read.CheckIntact().Problem, Is.EqualTo("The signature of odin-allfather.valhalla.com does not verify"));
         }
 
         // The vector with 101 closures is refused for their number alone: without the last it is intact, with

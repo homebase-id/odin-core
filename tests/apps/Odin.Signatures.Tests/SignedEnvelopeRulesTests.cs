@@ -800,6 +800,215 @@ namespace Odin.Signatures.Tests
             Assert.That(() => SignedEnvelope.Deserialize(json), Throws.TypeOf<SignedEnvelopeException>());
         }
 
+        //
+        // SPEC.md, "An identity": the rules of its name. A reader refuses a name that breaks one of them,
+        // wherever an identity stands: in a signature, in a closure and on the Signers list
+        //
+
+        private static readonly string LabelOf63 = new string('a', 63);
+
+        private static string Labels(int count) => string.Join(".", Enumerable.Repeat("a", count));
+
+        private static TestCaseData Name(string what, string name) => new TestCaseData(what, name).SetArgDisplayNames(what);
+
+        public static IEnumerable<TestCaseData> NamesNoIdentityHas()
+        {
+            // 3 to 255 characters. A name of fewer than 3 has one label or an empty one as well
+            yield return Name("no characters", "");
+            yield return Name("two characters, one label", "ab");
+            yield return Name("two characters, an empty label", "a.");
+            yield return Name("256 characters", $"{LabelOf63}.{LabelOf63}.{LabelOf63}.{new string('a', 62)}.b");
+
+            // 2 to 126 labels
+            yield return Name("one label", "localhost");
+            yield return Name("127 labels", Labels(127));
+
+            // A label is 1 to 63 characters
+            yield return Name("starts with a dot", ".odin.valhalla.com");
+            yield return Name("ends with a dot", "odin.valhalla.com.");
+            yield return Name("two dots together", "odin..valhalla.com");
+            yield return Name("a first label of 64 characters", $"{LabelOf63}a.valhalla.com");
+            yield return Name("a last label of 64 characters", $"odin.valhalla.{LabelOf63}a");
+
+            // A label does not start or end with a hyphen
+            yield return Name("the first label starts with a hyphen", "-odin.valhalla.com");
+            yield return Name("the first label ends with a hyphen", "odin-.valhalla.com");
+            yield return Name("a middle label starts with a hyphen", "odin.-valhalla.com");
+            yield return Name("a middle label ends with a hyphen", "odin.valhalla-.com");
+            yield return Name("the last label starts with a hyphen", "odin.valhalla.-com");
+            yield return Name("the last label ends with a hyphen", "odin.valhalla.com-");
+
+            // a to z, 0 to 9, - and . only
+            yield return Name("an underscore", "odin_allfather.valhalla.com");
+            yield return Name("a space inside", "odin allfather.valhalla.com");
+            yield return Name("a space before", " odin.valhalla.com");
+            yield return Name("a space after", "odin.valhalla.com ");
+            yield return Name("a line break after", "odin.valhalla.com\n");
+            yield return Name("a slash", "odin.valhalla.com/");
+            yield return Name("a port", "odin.valhalla.com:443");
+            yield return Name("an at sign", "odin@valhalla.com");
+            yield return Name("a star", "*.valhalla.com");
+            yield return Name("a letter outside ASCII, in Latin-1", "\u00f8din.valhalla.com"); // ødin
+            yield return Name("a letter outside ASCII, beyond Latin-1", "\u03bfdin.valhalla.com"); // a Greek omicron for the o
+
+            // Lower case
+            yield return Name("a capital first", "Odin.valhalla.com");
+            yield return Name("a last label in capitals", "odin.valhalla.COM");
+            yield return Name("all capitals", "ODIN.VALHALLA.COM");
+        }
+
+        [TestCaseSource(nameof(NamesNoIdentityHas))]
+        public async Task AReaderRefusesANameNoIdentityHas(string what, string name)
+        {
+            var envelope = NewEnvelope(_odin);
+            Sign(envelope, _odin, "seller");
+            await Close(envelope);
+            Assert.That(() => FromTree(Tree(envelope)), Throws.Nothing);
+
+            var places = new (string where, Action<SortedDictionary<string, object>> put)[]
+            {
+                ("Signatures[0].Identity", t => Signature(t)["Identity"] = name),
+                ("NotariusPublicus[0].Identity", t => Closure(t)["Identity"] = name),
+                ("Envelope.Signers[0]", t => Envelope(t)["Signers"] = new List<object> { name }),
+                ("Envelope.Signers[1]", t => ((List<object>)Envelope(t)["Signers"]).Add(name))
+            };
+
+            foreach (var (where, put) in places)
+            {
+                var tree = Tree(envelope);
+                put(tree);
+                var json = CanonicalJson.SerializeToString(tree);
+
+                var refused = Assert.Throws<SignedEnvelopeException>(() => SignedEnvelope.Deserialize(json), where);
+                Assert.That(refused.Message, Is.EqualTo($"{where} has to be an identity: a domain name in lower case"));
+                Assert.That(() => JsonSerializer.Deserialize<SignedEnvelope>(json), RefusedThroughTheSerializer, where);
+            }
+        }
+
+        // The other side of each rule: the longest, the shortest and the characters a name may have
+        public static IEnumerable<TestCaseData> NamesAnIdentityMayHave()
+        {
+            yield return Name("three characters", "a.b");
+            yield return Name("255 characters", $"{LabelOf63}.{LabelOf63}.{LabelOf63}.{new string('a', 61)}.b");
+            yield return Name("two labels", "valhalla.com");
+            yield return Name("126 labels", Labels(126));
+            yield return Name("labels of 63 characters", $"{LabelOf63}.valhalla.{LabelOf63}");
+            yield return Name("hyphens inside a label", "o-d--in.val-halla.com");
+            yield return Name("a label that starts xn--", "xn--din-0na.valhalla.com");
+            yield return Name("digits only", "1.2");
+            yield return Name("digits first and last in a label", "0odin9.valhalla.com");
+        }
+
+        [TestCaseSource(nameof(NamesAnIdentityMayHave))]
+        public async Task AReaderTakesANameAnIdentityMayHave(string what, string name)
+        {
+            var party = new Party(name);
+            Assert.That(party.Identity.DomainName, Is.EqualTo(name));
+
+            // On the Signers list and as the one who signs
+            var signedByIt = NewEnvelope(party);
+            Sign(signedByIt, party, "seller");
+            await TestHelpers.Close(signedByIt, _notarius, KeysOf(party, _notarius));
+
+            var loaded = RoundTrip(signedByIt);
+            AssertIntact(loaded, complete: true);
+            Assert.That(loaded.Envelope.Signers.Select(s => s.DomainName), Is.EqualTo(new[] { name }));
+            Assert.That(loaded.Signatures.Select(s => s.Identity.DomainName), Is.EqualTo(new[] { name }));
+
+            // As the one who closes
+            var closedByIt = NewEnvelope(_odin);
+            Sign(closedByIt, _odin, "seller");
+            await TestHelpers.Close(closedByIt, party, KeysOf(_odin, party));
+
+            loaded = RoundTrip(closedByIt);
+            AssertIntact(loaded, complete: true);
+            Assert.That(loaded.NotariusPublicus.Select(s => s.Identity.DomainName), Is.EqualTo(new[] { name }));
+        }
+
+        //
+        // System.Text.Json writes and reads a whole signed envelope, by the format's own reader and writer. A
+        // part of one on its own it refuses: its own shape of the part is not the format and not what was signed
+        //
+
+        private static NUnit.Framework.Constraints.IResolveConstraint RefusedAsAPart(string part) =>
+            Throws.TypeOf<NotSupportedException>()
+                .With.Message.Contains($"{part} is a part of a signed envelope and is not written or read on its own")
+                .And.Message.Contains("write and read a whole SignedEnvelope, with GetCompactSortedJson and SignedEnvelope.Deserialize");
+
+        [Test]
+        public async Task TheSerializerDoesNotWriteAPartOfASignedEnvelopeOnItsOwn()
+        {
+            var signed = NewEnvelope(_odin);
+            Sign(signed, _odin, "seller");
+            await Close(signed);
+
+            Assert.That(() => JsonSerializer.Serialize(signed.Envelope), RefusedAsAPart("EnvelopeData"));
+            Assert.That(() => JsonSerializer.Serialize(signed.Signatures[0]), RefusedAsAPart("SignatureData"), "a signature");
+            Assert.That(() => JsonSerializer.Serialize(signed.NotariusPublicus[0]), RefusedAsAPart("SignatureData"), "a closure");
+            Assert.That(() => JsonSerializer.Serialize(signed.Envelope.Contents[0]), RefusedAsAPart("EnvelopeContent"));
+
+            // The same as a member of what is written, and in a list
+            Assert.That(() => JsonSerializer.Serialize(new { envelope = signed.Envelope }), RefusedAsAPart("EnvelopeData"));
+            Assert.That(() => JsonSerializer.Serialize(signed.Signatures), RefusedAsAPart("SignatureData"));
+            Assert.That(() => JsonSerializer.Serialize(signed.Envelope.Contents), RefusedAsAPart("EnvelopeContent"));
+            Assert.That(() => JsonSerializer.Serialize<object>(signed.Envelope), RefusedAsAPart("EnvelopeData"));
+        }
+
+        [Test]
+        public async Task TheSerializerDoesNotReadAPartOfASignedEnvelopeOnItsOwn()
+        {
+            var signed = NewEnvelope(_odin);
+            Sign(signed, _odin, "seller");
+            await Close(signed);
+
+            // Each part as the format writes it, and as the serializer would look for it
+            var tree = Tree(signed);
+            var envelope = CanonicalJson.SerializeToString(Envelope(tree));
+            var signature = CanonicalJson.SerializeToString(Signature(tree));
+            var closure = CanonicalJson.SerializeToString(Closure(tree));
+            var content = CanonicalJson.SerializeToString(Content(tree));
+
+            Assert.That(() => JsonSerializer.Deserialize<EnvelopeData>(envelope), RefusedAsAPart("EnvelopeData"));
+            Assert.That(() => JsonSerializer.Deserialize<SignatureData>(signature), RefusedAsAPart("SignatureData"), "a signature");
+            Assert.That(() => JsonSerializer.Deserialize<SignatureData>(closure), RefusedAsAPart("SignatureData"), "a closure");
+            Assert.That(() => JsonSerializer.Deserialize<EnvelopeContent>(content), RefusedAsAPart("EnvelopeContent"));
+
+            Assert.That(() => JsonSerializer.Deserialize<EnvelopeData>("{}"), RefusedAsAPart("EnvelopeData"));
+            Assert.That(() => JsonSerializer.Deserialize<SignatureData>("{\"TimeStamp\":1798294614000}"), RefusedAsAPart("SignatureData"));
+            Assert.That(() => JsonSerializer.Deserialize<EnvelopeContent>("{}"), RefusedAsAPart("EnvelopeContent"));
+
+            // The same as a member of what is read, and in a list
+            Assert.That(() => JsonSerializer.Deserialize<Dictionary<string, EnvelopeData>>("{\"envelope\":" + envelope + "}"), RefusedAsAPart("EnvelopeData"));
+            Assert.That(() => JsonSerializer.Deserialize<List<SignatureData>>("[" + signature + "]"), RefusedAsAPart("SignatureData"));
+            Assert.That(() => JsonSerializer.Deserialize<List<EnvelopeContent>>("[" + content + "]"), RefusedAsAPart("EnvelopeContent"));
+        }
+
+        [Test]
+        public async Task TheSerializerWritesAndReadsAWholeSignedEnvelope()
+        {
+            var signed = NewEnvelope(_odin, _thor);
+            Sign(signed, _odin, "seller");
+            Sign(signed, _thor, "buyer");
+            await Close(signed);
+            var compact = signed.GetCompactSortedJson();
+
+            var written = JsonSerializer.Serialize(signed);
+            Assert.That(written, Is.EqualTo(compact));
+
+            var read = JsonSerializer.Deserialize<SignedEnvelope>(written);
+            AssertIntact(read, complete: true);
+            Assert.That((await read.CheckKeysConfirmedAsync(AllKeys)).KeysConfirmed, Is.True);
+            Assert.That(read.GetCompactSortedJson(), Is.EqualTo(compact));
+            Assert.That(JsonSerializer.Serialize(read), Is.EqualTo(compact));
+
+            // The same as a member of what is written and read, as in a request's body
+            var body = JsonSerializer.Serialize(new Dictionary<string, SignedEnvelope> { { "signedEnvelope", signed } });
+            Assert.That(body, Is.EqualTo("{\"signedEnvelope\":" + compact + "}"));
+            var fromABody = JsonSerializer.Deserialize<Dictionary<string, SignedEnvelope>>(body)["signedEnvelope"];
+            AssertIntact(fromABody, complete: true);
+            Assert.That(fromABody.GetCompactSortedJson(), Is.EqualTo(compact));
+        }
+
         [Test]
         public void AnUnknownVersionOrAlgorithmSetInCodeIsNotIntact()
         {

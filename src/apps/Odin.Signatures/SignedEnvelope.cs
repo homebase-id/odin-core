@@ -520,4 +520,23 @@ namespace Odin.Signatures
             writer.WriteRawValue(value.GetCompactSortedJson());
         }
     }
+
+    /// <summary>
+    /// Makes System.Text.Json refuse to write or read a part of a signed envelope on its own: an
+    /// <see cref="EnvelopeData"/>, a <see cref="SignatureData"/> or an <see cref="EnvelopeContent"/>. Left to
+    /// itself it would write the part in its own shape, which is not the format and not what was signed, and
+    /// read one with none of the checks made on reading. A whole <see cref="SignedEnvelope"/> is written and
+    /// read by <see cref="SignedEnvelopeJsonConverter"/>, which never comes here.
+    /// </summary>
+    public class SignedEnvelopePartJsonConverter<T> : JsonConverter<T>
+    {
+        private static NotSupportedException Refusal() => new NotSupportedException(
+            $"{typeof(T).Name} is a part of a signed envelope and is not written or read on its own: write and read a whole " +
+            $"{nameof(SignedEnvelope)}, with {nameof(SignedEnvelope.GetCompactSortedJson)} and " +
+            $"{nameof(SignedEnvelope)}.{nameof(SignedEnvelope.Deserialize)}");
+
+        public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => throw Refusal();
+
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => throw Refusal();
+    }
 }
