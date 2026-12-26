@@ -30,8 +30,6 @@ public class IntroductionGroup
     /// List of identities receiving the request
     /// </summary>
     public List<string> Recipients { get; init; }
-
-    // public SignatureData Signature { get; set; }
 }
 
 public class IdentityIntroduction
