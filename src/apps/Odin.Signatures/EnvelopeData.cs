@@ -102,8 +102,12 @@ namespace Odin.Signatures
         /// What the services (Notarius, KeyChain, Attestation) use to tell one envelope from another: the nonce
         /// of the first content. It is not a member of the format.
         /// </summary>
+        /// <exception cref="SignedEnvelopeException">The envelope has no first content</exception>
         public byte[] GetEnvelopeId()
         {
+            if (Contents == null || Contents.Count < 1 || Contents[0] == null)
+                throw new SignedEnvelopeException("The envelope has no first content, so it has no ID: the ID is the nonce of the first content");
+
             return Contents[0].ContentNonce;
         }
 

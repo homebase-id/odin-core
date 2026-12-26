@@ -443,9 +443,36 @@ public class RegisterKeyControllerTest
         Assert.That(rows[0].publicKeyJwkBase64Url, Is.EqualTo(key.PublicKeyJwkBase64Url()));
         Assert.That(await KeyChainDatabaseUtil.VerifyEntireBlockChainAsync(db), Is.True);
 
-        // And the key is found on the chain in that form
-        var verify = await _client.GetAsync($"/RegisterKey/VerifyKey?identity={bilboDomain.DomainName}&PublicKeyJwkBase64Url={key.PublicKeyJwkBase64Url()}");
-        Assert.That(verify.StatusCode, Is.EqualTo(HttpStatusCode.OK), await verify.Content.ReadAsStringAsync());
+        // And the key is found on the chain, whichever way the one who asks writes it: in the plain form, as
+        // the browser wrote it when it registered, and with the plain form's members in another order
+        var otherOrder = Base64UrlEncoder.Encode("{\"y\":\"" + y + "\",\"x\":\"" + x + "\",\"crv\":\"P-384\",\"kty\":\"EC\"}");
+        Assert.That(otherOrder, Is.Not.EqualTo(key.PublicKeyJwkBase64Url()).And.Not.EqualTo(browserJwk));
+
+        var answers = new List<(string written, HttpStatusCode status, string body)>();
+        foreach (var (written, keyText) in new[] { ("plain", key.PublicKeyJwkBase64Url()), ("as a browser exports it", browserJwk), ("members in another order", otherOrder) })
+        {
+            var verify = await _client.GetAsync($"/RegisterKey/VerifyKey?identity={bilboDomain.DomainName}&PublicKeyJwkBase64Url={keyText}");
+            answers.Add((written, verify.StatusCode, await verify.Content.ReadAsStringAsync()));
+        }
+
+        Assert.Multiple(() =>
+        {
+            foreach (var (written, status, body) in answers)
+            {
+                Assert.That(status, Is.EqualTo(HttpStatusCode.OK), $"{written}: {body}");
+                if (status == HttpStatusCode.OK)
+                    Assert.That(JsonSerializer.Deserialize<VerifyKeyResult>(body)!.keyCreatedTime, Is.EqualTo(rows[0].timestamp), written);
+            }
+        });
+
+        // Another key is not on the chain, and what is not a key is not asked about
+        var otherKey = new EccFullKeyData(pwd, EccKeySize.P384, 1).PublicKeyJwkBase64Url();
+        var notFound = await _client.GetAsync($"/RegisterKey/VerifyKey?identity={bilboDomain.DomainName}&PublicKeyJwkBase64Url={otherKey}");
+        Assert.That(notFound.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), await notFound.Content.ReadAsStringAsync());
+
+        var notAKey = await _client.GetAsync($"/RegisterKey/VerifyKey?identity={bilboDomain.DomainName}&PublicKeyJwkBase64Url={Base64UrlEncoder.Encode("{\"kty\":\"EC\"}")}");
+        Assert.That(notAKey.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), await notAKey.Content.ReadAsStringAsync());
+        Assert.That(await notAKey.Content.ReadAsStringAsync(), Is.EqualTo("Invalid public key"));
     }
 
     private void SeedDatabase(string identity)

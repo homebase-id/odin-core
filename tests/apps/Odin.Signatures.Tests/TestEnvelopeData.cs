@@ -296,21 +296,25 @@ namespace Odin.Tests
             Assert.That(envelope.FindProblem(), Is.Null);
         }
 
-        private static readonly Dictionary<string, Action<EnvelopeData>> Flaws = new()
+        // What is wrong with an envelope, and what the problem reported for it says
+        private static readonly Dictionary<string, (Action<EnvelopeData> make, string problem)> Flaws = new()
         {
-            { "no content", e => e.Contents.Clear() },
-            { "content without a name", e => e.Contents[0].Name = null },
-            { "unknown content hash algorithm", e => e.Contents[0].ContentHashAlgorithm = "SHA-1" },
-            { "short nonce", e => e.Contents[0].ContentNonce = new byte[16] },
-            { "short hash", e => e.Contents[0].ContentHash = new byte[20] },
-            { "negative length", e => e.Contents[0].ContentLength = -1 },
-            { "unknown version", e => e.Version = 3 },
-            { "version 0", e => e.Version = 0 },
-            { "no type", e => e.EnvelopeType = null },
-            { "empty signers list", e => e.Signers = new List<OdinId>() },
-            { "a signer twice", e => e.Signers = new List<OdinId> { new OdinId("odin.valhalla.com"), new OdinId("odin.valhalla.com") } },
-            { "a decimal in the info", e => e.AdditionalInfo = new SortedDictionary<string, object> { { "price", 1500.5 } } },
-            { "half a surrogate pair in the subtype", e => e.EnvelopeSubType = ((char)0xD800).ToString() }
+            { "no content", (e => e.Contents.Clear(), "The envelope has no Contents") },
+            { "content without a name", (e => e.Contents[0].Name = null, "Contents[0] has no Name") },
+            { "unknown content hash algorithm", (e => e.Contents[0].ContentHashAlgorithm = "SHA-1", "Contents[0] has the ContentHashAlgorithm SHA-1") },
+            { "short nonce", (e => e.Contents[0].ContentNonce = new byte[16], "Contents[0] needs a ContentNonce of 32 bytes") },
+            { "short hash", (e => e.Contents[0].ContentHash = new byte[20], "Contents[0] needs a ContentHash of 32 bytes") },
+            { "negative length", (e => e.Contents[0].ContentLength = -1, "Contents[0] has a ContentLength that is not a length") },
+            { "unknown version", (e => e.Version = 3, "The envelope has the version 3") },
+            { "version 0", (e => e.Version = 0, "The envelope has the version 0") },
+            { "no type", (e => e.EnvelopeType = null, "The envelope has no EnvelopeType") },
+            { "empty signers list", (e => e.Signers = new List<OdinId>(), "The Signers list is empty") },
+            {
+                "a signer twice",
+                (e => e.Signers = new List<OdinId> { new OdinId("odin.valhalla.com"), new OdinId("odin.valhalla.com") }, "The Signers list names an identity twice")
+            },
+            { "a decimal in the info", (e => e.AdditionalInfo = new SortedDictionary<string, object> { { "price", 1500.5 } }, "$.AdditionalInfo.price is a Double") },
+            { "half a surrogate pair in the subtype", (e => e.EnvelopeSubType = ((char)0xD800).ToString(), "$.EnvelopeSubType holds text that is not valid Unicode") }
         };
 
         public static IEnumerable<string> FlawNames() => Flaws.Keys;
@@ -322,16 +326,54 @@ namespace Odin.Tests
             envelope.AddContent("document.bin", new byte[] { 1, 2, 3 });
             Assert.That(envelope.FindProblem(), Is.Null);
 
-            Flaws[flaw](envelope);
+            var (make, problem) = Flaws[flaw];
+            make(envelope);
 
-            Assert.That(envelope.FindProblem(), Is.Not.Null);
+            Assert.That(envelope.FindProblem(), Does.Contain(problem));
             Assert.That(() => envelope.GetCanonicalJson(), Throws.TypeOf<SignedEnvelopeException>());
 
             var pwd = new SensitiveByteArray(Guid.NewGuid().ToByteArray());
             var signed = new SignedEnvelope { Envelope = envelope };
             Assert.That(() => signed.CreateEnvelopeSignature(new OdinId("odin.valhalla.com"), pwd, new EccFullKeyData(pwd, EccKeySize.P384, 1)),
                 Throws.TypeOf<SignedEnvelopeException>());
-            Assert.That(signed.CheckIntact().Intact, Is.False);
+
+            // Not "nobody has signed", which any envelope without a signature is told
+            Assert.That(signed.Signatures, Is.Empty);
+            Assert.That(signed.CheckIntact().Problem, Does.Contain(problem));
+        }
+
+        //
+        // The ID the services tell envelopes apart by is the nonce of the first content. An envelope without
+        // one has no ID, and says so.
+        //
+
+        [Test]
+        public void TheEnvelopeIdIsTheNonceOfTheFirstContent()
+        {
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, "test");
+            var first = envelope.AddContent("one.bin", new byte[] { 1 });
+            envelope.AddContent("two.bin", new byte[] { 2 });
+
+            Assert.That(envelope.GetEnvelopeId(), Is.EqualTo(first.ContentNonce));
+        }
+
+        private static readonly Dictionary<string, Action<EnvelopeData>> WaysToHaveNoFirstContent = new()
+        {
+            { "an empty list", e => e.Contents = new List<EnvelopeContent>() },
+            { "no list", e => e.Contents = null },
+            { "a first entry that is missing", e => e.Contents = new List<EnvelopeContent> { null } }
+        };
+
+        public static IEnumerable<string> NoFirstContentNames() => WaysToHaveNoFirstContent.Keys;
+
+        [TestCaseSource(nameof(NoFirstContentNames))]
+        public void AnEnvelopeWithoutAFirstContentHasNoId(string how)
+        {
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, "test");
+            WaysToHaveNoFirstContent[how](envelope);
+
+            Assert.That(() => envelope.GetEnvelopeId(),
+                Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains("has no first content, so it has no ID"));
         }
 
         //

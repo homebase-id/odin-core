@@ -1,7 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
-using System.Text.Json;
+using System.Text;
 using Odin.Core;
 using Odin.Core.Cryptography.Data;
 
@@ -146,33 +147,61 @@ namespace Odin.Signatures
         private static bool TryReadPublicKey(string publicKeyJwkBase64Url, out ECPoint point)
         {
             point = default;
-            if (string.IsNullOrEmpty(publicKeyJwkBase64Url))
+            if (!TryDecodeBase64Url(publicKeyJwkBase64Url, out var jwkUtf8))
                 return false;
 
             try
             {
-                using var jwk = JsonDocument.Parse(Base64UrlEncoder.DecodeString(publicKeyJwkBase64Url));
-                var root = jwk.RootElement;
-                if (root.ValueKind != JsonValueKind.Object || Text(root, "kty") != "EC" || Text(root, "crv") != Curve)
+                // The JWK is read by the format's own reader, so every reader agrees on what a key is: UTF-8,
+                // text that is Unicode, no member twice, the values the format allows. Members beside the four
+                // are read and not used
+                var text = StrictUtf8.GetString(jwkUtf8);
+                if (CanonicalJson.Parse(text) is not SortedDictionary<string, object> jwk ||
+                    Text(jwk, "kty") != "EC" || Text(jwk, "crv") != Curve)
                     return false;
 
-                var x = Base64UrlEncoder.Decode(Text(root, "x") ?? "");
-                var y = Base64UrlEncoder.Decode(Text(root, "y") ?? "");
-                if (x.Length != CoordinateLength || y.Length != CoordinateLength)
+                if (!TryDecodeBase64Url(Text(jwk, "x"), out var x) || !TryDecodeBase64Url(Text(jwk, "y"), out var y) ||
+                    x.Length != CoordinateLength || y.Length != CoordinateLength)
                     return false;
 
                 point = new ECPoint { X = x, Y = y };
                 return true;
             }
-            catch (Exception e) when (e is FormatException or JsonException or ArgumentException)
+            catch (Exception e) when (e is SignedEnvelopeException or ArgumentException)
             {
-                return false; // not base64url, not UTF-8, not JSON
+                return false; // not UTF-8, or not JSON the format reads
             }
         }
 
-        private static string Text(JsonElement jwk, string member)
+        // Base64url without padding (RFC 4648 section 5), in the one spelling of the bytes. The key text is part
+        // of what is signed and another implementation takes it as it stands, so what the decoder would also
+        // take is refused: padding, the standard alphabet, whitespace, bits set beyond the last byte
+        private static bool TryDecodeBase64Url(string text, out byte[] bytes)
         {
-            return jwk.TryGetProperty(member, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+            bytes = null;
+            if (string.IsNullOrEmpty(text))
+                return false;
+
+            try
+            {
+                var decoded = Base64UrlEncoder.Decode(text);
+                if (Base64UrlEncoder.Encode(decoded) != text)
+                    return false;
+
+                bytes = decoded;
+                return true;
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+        }
+
+        private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+        private static string Text(SortedDictionary<string, object> jwk, string member)
+        {
+            return jwk.TryGetValue(member, out var value) ? value as string : null;
         }
     }
 }

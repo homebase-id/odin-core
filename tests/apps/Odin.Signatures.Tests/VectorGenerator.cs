@@ -235,6 +235,28 @@ namespace Odin.Signatures.Tests
             t = Tree(NewEnvelope(signers: null));
             SignaturesOf(t).Add(ByHand(Odin, CanonicalJson.Serialize(Envelope(t)), "2026-12-26T14:17:02+00:00", "seller"));
             Write("invalid", "timestamp-with-an-offset", "The TimeStamp of the signature is written with an offset for UTC, 2026-12-26T14:17:02+00:00, where the one spelling has a Z. It is signed as such.", t);
+
+            // The key text is base64url without padding. In each of the two the signature is odin's, over the
+            // signature as it is written, so the way the key text is written is all that is wrong
+            var (x, y) = Coordinates(_keys[Odin].key);
+
+            var withPadding = Base64UrlEncoder.Encode(BrowserJwk(x, y)) + "=";
+            if (InTheStandardAlphabet(withPadding) != Convert.ToBase64String(Encoding.UTF8.GetBytes(BrowserJwk(x, y))))
+                throw new Exception("the key text takes no padding, or holds a - or a _");
+            t = Tree(NewEnvelope(signers: null));
+            SignaturesOf(t).Add(ByHandWithKeyText(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller", withPadding));
+            Write("invalid", "key-with-padding",
+                "The PublicKeyJwkBase64Url ends with =: it is written with padding, and a key text is base64url without. Without the = it is odin's key, as a browser exports it. The signature is odin's and is signed as such.", t);
+
+            var inBase64Url = Base64UrlEncoder.Encode(JwkWithAKid(x, y));
+            var inTheStandardAlphabet = InTheStandardAlphabet(inBase64Url);
+            if (!inBase64Url.Contains('-') || !inBase64Url.Contains('_') ||
+                inTheStandardAlphabet != Convert.ToBase64String(Encoding.UTF8.GetBytes(JwkWithAKid(x, y))))
+                throw new Exception("the key text is the same in the two alphabets, or takes padding");
+            t = Tree(NewEnvelope(signers: null));
+            SignaturesOf(t).Add(ByHandWithKeyText(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller", inTheStandardAlphabet));
+            Write("invalid", "key-in-the-standard-alphabet",
+                "The PublicKeyJwkBase64Url is written in the standard base64 alphabet: it holds a + and a / where base64url has a - and a _. With those it is odin's key; the JWK has a kid, whose text is what makes the two alphabets differ. The signature is odin's and is signed as such.", t);
         }
 
         //
@@ -302,6 +324,16 @@ namespace Odin.Signatures.Tests
         {
             var (pwd, key) = _keys[identity];
             return SignedByHand(identity, pwd, key, covered, at, role, version, signatureAlgorithm, dataHashAlgorithm, sign);
+        }
+
+        // A good signature by the identity's fixed key, which it carries written as the text given
+        private SortedDictionary<string, object> ByHandWithKeyText(string identity, byte[] covered, string at, string role, string keyText)
+        {
+            var (pwd, key) = _keys[identity];
+            var signature = ByHand(identity, covered, at, role, sign: false);
+            signature["PublicKeyJwkBase64Url"] = keyText;
+            signature["Signature"] = Convert.ToBase64String(Es384.Sign(pwd, key, CanonicalJson.Serialize(signature)));
+            return signature;
         }
 
         //

@@ -116,16 +116,9 @@ public class RegisterKeyController : ControllerBase
             return BadRequest($"Invalid identity {ex.Message}");
         }
 
-        EccPublicKeyData publicKey;
-
-        try
-        {
-            publicKey = EccPublicKeyData.FromJwkBase64UrlPublicKey(PublicKeyJwkBase64Url);
-        }
-        catch (Exception)
-        {
+        // The key as the one who asks writes it: a browser's export of it is the same key as the plain form a row holds
+        if (!Es384.IsPublicKey(PublicKeyJwkBase64Url))
             return BadRequest("Invalid public key");
-        }
 
         // TODO some snowy day... have multiple entries and find the range
         // for the given key {creationTime to replaceTime}.
@@ -133,7 +126,7 @@ public class RegisterKeyController : ControllerBase
 
         for (int i = 0; i < list.Count; i++)
         {
-            if (list[i].publicKeyJwkBase64Url == PublicKeyJwkBase64Url)
+            if (Es384.IsSameKey(list[i].publicKeyJwkBase64Url, PublicKeyJwkBase64Url))
             {
                 var vr = new VerifyKeyResult() { keyCreatedTime = list[i].timestamp };
                 if (i + 1 < list.Count)

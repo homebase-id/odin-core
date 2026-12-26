@@ -130,6 +130,8 @@ namespace Odin.Signatures.Tests
         [TestCase("timestamp-is-a-number.json", "Envelope.TimeStamp has to be a time in UTC to the second, written as text")]
         [TestCase("timestamp-with-a-fraction.json", "Signatures[0].TimeStamp has to be a time in UTC to the second, written as text")]
         [TestCase("timestamp-with-an-offset.json", "Signatures[0].TimeStamp has to be a time in UTC to the second, written as text")]
+        [TestCase("key-with-padding.json", "Signatures[0]: The signature of odin.valhalla.com needs a public key on P-384 as a base64url JWK")]
+        [TestCase("key-in-the-standard-alphabet.json", "Signatures[0]: The signature of odin.valhalla.com needs a public key on P-384 as a base64url JWK")]
         public void AnInvalidVectorIsRefusedForWhatItsDescriptionNames(string file, string expectedProblem)
         {
             using var vector = Vectors.Read("invalid", file);
@@ -146,6 +148,28 @@ namespace Odin.Signatures.Tests
             }
 
             Assert.That(problem, Does.Contain(expectedProblem));
+        }
+
+        // A vector whose key text is written another way is refused for that alone: written the one way the
+        // text is odin's key, and the signature is that key's over the signature as the file has it
+        [TestCase("key-with-padding.json")]
+        [TestCase("key-in-the-standard-alphabet.json")]
+        public void AVectorWithItsKeyTextWrittenAnotherWayIsGoodButForThat(string file)
+        {
+            using var vector = Vectors.Read("invalid", file);
+            var tree = (SortedDictionary<string, object>)CanonicalJson.Parse(vector.RootElement.GetProperty("signedEnvelope").GetRawText());
+            var signature = TestHelpers.Signature(tree);
+            var asWritten = (string)signature["PublicKeyJwkBase64Url"];
+            var theOneWay = asWritten.TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+            Assert.That(asWritten, Is.Not.EqualTo(theOneWay));
+            Assert.That(Es384.IsPublicKey(asWritten), Is.False);
+            Assert.That(Es384.IsSameKey(theOneWay, Vectors.Keys()["odin.valhalla.com"].key.PublicKeyJwkBase64Url()), Is.True);
+
+            Assert.That(signature["DataHash"], Is.EqualTo(Convert.ToBase64String(SHA256.HashData(CanonicalJson.Serialize(TestHelpers.Envelope(tree))))));
+            var rawSignature = Convert.FromBase64String((string)signature["Signature"]);
+            signature.Remove("Signature");
+            Assert.That(Es384.Verify(theOneWay, CanonicalJson.Serialize(signature), rawSignature), Is.True);
         }
 
         [Test]

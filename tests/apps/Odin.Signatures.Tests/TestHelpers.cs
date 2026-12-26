@@ -62,6 +62,40 @@ namespace Odin.Signatures.Tests
         }
 
         //
+        // A public key as a JWK, written the ways a key comes written
+        //
+
+        /// <summary>The x and y of a key's public half, each as its JWK holds it: base64url of 48 bytes.</summary>
+        public static (string x, string y) Coordinates(EccFullKeyData key)
+        {
+            using var jwk = JsonDocument.Parse(Base64UrlEncoder.DecodeString(key.PublicKeyJwkBase64Url()));
+            return (jwk.RootElement.GetProperty("x").GetString(), jwk.RootElement.GetProperty("y").GetString());
+        }
+
+        /// <summary>The JWK with its four members only, as <see cref="EccPublicKeyData.PublicKeyJwk"/> writes it.</summary>
+        public static string PlainJwk(string x, string y) =>
+            "{\"kty\":\"EC\",\"crv\":\"P-384\",\"x\":\"" + x + "\",\"y\":\"" + y + "\"}";
+
+        /// <summary>
+        /// The JWK as a browser's exportKey("jwk") writes it: "ext" and "key_ops" added, members in its own order.
+        /// 200 bytes, so base64 of it with padding ends in one =.
+        /// </summary>
+        public static string BrowserJwk(string x, string y) =>
+            "{\"crv\":\"P-384\",\"ext\":true,\"key_ops\":[\"verify\"],\"kty\":\"EC\",\"x\":\"" + x + "\",\"y\":\"" + y + "\"}";
+
+        /// <summary>
+        /// The JWK with a "kid" added. A JWK without one is ASCII text in which no base64 group comes out as the
+        /// 62nd or 63rd character, so its base64url and its standard base64 are the same text. The ? and the >
+        /// of this kid stand where they make one group each come out so: the base64url of this JWK holds a _
+        /// and a -, and its standard base64 a / and a +. 183 bytes, so there is no padding either way.
+        /// </summary>
+        public static string JwkWithAKid(string x, string y) =>
+            "{\"kty\":\"EC\",\"crv\":\"P-384\",\"x\":\"" + x + "\",\"y\":\"" + y + "\",\"kid\":\"a?bc>d\"}";
+
+        /// <summary>Base64url text in the standard alphabet: + for - and / for _.</summary>
+        public static string InTheStandardAlphabet(string base64Url) => base64Url.Replace('-', '+').Replace('_', '/');
+
+        //
         // A time as the format writes it, spelled out here as another implementation would do it
         //
 

@@ -157,7 +157,7 @@ Rules for all of it:
 - **A member that has no value is left out.** It is never written as `null`.
 - **An identity** is a Homebase identity's domain name as text, in ASCII and in lower case: `odin.valhalla.com`.
 - **Bytes** are written as text in standard base64 with padding (RFC 4648 section 4). `PublicKeyJwkBase64Url` alone
-  is base64url without padding (RFC 4648 section 5).
+  is base64url without padding (RFC 4648 section 5), and so are the `x` and `y` of the JWK in it.
 - **A time** is text: ISO 8601, in UTC, to the second, in exactly one spelling: `2026-12-26T14:16:54Z`. That is
   the year in four digits, the month, the day, the hour, the minute and the second in two digits each, with `-`,
   `T`, `:` and `Z` where the example has them: 20 characters, all ASCII. There is no fraction of a second and no
@@ -170,9 +170,9 @@ Rules for all of it:
   to the whole second it is in when the envelope or the signature is made.
 - **One way to write each value.** The text of an identity, of base64 and of a time is part of what is signed. A
   reader refuses an identity that is not in lower case; base64 that is not the one standard spelling of its bytes
-  (missing padding, the base64url alphabet, bits set beyond the last byte); and a time that is not the one
-  spelling of a real time: a number, `2026-12-26T14:16:54.000Z`, `2026-12-26T14:16:54+00:00`,
-  `2026-02-30T12:00:00Z`.
+  (missing padding, the base64url alphabet, bits set beyond the last byte); a key text that is not the one
+  base64url spelling of its bytes (see [Signing](#signing)); and a time that is not the one spelling of a real
+  time: a number, `2026-12-26T14:16:54.000Z`, `2026-12-26T14:16:54+00:00`, `2026-02-30T12:00:00Z`.
 
 ## Values
 
@@ -257,8 +257,18 @@ one after the other, each as 48 bytes, big-endian: 96 bytes. This is what WebCry
 **The key** is the public key as a JWK (RFC 7517): an object with `kty` `EC`, `crv` `P-384`, and `x` and `y`, each
 base64url of 48 bytes. The JWK's JSON text, in UTF-8, is written as base64url without padding into
 `PublicKeyJwkBase64Url`. The text is kept as it is; a reader does not rewrite it. Other members in the JWK are
-ignored: a browser adds `ext` and `key_ops` when it exports a key. The curve has to match the algorithm: a key on
-another curve is refused.
+read and not used: a browser adds `ext` and `key_ops` when it exports a key. The curve has to match the algorithm:
+a key on another curve is refused.
+
+**The JWK is JSON by this format's own rules,** all of it, the members that are not used included: valid UTF-8,
+[values](#values) the format allows, no member twice. A reader refuses a key whose JWK breaks one of them.
+
+**The key text has one spelling.** `PublicKeyJwkBase64Url`, and `x` and `y` in the JWK, are each base64url
+without padding (RFC 4648 section 5) in the one spelling of their bytes: the characters `A` to `Z`, `a` to `z`,
+`0` to `9`, `-` and `_`, and nothing else. A reader refuses a key whose text, or whose `x` or `y`, has padding
+(`=`), is in the standard alphabet (`+` or `/`), holds whitespace, or has bits set beyond its last byte. This is
+about how the bytes are written as text. The JWK itself, the JSON those bytes are, is as its writer made it: its
+members in any order, other members beside the four, whitespace between them.
 
 **Two JWKs are the same key** when both are on P-384 and their `x` and `y` are the same bytes. Their text may
 differ.
