@@ -112,7 +112,7 @@ payloads, and an envelope can cover several files: the app decides how payloads 
 |---|---|---|
 | `Envelope` | required | an object, below |
 | `Signatures` | may be left out when empty | a list of signatures |
-| `NotariusPublicus` | may be left out when empty | a list of closures, in the order they were made |
+| `NotariusPublicus` | may be left out when empty | a list of at most 100 closures, in the order they were made |
 
 **The envelope:**
 
@@ -260,6 +260,10 @@ base64url of 48 bytes. The JWK's JSON text, in UTF-8, is written as base64url wi
 read and not used: a browser adds `ext` and `key_ops` when it exports a key. The curve has to match the algorithm:
 a key on another curve is refused.
 
+**A JWK with a `d` member is refused.** `d` is the private key (RFC 7518 section 6.2.2): a JWK that has one is what
+exporting the private key gives, `exportKey("jwk", privateKey)` in a browser. The key text is kept as it is and
+goes into every copy of the envelope, so a reader does not take such a JWK as a public key, whatever its `d` holds.
+
 **The JWK is JSON by this format's own rules,** all of it, the members that are not used included: valid UTF-8,
 [values](#values) the format allows, no member twice. A reader refuses a key whose JWK breaks one of them.
 
@@ -306,6 +310,10 @@ just before closing, with `NotariusPublicus` written as `[]`.
 **More closures may follow.** Each covers everything before it: the envelope, the signatures and the earlier
 closures. A document can be closed again years later, by the same notarius or another.
 
+**An envelope carries at most 100 closures.** A notarius does not add a 101st. To check a closure, everything it
+covers is put together again, the closures before it included, so the work of checking grows with the square of
+their number; the limit keeps it small.
+
 **A closure can be taken off again.** A closure is not part of what a signer signs, so removing every closure leaves
 the envelope and its signatures as they were. That is how somebody signs an envelope that was closed before everyone
 had signed: the closures are removed, the missing signer signs, and a notarius closes again over all the signatures.
@@ -333,8 +341,10 @@ A reader takes a document in any formatting. It refuses a document that is not a
   know;
 - an identity, base64 or a time is not written the one way: for a `TimeStamp`, anything but the one spelling of a
   real time, such as a number, a fraction of a second, an offset, or a date that does not exist;
-- a hash or a nonce is not 32 bytes, a signature is not 96 bytes, a key is not a P-384 JWK;
-- `Contents` is empty, or `Signers` is empty or names an identity twice.
+- a hash or a nonce is not 32 bytes, a signature is not 96 bytes, a key is not a P-384 JWK or its JWK has a `d`
+  member;
+- `Contents` is empty, or `Signers` is empty or names an identity twice;
+- `NotariusPublicus` holds more than 100 closures.
 
 A reader never guesses: a version or an algorithm it does not know is refused, not skipped.
 
@@ -346,7 +356,7 @@ Checking a signed envelope gives two results. They answer different questions an
 
 The envelope and its signatures are what was signed. All of these hold:
 
-1. The document is one a reader takes: versions and algorithms are known.
+1. The document is one a reader takes: versions and algorithms are known, and there are at most 100 closures.
 2. There is at least one signature.
 3. Every signature verifies: its `DataHash` is the SHA-256 of the canonical JSON of `Envelope`, and its `Signature`
    is the ES384 signature, by the key it carries, of the canonical JSON of the signature without `Signature`.
@@ -366,13 +376,17 @@ is intact.
 
 For every signature and every closure, the key it carries is the signing key of the identity it names.
 
+**The keys of an envelope nobody has signed are not confirmed.** With no signature nothing was confirmed, so the
+answer is no, whatever would be said of any key.
+
 How to find that out is the checker's business, not the format's. The identity can be asked for its current public
 signing key, and the two keys compared; the Notarius service does this. A key the identity has since replaced is
 then not confirmed: confirming it takes a record of the identity's earlier keys.
 
 ## Instructions and attestations
 
-Both use the same envelope and are signed and checked the same way.
+Both use the same envelope and are signed the same way. Checking one takes the intact check and the rule for its
+content, below.
 
 **An instruction** asks a service to carry something out. Its `EnvelopeType` is `instruction`; its
 `EnvelopeSubType` says what is asked: `key registration`, `attestation`. Its `AdditionalInfo` holds `requested`,
@@ -385,6 +399,15 @@ of the `AdditionalInfo` object. The requesting identity signs.
 `usagePolicyUrl`, `attestationId` and `data`, the data attested. `issued` and `expiration` are dates, as text by
 ISO 8601: `2026-12-26`. It has one content,
 named `AdditionalInfo.data`: the canonical JSON of the `data` object. The authority signs.
+
+**The rule for the content is checked.** Whoever takes an instruction or an attestation checks that it has exactly
+one content, that the content has the name above, and that its `ContentHash` and `ContentLength` are those of the
+canonical JSON of what it stands for (see [Contents](#contents)): the `AdditionalInfo` object of an instruction, the
+`data` object of an attestation. The signatures do not show this: an envelope with another content, signed as it
+is, is intact.
+
+**An instruction carries no closure.** It is signed and handed to the service; nobody closes it. A service refuses
+an instruction that has one, before it checks any signature.
 
 ## Test vectors
 
@@ -426,7 +449,10 @@ an implementation checks these and does not reproduce them.
 | check | `CheckIntact()` gives `Intact`, `Complete` and `Problem`; `CheckKeysConfirmedAsync(isSigningKeyOf)` gives `KeysConfirmed` and `NotConfirmed` |
 | get canonical JSON | `CanonicalJson.Serialize(value)` and `CanonicalJson.Parse(json)` |
 | turn a DER signature into the raw form | `Es384.DerToRaw(der)` |
+| check an instruction | `InstructionSignedEnvelope.VerifyInstructionEnvelope(json)`, or the same with a signed envelope that has been read: it throws when the instruction is not one to take |
+| check an attestation | `AttestationManagement.VerifyAttestation(signedEnvelope)` |
 | know the clock tolerance | `SignedEnvelope.ClockToleranceSeconds`: 300 |
+| know the most closures | `SignedEnvelope.MaxClosures`: 100 |
 | tell one envelope from another, as the three services do | `EnvelopeData.GetEnvelopeId()`: the nonce of the first content. Not a member of the format |
 
 `isSigningKeyOf` is a function the caller supplies: given an identity and the key a signature carries, it answers
@@ -436,5 +462,8 @@ two keys.
 A `TimeStamp` is a `UnixTimeUtc` held to the whole second: a time set on an envelope or a signature is cut to the
 second it is in, and it is written and read as the text above.
 
-In `AdditionalInfo`, text is a `string`, a whole number an `int` or a `long`, an object a dictionary of `string` to
-`object`, a list any other enumerable.
+In `AdditionalInfo`, text is a `string`, a whole number an `int` or a `long`, true or false a `bool`, an object an
+`IDictionary<string, object>` (a `SortedDictionary<string, object>`, say), and a list an enumerable that is not a
+dictionary and not a `byte[]` (a `List<object>`, a `string[]`). Anything else is refused, on setting the info and
+on writing it: `null`, a decimal, a dictionary of any other type (a `Dictionary<string, string>`, a `JsonObject`)
+and a `byte[]`. Bytes go in as text.

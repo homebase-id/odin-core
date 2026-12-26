@@ -415,6 +415,63 @@ namespace Odin.Signatures.Tests
             AssertIntact(lastRemoved, complete: true);
         }
 
+        // An envelope carries at most 100 closures: a hundred are taken, and the one after is refused by
+        // closing, by the intact check and by a reader
+        [Test]
+        public async Task AnEnvelopeCarriesAtMostAHundredClosures()
+        {
+            const string atMost = "at most 100 closures";
+            Assert.That(SignedEnvelope.MaxClosures, Is.EqualTo(100));
+
+            // Ninety-nine closures made by hand, as another implementation makes them, by two notarii in turn
+            var signed = NewEnvelope(_odin);
+            Sign(signed, _odin);
+            var ninetyNine = Tree(signed);
+            for (var i = 0; i < 99; i++)
+                ClosuresOf(ninetyNine).Add(SignedByHand(i % 2 == 0 ? _notarius : _secondNotarius, CanonicalJson.Serialize(ninetyNine), Iso(DateTimeOffset.UtcNow)));
+            var envelope = FromTree(ninetyNine);
+            Assert.That(envelope.NotariusPublicus.Count, Is.EqualTo(99));
+
+            // Closing adds the hundredth. A hundred: closed, intact, written and read
+            await Close(envelope);
+            Assert.That(envelope.NotariusPublicus.Count, Is.EqualTo(100));
+            AssertIntact(envelope, complete: true);
+            var hundred = RoundTrip(envelope);
+            Assert.That(hundred.NotariusPublicus.Count, Is.EqualTo(100));
+            AssertIntact(hundred, complete: true);
+
+            // Closing refuses to add the one after, in one step and in each of the two. The closure handed to
+            // step two is a good one: it covers the envelope, the signature and the hundred closures
+            Assert.That(async () => await Close(envelope), Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains(atMost));
+            Assert.That(async () => await envelope.PrepareNotariusPublicusAsync(_notarius.Identity, _notarius.Jwk, AllKeys),
+                Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains(atMost));
+            var oneMore = SignatureData.Prepare(CanonicalJson.Serialize(Tree(envelope)), _notarius.Identity, _notarius.Jwk);
+            Assert.That(() => envelope.AddNotariusPublicus(oneMore, Es384.Sign(_notarius.Pwd, _notarius.Key, oneMore.GetBytesToSign())),
+                Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains(atMost));
+            Assert.That(envelope.NotariusPublicus.Count, Is.EqualTo(100));
+            AssertIntact(envelope, complete: true);
+
+            // A reader refuses a document with the one after, a good closure like the first ninety-nine
+            var tree = Tree(envelope);
+            ClosuresOf(tree).Add(SignedByHand(_secondNotarius, CanonicalJson.Serialize(tree), Iso(DateTimeOffset.UtcNow)));
+            Assert.That(ClosuresOf(tree).Count, Is.EqualTo(101));
+            Assert.That(() => FromTree(tree), Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains(atMost));
+            Assert.That(() => JsonSerializer.Deserialize<SignedEnvelope>(CanonicalJson.SerializeToString(tree)),
+                Throws.TypeOf<JsonException>().With.Message.Contains(atMost));
+
+            // An envelope built in code with the one after is not intact, and is not written
+            var builtInCode = RoundTrip(envelope);
+            builtInCode.NotariusPublicus.Add(SignatureData.NewSignature(CanonicalJson.Serialize(Tree(envelope)),
+                _notarius.Identity, _notarius.Pwd, _notarius.Key));
+            Assert.That(builtInCode.NotariusPublicus.Count, Is.EqualTo(101));
+            AssertNotIntact(builtInCode, atMost);
+            Assert.That(() => builtInCode.GetCompactSortedJson(), Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains(atMost));
+
+            // With the one after taken off again it is the hundred it was
+            builtInCode.NotariusPublicus.RemoveAt(100);
+            AssertIntact(builtInCode, complete: true);
+        }
+
         //
         // Rule 5: before closing, the notarius checks every signature and that each key is that identity's
         // signing key. An envelope nobody signed is not closed.
@@ -528,6 +585,38 @@ namespace Odin.Signatures.Tests
             AssertNotIntact(changed, "does not cover this envelope");
             keys = await changed.CheckKeysConfirmedAsync(AllKeys);
             Assert.That(keys.KeysConfirmed, Is.True);
+        }
+
+        [Test]
+        public async Task TheKeysOfAnEnvelopeNobodySignedAreNotConfirmed()
+        {
+            SigningKeyCheck yesToAll = (_, _) => Task.FromResult(true);
+
+            // Nobody was asked about, so nothing was confirmed: whatever the key check would answer
+            var unsigned = NewEnvelope(_odin, _thor);
+            foreach (var check in new[] { AllKeys, yesToAll, (_, _) => Task.FromResult(false) })
+            {
+                var keys = await unsigned.CheckKeysConfirmedAsync(check);
+                Assert.That(keys.KeysConfirmed, Is.False);
+                Assert.That(keys.NotConfirmed, Is.Empty);
+            }
+
+            // The same read from a document
+            Assert.That((await RoundTrip(unsigned).CheckKeysConfirmedAsync(yesToAll)).KeysConfirmed, Is.False);
+
+            // And with a closure whose key is the notarius' own: there is still no signature
+            var closedOnly = NewEnvelope(_odin, _thor);
+            closedOnly.NotariusPublicus.Add(SignatureData.NewSignature(CanonicalJson.Serialize(Tree(closedOnly)),
+                _notarius.Identity, _notarius.Pwd, _notarius.Key));
+            var closedOnlyKeys = await closedOnly.CheckKeysConfirmedAsync(AllKeys);
+            Assert.That(closedOnlyKeys.KeysConfirmed, Is.False);
+            Assert.That(closedOnlyKeys.NotConfirmed, Is.Empty);
+
+            // With one signature whose key is the signer's, the keys are confirmed
+            Sign(unsigned, _odin);
+            var signedKeys = await unsigned.CheckKeysConfirmedAsync(AllKeys);
+            Assert.That(signedKeys.KeysConfirmed, Is.True);
+            Assert.That(signedKeys.NotConfirmed, Is.Empty);
         }
 
         [Test]

@@ -101,6 +101,65 @@ public class RegisterKeyControllerTest
         ClassicAssert.IsTrue(content.Length > 1);
     }
 
+    private async Task<(HttpStatusCode status, string content)> PostBegin(SignedEnvelope signedInstruction)
+    {
+        var postBody = new { signedRegistrationInstructionEnvelopeJson = signedInstruction.GetCompactSortedJson() };
+        var postContent = new StringContent(JsonSerializer.Serialize(postBody), Encoding.UTF8, "application/json");
+        var response = await _client.PostAsync("/RegisterKey/PublicKeyRegistrationBegin", postContent);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    [Test]
+    // An instruction carries no closure: one that does is refused, and before its signatures are checked
+    public async Task BeginRegistrationRefusesAnInstructionWithAClosure()
+    {
+        var merry = HobbitSimulator.GetSimulatedHobbit(new AsciiDomainName("meriadocbrandybuck.me"));
+        var signedInstruction = merry.InstructionEnvelope();
+
+        // A good closure: the envelope is intact with it
+        var notariusPwd = new SensitiveByteArray(Guid.NewGuid().ToByteArray());
+        var notariusKey = new EccFullKeyData(notariusPwd, EccKeySize.P384, 1);
+        await signedInstruction.SignNotariusPublicusAsync(new OdinId("notarius.odin.earth"), notariusPwd, notariusKey, (_, _) => Task.FromResult(true));
+        Assert.That(signedInstruction.NotariusPublicus.Count, Is.EqualTo(1));
+        Assert.That(signedInstruction.CheckIntact().Problem, Is.Null);
+
+        var (status, content) = await PostBegin(signedInstruction);
+        Assert.That(content, Does.Contain("carries no closure"));
+        Assert.That(status, Is.EqualTo(HttpStatusCode.BadRequest));
+
+        // The same with a closure that does not verify: it is refused for having one, not for what the check finds
+        signedInstruction.NotariusPublicus[0].Signature[3] ^= 1;
+        Assert.That(signedInstruction.CheckIntact().Problem, Does.Contain("does not verify"));
+
+        (status, content) = await PostBegin(signedInstruction);
+        Assert.That(content, Does.Contain("carries no closure"));
+        Assert.That(status, Is.EqualTo(HttpStatusCode.BadRequest));
+    }
+
+    [Test]
+    // The instruction is held to the rule for its content: its one content is the canonical JSON of its AdditionalInfo
+    public async Task BeginRegistrationRefusesAnInstructionWhoseContentIsNotItsAdditionalInfo()
+    {
+        var pippinDomain = new AsciiDomainName("peregrintook.me");
+        var pippin = HobbitSimulator.GetSimulatedHobbit(pippinDomain);
+        var (pwd, key) = pippin.GetKey();
+
+        // One bit of the content hash flipped, and then signed with pippin's key: every signature holds
+        var envelope = pippin.InstructionEnvelope().Envelope;
+        envelope.Contents[0].ContentHash[0] ^= 1;
+        var signedInstruction = new SignedEnvelope { Envelope = envelope };
+        signedInstruction.CreateEnvelopeSignature(new OdinId(pippinDomain), pwd, key);
+        Assert.That(signedInstruction.CheckIntact().Problem, Is.Null);
+
+        var (status, content) = await PostBegin(signedInstruction);
+        Assert.That(content, Does.Contain("Not an instruction"));
+        Assert.That(status, Is.EqualTo(HttpStatusCode.BadRequest));
+
+        // As pippin's simulator makes it, the instruction is taken
+        (status, content) = await PostBegin(pippin.InstructionEnvelope());
+        Assert.That(status, Is.EqualTo(HttpStatusCode.OK), content);
+    }
+
     //
     // Test that Begin will fail if I already have a finished one
     //

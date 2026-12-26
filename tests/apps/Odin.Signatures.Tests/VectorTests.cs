@@ -132,6 +132,8 @@ namespace Odin.Signatures.Tests
         [TestCase("timestamp-with-an-offset.json", "Signatures[0].TimeStamp has to be a time in UTC to the second, written as text")]
         [TestCase("key-with-padding.json", "Signatures[0]: The signature of odin.valhalla.com needs a public key on P-384 as a base64url JWK")]
         [TestCase("key-in-the-standard-alphabet.json", "Signatures[0]: The signature of odin.valhalla.com needs a public key on P-384 as a base64url JWK")]
+        [TestCase("key-holds-the-private-key.json", "Signatures[0]: The signature of odin.valhalla.com needs a public key on P-384 as a base64url JWK")]
+        [TestCase("too-many-closures.json", "NotariusPublicus holds 101 closures: an envelope carries at most 100 closures")]
         public void AnInvalidVectorIsRefusedForWhatItsDescriptionNames(string file, string expectedProblem)
         {
             using var vector = Vectors.Read("invalid", file);
@@ -170,6 +172,47 @@ namespace Odin.Signatures.Tests
             var rawSignature = Convert.FromBase64String((string)signature["Signature"]);
             signature.Remove("Signature");
             Assert.That(Es384.Verify(theOneWay, CanonicalJson.Serialize(signature), rawSignature), Is.True);
+        }
+
+        // The vector whose key text is the JWK of the private key is refused for its d alone: without the d the
+        // JWK is odin's public key, and the signature is that key's over the signature as the file has it
+        [Test]
+        public void TheVectorWhoseKeyHoldsThePrivateKeyIsGoodButForThat()
+        {
+            using var vector = Vectors.Read("invalid", "key-holds-the-private-key.json");
+            var tree = (SortedDictionary<string, object>)CanonicalJson.Parse(vector.RootElement.GetProperty("signedEnvelope").GetRawText());
+            var signature = TestHelpers.Signature(tree);
+            var asWritten = (string)signature["PublicKeyJwkBase64Url"];
+
+            var jwk = (SortedDictionary<string, object>)CanonicalJson.Parse(Odin.Core.Base64UrlEncoder.DecodeString(asWritten));
+            Assert.That(jwk.Keys, Is.EquivalentTo(new[] { "crv", "d", "ext", "key_ops", "kty", "x", "y" }));
+            Assert.That(jwk.Remove("d"), Is.True);
+            var withoutD = Odin.Core.Base64UrlEncoder.Encode(CanonicalJson.SerializeToString(jwk));
+
+            Assert.That(Es384.IsPublicKey(asWritten), Is.False);
+            Assert.That(Es384.IsSameKey(withoutD, Vectors.Keys()["odin.valhalla.com"].key.PublicKeyJwkBase64Url()), Is.True);
+
+            Assert.That(signature["DataHash"], Is.EqualTo(Convert.ToBase64String(SHA256.HashData(CanonicalJson.Serialize(TestHelpers.Envelope(tree))))));
+            var rawSignature = Convert.FromBase64String((string)signature["Signature"]);
+            signature.Remove("Signature");
+            Assert.That(Es384.Verify(withoutD, CanonicalJson.Serialize(signature), rawSignature), Is.True);
+        }
+
+        // The vector with 101 closures is refused for their number alone: without the last it is intact, with
+        // the hundred closures an envelope carries
+        [Test]
+        public async Task TheVectorWithTooManyClosuresIsGoodButForThat()
+        {
+            using var vector = Vectors.Read("invalid", "too-many-closures.json");
+            var tree = (SortedDictionary<string, object>)CanonicalJson.Parse(vector.RootElement.GetProperty("signedEnvelope").GetRawText());
+            var closures = TestHelpers.ClosuresOf(tree);
+            Assert.That(closures.Count, Is.EqualTo(101));
+
+            closures.RemoveAt(100);
+            var hundred = TestHelpers.FromTree(tree);
+            Assert.That(hundred.CheckIntact().Problem, Is.Null);
+            Assert.That(hundred.NotariusPublicus.Count, Is.EqualTo(100));
+            Assert.That((await hundred.CheckKeysConfirmedAsync(Vectors.KeyCheck())).KeysConfirmed, Is.True);
         }
 
         [Test]

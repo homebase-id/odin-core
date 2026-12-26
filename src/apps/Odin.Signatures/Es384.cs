@@ -26,7 +26,8 @@ namespace Odin.Signatures
 
         /// <summary>
         /// Whether the text is a base64url JWK of a public key on P-384. Members other than kty, crv, x and y
-        /// are ignored: a browser adds "ext" and "key_ops" when it exports a key.
+        /// are ignored: a browser adds "ext" and "key_ops" when it exports a key. All but "d": a JWK with a
+        /// "d" member holds the private key, and is not a public key.
         /// </summary>
         public static bool IsPublicKey(string publicKeyJwkBase64Url)
         {
@@ -158,6 +159,12 @@ namespace Odin.Signatures
                 var text = StrictUtf8.GetString(jwkUtf8);
                 if (CanonicalJson.Parse(text) is not SortedDictionary<string, object> jwk ||
                     Text(jwk, "kty") != "EC" || Text(jwk, "crv") != Curve)
+                    return false;
+
+                // All but one: "d" is the private key (RFC 7518 section 6.2.2), and a JWK that has it is what
+                // exporting the private key gives. The key text is kept as it is and written into every copy
+                // of the envelope, so such a JWK is not taken as a public key, whatever its d holds
+                if (jwk.ContainsKey("d"))
                     return false;
 
                 if (!TryDecodeBase64Url(Text(jwk, "x"), out var x) || !TryDecodeBase64Url(Text(jwk, "y"), out var y) ||

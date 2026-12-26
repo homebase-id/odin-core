@@ -19,9 +19,12 @@ namespace Odin.Signatures.Tests
     /// <summary>
     /// Writes the signed envelope vectors of src/apps/Odin.Signatures/vectors: walkthrough.json, valid/ and
     /// invalid/, and keys.json when it is not there. canonical-json.json is written by hand and is left alone.
-    /// Run it on purpose only: signatures are random, so every run changes every file.
+    /// Run it on purpose only, and by the name of one of its two tests: signatures are random, so
+    /// WriteTheVectors changes every file. WriteOnlyTheMissingVectors writes the files that are not there and
+    /// leaves the others as they are: that is how a vector is added.
     ///
-    ///   dotnet test tests/apps/Odin.Signatures.Tests --filter "FullyQualifiedName~VectorGenerator"
+    ///   dotnet test tests/apps/Odin.Signatures.Tests --filter "FullyQualifiedName~VectorGenerator.WriteOnlyTheMissingVectors"
+    ///   dotnet test tests/apps/Odin.Signatures.Tests --filter "FullyQualifiedName~VectorGenerator.WriteTheVectors"
     ///
     /// then build again (the build copies the files beside the tests) and run the tests.
     /// </summary>
@@ -53,11 +56,19 @@ namespace Odin.Signatures.Tests
 
         private Dictionary<string, (SensitiveByteArray pwd, EccFullKeyData key)> _keys;
         private string _folder;
+        private bool _onlyTheMissing;
 
         [Test]
         [Explicit("Writes the vector files anew; every run changes them")]
-        public async Task WriteTheVectors()
+        public Task WriteTheVectors() => WriteVectors(onlyTheMissing: false);
+
+        [Test]
+        [Explicit("Writes the vector files that are not there; the others are left as they are")]
+        public Task WriteOnlyTheMissingVectors() => WriteVectors(onlyTheMissing: true);
+
+        private async Task WriteVectors(bool onlyTheMissing)
         {
+            _onlyTheMissing = onlyTheMissing;
             _folder = Vectors.SourceFolder;
             Directory.CreateDirectory(Path.Combine(_folder, "valid"));
             Directory.CreateDirectory(Path.Combine(_folder, "invalid"));
@@ -257,6 +268,21 @@ namespace Odin.Signatures.Tests
             SignaturesOf(t).Add(ByHandWithKeyText(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller", inTheStandardAlphabet));
             Write("invalid", "key-in-the-standard-alphabet",
                 "The PublicKeyJwkBase64Url is written in the standard base64 alphabet: it holds a + and a / where base64url has a - and a _. With those it is odin's key; the JWK has a kid, whose text is what makes the two alphabets differ. The signature is odin's and is signed as such.", t);
+
+            // The JWK of odin's private key, as a browser exports it: the members of the public key and d
+            var privateJwk = BrowserPrivateJwk(x, y, PrivateScalar(_keys[Odin].pwd, _keys[Odin].key));
+            t = Tree(NewEnvelope(signers: null));
+            SignaturesOf(t).Add(ByHandWithKeyText(Odin, CanonicalJson.Serialize(Envelope(t)), OdinSignsAt, "seller", Base64UrlEncoder.Encode(privateJwk)));
+            Write("invalid", "key-holds-the-private-key",
+                "The JWK in PublicKeyJwkBase64Url has a d member: it is odin's private key (the test key of keys.json), as a browser's exportKey(\"jwk\", privateKey) writes it, where the public key belongs. Without the d it is odin's public key. The signature is odin's and is signed as such.", t);
+
+            // An envelope carries at most 100 closures. Every one of the 101 is a good closure, made a day
+            // after the one before, by the two notarii in turn
+            t = Tree(oneSigner);
+            for (var i = 0; i < 101; i++)
+                ClosuresOf(t).Add(ByHand(i % 2 == 0 ? Notarius : SecondNotarius, CanonicalJson.Serialize(t), Iso(At(ClosedAt).AddDays(i))));
+            Write("invalid", "too-many-closures",
+                "The envelope of one-signer.json with 101 closures, one more than an envelope carries. Every closure is a good one and covers everything before it; without the last the envelope is intact.", t);
         }
 
         //
@@ -396,12 +422,19 @@ namespace Odin.Signatures.Tests
             sb.Append("}\n");
 
             var file = Path.Combine(_folder, folder, name + ".json");
+            if (_onlyTheMissing && File.Exists(file))
+                return;
+
             File.WriteAllText(file, sb.ToString());
             using var check = JsonDocument.Parse(File.ReadAllText(file)); // the file is JSON
         }
 
         private void WriteWalkthrough(SignedEnvelope closed, SortedDictionary<string, object> beforeClosing)
         {
+            var file = Path.Combine(_folder, "walkthrough.json");
+            if (_onlyTheMissing && File.Exists(file))
+                return;
+
             var envelopeBytes = closed.Envelope.GetCanonicalJson();
             var content = closed.Envelope.Contents[0];
             var tree = Tree(closed);
@@ -445,7 +478,7 @@ namespace Odin.Signatures.Tests
                 ["signedEnvelope"] = Pretty(tree)
             };
 
-            File.WriteAllText(Path.Combine(_folder, "walkthrough.json"), document.ToJsonString(Readable) + "\n");
+            File.WriteAllText(file, document.ToJsonString(Readable) + "\n");
         }
 
         private static string PrettyText(SortedDictionary<string, object> signedEnvelope) => Pretty(signedEnvelope).ToJsonString(Readable);

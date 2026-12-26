@@ -27,11 +27,19 @@ namespace Odin.Signatures
         /// </summary>
         public const string CONTENT_NAME = "AdditionalInfo.data";
 
+        /// <summary>
+        /// Whether the envelope is an attestation: intact, of the attestation type, and its one content is named
+        /// <see cref="CONTENT_NAME"/> and is the canonical JSON of the data attested, the object "data" of its
+        /// AdditionalInfo. This does not say whose key signed it.
+        /// </summary>
         public static bool VerifyAttestation(SignedEnvelope attestation)
         {
-            // Don't know if we'll need more checks...
-            // This says the attestation is intact, not whose key signed it.
-            return attestation.CheckIntact().Intact;
+            if (!attestation.CheckIntact().Intact || attestation.Envelope.EnvelopeType != EnvelopeData.EnvelopeTypeAttestation)
+                return false;
+
+            object data = null;
+            attestation.Envelope.AdditionalInfo?.TryGetValue("data", out data);
+            return attestation.Envelope.FindOneContentProblem(CONTENT_NAME, data as IDictionary<string, object>) == null;
         }
 
         private static SignedEnvelope Attestation(EccFullKeyData eccKey, SensitiveByteArray pwd, AsciiDomainName identity, SortedDictionary<string, object> dataToAttest, byte[] attestationId)

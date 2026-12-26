@@ -147,8 +147,8 @@ namespace Odin.Attestation
             //
             for (int i = 0; i < attestationList.Count; i++)
             {
-                if (attestationList[i].CheckIntact().Intact == false)
-                    throw new Exception($"Unable to verify signature for element {i}");
+                if (AttestationManagement.VerifyAttestation(attestationList[i]) == false)
+                    throw new Exception($"Unable to verify the attestation, element {i}");
 
                 if (attestationList[i].Signatures[0].Identity != AttestationManagement.AUTHORITY_IDENTITY)
                     throw new Exception($"Incorrect signer {attestationList[i]!.Signatures[0].Identity} expected {AttestationManagement.AUTHORITY_IDENTITY}");

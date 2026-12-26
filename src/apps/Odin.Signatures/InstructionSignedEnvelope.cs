@@ -21,6 +21,10 @@ namespace Odin.Signatures
         // An instruction is taken when it was signed this long before or after now, by this machine's clock
         private const int FreshMinutes = 20;
 
+        /// <summary>
+        /// Reads an instruction and verifies it: see <see cref="VerifyInstructionEnvelope(SignedEnvelope)"/>.
+        /// </summary>
+        /// <exception cref="ArgumentException">Not JSON the format reads, or not an instruction to take; the message says why</exception>
         public static SignedEnvelope VerifyInstructionEnvelope(string instructionSignedEnvelope)
         {
             SignedEnvelope signedEnvelope;
@@ -34,8 +38,28 @@ namespace Odin.Signatures
                 throw new ArgumentException($"Unable to parse JSON {ex.Message}");
             }
 
-            // Verify the embedded signature. This says the envelope is intact, not whose key signed it:
-            // the caller compares the key with the identity's own.
+            VerifyInstructionEnvelope(signedEnvelope);
+            return signedEnvelope;
+        }
+
+        /// <summary>
+        /// Verifies an instruction that has been read: it carries no closure, it is intact, its EnvelopeType is
+        /// "instruction", its one content is named <see cref="CONTENT_NAME"/> and is the canonical JSON of its
+        /// AdditionalInfo, and it was signed within 20 minutes of now. This does not say whose key signed it:
+        /// the caller compares the key with the identity's own.
+        /// </summary>
+        /// <exception cref="ArgumentException">Not an instruction to take; the message says why</exception>
+        public static void VerifyInstructionEnvelope(SignedEnvelope signedEnvelope)
+        {
+            if (signedEnvelope == null)
+                throw new ArgumentNullException(nameof(signedEnvelope));
+
+            // An instruction is signed and sent; nobody closes it. One with a closure is refused here, before
+            // any signature is checked
+            if (signedEnvelope.NotariusPublicus.Count > 0)
+                throw new ArgumentException("An instruction carries no closure");
+
+            // Verify the embedded signature. This says the envelope is intact, not whose key signed it
             var intact = signedEnvelope.CheckIntact();
             if (intact.Intact == false)
                 throw new ArgumentException($"Unable to verify signatures. {intact.Problem}");
@@ -43,13 +67,14 @@ namespace Odin.Signatures
             if (signedEnvelope.Envelope.EnvelopeType != EnvelopeData.EnvelopeTypeInstruction)
                 throw new ArgumentException($"EnvelopeType must be '{EnvelopeData.EnvelopeTypeInstruction}'");
 
+            var contentProblem = signedEnvelope.Envelope.FindOneContentProblem(CONTENT_NAME, signedEnvelope.Envelope.AdditionalInfo);
+            if (contentProblem != null)
+                throw new ArgumentException($"Not an instruction: {contentProblem}");
+
             var now = UnixTimeUtc.Now();
             var signedAt = signedEnvelope.Signatures[0].TimeStamp;
             if (signedAt < now.AddMinutes(-FreshMinutes) || signedAt > now.AddMinutes(FreshMinutes))
                 throw new ArgumentException($"Your clock is too much out of sync or request too old");
-
-
-            return signedEnvelope;
         }
 
         private static SignedEnvelope CreateInstructionEnvelope(EccFullKeyData eccKey, SensitiveByteArray pwd, AsciiDomainName identity, string envelopeSubType, SortedDictionary<string, object> instructionData)

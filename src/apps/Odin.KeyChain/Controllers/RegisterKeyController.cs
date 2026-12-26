@@ -208,16 +208,26 @@ public class RegisterKeyController : ControllerBase
             return BadRequest($"Can't deserialize: {ex.Message}");
         }
 
-        // 030. Verify envelope
+        // 030. Verify envelope. What costs nothing comes first: no signature is checked for an envelope
+        // that is refused anyway
         if (signedEnvelope.Envelope.EnvelopeType != EnvelopeData.EnvelopeTypeInstruction)
             return BadRequest($"Envelope type must be {EnvelopeData.EnvelopeTypeInstruction}");
         if (signedEnvelope.Envelope.EnvelopeSubType != InstructionSignedEnvelope.ENVELOPE_SUB_TYPE_KEY_REGISTRATION)
             return BadRequest($"Instruction envelope subtype must be {InstructionSignedEnvelope.ENVELOPE_SUB_TYPE_KEY_REGISTRATION}");
         if (signedEnvelope.Signatures.Count != 1)
             return BadRequest($"Expecting precisely one signature, but found {signedEnvelope.Signatures.Count}");
-        var intact = signedEnvelope.CheckIntact();
-        if (intact.Intact == false)
-            return BadRequest($"Unable to verify the signature: {intact.Problem}");
+        if (signedEnvelope.NotariusPublicus.Count > 0)
+            return BadRequest($"An instruction envelope carries no closure, but found {signedEnvelope.NotariusPublicus.Count}");
+
+        // Then the library's check of an instruction: intact, its one content is its AdditionalInfo, signed just now
+        try
+        {
+            InstructionSignedEnvelope.VerifyInstructionEnvelope(signedEnvelope);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest($"Unable to verify the instruction: {ex.Message}");
+        }
 
         var domain = new AsciiDomainName(signedEnvelope.Signatures[0].Identity);
 

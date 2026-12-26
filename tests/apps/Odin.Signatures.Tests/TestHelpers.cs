@@ -83,6 +83,20 @@ namespace Odin.Signatures.Tests
         public static string BrowserJwk(string x, string y) =>
             "{\"crv\":\"P-384\",\"ext\":true,\"key_ops\":[\"verify\"],\"kty\":\"EC\",\"x\":\"" + x + "\",\"y\":\"" + y + "\"}";
 
+        /// <summary>The d of a key's private half, as its private JWK holds it: base64url of 48 bytes.</summary>
+        public static string PrivateScalar(SensitiveByteArray pwd, EccFullKeyData key)
+        {
+            using var jwk = JsonDocument.Parse(key.PrivateKeyJwk(pwd));
+            return jwk.RootElement.GetProperty("d").GetString();
+        }
+
+        /// <summary>
+        /// The JWK of the private key as a browser's exportKey("jwk", privateKey) writes it: the members of the
+        /// public key and "d", the private key itself.
+        /// </summary>
+        public static string BrowserPrivateJwk(string x, string y, string d) =>
+            "{\"crv\":\"P-384\",\"d\":\"" + d + "\",\"ext\":true,\"key_ops\":[\"sign\"],\"kty\":\"EC\",\"x\":\"" + x + "\",\"y\":\"" + y + "\"}";
+
         /// <summary>
         /// The JWK with a "kid" added. A JWK without one is ASCII text in which no base64 group comes out as the
         /// 62nd or 63rd character, so its base64url and its standard base64 are the same text. The ? and the >

@@ -24,10 +24,10 @@ namespace Odin.Signatures
     public class EnvelopeIntactResult
     {
         /// <summary>
-        /// Versions and algorithms are known; there is at least one signature; every signature and closure
-        /// verifies against what it covers with the key it carries; no identity signs twice; with a Signers
-        /// list, nobody outside it has signed; no signature is dated more than the clock tolerance after the
-        /// first closure.
+        /// Versions and algorithms are known; there are no more closures than an envelope carries; there is at
+        /// least one signature; every signature and closure verifies against what it covers with the key it
+        /// carries; no identity signs twice; with a Signers list, nobody outside it has signed; no signature is
+        /// dated more than the clock tolerance after the first closure.
         /// Says nothing about whose the keys are: that is the second result.
         /// </summary>
         public bool Intact => Problem == null;
@@ -42,8 +42,11 @@ namespace Odin.Signatures
     /// <summary>The second of the two results of checking a signed envelope.</summary>
     public class EnvelopeKeysResult
     {
-        /// <summary>For every signature and closure, the key is that identity's signing key.</summary>
-        public bool KeysConfirmed => NotConfirmed.Count == 0;
+        /// <summary>
+        /// There is at least one signature, and for every signature and closure the key is that identity's
+        /// signing key. False for an envelope nobody has signed: nothing was confirmed.
+        /// </summary>
+        public bool KeysConfirmed { get; init; }
 
         /// <summary>The identities whose key was not confirmed.</summary>
         public List<OdinId> NotConfirmed { get; init; } = new List<OdinId>();
@@ -62,6 +65,12 @@ namespace Odin.Signatures
         /// signer's clock runs a little ahead of its own.
         /// </summary>
         public const int ClockToleranceSeconds = 5 * 60;
+
+        /// <summary>
+        /// The most closures an envelope carries. A reader refuses a document with more, an envelope built in
+        /// code with more is not intact, and closing does not add the one after.
+        /// </summary>
+        public const int MaxClosures = 100;
 
         // The original envelope
         public EnvelopeData Envelope { get; set; }
@@ -160,6 +169,9 @@ namespace Odin.Signatures
             if (problem != null)
                 return problem;
 
+            if (NotariusPublicus.Count > MaxClosures)
+                return $"The envelope has {NotariusPublicus.Count} closures: {AtMostMaxClosures}";
+
             var all = Signatures.Concat(NotariusPublicus).ToList();
             if (all.Contains(null))
                 return "A signature is missing from its list";
@@ -202,6 +214,9 @@ namespace Odin.Signatures
         // How the rule above reads in a message: "is dated more than 5 minutes after"
         private static readonly string TooLongAfter = $"is dated more than {ClockToleranceSeconds / 60} minutes after";
 
+        // How the limit on closures reads in a message
+        private static readonly string AtMostMaxClosures = $"an envelope carries at most {MaxClosures} closures";
+
 
         //
         // Closing
@@ -212,7 +227,9 @@ namespace Odin.Signatures
         /// closures before this one. Before closing, every signature is checked and every key is confirmed
         /// through <paramref name="isSigningKeyOf"/>.
         /// </summary>
-        /// <exception cref="SignedEnvelopeException">Not closed: the envelope is not intact, or a key is not confirmed</exception>
+        /// <exception cref="SignedEnvelopeException">
+        /// Not closed: the envelope is not intact, a key is not confirmed, or it carries <see cref="MaxClosures"/> closures already
+        /// </exception>
         public async Task SignNotariusPublicusAsync(OdinId identity, SensitiveByteArray keyPwd, EccFullKeyData eccKey,
             SigningKeyCheck isSigningKeyOf, string role = null)
         {
@@ -230,6 +247,8 @@ namespace Odin.Signatures
         public async Task<SignatureData> PrepareNotariusPublicusAsync(OdinId identity, string publicKeyJwkBase64Url,
             SigningKeyCheck isSigningKeyOf, string role = null)
         {
+            ThrowIfNoRoomForAClosure();
+
             var intact = CheckIntact();
             if (!intact.Intact)
                 throw new SignedEnvelopeException($"Not closed: {intact.Problem}");
@@ -253,6 +272,7 @@ namespace Odin.Signatures
             if (prepared == null)
                 throw new ArgumentNullException(nameof(prepared));
 
+            ThrowIfNoRoomForAClosure();
             ThrowIfFormatProblem();
             if (!prepared.Covers(ByteArrayUtil.CalculateSHA256Hash(GetBytesClosureCovers(NotariusPublicus.Count))))
                 throw new SignedEnvelopeException("The prepared closure does not cover this envelope and its signatures");
@@ -270,6 +290,13 @@ namespace Odin.Signatures
         public void RemoveClosures()
         {
             NotariusPublicus.Clear();
+        }
+
+        // An envelope carries at most MaxClosures closures: the one after is not added
+        private void ThrowIfNoRoomForAClosure()
+        {
+            if (NotariusPublicus.Count >= MaxClosures)
+                throw new SignedEnvelopeException($"Not closed: {AtMostMaxClosures}");
         }
 
         // Closing must leave the envelope intact, and no signature may be dated more than the clock tolerance
@@ -316,7 +343,8 @@ namespace Odin.Signatures
 
         /// <summary>
         /// The second check: for every signature and closure, is the key that identity's signing key. The
-        /// answer comes from the function the caller supplies.
+        /// answer comes from the function the caller supplies. The keys of an envelope nobody has signed are
+        /// not confirmed: there is nothing to confirm, whatever the function would answer.
         /// </summary>
         /// <exception cref="SignedEnvelopeException">The signed envelope is not one the format allows</exception>
         public async Task<EnvelopeKeysResult> CheckKeysConfirmedAsync(SigningKeyCheck isSigningKeyOf)
@@ -333,7 +361,11 @@ namespace Odin.Signatures
                     notConfirmed.Add(signature.Identity);
             }
 
-            return new EnvelopeKeysResult { NotConfirmed = notConfirmed };
+            return new EnvelopeKeysResult
+            {
+                KeysConfirmed = Signatures.Count > 0 && notConfirmed.Count == 0,
+                NotConfirmed = notConfirmed
+            };
         }
 
         private string FindIntactProblem()
@@ -404,8 +436,8 @@ namespace Odin.Signatures
         /// <summary>
         /// Reads a signed envelope from JSON in any formatting. Refuses what is not a version 1 signed envelope:
         /// no version or one it does not know, an algorithm it does not know, a member it does not know, a
-        /// missing member, a time that is not written the one way, a value the format does not allow. Whether
-        /// the signatures hold is then
+        /// missing member, a time that is not written the one way, a value the format does not allow, more
+        /// closures than <see cref="MaxClosures"/>. Whether the signatures hold is then
         /// <see cref="CheckIntact"/>.
         /// </summary>
         /// <exception cref="SignedEnvelopeException">The JSON is refused; the message says why</exception>
@@ -413,6 +445,11 @@ namespace Odin.Signatures
         {
             var members = new Members(CanonicalJson.Parse(json), "The signed envelope",
                 nameof(Envelope), nameof(Signatures), nameof(NotariusPublicus));
+
+            // More closures than an envelope carries are refused before any part of the document is read
+            var closures = members.OptionalList(nameof(NotariusPublicus))?.Count ?? 0;
+            if (closures > MaxClosures)
+                throw new SignedEnvelopeException($"{nameof(NotariusPublicus)} holds {closures} closures: {AtMostMaxClosures}");
 
             var signedEnvelope = new SignedEnvelope { Envelope = EnvelopeData.FromCanonicalObject(members.Value(nameof(Envelope))) };
             // A loaded envelope's signatures are put in order, whatever order they were written in

@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using Odin.Core;
 using Odin.Core.Identity;
@@ -415,6 +416,37 @@ namespace Odin.Tests
 
             var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, "test");
             Assert.That(() => envelope.SetAdditionalInfo(info), Throws.ArgumentException);
+            Assert.That(envelope.AdditionalInfo, Is.Null);
+        }
+
+        // In code an object is a dictionary of string to object, and a list is an enumerable that is not a
+        // dictionary and not a byte[]. A dictionary of another type and a byte[] are neither: as enumerables,
+        // one with nothing in it would be signed as an empty list, []
+        private static readonly Dictionary<string, object> NeitherObjectsNorLists = new()
+        {
+            { "an empty Dictionary<string, string>", new Dictionary<string, string>() },
+            { "a Dictionary<string, string> with one entry", new Dictionary<string, string> { { "name", "Skíðblaðnir" } } },
+            { "an empty JsonObject", new JsonObject() },
+            { "a JsonObject with one entry", new JsonObject { ["name"] = "Skíðblaðnir" } },
+            { "an empty SortedDictionary<string, long>", new SortedDictionary<string, long>() },
+            { "a SortedDictionary<string, long> with one entry", new SortedDictionary<string, long> { { "berths", 4 } } },
+            { "an empty byte[]", Array.Empty<byte>() },
+            { "a byte[] of one byte", new byte[] { 1 } }
+        };
+
+        public static IEnumerable<string> NeitherObjectNorListNames() => NeitherObjectsNorLists.Keys;
+
+        [TestCaseSource(nameof(NeitherObjectNorListNames))]
+        public void ADictionaryOfAnotherTypeAndBytesAreNeitherAnObjectNorAList(string which)
+        {
+            var value = NeitherObjectsNorLists[which];
+            var info = new SortedDictionary<string, object> { { "title", "fine" }, { "value", value } };
+
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, "test");
+            Assert.That(() => envelope.SetAdditionalInfo(info), Throws.ArgumentException
+                .With.Message.Contains($"$.value is a {value.GetType().Name}, which is neither an object nor a list")
+                .And.Message.Contains("an object is an IDictionary<string, object>")
+                .And.Message.Contains("a list is an enumerable that is not a dictionary and not a byte[]"));
             Assert.That(envelope.AdditionalInfo, Is.Null);
         }
 

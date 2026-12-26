@@ -239,6 +239,27 @@ namespace Odin.Signatures
                 throw new SignedEnvelopeException(problem);
         }
 
+        /// <summary>
+        /// The rule for the content of an instruction and of an attestation (SPEC.md, "Instructions and
+        /// attestations"): the envelope has one content, it has this name, and it is the canonical JSON of the
+        /// value it stands for. What breaks the rule, or null when it holds. For an envelope that is one the
+        /// format allows: ask <see cref="FindProblem"/> first.
+        /// </summary>
+        /// <param name="name">The name of the content, which is also where in the envelope the value stands</param>
+        /// <param name="standsFor">The value the content stands for; null when the envelope does not have it</param>
+        internal string FindOneContentProblem(string name, object standsFor)
+        {
+            if (Contents.Count != 1)
+                return $"it has {Contents.Count} contents; it has one, named {name}";
+            if (Contents[0].Name != name)
+                return $"its content is named {Contents[0].Name}; it is named {name}";
+            if (standsFor == null)
+                return $"there is no {name} for its content to stand for";
+            if (!Contents[0].Matches(CanonicalJson.Serialize(standsFor)))
+                return $"its content is not the canonical JSON of {name}";
+            return null;
+        }
+
         private static string FindSignersProblem(List<OdinId> signers)
         {
             if (signers.Count < 1)

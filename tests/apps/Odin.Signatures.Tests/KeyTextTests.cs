@@ -192,6 +192,34 @@ namespace Odin.Signatures.Tests
             Readers[reader](KeyText(JwksTheFormatDoesNotRead[place]));
         }
 
+        //
+        // A JWK with a "d" member holds the private key: it is what exportKey("jwk", privateKey) gives in a
+        // browser. Each of these is the signer's good key, as the one before it shows, with its d beside it.
+        //
+
+        private static readonly string D = PrivateScalar(Signer.Pwd, Signer.Key);
+
+        private static readonly Dictionary<string, (string publicJwk, string withD)> JwksWithTheirPrivateKey = new()
+        {
+            { "as a browser exports the private key", (BrowserJwk(X, Y), BrowserPrivateJwk(X, Y, D)) },
+            { "d after the four members", (GoodJwkWith("", ""), GoodJwkWith("", ",\"d\":\"" + D + "\"")) },
+            { "d before the four members", (GoodJwkWith("", ""), GoodJwkWith("\"d\":\"" + D + "\",", "")) },
+            { "a d that is no key", (GoodJwkWith("", ""), GoodJwkWith("", ",\"d\":true")) }
+        };
+
+        public static IEnumerable<string> PrivateKeyPlaces() => JwksWithTheirPrivateKey.Keys;
+
+        [Test]
+        public void AJwkThatHoldsThePrivateKeyIsNotAPublicKey(
+            [ValueSource(nameof(PrivateKeyPlaces))] string place, [ValueSource(nameof(ReaderNames))] string reader)
+        {
+            var (publicJwk, withD) = JwksWithTheirPrivateKey[place];
+            Assert.That(Es384.IsSameKey(KeyText(publicJwk), Signer.Jwk), Is.True, "without its d it is the signer's key");
+            Assert.That(withD, Does.Contain("\"d\":"));
+
+            Readers[reader](KeyText(withD));
+        }
+
         [Test]
         public void AJwkThatIsNotUtf8IsNotAKey([ValueSource(nameof(ReaderNames))] string reader)
         {

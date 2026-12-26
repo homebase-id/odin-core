@@ -29,12 +29,16 @@ namespace Odin.Signatures
 
         private const string AllowedValues = "the values allowed are text, whole numbers, true/false, objects and lists";
 
+        private const string ObjectsAndListsInCode =
+            "in code an object is an IDictionary<string, object>, and a list is an enumerable that is not a dictionary and not a byte[]";
+
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
         /// <summary>
         /// The canonical JSON of a value, as UTF-8 bytes. Text is a <see cref="string"/>, a whole number an
-        /// <see cref="int"/> or a <see cref="long"/>, an object an <see cref="IDictionary{TKey,TValue}"/> of
-        /// string to object, a list any other enumerable. Anything else, null included, is refused.
+        /// <see cref="int"/> or a <see cref="long"/>, true/false a <see cref="bool"/>, an object an
+        /// <see cref="IDictionary{TKey,TValue}"/> of string to object, a list an enumerable that is not a
+        /// dictionary and not a byte[]. Anything else is refused: null, a dictionary of any other type, a byte[].
         /// </summary>
         /// <exception cref="SignedEnvelopeException">A value the format does not allow</exception>
         public static byte[] Serialize(object value)
@@ -157,6 +161,12 @@ namespace Odin.Signatures
                     sb.Append('}');
                     break;
 
+                // Before the lists: each of these is an enumerable too, and with nothing in it would be written
+                // as an empty list, [], where an empty object or text was meant
+                case not null when IsAnotherDictionaryOrBytes(value):
+                    throw new SignedEnvelopeException(
+                        $"{path} is a {value.GetType().Name}, which is neither an object nor a list: {ObjectsAndListsInCode}");
+
                 case IEnumerable list:
                     ThrowIfTooDeep(level, path);
                     sb.Append('[');
@@ -175,6 +185,14 @@ namespace Odin.Signatures
                 default:
                     throw new SignedEnvelopeException($"{path} is a {value.GetType().Name}; {AllowedValues}");
             }
+        }
+
+        // A dictionary that is not one of string to object (a Dictionary<string, string>, a JsonObject), or bytes
+        private static bool IsAnotherDictionaryOrBytes(object value)
+        {
+            return value is byte[] || value is IDictionary || value.GetType().GetInterfaces().Any(i =>
+                i.IsGenericType && (i.GetGenericTypeDefinition() == typeof(IDictionary<,>) ||
+                                    i.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>)));
         }
 
         private static void ThrowIfTooDeep(int level, string path)
