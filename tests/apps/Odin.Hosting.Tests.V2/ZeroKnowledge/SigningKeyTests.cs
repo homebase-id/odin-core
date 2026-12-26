@@ -370,6 +370,27 @@ public class SigningKeyTests : V2Fixture
         Assert.That(verifier.VerifyData(document, signature, HashAlgorithmName.SHA384), Is.True);
     }
 
+    /// <summary>An app with no key of its own yet gets it and its copy in one request, as the consent page sends them.</summary>
+    [Test]
+    public async Task TheAppsOwnKeyAndItsCopyMayComeInOneRequest()
+    {
+        var owner = await LoginAsOwner();
+        var zkMasterKey = await CreateKeysAsync(owner, Password);
+        var key = await StoreSigningKeyAsync(owner, zkMasterKey);
+        var app = await NewSigningAppAsync(owner);
+        var appKey = ByteArrayUtil.GetRndByteArray(16);
+
+        var response = await Client(owner).SaveAppKeys(new ZkAppKeysRequest
+        {
+            AppId = app.AppId,
+            ZkMasterKeyEncryptedAppKey = ZkBrowser.Lock(appKey, zkMasterKey),
+            ZkAppKeyEncryptedSigningPrivateKey = ZkBrowser.Lock(key.PrivateKeyPkcs8, appKey)
+        });
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
+        Assert.That(ZkBrowser.Open((await ReadCopyAsync(app))!, appKey), Is.EqualTo(key.PrivateKeyPkcs8));
+    }
+
     /// <summary>As the private half itself: the server has no key to the app's copy, and stores what it is given.</summary>
     [Test]
     public async Task TheServerStoresAnAppsCopyAsGiven()
@@ -454,6 +475,26 @@ public class SigningKeyTests : V2Fixture
 
         DriveAsserts.AssertRejected(response, OdinClientErrorCode.ArgumentError);
         Assert.That((await GetAppKeysAsync(owner, app.AppId)).HasSigningKeyCopy, Is.False);
+    }
+
+    /// <summary>A copy is written by the one call that checks the app may sign, not slipped in with a drive's conversion.</summary>
+    [Test]
+    public async Task ADrivesConversionCarriesNoCopyOfTheSigningKey()
+    {
+        var owner = await LoginAsOwner();
+        var zkMasterKey = await CreateKeysAsync(owner, Password);
+        var key = await StoreSigningKeyAsync(owner, zkMasterKey);
+        await GiveTheDrivesAnOlderIdentityHasAsync(owner);
+        var (request, converted) = await ZkAppSteps.MakeConversionAsync(owner, zkMasterKey);
+        Assert.That(request.Apps, Is.Not.Empty, "precondition: an app reads Vault, so the conversion carries its copy of the drive's key");
+        var app = request.Apps[0];
+        app.ZkAppKeyEncryptedSigningPrivateKey = ZkBrowser.Lock(key.PrivateKeyPkcs8, converted.AppKeys[app.AppId]);
+
+        var response = await Client(owner).ConvertDrive(request);
+
+        DriveAsserts.AssertRejected(response, OdinClientErrorCode.ArgumentError);
+        Assert.That((await GetAppKeysAsync(owner, app.AppId)).HasSigningKeyCopy, Is.False);
+        Assert.That((await owner.Admin.GetDrive(ZkAppSteps.Vault)).SharingModel, Is.EqualTo(DriveSharingModel.Collaborative), "nothing was converted");
     }
 
     [Test]

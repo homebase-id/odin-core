@@ -178,6 +178,9 @@ public interface IZkSigningOwnerClient
     [Post(UnifiedApiRouteConstants.SecurityZk + "/app-keys")]
     Task<ApiResponse<HttpContent>> SaveAppKeys([Body] ZkAppKeysRequest request);
 
+    [Post(UnifiedApiRouteConstants.SecurityZk + "/convert-drive")]
+    Task<ApiResponse<HttpContent>> ConvertDrive([Body] ZkConvertDriveKeepingKeyRequest request);
+
     [Post(UnifiedApiRouteConstants.AppManagement + "/register/update-app-permissions")]
     Task<ApiResponse<HttpContent>> UpdateAppPermissions([Body] UpdateAppPermissionsRequest request);
 
