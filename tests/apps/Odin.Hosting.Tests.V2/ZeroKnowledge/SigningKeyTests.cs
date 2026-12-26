@@ -16,7 +16,6 @@ using Odin.Core.Exceptions;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Hosting.Controllers.ClientToken.Guest;
-using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Auth;
 using Odin.Hosting.Tests.V2.Peer;
@@ -26,7 +25,6 @@ using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
-using Odin.Services.Contacts;
 using Odin.Services.Drives;
 using Odin.Services.EncryptionKeyService;
 using Odin.Services.Fingering;
@@ -35,6 +33,7 @@ using Odin.Services.Security.ZeroKnowledge;
 using Refit;
 
 using static Odin.Hosting.Tests.V2.ZeroKnowledge.ZkSigningSteps;
+using static Odin.Hosting.Tests.V2.ZeroKnowledge.ZkTestFiles;
 
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
@@ -52,10 +51,8 @@ public class SigningKeyTests : V2Fixture
     private const string GuestSigningKeyRoute = GuestApiPathConstantsV1.PublicKeysV1 + "/signing";
 
     /// <summary>Where an identity from before the browser's key keeps the signing key the server made (<c>PublicPrivateKeyService</c>).</summary>
-    private static readonly Guid ServerMadeSigningKeyId = Guid.Parse("d61a2789-2bc0-46c9-b6b9-19dcb3d076ab");
-
     private static readonly Odin.Core.Storage.Database.Identity.Wrappers.SingleKeyValueStorage ServerMadeKeys =
-        TenantSystemStorage.CreateSingleKeyValueStorage(Guid.Parse("a61dfbbb-1086-445f-8bfb-e8f3bd04a939"));
+        TenantSystemStorage.CreateSingleKeyValueStorage(Guid.Parse(PublicPrivateKeyService.KeyStorageContextKey));
 
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 
@@ -180,8 +177,8 @@ public class SigningKeyTests : V2Fixture
         var guest = await GuestSession.SetupAsync(owner, drive, DrivePermission.Read);
         var request = MakeSigningKey(zkMasterKey).Request;
 
-        var asApp = await RefitAs<IZkSigningOwnerClient>(app.Factory, owner).SaveSigningKey(request);
-        var asGuest = await RefitAs<IZkSigningOwnerClient>(guest.Factory, owner).SaveSigningKey(request);
+        var asApp = await app.RefitFor<IZkSigningOwnerClient>().SaveSigningKey(request);
+        var asGuest = await guest.RefitFor<IZkSigningOwnerClient>().SaveSigningKey(request);
         using var anonymous = Host.CreateAnonymousClient(owner.Identity);
         var asNobody = await anonymous.PostAsync(UnifiedApiRouteConstants.SecurityZk + "/signing-key",
             new StringContent(OdinSystemSerializer.Serialize(request), System.Text.Encoding.UTF8, "application/json"));
@@ -287,8 +284,8 @@ public class SigningKeyTests : V2Fixture
 
         Assert.That(await DidKeyAsync(frodo.Identity), Is.EqualTo(ZkSeal.RawPublicKey(key.PublicKeyJwk).ToBase64()), "the DID document");
 
-        await SyncContactAsync(sam, frodo);
-        var contacts = (await KeysFileAsync(sam, frodo)).Keys.Where(k => k.Kind == PeerKeyKinds.IdentitySigning).ToList();
+        await SyncContactAsync(sam, frodo.Identity);
+        var contacts = (await KeysFileAsync(sam, frodo.Identity)).Keys.Where(k => k.Kind == PeerKeyKinds.IdentitySigning).ToList();
         Assert.That(contacts.Select(k => (k.Key, k.Retired)), Is.EqualTo(new[] { (ZkSeal.RawPublicKey(key.PublicKeyJwk).ToBase64(), (Odin.Core.Time.UnixTimeUtc?)null) }),
             "the key Sam's server keeps of Frodo");
     }
@@ -302,12 +299,12 @@ public class SigningKeyTests : V2Fixture
         await PeerFlow.ConnectAsync(frodo, sam);
         var zkMasterKey = await CreateKeysAsync(frodo, Password);
         var first = await StoreSigningKeyAsync(frodo, zkMasterKey);
-        await SyncContactAsync(sam, frodo);
+        await SyncContactAsync(sam, frodo.Identity);
 
         var second = await StoreSigningKeyAsync(frodo, zkMasterKey);
-        await SyncContactAsync(sam, frodo);
+        await SyncContactAsync(sam, frodo.Identity);
 
-        var keys = (await KeysFileAsync(sam, frodo)).Keys.Where(k => k.Kind == PeerKeyKinds.IdentitySigning)
+        var keys = (await KeysFileAsync(sam, frodo.Identity)).Keys.Where(k => k.Kind == PeerKeyKinds.IdentitySigning)
             .ToDictionary(k => k.Key, k => k.Retired != null);
         Assert.That(keys, Is.EquivalentTo(new Dictionary<string, bool>
         {
@@ -592,9 +589,9 @@ public class SigningKeyTests : V2Fixture
 
         Assert.That(asNobody.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         Assert.That(await asNobody.Content.ReadAsStringAsync(), Does.Not.Contain("SigningPrivateKey").IgnoreCase, "no one");
-        Assert.That((await RefitAs<IZkSigningOwnerClient>(guest.Factory, frodo).GetStatus()).StatusCode,
+        Assert.That((await guest.RefitFor<IZkSigningOwnerClient>().GetStatus()).StatusCode,
             Is.AnyOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden), "nor the locked private half the owner console reads");
-        Assert.That((await RefitAs<IZkSigningOwnerClient>(app.Factory, frodo).GetStatus()).StatusCode,
+        Assert.That((await app.RefitFor<IZkSigningOwnerClient>().GetStatus()).StatusCode,
             Is.AnyOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden), "which an app doesn't read either");
     }
 
@@ -604,12 +601,6 @@ public class SigningKeyTests : V2Fixture
     {
         [Get(UnifiedApiRouteConstants.PeerAuth + "/context")]
         Task<ApiResponse<RedactedOdinContext>> GetPeerSecurityContext(string odinId);
-    }
-
-    private static T RefitAs<T>(Hosting.InProcessApiClientFactory factory, OwnerSession on)
-    {
-        var client = factory.CreateHttpClient(on.Identity, out var sharedSecret);
-        return RefitCreator.RestServiceFor<T>(client, sharedSecret);
     }
 
     /// <summary>The public key's DER (SubjectPublicKeyInfo), as the signing key routes give it.</summary>
@@ -646,26 +637,11 @@ public class SigningKeyTests : V2Fixture
             : ZkSeal.RawPublicKey(JsonSerializer.Serialize(new { kty = jwk.Kty, crv = jwk.Crv, x = jwk.X, y = jwk.Y })).ToBase64();
     }
 
-    private static async Task SyncContactAsync(OwnerSession owner, OwnerSession of)
-    {
-        var sync = await new V2ContactsClient(owner.Identity, owner.Factory).SyncAsync(of.Identity.DomainName);
-        Assert.That(sync.StatusCode, Is.EqualTo(HttpStatusCode.Accepted), sync.Error?.Content);
-    }
-
-    /// <summary>The keys <paramref name="owner"/>'s server keeps of <paramref name="of"/>, from its keys file.</summary>
-    private static async Task<StoredKeys> KeysFileAsync(OwnerSession owner, OwnerSession of)
-    {
-        var payload = await owner.Drives.Reader.GetPayloadByUniqueIdAsync(ContactKeysService.ToKeysUniqueId(of.Identity),
-            ContactsApp.ContactDrive.Alias, ContactKeysService.KeysPayloadKey);
-        Assert.That(payload.IsSuccessStatusCode, Is.True, $"reading the keys file's payload: {payload.StatusCode}");
-        return OdinSystemSerializer.Deserialize<StoredKeys>(await payload.Content!.ReadAsStringAsync())!;
-    }
-
     /// <summary>The signing key the server made for an identity from before the browser's, as it is stored; null for none.</summary>
     private async Task<EccFullKeyListData?> ServerMadeSigningKeyAsync(string identity)
     {
         await using var scope = Host.GetTenantScope(identity).BeginLifetimeScope();
-        return await ServerMadeKeys.GetAsync<EccFullKeyListData>(scope.Resolve<TableKeyValueCached>(), ServerMadeSigningKeyId);
+        return await ServerMadeKeys.GetAsync<EccFullKeyListData>(scope.Resolve<TableKeyValueCached>(), PublicPrivateKeyService.SigningKeyStorageId);
     }
 
     /// <summary>
@@ -677,7 +653,7 @@ public class SigningKeyTests : V2Fixture
         var keys = EccKeyListManagement.CreateEccKeyList(ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray(),
             EccKeyListManagement.DefaultMaxOnlineKeys, EccKeyListManagement.DefaultHoursOnlineKey);
         await using var scope = Host.GetTenantScope(identity).BeginLifetimeScope();
-        await ServerMadeKeys.UpsertAsync(scope.Resolve<TableKeyValueCached>(), ServerMadeSigningKeyId, keys);
+        await ServerMadeKeys.UpsertAsync(scope.Resolve<TableKeyValueCached>(), PublicPrivateKeyService.SigningKeyStorageId, keys);
         return EccKeyListManagement.GetCurrentKey(keys);
     }
 }

@@ -442,8 +442,7 @@ public class ServerSealedSendsTests : V2Fixture
         Assert.That(again.Content!.RecipientStatus[a.Sam.Name], Is.EqualTo(TransferStatus.EnqueuedFailed), "not asked again yet");
 
         // Later, Sam's server answers a refresh of his keys (here a contact sync), and the client sends the stored file again
-        var sync = await new V2ContactsClient(frodo.Identity, frodo.Factory).SyncAsync(sam.Identity.DomainName);
-        Assert.That(sync.StatusCode, Is.EqualTo(HttpStatusCode.Accepted), sync.Error?.Content);
+        await SyncContactAsync(frodo, sam.Identity);
         again = await frodo.Drives.Writer.SendFile(a.Drive.Alias, sent.FileId, new SendFileRequestV2 { Recipients = [a.Sam.Name] });
         Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.OK), again.Error?.Content);
         Assert.That(again.Content!.RecipientStatus[a.Sam.Name], Is.EqualTo(TransferStatus.Enqueued));
@@ -543,18 +542,7 @@ public class ServerSealedSendsTests : V2Fixture
     /// <summary>The live key <paramref name="owner"/>'s keys file of <paramref name="of"/> lists for the drive, asked afresh.</summary>
     private static async Task<StoredKey?> ListedKeyAsync(OwnerSession owner, OdinId of, Arranged a)
     {
-        var sync = await new V2ContactsClient(owner.Identity, owner.Factory).SyncAsync(of.DomainName);
-        Assert.That(sync.StatusCode, Is.EqualTo(HttpStatusCode.Accepted));
+        await SyncContactAsync(owner, of);
         return StoredKey.DriveKey(await KeysFileAsync(owner, of), a.Drive.Alias);
-    }
-
-    /// <summary><paramref name="owner"/>'s keys file of <paramref name="of"/>, as it is</summary>
-    private static async Task<StoredKeys> KeysFileAsync(OwnerSession owner, OdinId of)
-    {
-        var uniqueId = ContactKeysService.ToKeysUniqueId(of);
-        var contacts = ContactsApp.ContactDrive.Alias;
-        var payload = await owner.Drives.Reader.GetPayloadByUniqueIdAsync(uniqueId, contacts, ContactKeysService.KeysPayloadKey);
-        Assert.That(payload.IsSuccessStatusCode, Is.True, $"reading the keys file's payload: {payload.StatusCode}");
-        return OdinSystemSerializer.Deserialize<StoredKeys>(await payload.Content!.ReadAsStringAsync())!;
     }
 }

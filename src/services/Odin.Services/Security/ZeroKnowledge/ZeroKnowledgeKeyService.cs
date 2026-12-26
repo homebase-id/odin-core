@@ -105,7 +105,7 @@ public class ZeroKnowledgeKeyService(
         (await Storage.GetAsync<ZkKeyRecord>(tblKeyValue, ZkKeyStorageId))?.SigningPublicKeyJwk;
 
     /// <summary>Whether the browser has stored a signing key, so an app may be given a copy of it.</summary>
-    internal async Task<bool> HasSigningKeyAsync() => (await GetRecordAsync())?.SigningPublicKeyJwk != null;
+    internal async Task<bool> HasSigningKeyAsync() => await GetSigningPublicKeyJwkAsync(tblKeyValue) != null;
 
     /// <summary>
     /// The password change half: the browser re-locked the zero-knowledge master key with the new

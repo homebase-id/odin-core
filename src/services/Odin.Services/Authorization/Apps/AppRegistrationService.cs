@@ -516,8 +516,8 @@ namespace Odin.Services.Authorization.Apps
                         ZkDriveKeys = zkDriveKeys,
                         ZkDriveIds = zkDriveIds,
                         HoldsZkAppKey = appClient.HoldsZkAppKeyOf(appReg),
-                        // Only for an app that may sign, though a copy is never kept without the permission (SaveAsync)
-                        ZkAppKeyEncryptedSigningPrivateKey = appReg.MaySignDocuments() ? appReg.ZkAppKeyEncryptedSigningPrivateKey : null
+                        // Only an app that may sign has one: a copy is never kept without the permission (SaveAsync)
+                        ZkAppKeyEncryptedSigningPrivateKey = appReg.ZkAppKeyEncryptedSigningPrivateKey
                     })
             };
 

@@ -26,7 +26,12 @@ namespace Odin.Services.EncryptionKeyService
 
     public class PublicPrivateKeyService
     {
-        private readonly Guid _signingKeyStorageId = Guid.Parse("d61a2789-2bc0-46c9-b6b9-19dcb3d076ab");
+        /// <summary>Where the signing key the server made is kept, in the storage of <see cref="KeyStorageContextKey"/>.</summary>
+        internal static readonly Guid SigningKeyStorageId = Guid.Parse("d61a2789-2bc0-46c9-b6b9-19dcb3d076ab");
+
+        /// <summary>The context key of the storage this service keeps its keys in.</summary>
+        internal const string KeyStorageContextKey = "a61dfbbb-1086-445f-8bfb-e8f3bd04a939";
+
         private readonly Guid _onlineEccKeyStorageId = Guid.Parse("0d4cbb31-bd2e-4910-806c-42a516e63174");
 
         private readonly Guid _onlineIcrEncryptedEccKeyStorageId = Guid.Parse("f1b4601c-6c50-4443-9113-624b55a8c636");
@@ -56,8 +61,7 @@ namespace Odin.Services.EncryptionKeyService
             _logger = logger;
             _tblKeyValue = tblKeyValue;
 
-            const string keyCacheStorageContextKey = "a61dfbbb-1086-445f-8bfb-e8f3bd04a939";
-            _storage = TenantSystemStorage.CreateSingleKeyValueStorage(Guid.Parse(keyCacheStorageContextKey));
+            _storage = TenantSystemStorage.CreateSingleKeyValueStorage(Guid.Parse(KeyStorageContextKey));
         }
 
         /// <summary>
@@ -222,7 +226,7 @@ namespace Odin.Services.EncryptionKeyService
                 return EccPublicKeyData.FromJwkPublicKey(browserMadeJwk);
             }
 
-            return await GetCurrentEccKeyFromStorageAsync(_signingKeyStorageId);
+            return await GetCurrentEccKeyFromStorageAsync(SigningKeyStorageId);
         }
 
         /// <summary>
@@ -231,7 +235,7 @@ namespace Odin.Services.EncryptionKeyService
         /// </summary>
         internal async Task DeleteServerMadeSigningKeyAsync()
         {
-            await _storage.DeleteAsync(_tblKeyValue, _signingKeyStorageId);
+            await _storage.DeleteAsync(_tblKeyValue, SigningKeyStorageId);
         }
 
         public async Task<EccPublicKeyData> GetOnlineEccPublicKeyAsync()
