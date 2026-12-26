@@ -109,7 +109,10 @@ namespace Odin.Services.Authorization.Apps
         /// </summary>
         Task<List<ZkAppKeysResponse>> GetZkAppKeysAsync(IOdinContext odinContext);
 
-        /// <summary>Saves what the browser locked for an app: its zero-knowledge key if it had none, and drive keys.</summary>
+        /// <summary>
+        /// Saves what the browser locked for an app: its zero-knowledge key if it had none, drive keys, and its copy of
+        /// the signing key when it may sign.
+        /// </summary>
         Task SaveZkAppKeysAsync(ZkAppKeysRequest request, IOdinContext odinContext);
 
         /// <summary>
@@ -120,6 +123,9 @@ namespace Odin.Services.Authorization.Apps
 
         /// <summary>A zero-knowledge drive's key changed: every app's copy of the old one goes.</summary>
         Task RemoveZkDriveCopiesAsync(Guid driveId, IOdinContext odinContext);
+
+        /// <summary>The identity's signing key changed: every app's copy of the old one goes.</summary>
+        Task RemoveSigningKeyCopiesAsync(IOdinContext odinContext);
 
         Task<List<RegisteredAppClientResponse>> GetRegisteredClientsAsync(GuidId appId, IOdinContext odinContext);
 

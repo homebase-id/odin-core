@@ -46,7 +46,15 @@ namespace Odin.Services.Authorization.Permissions
         public const int AllowIntroductions = 808;
         
         public const int SendIntroductions = 909;
-        
+
+        /// <summary>
+        /// The app may sign documents as the owner: while it holds this, the owner's browser may store a copy of the
+        /// identity's signing key on its registration, locked with the app's zero-knowledge key, and the app reads that
+        /// copy with its permissions (docs/owner-keys.md, "The signing key").  Apps only: never a circle, and not among
+        /// the owner console's own keys (<see cref="All"/>), which signs nothing.
+        /// </summary>
+        public const int SignDocuments = 1010;
+
         public static readonly List<int> All =
         [
             ReadConnections,
@@ -128,7 +136,8 @@ namespace Odin.Services.Authorization.Permissions
                 PermissionKeys.ManageFeed,
                 PermissionKeys.ManageContacts,
                 PermissionKeys.ManageProfile,
-                PermissionKeys.PublishStaticContent
+                PermissionKeys.PublishStaticContent,
+                PermissionKeys.SignDocuments
             });
 
             Circles = new ReadOnlyCollection<int>(new List<int>()

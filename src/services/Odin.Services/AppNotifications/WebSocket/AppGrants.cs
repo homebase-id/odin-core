@@ -79,7 +79,8 @@ public sealed class AppGrants
                         .ToList()
                 })
                 .OrderBy(g => OdinSystemSerializer.Serialize(g), StringComparer.Ordinal)
-                .ToList()
+                .ToList(),
+            ZkAppKeyEncryptedSigningPrivateKey = appContext.Caller.OdinClientContext?.ZkAppKeyEncryptedSigningPrivateKey
         };
 
         var (drives, circleIds) = await CallingApp.OwnedAsync(appId, driveManager, circles, appContext);

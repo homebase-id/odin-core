@@ -54,7 +54,9 @@ public class ZeroKnowledgeRecoveryService(
             HasPasswordCopy = keys?.PhrasePublicKeyEncryptedPassword != null,
             ShamirPublicKeyJwk = keys?.HasShamirCopies() == true ? keys.ShamirPublicKeyJwk : null,
             HasShamirPasswordCopy = keys?.ShamirPublicKeyEncryptedPassword != null,
-            DealNeedsDealing = await DealNeedsDealingAsync(keys, odinContext)
+            DealNeedsDealing = await DealNeedsDealingAsync(keys, odinContext),
+            SigningPublicKeyJwk = keys?.SigningPublicKeyJwk,
+            ZkMasterKeyEncryptedSigningPrivateKey = keys?.ZkMasterKeyEncryptedSigningPrivateKey
         };
     }
 

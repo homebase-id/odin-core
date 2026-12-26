@@ -81,6 +81,18 @@ public sealed record ZkKeyRecord
     /// </summary>
     public SymmetricKeyEncryptedAes ShamirResetKeyEncryptedMasterKey { get; init; }
 
+    /// <summary>
+    /// The public half of the identity's signing key pair (P-384, a JWK), made by the browser: the key the identity
+    /// publishes (docs/owner-keys.md, <c>Sign-PK-Pub</c>).  Null until the browser stores one.
+    /// </summary>
+    public string SigningPublicKeyJwk { get; init; }
+
+    /// <summary>
+    /// The private half of the signing key pair (PKCS8), locked by the zero-knowledge master key.  Stored as given:
+    /// nothing on the server opens it or signs with it.
+    /// </summary>
+    public string ZkMasterKeyEncryptedSigningPrivateKey { get; init; }
+
     public UnixTimeUtc Created { get; init; }
 
     public UnixTimeUtc Updated { get; init; }
@@ -126,6 +138,24 @@ public sealed class ZkKeysRequest
         ZkBlob.AssertLocked(ZkKekEncryptedZkMasterKey, nameof(ZkKekEncryptedZkMasterKey));
         ZkBlob.AssertSealedOrNull(PhrasePublicKeyEncryptedPassword, nameof(PhrasePublicKeyEncryptedPassword));
         ZkBlob.AssertSealedOrNull(ShamirPublicKeyEncryptedPassword, nameof(ShamirPublicKeyEncryptedPassword));
+    }
+}
+
+/// <summary>
+/// The identity's signing key pair, made by the browser: the public half, and the private half locked by the
+/// zero-knowledge master key.  Stored over a signing key that is already there.
+/// </summary>
+public sealed class ZkSigningKeyRequest
+{
+    public string SigningPublicKeyJwk { get; set; }
+
+    /// <summary>The private half (PKCS8), locked by the zero-knowledge master key.</summary>
+    public string ZkMasterKeyEncryptedSigningPrivateKey { get; set; }
+
+    public void Validate()
+    {
+        ZkBlob.AssertPublicKey(SigningPublicKeyJwk, nameof(SigningPublicKeyJwk));
+        ZkBlob.AssertLocked(ZkMasterKeyEncryptedSigningPrivateKey, nameof(ZkMasterKeyEncryptedSigningPrivateKey));
     }
 }
 
@@ -351,6 +381,18 @@ public sealed class ZkStatusResponse
     /// copy.
     /// </summary>
     public bool DealNeedsDealing { get; init; }
+
+    /// <summary>
+    /// The identity's signing public key (a JWK) once the browser has stored one; null until then, and the browser
+    /// makes the pair at a password login.
+    /// </summary>
+    public string SigningPublicKeyJwk { get; init; }
+
+    /// <summary>
+    /// With <see cref="SigningPublicKeyJwk"/>: the signing private key locked by the zero-knowledge master key, which
+    /// the browser opens to lock a copy for an app that may sign.
+    /// </summary>
+    public string ZkMasterKeyEncryptedSigningPrivateKey { get; init; }
 }
 
 /// <summary>The recovery phrase, handed over once for the takeover.</summary>

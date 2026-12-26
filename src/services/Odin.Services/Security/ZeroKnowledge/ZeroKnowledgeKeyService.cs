@@ -19,6 +19,7 @@ using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Standard;
 using Odin.Services.Drives.Management;
+using Odin.Services.EncryptionKeyService;
 using Odin.Services.Security.PasswordRecovery.Shamir.ShardRequestApproval;
 
 namespace Odin.Services.Security.ZeroKnowledge;
@@ -40,6 +41,7 @@ public class ZeroKnowledgeKeyService(
     StandardFileSystem fileSystem,
     IAppRegistrationService appRegistrationService,
     Provisioner provisioner,
+    PublicPrivateKeyService publicPrivateKeyService,
     IdentityDatabase db)
 {
     private static readonly Guid ZkKeyStorageId = Guid.Parse("4f1c2b8e-7d3a-4c6b-9e5f-1a2b3c4d5e6f");
@@ -71,6 +73,39 @@ public class ZeroKnowledgeKeyService(
                 OdinClientErrorCode.ZeroKnowledgeKeysAlreadySet);
         }
     }
+
+    /// <summary>
+    /// Stores the identity's signing key pair, made by the browser: the public half, which the identity publishes from
+    /// here on, and the private half locked by the zero-knowledge master key, as given.  Also over a signing key that
+    /// is already there.  In one transaction the signing key the server made for an older identity is deleted, and so
+    /// is every app's copy of the private half: each locks the key this one replaces.
+    /// </summary>
+    public async Task SaveSigningKeyAsync(ZkSigningKeyRequest request, IOdinContext odinContext)
+    {
+        odinContext.Caller.AssertHasMasterKey();
+        request.Validate();
+
+        await using var tx = await db.BeginStackedTransactionAsync();
+        var existing = await GetRecordOrFailAsync();
+        await SaveRecordAsync(existing with
+        {
+            SigningPublicKeyJwk = request.SigningPublicKeyJwk,
+            ZkMasterKeyEncryptedSigningPrivateKey = request.ZkMasterKeyEncryptedSigningPrivateKey
+        });
+        await publicPrivateKeyService.DeleteServerMadeSigningKeyAsync();
+        await appRegistrationService.RemoveSigningKeyCopiesAsync(odinContext);
+        tx.Commit();
+    }
+
+    /// <summary>
+    /// The signing public key the browser stored (a JWK), null for none: read by
+    /// <see cref="PublicPrivateKeyService.GetSigningPublicKeyAsync"/>, which publishes it.
+    /// </summary>
+    internal static async Task<string> GetSigningPublicKeyJwkAsync(TableKeyValueCached tblKeyValue) =>
+        (await Storage.GetAsync<ZkKeyRecord>(tblKeyValue, ZkKeyStorageId))?.SigningPublicKeyJwk;
+
+    /// <summary>Whether the browser has stored a signing key, so an app may be given a copy of it.</summary>
+    internal async Task<bool> HasSigningKeyAsync() => (await GetRecordAsync())?.SigningPublicKeyJwk != null;
 
     /// <summary>
     /// The password change half: the browser re-locked the zero-knowledge master key with the new

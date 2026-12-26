@@ -307,6 +307,7 @@ namespace Odin.Services.Authorization.Apps
                 CorsHostName = oldRegistration.CorsHostName,
                 ZkMasterKeyEncryptedAppKey = oldRegistration.ZkMasterKeyEncryptedAppKey,
                 ZkAppKeyEncryptedStorageKeys = oldRegistration.ZkAppKeyEncryptedStorageKeys,
+                ZkAppKeyEncryptedSigningPrivateKey = oldRegistration.ZkAppKeyEncryptedSigningPrivateKey,
 
                 CircleMemberPermissionGrant = request.CircleMemberPermissionGrant,
                 AuthorizedCircles = request.AuthorizedCircles
@@ -514,7 +515,9 @@ namespace Odin.Services.Authorization.Apps
                         DevicePushNotificationKey = null,
                         ZkDriveKeys = zkDriveKeys,
                         ZkDriveIds = zkDriveIds,
-                        HoldsZkAppKey = appClient.HoldsZkAppKeyOf(appReg)
+                        HoldsZkAppKey = appClient.HoldsZkAppKeyOf(appReg),
+                        // Only for an app that may sign, though a copy is never kept without the permission (SaveAsync)
+                        ZkAppKeyEncryptedSigningPrivateKey = appReg.MaySignDocuments() ? appReg.ZkAppKeyEncryptedSigningPrivateKey : null
                     })
             };
 
@@ -626,7 +629,9 @@ namespace Odin.Services.Authorization.Apps
                     AppId = appReg.AppId,
                     AppSlug = appReg.AppSlug.ToString(),
                     ZkMasterKeyEncryptedAppKey = appReg.ZkMasterKeyEncryptedAppKey,
-                    Drives = drives
+                    Drives = drives,
+                    MaySignDocuments = appReg.MaySignDocuments(),
+                    HasSigningKeyCopy = appReg.ZkAppKeyEncryptedSigningPrivateKey != null
                 });
             }
 
@@ -650,8 +655,41 @@ namespace Odin.Services.Authorization.Apps
             }
 
             ApplyZkAppKeys(appReg, request);
+            if (request.ZkAppKeyEncryptedSigningPrivateKey != null)
+            {
+                await ApplySigningKeyCopyAsync(appReg, request.ZkAppKeyEncryptedSigningPrivateKey);
+            }
+
             await SaveAsync(appReg);
             await AppGrantsChangedAsync(request.AppId);
+        }
+
+        /// <summary>
+        /// Sets an app's copy of the identity's signing private key, locked by the browser with the app's zero-knowledge
+        /// key and stored as given: only for an app that holds <see cref="PermissionKeys.SignDocuments"/> and has its
+        /// zero-knowledge key, and only once the identity has a signing key to copy.
+        /// </summary>
+        private async Task ApplySigningKeyCopyAsync(AppRegistration appReg, string lockedCopy)
+        {
+            if (!appReg.MaySignDocuments())
+            {
+                throw new OdinClientException($"App {appReg.AppId} may not sign documents, so gets no copy of the signing key",
+                    OdinClientErrorCode.ArgumentError);
+            }
+
+            if (appReg.ZkMasterKeyEncryptedAppKey == null)
+            {
+                throw new OdinClientException($"App {appReg.AppId} has no zero-knowledge key to lock the signing key with",
+                    OdinClientErrorCode.ZkAppKeyMissing);
+            }
+
+            if (!await zeroKnowledgeKeys.Value.HasSigningKeyAsync())
+            {
+                throw new OdinClientException("The identity has no signing key to give an app a copy of",
+                    OdinClientErrorCode.ZeroKnowledgeKeysNotSet);
+            }
+
+            appReg.ZkAppKeyEncryptedSigningPrivateKey = lockedCopy;
         }
 
         /// <summary>
@@ -685,9 +723,9 @@ namespace Odin.Services.Authorization.Apps
                         OdinClientErrorCode.ZkAppKeyMissing);
                 }
 
-                // Only the drive being converted: any other drive's copy goes through SaveZkAppKeysAsync, which checks
-                // the drive is zero knowledge
-                if (request.ZkAppKeyEncryptedStorageKeys.Count != 1)
+                // Only the drive being converted: any other drive's copy, and a copy of the signing key, go through
+                // SaveZkAppKeysAsync, which checks the drive is zero knowledge and the app may sign
+                if (request.ZkAppKeyEncryptedStorageKeys.Count != 1 || request.ZkAppKeyEncryptedSigningPrivateKey != null)
                 {
                     throw new OdinClientException($"A conversion carries only the copy of drive {driveId}", OdinClientErrorCode.ArgumentError);
                 }
@@ -750,6 +788,18 @@ namespace Odin.Services.Authorization.Apps
         {
             odinContext.Caller.AssertHasMasterKey();
             return UpdateAllAppsAsync(appReg => appReg.ZkAppKeyEncryptedStorageKeys?.Remove(driveId) == true);
+        }
+
+        /// <summary>The identity's signing key changed: every app's copy locks the old one, and the owner's browser makes new ones.</summary>
+        public Task RemoveSigningKeyCopiesAsync(IOdinContext odinContext)
+        {
+            odinContext.Caller.AssertHasMasterKey();
+            return UpdateAllAppsAsync(appReg =>
+            {
+                var had = appReg.ZkAppKeyEncryptedSigningPrivateKey != null;
+                appReg.ZkAppKeyEncryptedSigningPrivateKey = null;
+                return had;
+            });
         }
 
         /// <summary>The app's registration with its keys, for the owner's catch-up on a drive it created (#2248).</summary>
@@ -1171,6 +1221,13 @@ namespace Odin.Services.Authorization.Apps
                 {
                     copies.Remove(driveId);
                 }
+            }
+
+            // Its copy of the signing key lives as long as its permission to sign: taking the permission off takes the
+            // copy in the same write, so a permission given again gets a fresh one from the owner's browser
+            if (!appReg.MaySignDocuments())
+            {
+                appReg.ZkAppKeyEncryptedSigningPrivateKey = null;
             }
 
             // An update, so an app uninstalled since it was read isn't written back.  Before v13 an app may live only

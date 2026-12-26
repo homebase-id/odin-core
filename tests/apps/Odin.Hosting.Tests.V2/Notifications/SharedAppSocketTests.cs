@@ -641,6 +641,43 @@ public class SharedAppSocketTests : V2Fixture
         Assert.That(DrivesIn(changed.Grants), Does.Not.Contain(anyoneReads.Alias.Value).And.Contain(drive.Alias.Value), changed.Data);
     }
 
+    /// <summary>
+    /// An app that may sign reads its copy of the signing key where it reads its drive keys: with its grants, on the
+    /// socket too (docs/owner-keys.md, "The signing key").
+    /// </summary>
+    [Test]
+    public async Task AnAppsCopyOfTheSigningKey_ComesWithItsGrants_AndGoesWithThePermission()
+    {
+        var owner = await LoginAsOwner();
+        var zkMasterKey = await ZkSigningSteps.CreateKeysAsync(owner, Auth.OwnerLogin.DefaultPassword);
+        await ZkSigningSteps.StoreSigningKeyAsync(owner, zkMasterKey);
+        var app = await ZkSigningSteps.NewSigningAppAsync(owner);
+        var appKey = await ZkSigningSteps.GiveAppItsKeyAsync(owner, app.AppId, zkMasterKey);
+
+        await using var socket = await AppSocket.OpenAsync(this, app, []);
+        var before = socket.Handshake!.Grants!;
+        Assert.That(before.PermissionContext!.ZkAppKeyEncryptedSigningPrivateKey, Is.Null, Show(before));
+
+        await ZkSigningSteps.GiveCopyAsync(owner, app.AppId, appKey, zkMasterKey);
+
+        var given = (await socket.FramesUntilAsync(f => f.Type == ClientNotificationType.AppGrantsChanged)).Last();
+        var copy = given.Grants!.PermissionContext!.ZkAppKeyEncryptedSigningPrivateKey;
+        Assert.That(copy, Is.Not.Null.And.EqualTo(await ZkSigningSteps.ReadCopyAsync(app)), "the copy, as /auth/context gives it");
+        Assert.That(given.Grants.GrantsVersion, Is.Not.EqualTo(before.GrantsVersion), given.Data);
+
+        // The app's next socket gets it in the handshake
+        await using (var next = await AppSocket.OpenAsync(this, app, []))
+        {
+            Assert.That(next.Handshake!.Grants!.PermissionContext!.ZkAppKeyEncryptedSigningPrivateKey, Is.EqualTo(copy), Show(next.Handshake));
+        }
+
+        await ZkSigningSteps.SetPermissionsAsync(owner, app.AppId, PermissionKeys.ReadConnections);
+
+        var taken = (await socket.FramesUntilAsync(f => f.Type == ClientNotificationType.AppGrantsChanged)).Last();
+        Assert.That(taken.Grants!.PermissionContext!.ZkAppKeyEncryptedSigningPrivateKey, Is.Null, taken.Data);
+        Assert.That(taken.Data, Does.Not.Contain("SigningPrivateKey").IgnoreCase, "left out, not sent empty");
+    }
+
     private static IEnumerable<Guid> DrivesIn(AppGrants? grants) =>
         grants?.PermissionContext?.PermissionGroups.SelectMany(g => g.DriveGrants).Select(d => d.PermissionedDrive.Drive.Alias.Value) ?? [];
 

@@ -46,6 +46,14 @@ public class OdinClientContext : IGenericCloneable<OdinClientContext>
     /// </summary>
     public bool HoldsZkAppKey { get; init; }
 
+    /// <summary>
+    /// The app's copy of the identity's signing private key, locked with the app's zero-knowledge key; null for a
+    /// caller that isn't an app, an app without <c>PermissionKeys.SignDocuments</c>, or one the owner's browser has
+    /// given no copy yet.  Any token of the app gets it in its security context, as its drive keys: it opens only with
+    /// the app's zero-knowledge key (docs/owner-keys.md, "The signing key").
+    /// </summary>
+    public string ZkAppKeyEncryptedSigningPrivateKey { get; init; }
+
     public OdinClientContext Clone()
     {
         return new OdinClientContext
@@ -57,7 +65,8 @@ public class OdinClientContext : IGenericCloneable<OdinClientContext>
             ClientIdOrDomain = ClientIdOrDomain,
             ZkDriveKeys = ZkDriveKeys, // immutable
             ZkDriveIds = ZkDriveIds, // immutable
-            HoldsZkAppKey = HoldsZkAppKey
+            HoldsZkAppKey = HoldsZkAppKey,
+            ZkAppKeyEncryptedSigningPrivateKey = ZkAppKeyEncryptedSigningPrivateKey
         };
     }
 }

@@ -19,6 +19,12 @@ public sealed class ZkAppKeysResponse
     public string AppSlug { get; init; } = "";
     public string? ZkMasterKeyEncryptedAppKey { get; init; }
     public List<ZkAppDrive> Drives { get; init; } = [];
+
+    /// <summary>Whether the app holds <c>PermissionKeys.SignDocuments</c>, so may be given a copy of the signing key.</summary>
+    public bool MaySignDocuments { get; init; }
+
+    /// <summary>Whether the app has its copy of the signing private key, locked with its own key.</summary>
+    public bool HasSigningKeyCopy { get; init; }
 }
 
 public sealed class ZkAppDrive
@@ -33,8 +39,9 @@ public sealed class ZkAppDrive
 }
 
 /// <summary>
-/// What the browser locked for an app: its zero-knowledge key, when the app has none yet, and the keys of
-/// zero-knowledge drives the app is granted, each locked with that key.
+/// What the browser locked for an app: its zero-knowledge key, when the app has none yet, the keys of
+/// zero-knowledge drives the app is granted, each locked with that key, and, for an app that may sign, its copy of
+/// the identity's signing private key.
 /// </summary>
 public sealed class ZkAppKeysRequest
 {
@@ -45,6 +52,12 @@ public sealed class ZkAppKeysRequest
 
     /// <summary>By drive id: the drive's key locked with the app's zero-knowledge key.</summary>
     public Dictionary<Guid, string> ZkAppKeyEncryptedStorageKeys { get; set; } = new();
+
+    /// <summary>
+    /// The identity's signing private key (PKCS8) locked with the app's zero-knowledge key; null to leave the app's
+    /// copy as it is.  Only for an app holding <c>PermissionKeys.SignDocuments</c>.
+    /// </summary>
+    public string? ZkAppKeyEncryptedSigningPrivateKey { get; set; }
 
     public void Validate()
     {
@@ -67,6 +80,11 @@ public sealed class ZkAppKeysRequest
         foreach (var (driveId, locked) in ZkAppKeyEncryptedStorageKeys)
         {
             ZkBlob.AssertLocked(locked, $"{nameof(ZkAppKeyEncryptedStorageKeys)}[{driveId}]", maxLength: 1024);
+        }
+
+        if (ZkAppKeyEncryptedSigningPrivateKey != null)
+        {
+            ZkBlob.AssertLocked(ZkAppKeyEncryptedSigningPrivateKey, nameof(ZkAppKeyEncryptedSigningPrivateKey), maxLength: 1024);
         }
     }
 }
