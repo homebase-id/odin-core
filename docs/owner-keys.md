@@ -213,7 +213,7 @@ The identity signs with one key pair, `Sign-PK`, which the server can never use:
 
 1. **Making it.** The owner console's browser makes the pair and posts `Sign-PK-Pub` and `EncSign-PK-Priv` to
    `POST /api/v2/security/zk/signing-key`, owner console only **(V, tested)**. The server checks only their shape (a
-   P-384 public key; a locked value of at most 4096 characters) and stores both in a key-value record of their own
+   P-384 public key; a locked value of at most 1024 characters, the same limit as an app's copy) and stores both in a key-value record of their own
    (`ZkSigningKeyRecord`), beside the zero-knowledge record (`ZkKeyRecord`), which must exist first (9009): the
    private half as given **(V, tested with a value no key opens)**, the public half as a JWK of its four members
    `kty`, `crv`, `x` and `y` **(V, tested)**. Of the posted JWK the server reads those four, which must be text

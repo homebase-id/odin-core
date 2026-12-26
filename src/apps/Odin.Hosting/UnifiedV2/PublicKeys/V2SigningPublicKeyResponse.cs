@@ -1,10 +1,9 @@
-using Odin.Core.Time;
-
 namespace Odin.Hosting.UnifiedV2.PublicKeys;
 
 /// <summary>
-/// The identity's signing public key as <c>GET /api/v2/public/keys/signing</c> answers it: what the V1 guest route
-/// answers (<see cref="Odin.Services.EncryptionKeyService.GetPublicKeyResponse"/>), and the same key as a JWK.
+/// The identity's signing public key as <c>GET /api/v2/public/keys/signing</c> answers it: the key and its checksum as
+/// the V1 guest route answers them (<see cref="Odin.Services.EncryptionKeyService.GetPublicKeyResponse"/>), and the
+/// same key as a JWK.  The signing key has no expiry, so the answer carries none.
 /// </summary>
 public class V2SigningPublicKeyResponse
 {
@@ -16,9 +15,6 @@ public class V2SigningPublicKeyResponse
 
     /// <summary>The CRC32C of <see cref="PublicKey"/>.</summary>
     public uint Crc32 { get; set; }
-
-    /// <summary>Not set for the signing key, as on V1.</summary>
-    public UnixTimeUtc Expiration { get; set; }
 
     /// <summary>
     /// The same key as a JWK, a string: its four members <c>kty</c>, <c>crv</c>, <c>x</c> and <c>y</c>, which a

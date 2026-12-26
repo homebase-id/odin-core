@@ -17,7 +17,9 @@ namespace Odin.Services.Security.ZeroKnowledge;
 /// </summary>
 /// <remarks>
 /// One record, so a reset with today's master key, which forgets it, forgets every copy tied to the
-/// lost zero-knowledge master key with it.
+/// lost zero-knowledge master key with it.  One value locked by that key lives outside it, in
+/// <see cref="ZkSigningKeyRecord"/>; <c>ZeroKnowledgeKeyService.DeleteAsync</c> removes both.  A value
+/// added as a record of its own has to be added there too.
 /// </remarks>
 public sealed record ZkKeyRecord
 {
@@ -176,8 +178,18 @@ public sealed class ZkSigningKeyRequest
     public void Validate()
     {
         PlainSigningPublicKeyJwk();
-        ZkBlob.AssertLocked(ZkMasterKeyEncryptedSigningPrivateKey, nameof(ZkMasterKeyEncryptedSigningPrivateKey));
+        ZkBlob.AssertLocked(ZkMasterKeyEncryptedSigningPrivateKey, nameof(ZkMasterKeyEncryptedSigningPrivateKey),
+            maxLength: MaxLockedPrivateKeyLength);
     }
+
+    /// <summary>
+    /// The most characters a locked private half may have, as stored for the identity and as an app's copy: one
+    /// limit, so that whatever is stored can also be copied.  A locked P-384 PKCS8 is under 300.
+    /// </summary>
+    public const int MaxLockedPrivateKeyLength = 1024;
+
+    /// <summary>The most characters a posted public JWK may have.  A P-384 one as a browser exports it is under 300.</summary>
+    public const int MaxPublicKeyJwkLength = 1024;
 
     /// <summary>
     /// The public half as it is stored and published: the four members <c>kty</c>, <c>crv</c>, <c>x</c> and <c>y</c>,
@@ -191,6 +203,12 @@ public sealed class ZkSigningKeyRequest
     internal string PlainSigningPublicKeyJwk()
     {
         OdinValidationUtils.AssertNotNullOrEmpty(SigningPublicKeyJwk, nameof(SigningPublicKeyJwk));
+        if (SigningPublicKeyJwk.Length > MaxPublicKeyJwkLength)
+        {
+            throw new OdinClientException(
+                $"{nameof(SigningPublicKeyJwk)} is longer than {MaxPublicKeyJwkLength} characters",
+                OdinClientErrorCode.ArgumentError);
+        }
 
         string fourMembers = null;
         try

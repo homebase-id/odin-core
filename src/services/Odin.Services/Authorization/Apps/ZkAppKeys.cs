@@ -84,7 +84,8 @@ public sealed class ZkAppKeysRequest
 
         if (ZkAppKeyEncryptedSigningPrivateKey != null)
         {
-            ZkBlob.AssertLocked(ZkAppKeyEncryptedSigningPrivateKey, nameof(ZkAppKeyEncryptedSigningPrivateKey), maxLength: 1024);
+            ZkBlob.AssertLocked(ZkAppKeyEncryptedSigningPrivateKey, nameof(ZkAppKeyEncryptedSigningPrivateKey),
+                maxLength: ZkSigningKeyRequest.MaxLockedPrivateKeyLength);
         }
     }
 }

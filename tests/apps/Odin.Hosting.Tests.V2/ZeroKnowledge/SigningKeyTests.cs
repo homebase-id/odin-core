@@ -150,6 +150,8 @@ public class SigningKeyTests : V2Fixture
     [TestCase("private half too short")]
     [TestCase("private half not base64")]
     [TestCase("private half too long")]
+    [TestCase("private half longer than an app's copy may be")]
+    [TestCase("public key too long")]
     public async Task AKeyOfTheWrongShapeIsRefused(string what)
     {
         var owner = await LoginAsOwner();
@@ -168,6 +170,9 @@ public class SigningKeyTests : V2Fixture
             case "private half too short": request.ZkMasterKeyEncryptedSigningPrivateKey = new byte[28].ToBase64(); break;
             case "private half not base64": request.ZkMasterKeyEncryptedSigningPrivateKey = "not base64 at all!"; break;
             case "private half too long": request.ZkMasterKeyEncryptedSigningPrivateKey = new byte[4096].ToBase64(); break;
+            // 1028 characters: over the one limit the stored value and an app's copy share
+            case "private half longer than an app's copy may be": request.ZkMasterKeyEncryptedSigningPrivateKey = new byte[771].ToBase64(); break;
+            case "public key too long": request.SigningPublicKeyJwk = WithMember(request.SigningPublicKeyJwk, "note", new string('a', 1024)); break;
         }
 
         var response = await Client(owner).SaveSigningKey(request);
