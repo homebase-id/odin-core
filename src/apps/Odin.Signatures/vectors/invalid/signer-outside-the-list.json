@@ -1,0 +1,65 @@
+{
+  "description": "loki.valhalla.com has signed (a good signature of this envelope) and is not on the Signers list.",
+  "intact": false,
+  "complete": false,
+  "signedEnvelope": {
+    "Envelope": {
+      "Version": 2,
+      "EnvelopeType": "contract",
+      "EnvelopeSubType": "sale",
+      "TimeStamp": 1798292214554,
+      "Contents": [
+        {
+          "Name": "contract.txt",
+          "ContentHash": "s0YMOxUbaKWOHfMk1z5TyeCmodaYpNwLxHHkdIHU+jU=",
+          "ContentHashAlgorithm": "SHA-256",
+          "ContentLength": 34,
+          "ContentNonce": "kLWsicsGA2Pk9UficvWKhQZMJdJbhNJ1KSFowAi4nf4="
+        }
+      ],
+      "Signers": [
+        "odin.valhalla.com",
+        "thor.valhalla.com"
+      ],
+      "AdditionalInfo": {
+        "boat": {
+          "berths": 4,
+          "name": "Skíðblaðnir"
+        },
+        "final": true,
+        "pages": 1,
+        "price": "1500.00 EUR",
+        "title": "Sale of a boat",
+        "witnesses": [
+          "Huginn",
+          "Muninn"
+        ]
+      }
+    },
+    "Signatures": [
+      {
+        "Version": 2,
+        "DataHash": "G5NrTF7M1gg+VFoqrXGY8cpXf5/2sI6MvIMBqc9KRBs=",
+        "DataHashAlgorithm": "SHA-256",
+        "Identity": "odin.valhalla.com",
+        "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IlV3X1R5SDlHblkxS09JZGlyRlRJcmRPaWhwdXdCX0pnV3NPQkxIQ3RHcjhfdW5Pa2dfZ202RGtZRkJtTUUwRGoiLCJ5IjoialVqNHJnUTN2cmpKeG94V3lzOWs4VmlhWTFxdXhJQi1TaThiX1pTdmlLaE9uUURaaTd0bXVjckFhZmZ1Q2JWYSJ9",
+        "TimeStamp": 1798292214638,
+        "SignatureAlgorithm": "ES384",
+        "Role": "seller",
+        "Signature": "IkD9KApyUORgCwO/srFzVhKaTwwkWGYHjKiSlDcNdqfPQRYym7VTENqDd+8nzAveQNQ/2U4CgN6xtHai9uxlAhWWNQtsppzGHf158xBwEso7wTHRMfTSP70+w4x5Uon6"
+      },
+      {
+        "Version": 2,
+        "DataHash": "G5NrTF7M1gg+VFoqrXGY8cpXf5/2sI6MvIMBqc9KRBs=",
+        "DataHashAlgorithm": "SHA-256",
+        "Identity": "loki.valhalla.com",
+        "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IndmSXJfQ3RtWkJFWmJmWkNVSDVoenI5RUE2UlE3UFFBMmFQMUd6SkFWZjRCQkV2OVNuNVdlWVBCY1JrdzVLRmgiLCJ5IjoiSHdoNWJTQ2hzaWg5eGVQN2UwV0xJdG53LXZ4U2YzN2dKZTJZclJlUnVTMFpMRHRXN1BTRHViWnYzZnpEdzA0QiJ9",
+        "TimeStamp": 1798292214700,
+        "SignatureAlgorithm": "ES384",
+        "Role": "buyer",
+        "Signature": "6eiPwvagWb8VipH7AEHML19I8A2Z7rNnIqJC76Tw/Wc2mHfYgB8kPDHnF2zZ9EkHxq+nU0dU/RCGZf7JmfFQ0gybsX7zXOVr4rSF1f8xY1kgrlLzrjxTPFcvp0VQSQb8"
+      }
+    ],
+    "NotariusPublicus": []
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "description": "Two contents; no EnvelopeSubType, Signers, AdditionalInfo or Role: a member that has no value is left out.",
+  "intact": true,
+  "complete": false,
+  "keysConfirmed": true,
+  "signedEnvelope": {
+    "Envelope": {
+      "Version": 2,
+      "EnvelopeType": "document",
+      "TimeStamp": 1798292214554,
+      "Contents": [
+        {
+          "Name": "contract.txt",
+          "ContentHash": "s0YMOxUbaKWOHfMk1z5TyeCmodaYpNwLxHHkdIHU+jU=",
+          "ContentHashAlgorithm": "SHA-256",
+          "ContentLength": 34,
+          "ContentNonce": "kLWsicsGA2Pk9UficvWKhQZMJdJbhNJ1KSFowAi4nf4="
+        },
+        {
+          "Name": "boat.jpg",
+          "ContentHash": "81Eq3PHxdoH/bhPcs11P8X/oQWwCpOnk7eAuJJAMAnY=",
+          "ContentHashAlgorithm": "SHA-256",
+          "ContentLength": 1000,
+          "ContentNonce": "c3eegQRmHD46lUK2VyEpofIF6Wt2wjy3FgzPU2XzTFI="
+        }
+      ]
+    },
+    "Signatures": [
+      {
+        "Version": 2,
+        "DataHash": "dhdVOlRX1M8Me9TZ2OFRLD0chQP9ZMjjMra/at7R6eE=",
+        "DataHashAlgorithm": "SHA-256",
+        "Identity": "odin.valhalla.com",
+        "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IlV3X1R5SDlHblkxS09JZGlyRlRJcmRPaWhwdXdCX0pnV3NPQkxIQ3RHcjhfdW5Pa2dfZ202RGtZRkJtTUUwRGoiLCJ5IjoialVqNHJnUTN2cmpKeG94V3lzOWs4VmlhWTFxdXhJQi1TaThiX1pTdmlLaE9uUURaaTd0bXVjckFhZmZ1Q2JWYSJ9",
+        "TimeStamp": 1798292214638,
+        "SignatureAlgorithm": "ES384",
+        "Signature": "svmV6Zy7lxr7DROCBEW+8dHIf5Hc6IwyhGeM27S0r6ZHyVnjWOUuNOf4M35kL6/Ypx5KVf7bnZf9DWYe4d2ucEXuz7MJPW84kbQ9EQz7vJoupQ0TFaMN8HNL80yM4C8V"
+      }
+    ],
+    "NotariusPublicus": []
+  }
+}

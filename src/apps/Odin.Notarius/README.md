@@ -14,8 +14,11 @@ The end result is that a party can later validate the notarized document.
   model.RequestorIdentity is the identity of the identity making the request
   model.SignedEnvelopeJson is the signed envelope to notarize
 
-  Validates the validity of the envelope and it's signatures.
+  Validates the validity of the envelope and it's signatures (the envelope is "intact", see the
+  [signed envelope spec](../Odin.Signatures/SPEC.md)).
   Validates the requesting identity has a public key
+  Asks each signatory for its current public signing key. If a signature's key is not that key
+  ("keys confirmed"), the document is not notarized
   Stores the request in a memory cache
   Returns the previousHash to the requestor to sign
 
