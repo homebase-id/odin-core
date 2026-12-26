@@ -27,6 +27,9 @@ What holds for every change today.
 - **An app's install request is its whole definition.** The server's own descriptions of the pre-installed apps are
   only for setting up a new identity: on an install, the request wins, and the server neither checks it against them
   nor fills anything in from them.
+- **Which apps are pre-installed can differ per host.** The core apps are mandatory: every identity has them and
+  they can't be uninstalled. The pre-installed ones are entirely optional, so nothing in the server relies on one
+  being there. (Today the list is in code and the same on every host; it is to move to the host's configuration.)
 - **No code for older servers,** for the time being: we run the server farm ourselves, so there are none.
 
 ## Being replaced
