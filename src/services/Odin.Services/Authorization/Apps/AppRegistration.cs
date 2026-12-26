@@ -72,7 +72,7 @@ namespace Odin.Services.Authorization.Apps
         /// The app's copy of the identity's signing private key (PKCS8), locked by the browser with AppZkK: what the
         /// app's devices open to sign (docs/owner-keys.md, "The signing key").  Here only while the app holds
         /// <see cref="PermissionKeys.SignDocuments"/>: a save without the permission removes it
-        /// (<c>AppRegistrationService.SaveAsync</c>), and so does storing a new signing key.
+        /// (<c>AppRegistrationService.SaveAsync</c>), and so does storing a signing key, which only an identity with none does.
         /// </summary>
         public string ZkAppKeyEncryptedSigningPrivateKey { get; set; }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json;
 using Odin.Core;
 using Odin.Core.Cryptography.Data;
 using Odin.Core.Cryptography.Login;
@@ -143,10 +144,14 @@ public sealed class ZkKeysRequest
 
 /// <summary>
 /// The identity's signing key pair, made by the browser: the public half, and the private half locked by the
-/// zero-knowledge master key.  Stored over a signing key that is already there.
+/// zero-knowledge master key.  Stored only on an identity that has no signing key.
 /// </summary>
 public sealed class ZkSigningKeyRequest
 {
+    /// <summary>
+    /// The public half, a JWK: its members <c>kty</c>, <c>crv</c>, <c>x</c> and <c>y</c>.  One that also carries the
+    /// private part (<c>d</c>) is refused, so the server is never handed the key it must not hold.
+    /// </summary>
     public string SigningPublicKeyJwk { get; set; }
 
     /// <summary>The private half (PKCS8), locked by the zero-knowledge master key.</summary>
@@ -155,8 +160,23 @@ public sealed class ZkSigningKeyRequest
     public void Validate()
     {
         ZkBlob.AssertPublicKey(SigningPublicKeyJwk, nameof(SigningPublicKeyJwk));
+        using (var jwk = JsonDocument.Parse(SigningPublicKeyJwk))
+        {
+            if (jwk.RootElement.TryGetProperty("d", out _))
+            {
+                throw new OdinClientException($"{nameof(SigningPublicKeyJwk)} carries the private key (d); send the public half only",
+                    OdinClientErrorCode.ArgumentError);
+            }
+        }
+
         ZkBlob.AssertLocked(ZkMasterKeyEncryptedSigningPrivateKey, nameof(ZkMasterKeyEncryptedSigningPrivateKey));
     }
+
+    /// <summary>
+    /// The public half as it is stored and published: the four members <c>kty</c>, <c>crv</c>, <c>x</c> and <c>y</c>,
+    /// and nothing else that was posted with them.
+    /// </summary>
+    internal string PlainSigningPublicKeyJwk() => ZkSeal.PublicKeyJwk(ZkSeal.RawPublicKey(SigningPublicKeyJwk));
 }
 
 /// <summary>

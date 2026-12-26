@@ -77,7 +77,7 @@ its 16-byte tag **(V)**. The shorthand doesn't tell them apart; the tables say w
 
 | Shorthand | Name | What it is | Made by | Kept where |
 |---|---|---|---|---|
-| `Sign-PK` (`Sign-PK-Pub` / `Sign-PK-Priv`) | the identity's signing key pair | a P-384 key pair, one per identity. It signs signed-envelope signatures and nothing else, so a signature can't be passed off as another kind of message; that rule is the signing apps', since the server never signs | the browser, at a password login that finds none (**to build**, in the owner console) | `Sign-PK-Pub` stored as is (a JWK) and published; `Sign-PK-Priv` locked, next lines |
+| `Sign-PK` (`Sign-PK-Pub` / `Sign-PK-Priv`) | the identity's signing key pair | a P-384 key pair, one per identity. It signs signed-envelope signatures and nothing else, so a signature can't be passed off as another kind of message; that rule is the signing apps', since the server never signs | the browser, at a password login that finds none (**to build**, in the owner console) | `Sign-PK-Pub` stored as a JWK of its four members (`kty`, `crv`, `x`, `y`) and published; `Sign-PK-Priv` locked, next lines |
 | `EncSign-PK-Priv` | the stored signing private key | `aes(ZKMK, Sign-PK-Priv)`: the private half as PKCS8, locked by `ZKMK` with AES-GCM, as every zero-knowledge value: base64 of a 12-byte IV, the ciphertext and its 16-byte tag (`zkLock`). The server checks only that shape **(V)** | the browser, with the pair | the server (`ZkKeyRecord.ZkMasterKeyEncryptedSigningPrivateKey`) **(V)**, which can't open it |
 | `EncSign-PK-Priv_app` | an app's copy of the signing private key | `aes(AppZkK, Sign-PK-Priv)`, as above with the app's zero-knowledge key | the browser, for an app the owner lets sign | the server, on the app registration (`AppRegistration.ZkAppKeyEncryptedSigningPrivateKey`) **(V)**, which can't open it; the app's devices open it with `AppZkK` |
 | `Srv-Sign-PK` | the server-made signing key pair | a P-384 key pair with its private half locked by `MK`. Nothing ever signed with it | the server, at the setup of an identity from before the browser made the signing key | the server (`PublicPrivateKeyService`, its own key-value record) until the browser stores `Sign-PK`, which deletes both halves **(V, tested)** |
@@ -105,9 +105,9 @@ its 16-byte tag **(V)**. The shorthand doesn't tell them apart; the tables say w
 | `EncDrvK_app` | `aes(AppZkK, DrvK)`, one per zero-knowledge drive the app is granted reading | the app registration | no | drive converted, or granted to the app, in the browser |
 | `EncWO-PK-Priv` | `aes(DrvK, WO-PK-Priv)`, AES-CBC | `StorageDrive.WriteOnlyKeyPair` (`EccFullKeyData.storedKey`) **(V)** | yes, with `DrvK` | drive created (Server Share drives) |
 | `EncWO-PK-Priv_zk` | `aes(DrvK, WO-PK-Priv)`, AES-GCM | `StorageDrive.ZkStorageKeyEncryptedWriteOnlyPrivateKey` **(V)** | no (once, to check it, in a conversion that keeps `DrvK`) | drive created zero knowledge or converted |
-| `Sign-PK-Pub` | as is | `ZkKeyRecord.SigningPublicKeyJwk` **(V)** | it's public | the browser stores a signing key (`POST /api/v2/security/zk/signing-key`) |
+| `Sign-PK-Pub` | a JWK of its four members, `kty`, `crv`, `x` and `y` | `ZkKeyRecord.SigningPublicKeyJwk` **(V)** | it's public | the browser stores a signing key (`POST /api/v2/security/zk/signing-key`), on an identity that has none |
 | `EncSign-PK-Priv` | `aes(ZKMK, Sign-PK-Priv)` | `ZkKeyRecord.ZkMasterKeyEncryptedSigningPrivateKey` **(V)** | no | with `Sign-PK-Pub` |
-| `EncSign-PK-Priv_app` | `aes(AppZkK, Sign-PK-Priv)`, one per app that may sign | `AppRegistration.ZkAppKeyEncryptedSigningPrivateKey` **(V)** | no | the browser gives an app holding `SignDocuments` its copy (`POST app-keys`); removed when the app loses the permission, and for every app when a signing key is stored |
+| `EncSign-PK-Priv_app` | `aes(AppZkK, Sign-PK-Priv)`, one per app that may sign | `AppRegistration.ZkAppKeyEncryptedSigningPrivateKey` **(V)** | no | the browser gives an app holding `SignDocuments` its copy (`POST app-keys`); removed when the app loses the permission, and for every app when a signing key is stored (one left from an earlier key) |
 | `Srv-Sign-PK` | the public half as is, the private half `aes(MK, …)` | `PublicPrivateKeyService`'s signing key record **(V)** | yes, with MK | setup, for an identity from before the browser's signing key; **deleted when the browser stores `Sign-PK`** |
 | `EncZKMK_bip` | `aes(BipK, ZKMK)` | `ZkKeyRecord.PhraseKeyEncryptedZkMasterKey` **(V)** | no | takeover; re-entry |
 | `EncBipK_zk` | `aes(ZKMK, BipK)` | `ZkKeyRecord.ZkMasterKeyEncryptedPhraseKey` **(V)** | no | takeover; re-entry |
@@ -213,23 +213,35 @@ The identity signs with one key pair, `Sign-PK`, which the server can never use:
 
 1. **Making it.** The owner console's browser makes the pair and posts `Sign-PK-Pub` and `EncSign-PK-Priv` to
    `POST /api/v2/security/zk/signing-key`, owner console only **(V, tested)**. The server checks only their shape (a
-   P-384 public key; a locked value of at most 4096 characters) and stores both in the zero-knowledge record as
-   given, which must exist first (9009) **(V, tested with a value no key opens)**. It reads them back with its
-   zero-knowledge status (`GET security/zk`: `signingPublicKeyJwk`, `zkMasterKeyEncryptedSigningPrivateKey`) **(V)**.
+   P-384 public key; a locked value of at most 4096 characters) and stores both in the zero-knowledge record, which
+   must exist first (9009): the private half as given **(V, tested with a value no key opens)**, the public half as
+   a JWK of its four members `kty`, `crv`, `x` and `y`, whatever else was posted with them **(V, tested)**. A JWK
+   that carries the private part (`d`) is refused, so the server is never handed the key it must not hold
+   **(V, tested)**. It reads them back with its zero-knowledge status (`GET security/zk`: `signingPublicKeyJwk`,
+   `zkMasterKeyEncryptedSigningPrivateKey`) **(V)**.
 2. **What is published.** The guest route (`GET /api/guest/v1/public/keys/signing`), its V2 twin
    (`GET /api/v2/public/keys/signing`), the DID document's `#key-authentication` key and the `identitySigning` key
    given to contacts all read one place (`PublicPrivateKeyService.GetSigningPublicKeyAsync`): `Sign-PK-Pub` once the
    browser has stored it, `Srv-Sign-PK`'s public half until then, and none for an identity with neither, which is a
-   new identity until its browser stores one **(V, tested)**. A contact's server learns of a changed signing key as
+   new identity until its browser stores one **(V, tested)**. The guest route answers the key as DER
+   (`publicKey`) with its CRC32C (`crc32`). The DER spells the curve out by its parameters, which a browser's
+   `importKey("spki", …)` may refuse, so the V2 route answers both and the key as a JWK string of the four members
+   too (`publicKeyJwk`, `V2SigningPublicKeyResponse`), which a browser, Kotlin and Rust import **(V, tested: the JWK
+   and the DER are one key)**. A contact's server learns of a changed signing key as
    of any other key: at its next refresh of the keys file, where the key it replaced stays for a while, retired
    ([contact-keys.md](contact-keys.md)) **(V, tested)**.
-3. **Storing it again** replaces the pair. In the same transaction the server deletes `Srv-Sign-PK` and every app's
-   `EncSign-PK-Priv_app`: each locks the key that was replaced **(V, tested)**.
+3. **Only an identity with no signing key stores one.** A second store is refused (9008,
+   `ZeroKnowledgeKeysAlreadySet`) and changes nothing, so of two first logins at once one wins, and a stale tab
+   can't replace the key the identity has **(V, tested)**. The store writes the zero-knowledge record only while it
+   is still as it was read, and reads it again otherwise, so it never puts back another writer's older values
+   (`ZeroKnowledgeKeyService.SaveSigningKeyAsync`) **(V)**. In the same transaction the server deletes `Srv-Sign-PK`
+   and any app's `EncSign-PK-Priv_app`: one can only be left from an earlier key, after a reset with today's master
+   key (7) **(V, tested)**. Replacing a signing key is **Not decided**.
 4. **Letting an app sign.** An app asks for the permission key `SignDocuments` (1010), which only an app can hold
    ([security-model.md](security-model.md), "Permission keys"). For an app that holds it, the browser opens
    `Sign-PK-Priv` with `ZKMK` and the app's `AppZkK`, and posts `aes(AppZkK, Sign-PK-Priv)` with the app's other
    keys (`POST app-keys`, `zkAppKeyEncryptedSigningPrivateKey`). The server stores it as given, and refuses it for an
-   app without the permission, an app with no `AppZkK` (9030), and an identity with no signing key (9009)
+   app without the permission, an app with no `AppZkK` (9030), and an identity with no signing key (2, `ArgumentError`)
    **(V, tested)**. `GET app-keys` says of each app whether it may sign and whether it has its copy
    (`maySignDocuments`, `hasSigningKeyCopy`) **(V, tested)**.
 5. **The app reads its copy** where it reads its drive keys: in its permission context
@@ -239,7 +251,7 @@ The identity signs with one key pair, `Sign-PK`, which the server can never use:
    open it with `AppZkK` and sign on the device; asking for a fingerprint first is the app's own business.
 6. **Taking the permission away** removes the app's copy in the same write (`AppRegistrationService.SaveAsync`), and
    giving it back brings none: the browser makes a fresh copy **(V, tested)**. A device that already opened its
-   copy still holds the key; taking that back means storing a new signing key.
+   copy still holds the key; taking that back means a new signing key, and replacing one is **Not decided** (3).
 7. **A password change** keeps the signing key: it re-locks `ZKMK` only **(V, tested)**. **A reset with today's
    master key** deletes the zero-knowledge record, and the signing key with it, and leaves the apps' copies of it as
    they are **(V)**. What a reset should do with the signing key and those copies is **Not decided**.
@@ -386,4 +398,4 @@ As above, plus `seal(Smr-PK-Pub, new pw)` in the same request. Nothing is dealt 
 | The dealer's server taken over, or a copy of its data and peer credentials | ask the holders; read the dealer package | get an automatic shard without the link the holder emails the owner **(V)**. (Running the server live, they could serve the console code that reads `pw` at the next login: a limit of any web app.) |
 | A database copy | `PwHash` (offline guessing at pbkdf2 cost, as today); every locked value | open any zero-knowledge value without `pw` or `BipK`; open `MK` without a session's MK-KEK; sign as the identity |
 | The server operator, live | today's `MK` during a session; `BipK` until the takeover (accepted, like converting a drive with its existing key); `Bip-RK` and `Smr-RK` when they are set, which reset the password but open nothing zero knowledge; publish another key as the identity's signing key | `ZKMK`, `BipK` after the takeover, `SmrK`, `pw`; `Sign-PK-Priv`, so it can't make a signature the identity's own signing key verifies |
-| An app that may sign | sign as the identity, on its devices, until a new signing key is stored: removing its permission or its copy doesn't take back a key a device already opened | `ZKMK`, or anything it locks that the app wasn't given a copy of |
+| An app that may sign | sign as the identity, on its devices, for as long as the identity keeps its signing key: removing its permission or its copy doesn't take back a key a device already opened | `ZKMK`, or anything it locks that the app wasn't given a copy of |

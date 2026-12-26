@@ -50,6 +50,13 @@ public class ZeroKnowledgeKeyService(
     private static readonly SingleKeyValueStorage Storage =
         TenantSystemStorage.CreateSingleKeyValueStorage(Guid.Parse(ZkKeyContextKey));
 
+    /// <summary>
+    /// How often <see cref="SaveSigningKeyAsync"/> reads the record again after another writer changed it under it.
+    /// More than one such write within a request is not expected; the limit only keeps it from holding the
+    /// identity's writer lock in a loop.
+    /// </summary>
+    private const int MaxSigningKeyWriteAttempts = 5;
+
     /// <summary>The keys part of the status; <c>ZeroKnowledgeRecoveryService</c> adds the phrase's state.</summary>
     public async Task<ZkKeyRecord> GetKeysAsync(IOdinContext odinContext)
     {
@@ -75,23 +82,52 @@ public class ZeroKnowledgeKeyService(
     }
 
     /// <summary>
-    /// Stores the identity's signing key pair, made by the browser: the public half, which the identity publishes from
-    /// here on, and the private half locked by the zero-knowledge master key, as given.  Also over a signing key that
-    /// is already there.  In one transaction the signing key the server made for an older identity is deleted, and so
-    /// is every app's copy of the private half: each locks the key this one replaces.
+    /// Stores the identity's signing key pair, made by the browser, on an identity that has none: the public half,
+    /// which the identity publishes from here on, and the private half locked by the zero-knowledge master key, as
+    /// given.  Refused when there is a signing key: replacing one is not built, so two first logins can't both win and
+    /// a stale tab can't replace the key the identity has.  In one transaction the signing key the server made for an
+    /// older identity is deleted, and so is any app's copy of the private half: one can only be left from an earlier
+    /// key, forgotten by a reset with today's master key (<see cref="DeleteAsync"/>).
     /// </summary>
     public async Task SaveSigningKeyAsync(ZkSigningKeyRequest request, IOdinContext odinContext)
     {
         odinContext.Caller.AssertHasMasterKey();
         request.Validate();
+        var signingPublicKeyJwk = request.PlainSigningPublicKeyJwk();
 
         await using var tx = await db.BeginStackedTransactionAsync();
-        var existing = await GetRecordOrFailAsync();
-        await SaveRecordAsync(existing with
+
+        // The record holds other keys too, each with a writer of its own, and not every one of them writes in a
+        // transaction, which would make it wait for this one.  So the record is written back only while it is still
+        // the bytes read here: a write in between is never undone by this one, which reads again and decides again.
+        for (var attempt = 1; ; attempt++)
         {
-            SigningPublicKeyJwk = request.SigningPublicKeyJwk,
-            ZkMasterKeyEncryptedSigningPrivateKey = request.ZkMasterKeyEncryptedSigningPrivateKey
-        });
+            var stored = await Storage.GetBytesAsync(tblKeyValue, ZkKeyStorageId);
+            var existing = SingleKeyValueStorage.Deserialize<ZkKeyRecord>(stored) ?? throw KeysNotSet();
+            if (existing.SigningPublicKeyJwk != null)
+            {
+                throw new OdinClientException("The identity already has a signing key",
+                    OdinClientErrorCode.ZeroKnowledgeKeysAlreadySet);
+            }
+
+            var written = existing with
+            {
+                SigningPublicKeyJwk = signingPublicKeyJwk,
+                ZkMasterKeyEncryptedSigningPrivateKey = request.ZkMasterKeyEncryptedSigningPrivateKey,
+                Updated = UnixTimeUtc.Now()
+            };
+            if (await Storage.TryReplaceAsync(tblKeyValue, ZkKeyStorageId, stored, written))
+            {
+                break;
+            }
+
+            if (attempt == MaxSigningKeyWriteAttempts)
+            {
+                throw new OdinSystemException(
+                    $"The zero-knowledge keys changed {attempt} times while the signing key was being stored; nothing was stored");
+            }
+        }
+
         await publicPrivateKeyService.DeleteServerMadeSigningKeyAsync();
         await appRegistrationService.RemoveSigningKeyCopiesAsync(odinContext);
         tx.Commit();
@@ -454,9 +490,11 @@ public class ZeroKnowledgeKeyService(
 
     private async Task<ZkKeyRecord> GetRecordOrFailAsync()
     {
-        return await GetRecordAsync() ?? throw new OdinClientException("Make the zero-knowledge keys first",
-            OdinClientErrorCode.ZeroKnowledgeKeysNotSet);
+        return await GetRecordAsync() ?? throw KeysNotSet();
     }
+
+    private static OdinClientException KeysNotSet() =>
+        new("Make the zero-knowledge keys first", OdinClientErrorCode.ZeroKnowledgeKeysNotSet);
 
     private async Task SaveRecordAsync(ZkKeyRecord record)
     {

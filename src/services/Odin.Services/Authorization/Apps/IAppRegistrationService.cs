@@ -124,7 +124,7 @@ namespace Odin.Services.Authorization.Apps
         /// <summary>A zero-knowledge drive's key changed: every app's copy of the old one goes.</summary>
         Task RemoveZkDriveCopiesAsync(Guid driveId, IOdinContext odinContext);
 
-        /// <summary>The identity's signing key changed: every app's copy of the old one goes.</summary>
+        /// <summary>A signing key is stored on an identity that had none: any app's copy left from an earlier key goes.</summary>
         Task RemoveSigningKeyCopiesAsync(IOdinContext odinContext);
 
         Task<List<RegisteredAppClientResponse>> GetRegisteredClientsAsync(GuidId appId, IOdinContext odinContext);

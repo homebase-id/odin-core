@@ -20,6 +20,7 @@ using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Auth;
 using Odin.Hosting.Tests.V2.Peer;
 using Odin.Hosting.UnifiedV2;
+using Odin.Hosting.UnifiedV2.PublicKeys;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
@@ -30,6 +31,7 @@ using Odin.Services.EncryptionKeyService;
 using Odin.Services.Fingering;
 using Odin.Services.Peer.Keys;
 using Odin.Services.Security.ZeroKnowledge;
+using Odin.Services.Util;
 using Refit;
 
 using static Odin.Hosting.Tests.V2.ZeroKnowledge.ZkSigningSteps;
@@ -140,6 +142,7 @@ public class SigningKeyTests : V2Fixture
     [TestCase("public key missing")]
     [TestCase("public key on another curve")]
     [TestCase("public key not a key")]
+    [TestCase("public key with its private part")]
     [TestCase("private half missing")]
     [TestCase("private half too short")]
     [TestCase("private half not base64")]
@@ -154,6 +157,7 @@ public class SigningKeyTests : V2Fixture
             case "public key missing": request.SigningPublicKeyJwk = null; break;
             case "public key on another curve": request.SigningPublicKeyJwk = P256PublicKeyJwk(); break;
             case "public key not a key": request.SigningPublicKeyJwk = "{\"kty\":\"EC\",\"crv\":\"P-384\"}"; break;
+            case "public key with its private part": request.SigningPublicKeyJwk = PrivateKeyJwk(); break;
             case "private half missing": request.ZkMasterKeyEncryptedSigningPrivateKey = null; break;
             case "private half too short": request.ZkMasterKeyEncryptedSigningPrivateKey = new byte[28].ToBase64(); break;
             case "private half not base64": request.ZkMasterKeyEncryptedSigningPrivateKey = "not base64 at all!"; break;
@@ -188,20 +192,61 @@ public class SigningKeyTests : V2Fixture
         Assert.That((await GetStatusAsync(owner)).SigningPublicKeyJwk, Is.Null, "nothing was stored");
     }
 
+    /// <summary>The server keeps only the public half's four members, whatever else the browser posted with them.</summary>
     [Test]
-    public async Task ANewKeyIsStoredOverTheOldOne()
+    public async Task ThePublicKeyIsStoredInItsPlainFourMemberForm()
+    {
+        var owner = await LoginAsOwner();
+        var zkMasterKey = await CreateKeysAsync(owner, Password);
+        var key = MakeSigningKey(zkMasterKey);
+        var members = JsonSerializer.Deserialize<Dictionary<string, string>>(key.PublicKeyJwk)!;
+        key.Request.SigningPublicKeyJwk = JsonSerializer.Serialize(new Dictionary<string, string>
+        {
+            ["y"] = members["y"], ["use"] = "sig", ["x"] = members["x"], ["kid"] = "mine", ["crv"] = members["crv"], ["kty"] = members["kty"]
+        });
+
+        var response = await Client(owner).SaveSigningKey(key.Request);
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
+        Assert.That((await GetStatusAsync(owner)).SigningPublicKeyJwk, Is.EqualTo(key.PublicKeyJwk), "kty, crv, x and y, and nothing else");
+    }
+
+    [Test]
+    public async Task ASecondStoreIsRefusedWhileTheIdentityHasAKey()
     {
         var owner = await LoginAsOwner();
         var zkMasterKey = await CreateKeysAsync(owner, Password);
         var first = await StoreSigningKeyAsync(owner, zkMasterKey);
+        var (app, appKey) = await NewSigningAppWithCopyAsync(owner, zkMasterKey);
 
-        var second = await StoreSigningKeyAsync(owner, zkMasterKey);
+        var second = await Client(owner).SaveSigningKey(MakeSigningKey(zkMasterKey).Request);
 
+        DriveAsserts.AssertRejected(second, OdinClientErrorCode.ZeroKnowledgeKeysAlreadySet);
         var status = await GetStatusAsync(owner);
-        Assert.That(status.SigningPublicKeyJwk, Is.EqualTo(second.PublicKeyJwk).And.Not.EqualTo(first.PublicKeyJwk));
-        Assert.That(ZkBrowser.Open(status.ZkMasterKeyEncryptedSigningPrivateKey, zkMasterKey), Is.EqualTo(second.PrivateKeyPkcs8));
-        Assert.That((await PublishedAsync(owner.Identity, PublicSigningKeyRoute)).Key, Is.EqualTo(DerOf(second.PublicKeyJwk)),
-            "the new key is the one published");
+        Assert.That(status.SigningPublicKeyJwk, Is.EqualTo(first.PublicKeyJwk), "the key it has stays");
+        Assert.That(ZkBrowser.Open(status.ZkMasterKeyEncryptedSigningPrivateKey, zkMasterKey), Is.EqualTo(first.PrivateKeyPkcs8));
+        Assert.That((await PublishedAsync(owner.Identity, PublicSigningKeyRoute)).PublicKey, Is.EqualTo(DerOf(first.PublicKeyJwk)),
+            "and stays the one published");
+        Assert.That(ZkBrowser.Open((await ReadCopyAsync(app))!, appKey), Is.EqualTo(first.PrivateKeyPkcs8), "an app keeps its copy of it");
+    }
+
+    /// <summary>Two first logins at once, each with a pair of its own: one is stored, whole, and the others are told there is a key.</summary>
+    [Test]
+    public async Task OfSeveralFirstStoresAtOnceOneWins()
+    {
+        var owner = await LoginAsOwner();
+        var zkMasterKey = await CreateKeysAsync(owner, Password);
+        var keys = Enumerable.Range(0, 4).Select(_ => MakeSigningKey(zkMasterKey)).ToList();
+
+        var responses = await Task.WhenAll(keys.Select(key => Client(owner).SaveSigningKey(key.Request)));
+
+        var answers = responses.Select(r => r.IsSuccessStatusCode ? "stored" : $"{(int)r.StatusCode} {r.ErrorCode()}").ToList();
+        Assert.That(answers.OrderBy(a => a), Is.EqualTo(
+            Enumerable.Repeat($"400 {OdinClientErrorCode.ZeroKnowledgeKeysAlreadySet}", keys.Count - 1).Append("stored")), "one store wins");
+        var winner = keys[answers.IndexOf("stored")];
+        var status = await GetStatusAsync(owner);
+        Assert.That((status.SigningPublicKeyJwk, status.ZkMasterKeyEncryptedSigningPrivateKey),
+            Is.EqualTo((winner.PublicKeyJwk, winner.Request.ZkMasterKeyEncryptedSigningPrivateKey)), "both halves are the winner's");
     }
 
     [Test]
@@ -279,8 +324,14 @@ public class SigningKeyTests : V2Fixture
 
         var v2 = await PublishedAsync(frodo.Identity, PublicSigningKeyRoute);
         var guest = await PublishedAsync(frodo.Identity, GuestSigningKeyRoute);
-        Assert.That(v2.Key, Is.EqualTo(DerOf(key.PublicKeyJwk)), "V2");
-        Assert.That((guest.Key, guest.Crc32), Is.EqualTo((v2.Key, v2.Crc32)), "the guest route answers as V2 does");
+        Assert.That(v2.PublicKey, Is.EqualTo(DerOf(key.PublicKeyJwk)), "V2");
+        Assert.That((guest.PublicKey, guest.Crc32), Is.EqualTo((v2.PublicKey, v2.Crc32)), "the guest route answers as V2 does");
+        Assert.That(v2.Crc32, Is.EqualTo(EccPublicKeyData.KeyCRC(v2.PublicKey)), "V2's crc is the crc of the key it answers");
+        Assert.That(guest.Crc32, Is.EqualTo(EccPublicKeyData.KeyCRC(guest.PublicKey)), "and so is the guest route's");
+
+        Assert.That(v2.PublicKeyJwk, Is.EqualTo(key.PublicKeyJwk), "V2 also answers the key as the JWK the browser stored");
+        AssertIsTheKeyOf(v2.PublicKeyJwk, v2.PublicKey);
+        Assert.That(guest.PublicKeyJwk, Is.Null, "the V1 answer is as it was: no JWK");
 
         Assert.That(await DidKeyAsync(frodo.Identity), Is.EqualTo(ZkSeal.RawPublicKey(key.PublicKeyJwk).ToBase64()), "the DID document");
 
@@ -290,7 +341,10 @@ public class SigningKeyTests : V2Fixture
             "the key Sam's server keeps of Frodo");
     }
 
-    /// <summary>A contact learns of a new signing key as of any other changed key: at its next refresh, the old one kept retired.</summary>
+    /// <summary>
+    /// A contact learns of a new signing key as of any other changed key: at its next refresh, the old one kept retired.
+    /// A new key is only stored once the identity has none, here after a reset with the master key.
+    /// </summary>
     [Test]
     public async Task AContactLearnsOfANewSigningKeyAtItsNextRefresh()
     {
@@ -301,6 +355,7 @@ public class SigningKeyTests : V2Fixture
         var first = await StoreSigningKeyAsync(frodo, zkMasterKey);
         await SyncContactAsync(sam, frodo.Identity);
 
+        (frodo, zkMasterKey) = await ResetWithTheMasterKeyAsync(frodo);
         var second = await StoreSigningKeyAsync(frodo, zkMasterKey);
         await SyncContactAsync(sam, frodo.Identity);
 
@@ -321,13 +376,16 @@ public class SigningKeyTests : V2Fixture
         var serverMade = await PlantServerMadeSigningKeyAsync(owner.Identity);
         var zkMasterKey = await CreateKeysAsync(owner, Password);
 
-        Assert.That((await PublishedAsync(owner.Identity, PublicSigningKeyRoute)).Key, Is.EqualTo(serverMade.publicKey),
-            "the server-made key, until the browser stores one");
+        var published = await PublishedAsync(owner.Identity, PublicSigningKeyRoute);
+        Assert.That(published.PublicKey, Is.EqualTo(serverMade.publicKey), "the server-made key, until the browser stores one");
+        Assert.That(published.Crc32, Is.EqualTo(EccPublicKeyData.KeyCRC(published.PublicKey)));
+        Assert.That(published.PublicKeyJwk, Is.EqualTo(serverMade.PublicKeyJwk()), "and that key as a JWK");
+        AssertIsTheKeyOf(published.PublicKeyJwk, published.PublicKey);
         Assert.That(await DidKeyAsync(owner.Identity), Is.EqualTo(ZkSeal.RawPublicKey(serverMade.PublicKeyJwk()).ToBase64()));
 
         var key = await StoreSigningKeyAsync(owner, zkMasterKey);
 
-        Assert.That((await PublishedAsync(owner.Identity, PublicSigningKeyRoute)).Key, Is.EqualTo(DerOf(key.PublicKeyJwk)), "the browser's key");
+        Assert.That((await PublishedAsync(owner.Identity, PublicSigningKeyRoute)).PublicKey, Is.EqualTo(DerOf(key.PublicKeyJwk)), "the browser's key");
         Assert.That(await DidKeyAsync(owner.Identity), Is.EqualTo(ZkSeal.RawPublicKey(key.PublicKeyJwk).ToBase64()));
         Assert.That(await ServerMadeSigningKeyAsync(owner.Identity), Is.Null, "the server-made key, both halves, is deleted");
     }
@@ -363,7 +421,7 @@ public class SigningKeyTests : V2Fixture
         signer.ImportPkcs8PrivateKey(opened, out _);
         var signature = signer.SignData(document, HashAlgorithmName.SHA384);
         using var verifier = ECDsa.Create();
-        verifier.ImportSubjectPublicKeyInfo((await PublishedAsync(owner.Identity, PublicSigningKeyRoute)).Key, out _);
+        verifier.ImportSubjectPublicKeyInfo((await PublishedAsync(owner.Identity, PublicSigningKeyRoute)).PublicKey, out _);
         Assert.That(verifier.VerifyData(document, signature, HashAlgorithmName.SHA384), Is.True);
     }
 
@@ -450,7 +508,8 @@ public class SigningKeyTests : V2Fixture
             ZkAppKeyEncryptedSigningPrivateKey = ZkBrowser.Lock(MakeSigningKey(zkMasterKey).PrivateKeyPkcs8, appKey)
         });
 
-        DriveAsserts.AssertRejected(response, OdinClientErrorCode.ZeroKnowledgeKeysNotSet);
+        DriveAsserts.AssertRejected(response, OdinClientErrorCode.ArgumentError);
+        Assert.That(response.Error?.Content, Does.Contain("no signing key"), "it says what is missing");
         Assert.That((await GetAppKeysAsync(owner, app.AppId)).HasSigningKeyCopy, Is.False);
     }
 
@@ -537,15 +596,21 @@ public class SigningKeyTests : V2Fixture
         Assert.That(await ReadCopyAsync(app), Is.EqualTo(copy), "a permission update that keeps the permission, and a circle update, keep the copy");
     }
 
+    /// <summary>
+    /// A key is only stored on an identity that has none, so an app's copy can only be left from an earlier key after
+    /// a reset with the master key, which forgets the signing key and keeps the apps' copies of it.
+    /// </summary>
     [Test]
-    public async Task StoringANewSigningKeyRemovesEveryAppsCopy()
+    public async Task StoringASigningKeyRemovesEveryAppsCopyLeftFromAnEarlierKey()
     {
         var owner = await LoginAsOwner();
         var zkMasterKey = await CreateKeysAsync(owner, Password);
         await StoreSigningKeyAsync(owner, zkMasterKey);
         var (first, firstKey) = await NewSigningAppWithCopyAsync(owner, zkMasterKey);
         var (second, _) = await NewSigningAppWithCopyAsync(owner, zkMasterKey);
-        Assert.That(new[] { await ReadCopyAsync(first), await ReadCopyAsync(second) }, Has.None.Null, "precondition");
+        (owner, zkMasterKey) = await ResetWithTheMasterKeyAsync(owner);
+        Assert.That((await GetStatusAsync(owner)).SigningPublicKeyJwk, Is.Null, "precondition: the reset forgot the signing key");
+        Assert.That(new[] { await ReadCopyAsync(first), await ReadCopyAsync(second) }, Has.None.Null, "precondition: and left the apps' copies of it");
 
         var newKey = await StoreSigningKeyAsync(owner, zkMasterKey);
 
@@ -613,15 +678,58 @@ public class SigningKeyTests : V2Fixture
         return JsonSerializer.Serialize(new { kty = "EC", crv = "P-256", x = Base64UrlEncoder.Encode(q.X!), y = Base64UrlEncoder.Encode(q.Y!) });
     }
 
-    /// <summary>What a signing key route answers, asked by no one in particular.</summary>
-    private async Task<(byte[] Key, uint Crc32)> PublishedAsync(string identity, string route)
+    /// <summary>A P-384 key pair as a JWK with its private part, <c>d</c>: what the browser must never post.</summary>
+    private static string PrivateKeyJwk()
+    {
+        using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        var key = ecdsa.ExportParameters(true);
+        return JsonSerializer.Serialize(new
+        {
+            kty = "EC", crv = "P-384", x = Base64UrlEncoder.Encode(key.Q.X!), y = Base64UrlEncoder.Encode(key.Q.Y!), d = Base64UrlEncoder.Encode(key.D!)
+        });
+    }
+
+    /// <summary>
+    /// What a signing key route answers, asked by no one in particular.  Read as V2 answers; the V1 guest route's
+    /// answer has no JWK.
+    /// </summary>
+    private async Task<V2SigningPublicKeyResponse> PublishedAsync(string identity, string route)
     {
         using var anonymous = Host.CreateAnonymousClient(identity);
         var response = await anonymous.GetAsync(route);
         var body = await response.Content.ReadAsStringAsync();
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"{route}: {body}");
-        var answer = OdinSystemSerializer.Deserialize<GetPublicKeyResponse>(body)!;
-        return (answer.PublicKey, answer.Crc32);
+        return OdinSystemSerializer.Deserialize<V2SigningPublicKeyResponse>(body)!;
+    }
+
+    /// <summary>
+    /// <paramref name="jwk"/> has the four members of a public JWK and no other, and its point is the one .NET reads
+    /// from <paramref name="der"/>: the two are the same key.
+    /// </summary>
+    private static void AssertIsTheKeyOf(string jwk, byte[] der)
+    {
+        using var ecdsa = ECDsa.Create();
+        ecdsa.ImportSubjectPublicKeyInfo(der, out _);
+        var q = ecdsa.ExportParameters(false).Q;
+        using var parsed = JsonDocument.Parse(jwk);
+        var members = parsed.RootElement.EnumerateObject().ToDictionary(m => m.Name, m => m.Value.GetString());
+        Assert.That(members, Is.EquivalentTo(new Dictionary<string, string?>
+        {
+            ["kty"] = "EC", ["crv"] = "P-384", ["x"] = Base64UrlEncoder.Encode(q.X!), ["y"] = Base64UrlEncoder.Encode(q.Y!)
+        }), "the JWK and the DER are one key");
+    }
+
+    /// <summary>
+    /// A reset with the master key, which forgets the browser's keys and the signing key with them, and the login after
+    /// it, whose browser makes its keys anew.  Returns that session and its zero-knowledge master key.
+    /// </summary>
+    private async Task<(OwnerSession Owner, byte[] ZkMasterKey)> ResetWithTheMasterKeyAsync(OwnerSession owner)
+    {
+        var phrase = (await ZkOwnerSteps.HandOverPhraseAsync(owner, Password)).Content!.Phrase;
+        var reset = await OwnerPasswordFlow.ResetPasswordUsingRecoveryKeyAsync(Host, owner.Identity.DomainName, phrase, NewPassword);
+        Assert.That(reset.StatusCode, Is.EqualTo(HttpStatusCode.OK), reset.Error?.Content);
+        var again = await OwnerSession.LoginAsync(Host, owner.Identity.DomainName, NewPassword);
+        return (again, await CreateKeysAsync(again, NewPassword));
     }
 
     /// <summary>The DID document's <c>#key-authentication</c> key as base64 of its raw point; null when it lists none.</summary>

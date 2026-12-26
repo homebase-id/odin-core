@@ -685,8 +685,9 @@ namespace Odin.Services.Authorization.Apps
 
             if (!await zeroKnowledgeKeys.Value.HasSigningKeyAsync())
             {
+                // Not ZeroKnowledgeKeysNotSet: that tells the browser to make its zero-knowledge keys, which it may well have
                 throw new OdinClientException("The identity has no signing key to give an app a copy of",
-                    OdinClientErrorCode.ZeroKnowledgeKeysNotSet);
+                    OdinClientErrorCode.ArgumentError);
             }
 
             appReg.ZkAppKeyEncryptedSigningPrivateKey = lockedCopy;
@@ -790,7 +791,10 @@ namespace Odin.Services.Authorization.Apps
             return UpdateAllAppsAsync(appReg => appReg.ZkAppKeyEncryptedStorageKeys?.Remove(driveId) == true);
         }
 
-        /// <summary>The identity's signing key changed: every app's copy locks the old one, and the owner's browser makes new ones.</summary>
+        /// <summary>
+        /// A signing key is stored on an identity that had none: an app's copy left from an earlier key (one a reset with
+        /// today's master key forgot) locks that key, and the owner's browser makes new ones.
+        /// </summary>
         public Task RemoveSigningKeyCopiesAsync(IOdinContext odinContext)
         {
             odinContext.Caller.AssertHasMasterKey();

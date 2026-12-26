@@ -25,11 +25,12 @@ namespace Odin.Hosting.UnifiedV2.PublicKeys;
 public class V2PublicKeyController(PublicPrivateKeyService publicKeyService) : ControllerBase
 {
     /// <summary>
-    /// The identity's signing public key, answered as V1's <c>public/keys/signing</c> answers: the key the owner's
-    /// browser made once it has stored one, the one the server made until then, and a 404 for an identity with neither.
+    /// The identity's signing public key, answered as V1's <c>public/keys/signing</c> answers and also as a JWK, the
+    /// form a browser imports: the key the owner's browser made once it has stored one, the one the server made until
+    /// then, and a 404 for an identity with neither.
     /// </summary>
     [HttpGet("signing")]
-    public async Task<GetPublicKeyResponse> GetSigningKey()
+    public async Task<V2SigningPublicKeyResponse> GetSigningKey()
     {
         var key = await publicKeyService.GetSigningPublicKeyAsync();
 
@@ -38,10 +39,11 @@ public class V2PublicKeyController(PublicPrivateKeyService publicKeyService) : C
             throw new NotFoundException("Signing ECC public key not found.");
         }
 
-        return new GetPublicKeyResponse
+        return new V2SigningPublicKeyResponse
         {
             PublicKey = key.publicKey,
-            Crc32 = key.crc32c
+            Crc32 = key.crc32c,
+            PublicKeyJwk = key.PublicKeyJwk()
         };
     }
 
