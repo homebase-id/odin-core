@@ -21,6 +21,10 @@ namespace Odin.Signatures
         /// </summary>
         public const long MaxNumber = (1L << 53) - 1;
 
+        // How deep objects and lists may be nested, one inside the other. The levels are counted from the
+        // document: the value that is written or read is level 1, and for a signed envelope that is the signed
+        // envelope itself, so its Envelope is level 2 and AdditionalInfo level 3. A text, a number or
+        // true/false is not a level of its own.
         private const int MaxDepth = 64;
 
         private const string AllowedValues = "the values allowed are text, whole numbers, true/false, objects and lists";
@@ -41,16 +45,25 @@ namespace Odin.Signatures
         public static string SerializeToString(object value)
         {
             var sb = new StringBuilder();
-            Write(sb, value, "$", 0);
+            Write(sb, value, "$", 1);
             return sb.ToString();
         }
 
         /// <summary>The problem with a value the format does not allow, or null when it is fine.</summary>
         public static string FindProblem(object value)
         {
+            return FindProblem(value, levelsAbove: 0);
+        }
+
+        /// <summary>
+        /// The same for a value that is a part of a document, <paramref name="levelsAbove"/> objects and lists
+        /// around it, so that the levels of nesting are counted from the document and not from the part.
+        /// </summary>
+        internal static string FindProblem(object value, int levelsAbove)
+        {
             try
             {
-                Write(new StringBuilder(), value, "$", 0);
+                Write(new StringBuilder(), value, "$", levelsAbove + 1);
                 return null;
             }
             catch (SignedEnvelopeException e)
@@ -85,6 +98,11 @@ namespace Odin.Signatures
             {
                 throw new SignedEnvelopeException($"Not JSON: {e.Message}");
             }
+            catch (ArgumentException)
+            {
+                // System.Text.Json refuses to turn text that holds half a surrogate pair, written out, into UTF-8
+                throw new SignedEnvelopeException("Not JSON: the text is not valid Unicode (half of a surrogate pair)");
+            }
 
             using (document)
             {
@@ -96,11 +114,10 @@ namespace Odin.Signatures
         // Writing
         //
 
-        private static void Write(StringBuilder sb, object value, string path, int depth)
+        // "level" is the level an object or a list has at this place: 1 for the document. A reader counts the
+        // same way (JsonDocumentOptions.MaxDepth), so what is written is read back
+        private static void Write(StringBuilder sb, object value, string path, int level)
         {
-            if (depth > MaxDepth)
-                throw new SignedEnvelopeException($"{path} is nested deeper than {MaxDepth} levels");
-
             switch (value)
             {
                 case null:
@@ -123,6 +140,7 @@ namespace Odin.Signatures
                     break;
 
                 case IDictionary<string, object> members:
+                    ThrowIfTooDeep(level, path);
                     sb.Append('{');
                     var firstMember = true;
                     // RFC 8785 section 3.2.3: by the UTF-16 code units of the names, whatever order the dictionary keeps
@@ -133,20 +151,21 @@ namespace Odin.Signatures
                         firstMember = false;
                         WriteText(sb, name, path);
                         sb.Append(':');
-                        Write(sb, members[name], $"{path}.{name}", depth + 1);
+                        Write(sb, members[name], $"{path}.{name}", level + 1);
                     }
 
                     sb.Append('}');
                     break;
 
                 case IEnumerable list:
+                    ThrowIfTooDeep(level, path);
                     sb.Append('[');
                     var index = 0;
                     foreach (var item in list)
                     {
                         if (index > 0)
                             sb.Append(',');
-                        Write(sb, item, $"{path}[{index}]", depth + 1);
+                        Write(sb, item, $"{path}[{index}]", level + 1);
                         index++;
                     }
 
@@ -156,6 +175,12 @@ namespace Odin.Signatures
                 default:
                     throw new SignedEnvelopeException($"{path} is a {value.GetType().Name}; {AllowedValues}");
             }
+        }
+
+        private static void ThrowIfTooDeep(int level, string path)
+        {
+            if (level > MaxDepth)
+                throw new SignedEnvelopeException($"{path} is nested deeper than {MaxDepth} levels");
         }
 
         private static void WriteNumber(StringBuilder sb, long number, string path)

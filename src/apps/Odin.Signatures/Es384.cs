@@ -12,6 +12,10 @@ namespace Odin.Signatures
     /// is the two numbers r and s one after the other, 48 bytes each (what a browser's WebCrypto makes), not
     /// DER. The key travels as a JWK, base64url encoded.
     /// </summary>
+    // Why keys are read and signatures verified here, beside EccPublicKeyData: that type reads a JWK only when
+    // every member of it is text, so the "ext" (true) and "key_ops" (a list) a browser adds make it throw, and
+    // it verifies a signature in DER form. The format carries raw signatures and takes a JWK as a browser
+    // exports it. The core project is left as it is, so the reading and verifying the format needs are here.
     public static class Es384
     {
         public const string Name = "ES384";
@@ -38,6 +42,22 @@ namespace Odin.Signatures
                    TryReadPublicKey(publicKeyJwkBase64UrlB, out var b) &&
                    ByteArrayUtil.EquiByteArrayCompare(a.X, b.X) &&
                    ByteArrayUtil.EquiByteArrayCompare(a.Y, b.Y);
+        }
+
+        /// <summary>
+        /// The same key as a base64url JWK with its four members only, kty, crv, x and y: the form
+        /// <see cref="EccPublicKeyData.PublicKeyJwkBase64Url"/> writes and
+        /// <see cref="EccPublicKeyData.FromJwkBase64UrlPublicKey"/> reads back. For handing a key a signature
+        /// carries, which may be written as a browser exports it, to code that works with that type.
+        /// </summary>
+        /// <exception cref="SignedEnvelopeException">Not a public key on P-384</exception>
+        public static string PlainPublicKeyJwkBase64Url(string publicKeyJwkBase64Url)
+        {
+            if (!IsPublicKey(publicKeyJwkBase64Url) || !TryReadPublicKey(publicKeyJwkBase64Url, out var point))
+                throw new SignedEnvelopeException($"Not a public key on {Curve} as a base64url JWK");
+
+            return Base64UrlEncoder.Encode(
+                $"{{\"kty\":\"EC\",\"crv\":\"{Curve}\",\"x\":\"{Base64UrlEncoder.Encode(point.X)}\",\"y\":\"{Base64UrlEncoder.Encode(point.Y)}\"}}");
         }
 
         /// <summary>Whether the raw signature (96 bytes) is the key's signature of the data.</summary>

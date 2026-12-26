@@ -137,6 +137,67 @@ namespace Odin.Signatures.Tests
         }
 
         [Test]
+        public void HalfASurrogatePairWrittenOutIsRefusedOnReading()
+        {
+            var high = ((char)0xD83D).ToString();
+            var low = ((char)0xDE00).ToString();
+
+            Assert.That(CanonicalJson.Parse("\"" + high + low + "\""), Is.EqualTo(high + low));
+
+            // Not as an escape: the character itself stands in the text
+            foreach (var json in new[] { "\"" + high + "\"", "[\"a" + low + "\"]", "{\"" + low + high + "\":1}" })
+            {
+                Assert.That(() => CanonicalJson.Parse(json), Throws.TypeOf<SignedEnvelopeException>(), json);
+            }
+
+            // The same as an escape
+            Assert.That(() => CanonicalJson.Parse("\"\\ud83d\""), Throws.TypeOf<SignedEnvelopeException>());
+        }
+
+        //
+        // Objects and lists are nested at most 64 levels, the value written or read being level 1. A writer
+        // refuses exactly what a reader refuses.
+        //
+
+        // "levels" objects or lists, one inside the other, around the innermost value
+        private static object Nested(int levels, bool lists, object innermost)
+        {
+            var value = innermost;
+            for (var i = 0; i < levels; i++)
+                value = lists ? new List<object> { value } : new SortedDictionary<string, object> { { "a", value } };
+            return value;
+        }
+
+        private static readonly object[] Innermost = { "x", new SortedDictionary<string, object>(), new List<object>() };
+
+        [Test]
+        public void TheDeepestNestingIsWrittenAndRead([Values] bool lists, [Values(0, 1, 2)] int innermost)
+        {
+            // The innermost object or list of them all is on level 64
+            var isContainer = innermost > 0;
+            var value = Nested(isContainer ? 63 : 64, lists, Innermost[innermost]);
+
+            Assert.That(CanonicalJson.FindProblem(value), Is.Null);
+            var json = CanonicalJson.SerializeToString(value);
+            Assert.That(CanonicalJson.SerializeToString(CanonicalJson.Parse(json)), Is.EqualTo(json));
+        }
+
+        [Test]
+        public void OneLevelDeeperIsRefusedByTheWriterAndByTheReader([Values] bool lists, [Values(0, 1, 2)] int innermost)
+        {
+            var isContainer = innermost > 0;
+            var deepest = Nested(isContainer ? 63 : 64, lists, Innermost[innermost]);
+            var value = Nested(1, lists, deepest);
+
+            Assert.That(CanonicalJson.FindProblem(value), Is.Not.Null.And.Contains("64 levels"));
+            Assert.That(() => CanonicalJson.Serialize(value), Throws.TypeOf<SignedEnvelopeException>());
+
+            // As another implementation would write it
+            var json = (lists ? "[" : "{\"a\":") + CanonicalJson.SerializeToString(deepest) + (lists ? "]" : "}");
+            Assert.That(() => CanonicalJson.Parse(json), Throws.TypeOf<SignedEnvelopeException>());
+        }
+
+        [Test]
         public void ReadingGivesTextWholeNumbersTrueFalseObjectsAndLists()
         {
             var read = (SortedDictionary<string, object>)CanonicalJson.Parse(

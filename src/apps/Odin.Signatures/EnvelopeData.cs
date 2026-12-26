@@ -17,6 +17,11 @@ namespace Odin.Signatures
     {
         public const int CurrentVersion = 2;
 
+        // The levels of nesting are counted from the document, the signed envelope: it is the one object around
+        // the envelope, and AdditionalInfo has the envelope around it as well
+        private const int LevelsAboveEnvelope = 1;
+        private const int LevelsAboveAdditionalInfo = LevelsAboveEnvelope + 1;
+
         public const string EnvelopeTypeDocument = "document";       // A document
         public const string EnvelopeTypeContract = "contract";       // A contract between seveal parties
         public const string EnvelopeTypeAttestation = "attestation"; // An attestation, e.g. attesting legal name.
@@ -101,7 +106,7 @@ namespace Odin.Signatures
 
             if (additionalInfo != null)
             {
-                var problem = CanonicalJson.FindProblem(additionalInfo);
+                var problem = CanonicalJson.FindProblem(additionalInfo, LevelsAboveAdditionalInfo);
                 if (problem != null)
                     throw new ArgumentException($"Invalid type in {nameof(AdditionalInfo)}: {problem}");
             }
@@ -207,7 +212,7 @@ namespace Odin.Signatures
 
             // What is left are the values: the text of the type, the subtype and the names, the range of the
             // time, and all of the free-form info
-            return CanonicalJson.FindProblem(ToCanonicalObject());
+            return CanonicalJson.FindProblem(ToCanonicalObject(), LevelsAboveEnvelope);
         }
 
         internal void ThrowIfProblem()

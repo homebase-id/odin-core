@@ -7,6 +7,7 @@ using NUnit.Framework;
 using NUnit.Framework.Legacy;
 using Odin.Core;
 using Odin.Core.Cryptography.Data;
+using Odin.Core.Identity;
 using Odin.Signatures;
 using Odin.Core.Time;
 using Odin.Core.Util;
@@ -401,6 +402,50 @@ public class RegisterKeyControllerTest
         ClassicAssert.IsNull(verifyKeyResult.successorKeyCreatedTime);
 
         RegisterKeyController.simulateTime = 0;
+    }
+
+    [Test]
+    // A browser's exportKey("jwk") adds "ext" and "key_ops" and orders the members its own way. It is the same
+    // key, so the registration goes through, and the chain row holds the key in the plain form its reader takes.
+    public async Task RegistrationWithTheKeyAsABrowserExportsItSucceeds()
+    {
+        var bilboDomain = new AsciiDomainName("bilbobaggins.me");
+        var bilbo = HobbitSimulator.GetSimulatedHobbit(bilboDomain);
+        var (pwd, key) = bilbo.GetKey();
+
+        using var jwk = JsonDocument.Parse(Base64UrlEncoder.DecodeString(key.PublicKeyJwkBase64Url()));
+        var x = jwk.RootElement.GetProperty("x").GetString();
+        var y = jwk.RootElement.GetProperty("y").GetString();
+        var browserJwk = Base64UrlEncoder.Encode(
+            "{\"crv\":\"P-384\",\"ext\":true,\"key_ops\":[\"verify\"],\"kty\":\"EC\",\"x\":\"" + x + "\", \"y\":\"" + y + "\"}");
+        Assert.That(browserJwk, Is.Not.EqualTo(key.PublicKeyJwkBase64Url()));
+
+        // The instruction as the simulator makes it, signed again with the key written the browser's way
+        var signedInstruction = bilbo.InstructionEnvelope();
+        signedInstruction.Signatures.Clear();
+        var prepared = signedInstruction.PrepareEnvelopeSignature(new OdinId(bilboDomain), browserJwk);
+        signedInstruction.AddEnvelopeSignature(prepared, Es384.Sign(pwd, key, prepared.GetBytesToSign()));
+        Assert.That(signedInstruction.Signatures[0].PublicKeyJwkBase64Url, Is.EqualTo(browserJwk));
+
+        var postBody = new { signedRegistrationInstructionEnvelopeJson = signedInstruction.GetCompactSortedJson() };
+        var postContent = new StringContent(JsonSerializer.Serialize(postBody), Encoding.UTF8, "application/json");
+        var begin = await _client.PostAsync("/RegisterKey/PublicKeyRegistrationBegin", postContent);
+        var previousHashBase64 = await begin.Content.ReadAsStringAsync();
+        Assert.That(begin.StatusCode, Is.EqualTo(HttpStatusCode.OK), previousHashBase64);
+
+        var complete = await FinalizeRegistration(bilboDomain, previousHashBase64, signedInstruction.Envelope.GetEnvelopeId().ToBase64());
+        Assert.That(complete.StatusCode, Is.EqualTo(HttpStatusCode.OK), await complete.Content.ReadAsStringAsync());
+
+        // The row holds the same key, written with its four members only
+        var db = _factory.Services.GetRequiredService<KeyChainDatabase>();
+        var rows = await db.KeyChain.GetIdentityAsync(bilboDomain.DomainName);
+        Assert.That(rows.Count, Is.EqualTo(1));
+        Assert.That(rows[0].publicKeyJwkBase64Url, Is.EqualTo(key.PublicKeyJwkBase64Url()));
+        Assert.That(await KeyChainDatabaseUtil.VerifyEntireBlockChainAsync(db), Is.True);
+
+        // And the key is found on the chain in that form
+        var verify = await _client.GetAsync($"/RegisterKey/VerifyKey?identity={bilboDomain.DomainName}&PublicKeyJwkBase64Url={key.PublicKeyJwkBase64Url()}");
+        Assert.That(verify.StatusCode, Is.EqualTo(HttpStatusCode.OK), await verify.Content.ReadAsStringAsync());
     }
 
     private void SeedDatabase(string identity)

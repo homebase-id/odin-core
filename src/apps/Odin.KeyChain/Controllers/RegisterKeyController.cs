@@ -259,8 +259,8 @@ public class RegisterKeyController : ControllerBase
             return BadRequest($"Getting the public key of [api.{domain.DomainName}] failed: {e.Message}");
         }
 
-        // Validate that the public key is the same as in the request
-        if (signedEnvelope.Signatures[0].PublicKeyJwkBase64Url != publicKey.PublicKeyJwkBase64Url())
+        // Validate that the public key is the same as in the request, however each is written
+        if (!Es384.IsSameKey(signedEnvelope.Signatures[0].PublicKeyJwkBase64Url, publicKey.PublicKeyJwkBase64Url()))
             return BadRequest($"The public key of [{domain.DomainName}] didn't match the public key in the instruction envelope");
 
         //
@@ -337,9 +337,11 @@ public class RegisterKeyController : ControllerBase
         if (UnixTimeUtc.Now().seconds - preregisteredEntry.timestamp.seconds > 60)
             return BadRequest("Expired. Too old");
 
+        // The signature may carry its key as a browser exports it. The chain row holds the key with its four
+        // members only, the form EccPublicKeyData writes and reads back
         var newRecordToInsert = new KeyChainRecord()
         {
-            publicKeyJwkBase64Url = preregisteredEntry.envelope.Signatures[0].PublicKeyJwkBase64Url,
+            publicKeyJwkBase64Url = Es384.PlainPublicKeyJwkBase64Url(preregisteredEntry.envelope.Signatures[0].PublicKeyJwkBase64Url),
             identity = preregisteredEntry.envelope.Signatures[0].Identity,
             previousHash = Convert.FromBase64String(preregisteredEntry.previousHashBase64),
             timestamp = UnixTimeUtc.Now()
@@ -379,7 +381,7 @@ public class RegisterKeyController : ControllerBase
 
 
             // 0120 Verify the signed previousHash
-            var publicKey = EccPublicKeyData.FromJwkBase64UrlPublicKey(preregisteredEntry.envelope.Signatures[0].PublicKeyJwkBase64Url);
+            var publicKey = EccPublicKeyData.FromJwkBase64UrlPublicKey(newRecordToInsert.publicKeyJwkBase64Url);
             if ( publicKey.VerifySignature(ByteArrayUtil.Combine("PublicKeyChain-".ToUtf8ByteArray(), newRecordToInsert.previousHash), newRecordToInsert.signedPreviousHash) == false)
                 return BadRequest("Signature invalid.");
 

@@ -180,6 +180,12 @@ Within the range every number is a double of its own, so no number is read as an
 
 **Text is Unicode.** Half of a surrogate pair is refused, written out or as an escape.
 
+**Objects and lists are nested at most 64 levels deep.** The levels are counted from the document: the signed
+envelope itself is level 1, `Envelope`, `Signatures` and `NotariusPublicus` are level 2, and `AdditionalInfo` is
+level 3, so 61 more levels fit inside `AdditionalInfo`. A text, a number, true or false is not a level of its own. A
+65th level is refused, by a writer as by a reader. The canonical JSON of a part (the envelope alone, for a
+`DataHash`) is the same bytes wherever the levels are counted from; the count only decides what is refused.
+
 ## Canonical JSON
 
 What is hashed and signed is never the document as it happens to be written. It is the canonical JSON of the value
@@ -290,7 +296,7 @@ dated after its closure's time: that closure would leave the envelope not intact
 
 A reader takes a document in any formatting. It refuses a document that is not a version 2 signed envelope:
 
-- it is not JSON, or holds a value [Values](#values) does not allow;
+- it is not JSON, or holds a value [Values](#values) does not allow, or is nested deeper than 64 levels;
 - a `Version` is missing or is not 2;
 - an algorithm is not the one this version knows: `SHA-256` for hashes, `ES384` for signatures;
 - a required member is missing, a member has the wrong kind of value, or there is a member this version does not

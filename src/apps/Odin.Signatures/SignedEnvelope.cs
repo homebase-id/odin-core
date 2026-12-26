@@ -122,9 +122,7 @@ namespace Odin.Signatures
 
         private void ThrowIfMayNotSign(OdinId identity)
         {
-            if (Envelope == null)
-                throw new ArgumentNullException(nameof(Envelope));
-            Envelope.ThrowIfProblem();
+            ThrowIfFormatProblem();
 
             if (!identity.HasValue())
                 throw new SignedEnvelopeException("A signature needs an identity");
@@ -134,6 +132,38 @@ namespace Odin.Signatures
                 throw new SignedEnvelopeException($"{identity.DomainName} has already signed: an identity signs once");
             if (IsOutsideSignersList(identity))
                 throw new SignedEnvelopeException($"{identity.DomainName} is not on the Signers list");
+        }
+
+
+        //
+        // Is this a signed envelope the format allows: there is an envelope and it is one, and every entry on
+        // the two lists is a signature with all its members, of a version and with algorithms that are known.
+        // It is what a reader refuses, so nothing is written that would not be read back. The members are the
+        // caller's to set, so every public method asks before it does anything else: the one that checks
+        // reports the problem, the others throw it.
+        //
+
+        private string FindFormatProblem()
+        {
+            if (Envelope == null)
+                return "There is no envelope";
+
+            var problem = Envelope.FindProblem();
+            if (problem != null)
+                return problem;
+
+            var all = Signatures.Concat(NotariusPublicus).ToList();
+            if (all.Contains(null))
+                return "A signature is missing from its list";
+
+            return all.Select(s => s.FindProblem()).FirstOrDefault(p => p != null);
+        }
+
+        private void ThrowIfFormatProblem()
+        {
+            var problem = FindFormatProblem();
+            if (problem != null)
+                throw new SignedEnvelopeException(problem);
         }
 
 
@@ -211,6 +241,7 @@ namespace Odin.Signatures
             if (prepared == null)
                 throw new ArgumentNullException(nameof(prepared));
 
+            ThrowIfFormatProblem();
             if (!prepared.Covers(ByteArrayUtil.CalculateSHA256Hash(GetBytesClosureCovers(NotariusPublicus.Count))))
                 throw new SignedEnvelopeException("The prepared closure does not cover this envelope and its signatures");
             ThrowIfSignedAfter(prepared);
@@ -274,10 +305,13 @@ namespace Odin.Signatures
         /// The second check: for every signature and closure, is the key that identity's signing key. The
         /// answer comes from the function the caller supplies.
         /// </summary>
+        /// <exception cref="SignedEnvelopeException">The signed envelope is not one the format allows</exception>
         public async Task<EnvelopeKeysResult> CheckKeysConfirmedAsync(SigningKeyCheck isSigningKeyOf)
         {
             if (isSigningKeyOf == null)
                 throw new ArgumentNullException(nameof(isSigningKeyOf));
+
+            ThrowIfFormatProblem();
 
             var notConfirmed = new List<OdinId>();
             foreach (var signature in Signatures.Concat(NotariusPublicus).ToList())
@@ -291,10 +325,7 @@ namespace Odin.Signatures
 
         private string FindIntactProblem()
         {
-            if (Envelope == null)
-                return "There is no envelope";
-
-            var problem = Envelope.FindProblem();
+            var problem = FindFormatProblem();
             if (problem != null)
                 return problem;
 
@@ -302,13 +333,6 @@ namespace Odin.Signatures
                 return "Nobody has signed the envelope";
 
             var closures = NotariusPublicus;
-            if (Signatures.Concat(closures).Any(s => s == null))
-                return "A signature is missing from its list";
-
-            problem = Signatures.Concat(closures).Select(s => s.FindProblem()).FirstOrDefault(p => p != null);
-            if (problem != null)
-                return problem;
-
             var envelopeHash = ByteArrayUtil.CalculateSHA256Hash(Envelope.GetCanonicalJson());
             foreach (var signature in Signatures)
             {
@@ -354,11 +378,12 @@ namespace Odin.Signatures
         /// formatting of the same values reads back the same, because what is signed is always the canonical
         /// form, never the text as it was written.
         /// </summary>
+        /// <exception cref="SignedEnvelopeException">
+        /// The signed envelope is not one the format allows, so <see cref="Deserialize"/> would refuse what is written
+        /// </exception>
         public string GetCompactSortedJson()
         {
-            if (Envelope == null)
-                throw new ArgumentNullException(nameof(Envelope));
-            Envelope.ThrowIfProblem();
+            ThrowIfFormatProblem();
 
             return CanonicalJson.SerializeToString(ToCanonicalObject(NotariusPublicus.Count));
         }
@@ -421,13 +446,22 @@ namespace Odin.Signatures
     /// <summary>
     /// Makes System.Text.Json read and write a signed envelope the same way <see cref="SignedEnvelope.Deserialize"/>
     /// and <see cref="SignedEnvelope.GetCompactSortedJson"/> do, so no path skips the checks made on reading.
+    /// An envelope the reader refuses is reported as a <see cref="JsonException"/> with the reader's message, the
+    /// exception System.Text.Json's callers expect for input they cannot read (ASP.NET answers it with a 400).
     /// </summary>
     public class SignedEnvelopeJsonConverter : JsonConverter<SignedEnvelope>
     {
         public override SignedEnvelope Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             using var document = JsonDocument.ParseValue(ref reader);
-            return SignedEnvelope.Deserialize(document.RootElement.GetRawText());
+            try
+            {
+                return SignedEnvelope.Deserialize(document.RootElement.GetRawText());
+            }
+            catch (SignedEnvelopeException e)
+            {
+                throw new JsonException(e.Message, e);
+            }
         }
 
         public override void Write(Utf8JsonWriter writer, SignedEnvelope value, JsonSerializerOptions options)

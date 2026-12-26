@@ -659,6 +659,34 @@ namespace Odin.Signatures.Tests
             Assert.That(json.RootElement.GetProperty("NotariusPublicus")[0].GetProperty("Version").GetInt32(), Is.EqualTo(2));
         }
 
+        // System.Text.Json reports a refused envelope as its own exception, the one ASP.NET answers with a 400
+        private static NUnit.Framework.Constraints.IResolveConstraint RefusedThroughTheSerializer =>
+            Throws.TypeOf<JsonException>().With.InnerException.TypeOf<SignedEnvelopeException>();
+
+        [Test]
+        public void TheSerializerRefusesWithItsOwnExceptionAndTheSameMessage()
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin);
+            var tree = Tree(envelope);
+            Envelope(tree)["Version"] = 3;
+            var json = CanonicalJson.SerializeToString(tree);
+
+            var refused = Assert.Throws<SignedEnvelopeException>(() => SignedEnvelope.Deserialize(json));
+            Assert.That(refused.Message, Does.Contain("version 3"));
+
+            var throughTheSerializer = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<SignedEnvelope>(json));
+            Assert.That(throughTheSerializer.Message, Is.EqualTo(refused.Message));
+            Assert.That(throughTheSerializer.InnerException, Is.TypeOf<SignedEnvelopeException>());
+            Assert.That(throughTheSerializer.InnerException.Message, Is.EqualTo(refused.Message));
+
+            // The same when the envelope is a member of what is read, as in a request's body
+            var inABody = Assert.Throws<JsonException>(() =>
+                JsonSerializer.Deserialize<Dictionary<string, SignedEnvelope>>("{\"signedEnvelope\":" + json + "}"));
+            Assert.That(inABody.Message, Is.EqualTo(refused.Message));
+            Assert.That(inABody.InnerException, Is.TypeOf<SignedEnvelopeException>());
+        }
+
         private static readonly Dictionary<string, Action<SortedDictionary<string, object>>> Refusals = new()
         {
             { "no envelope version (the prototype's format)", t => Envelope(t).Remove("Version") },
@@ -731,7 +759,7 @@ namespace Odin.Signatures.Tests
             var json = CanonicalJson.SerializeToString(tree);
 
             Assert.That(() => SignedEnvelope.Deserialize(json), Throws.TypeOf<SignedEnvelopeException>());
-            Assert.That(() => JsonSerializer.Deserialize<SignedEnvelope>(json), Throws.TypeOf<SignedEnvelopeException>(),
+            Assert.That(() => JsonSerializer.Deserialize<SignedEnvelope>(json), RefusedThroughTheSerializer,
                 "the serializer must not be a way around the reader");
         }
 
@@ -760,7 +788,7 @@ namespace Odin.Signatures.Tests
                 "\"Signature\":\"MGUCMQC6dJDWwGoPqFA8IZy3BJ2YSvWDZHvOpF4+tFO7aIfQAvBUveolOVZmbUQfMk9kZagCMB3d5+hIppQQW3uWuODjhiSB1SBXCVf6gk6HzHmF9He6dnu/VvAKXV58MfeJAVKNMg==\"}]}";
 
             Assert.That(() => SignedEnvelope.Deserialize(prototype), Throws.TypeOf<SignedEnvelopeException>());
-            Assert.That(() => JsonSerializer.Deserialize<SignedEnvelope>(prototype), Throws.TypeOf<SignedEnvelopeException>());
+            Assert.That(() => JsonSerializer.Deserialize<SignedEnvelope>(prototype), RefusedThroughTheSerializer);
         }
 
         [Test]
@@ -803,7 +831,7 @@ namespace Odin.Signatures.Tests
             var changed = json.Replace("\"price\":\"1500.00 EUR\"", "\"price\":" + value);
 
             Assert.That(() => SignedEnvelope.Deserialize(changed), Throws.TypeOf<SignedEnvelopeException>());
-            Assert.That(() => JsonSerializer.Deserialize<SignedEnvelope>(changed), Throws.TypeOf<SignedEnvelopeException>());
+            Assert.That(() => JsonSerializer.Deserialize<SignedEnvelope>(changed), RefusedThroughTheSerializer);
         }
 
         [Test]
@@ -964,6 +992,165 @@ namespace Odin.Signatures.Tests
                 Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains("does not cover"));
             Assert.That(envelope.NotariusPublicus, Is.Empty);
             AssertIntact(envelope, complete: true);
+        }
+
+        //
+        // Nesting: objects and lists go 64 levels deep, counted from the signed envelope. The signed envelope
+        // is level 1, Envelope level 2 and AdditionalInfo level 3, so 61 more fit inside AdditionalInfo. What
+        // SetAdditionalInfo takes can be signed, written, read back and closed.
+        //
+
+        private static readonly object[] Innermost = { "x", new SortedDictionary<string, object>(), new List<object>() };
+
+        // AdditionalInfo holding "levels" objects or lists, one inside the other
+        private static SortedDictionary<string, object> InfoNested(int levels, bool lists, int innermost)
+        {
+            var value = Innermost[innermost];
+            for (var i = innermost > 0 ? 1 : 0; i < levels; i++)
+                value = lists ? new List<object> { value } : new SortedDictionary<string, object> { { "a", value } };
+            return new SortedDictionary<string, object> { { "nested", value } };
+        }
+
+        private static EnvelopeData EnvelopeWithoutInfo()
+        {
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeContract, "sale");
+            envelope.AddContent("contract.txt", Contract);
+            return envelope;
+        }
+
+        [Test]
+        public async Task TheDeepestAdditionalInfoIsSignedWrittenReadAndClosed([Values] bool lists, [Values(0, 1, 2)] int innermost)
+        {
+            var envelope = EnvelopeWithoutInfo();
+            envelope.SetAdditionalInfo(InfoNested(61, lists, innermost));
+
+            var signed = new SignedEnvelope { Envelope = envelope };
+            Sign(signed, _odin);
+            AssertIntact(signed, complete: false);
+
+            var read = RoundTrip(signed);
+            AssertIntact(read, complete: false);
+
+            await Close(read);
+            AssertIntact(read, complete: false);
+
+            var closed = RoundTrip(read);
+            AssertIntact(closed, complete: false);
+            Assert.That(closed.NotariusPublicus.Count, Is.EqualTo(1));
+            Assert.That(closed.GetCompactSortedJson(), Is.EqualTo(read.GetCompactSortedJson()));
+            Assert.That(JsonSerializer.Deserialize<SignedEnvelope>(JsonSerializer.Serialize(closed)).GetCompactSortedJson(),
+                Is.EqualTo(read.GetCompactSortedJson()));
+        }
+
+        [Test]
+        public void AnAdditionalInfoOneLevelDeeperIsRefused([Values] bool lists, [Values(0, 1, 2)] int innermost)
+        {
+            var info = InfoNested(62, lists, innermost);
+            var envelope = EnvelopeWithoutInfo();
+
+            Assert.That(() => envelope.SetAdditionalInfo(info), Throws.ArgumentException.With.Message.Contains("64 levels"));
+            Assert.That(envelope.AdditionalInfo, Is.Null);
+
+            // Set past that check, it is not signed either: the envelope is not one the format allows
+            envelope.AdditionalInfo = info;
+            Assert.That(envelope.FindProblem(), Does.Contain("64 levels"));
+            var signed = new SignedEnvelope { Envelope = envelope };
+            Assert.That(() => Sign(signed, _odin), Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains("64 levels"));
+            Assert.That(signed.Signatures, Is.Empty);
+            AssertNotIntact(signed, "64 levels");
+        }
+
+        //
+        // A signed envelope put together in code that is not one the format allows: every method says what is
+        // wrong, with the library's own exception
+        //
+
+        // What each public method does with such an envelope. "prepared" and "closure" were made while it was still fine
+        private void AssertEveryMethodRefuses(SignedEnvelope envelope, string problem, SignatureData prepared, SignatureData closure)
+        {
+            AssertNotIntact(envelope, problem);
+
+            // A constraint is made anew for each assertion: one that has been used is not used again
+            NUnit.Framework.Constraints.IResolveConstraint Refused() => Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains(problem);
+
+            Assert.That(() => envelope.GetCompactSortedJson(), Refused(), "GetCompactSortedJson");
+            Assert.That(() => JsonSerializer.Serialize(envelope), Refused(), "the serializer");
+            Assert.That(async () => await envelope.CheckKeysConfirmedAsync(AllKeys), Refused(), "CheckKeysConfirmedAsync");
+            Assert.That(() => Sign(envelope, _loki), Refused(), "CreateEnvelopeSignature");
+            Assert.That(() => envelope.PrepareEnvelopeSignature(_loki.Identity, _loki.Jwk), Refused(), "PrepareEnvelopeSignature");
+            Assert.That(() => envelope.AddEnvelopeSignature(prepared, Es384.Sign(_loki.Pwd, _loki.Key, prepared.GetBytesToSign())), Refused(), "AddEnvelopeSignature");
+            Assert.That(async () => await Close(envelope), Refused(), "SignNotariusPublicusAsync");
+            Assert.That(async () => await envelope.PrepareNotariusPublicusAsync(_notarius.Identity, _notarius.Jwk, AllKeys), Refused(), "PrepareNotariusPublicusAsync");
+            Assert.That(() => envelope.AddNotariusPublicus(closure, Es384.Sign(_notarius.Pwd, _notarius.Key, closure.GetBytesToSign())), Refused(), "AddNotariusPublicus");
+        }
+
+        [TestCase("Signatures", false, "A signature is missing from its list")]
+        [TestCase("Signatures", true, "needs a raw Signature")]
+        [TestCase("NotariusPublicus", false, "A signature is missing from its list")]
+        [TestCase("NotariusPublicus", true, "needs a raw Signature")]
+        public async Task ABadEntryOnAListIsToldByEveryMethod(string listName, bool preparedButUnsigned, string problem)
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin);
+            var prepared = envelope.PrepareEnvelopeSignature(_loki.Identity, _loki.Jwk);
+            var closure = await envelope.PrepareNotariusPublicusAsync(_notarius.Identity, _notarius.Jwk, AllKeys);
+
+            var list = listName == "Signatures" ? envelope.Signatures : envelope.NotariusPublicus;
+            list.Add(preparedButUnsigned ? SignatureData.Prepare(Contract, _thor.Identity, _thor.Jwk) : null);
+
+            AssertEveryMethodRefuses(envelope, problem, prepared, closure);
+
+            // With the entry gone the envelope is as good as it was
+            list.RemoveAt(list.Count - 1);
+            AssertIntact(RoundTrip(envelope), complete: false);
+        }
+
+        [TestCase(true, "There is no envelope")]
+        [TestCase(false, "no Contents")]
+        public async Task WithoutAnEnvelopeOrItsContentsEveryMethodSaysSo(bool noEnvelope, string problem)
+        {
+            var good = NewEnvelope();
+            Sign(good, _odin);
+            var prepared = good.PrepareEnvelopeSignature(_loki.Identity, _loki.Jwk);
+            var closure = await good.PrepareNotariusPublicusAsync(_notarius.Identity, _notarius.Jwk, AllKeys);
+
+            var envelope = new SignedEnvelope
+            {
+                Envelope = noEnvelope ? null : new EnvelopeData(EnvelopeData.EnvelopeTypeContract, "sale") { Contents = null }
+            };
+            envelope.Signatures.AddRange(good.Signatures);
+
+            AssertEveryMethodRefuses(envelope, problem, prepared, closure);
+        }
+
+        [Test]
+        public async Task WritingRefusesWhatReadingRefuses()
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin);
+            await Close(envelope);
+
+            // Each sets a version or an algorithm in code to one the format does not know, and puts it back
+            var changes = new (string problem, Action change, Action undo)[]
+            {
+                ("version 3", () => envelope.Signatures[0].Version = 3, () => envelope.Signatures[0].Version = 2),
+                ("the SignatureAlgorithm ES512", () => envelope.Signatures[0].SignatureAlgorithm = "ES512", () => envelope.Signatures[0].SignatureAlgorithm = "ES384"),
+                ("the DataHashAlgorithm SHA-512", () => envelope.Signatures[0].DataHashAlgorithm = "SHA-512", () => envelope.Signatures[0].DataHashAlgorithm = "SHA-256"),
+                ("version 1", () => envelope.NotariusPublicus[0].Version = 1, () => envelope.NotariusPublicus[0].Version = 2),
+                ("the SignatureAlgorithm ML-DSA-65", () => envelope.NotariusPublicus[0].SignatureAlgorithm = "ML-DSA-65", () => envelope.NotariusPublicus[0].SignatureAlgorithm = "ES384")
+            };
+
+            foreach (var (problem, change, undo) in changes)
+            {
+                change();
+                Assert.That(() => envelope.GetCompactSortedJson(), Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains(problem), problem);
+                Assert.That(() => JsonSerializer.Serialize(envelope), Throws.TypeOf<SignedEnvelopeException>().With.Message.Contains(problem), problem);
+
+                undo();
+                Assert.That(() => RoundTrip(envelope), Throws.Nothing, problem);
+            }
+
+            AssertIntact(RoundTrip(envelope), complete: false);
         }
     }
 }

@@ -139,6 +139,27 @@ public class NotaryControllerTest
     }
 
     [Test]
+    // Only a document or a contract is notarized, and the answer names those two
+    public async Task RefusesToNotarizeAnotherTypeAndNamesTheTypesItTakesTest()
+    {
+        var frodo = HobbitSimulator.GetSimulatedHobbit("frodobaggins.me");
+        var signedDocument = SimulatedHobbit.DocumentSignedEnvelope(new List<SimulatedHobbit> { frodo });
+        signedDocument.Envelope.EnvelopeType = EnvelopeData.EnvelopeTypeInstruction;
+
+        var postBody = new NotarizeBeginModel()
+        {
+            RequestorIdentity = frodo.DomainName,
+            SignedEnvelopeJson = signedDocument.GetCompactSortedJson()
+        };
+        var postContent = new StringContent(JsonSerializer.Serialize(postBody), Encoding.UTF8, "application/json");
+        var response = await _client.PostAsync("/Notarize/NotaryRegistrationBegin", postContent);
+        var answer = await response.Content.ReadAsStringAsync();
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest), answer);
+        Assert.That(answer, Is.EqualTo("Envelope type must be document or contract"));
+    }
+
+    [Test]
     // An envelope whose signature does not verify is not notarized
     public async Task RefusesToNotarizeWhenNotIntactTest()
     {

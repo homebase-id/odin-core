@@ -2,6 +2,7 @@
 // Also, make a ledgerVerify
 
 
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Odin.Attestation.Database;
@@ -228,7 +229,7 @@ public class InternalAttestationController : ControllerBase
             {
                 string bday = TextOf(birthDateObject);
 
-                var attestation = AttestationManagement.AttestBirthdate(_eccKey, _eccPwd, identity, attestationId, DateOnly.FromDateTime(DateTime.Parse(bday)));
+                var attestation = AttestationManagement.AttestBirthdate(_eccKey, _eccPwd, identity, attestationId, DateOnly.ParseExact(bday, "yyyy-MM-dd", CultureInfo.InvariantCulture));
                 attestationList.Add(attestation);
             }
             catch (Exception ex)

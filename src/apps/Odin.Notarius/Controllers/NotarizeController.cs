@@ -245,7 +245,7 @@ public class NotarizeController : ControllerBase
 
         // 020. Verify envelope
         if ((signedEnvelope.Envelope.EnvelopeType != EnvelopeData.EnvelopeTypeDocument) && (signedEnvelope.Envelope.EnvelopeType != EnvelopeData.EnvelopeTypeContract))
-            return BadRequest($"Envelope type must be {EnvelopeData.EnvelopeTypeInstruction} or {EnvelopeData.EnvelopeTypeContract}");
+            return BadRequest($"Envelope type must be {EnvelopeData.EnvelopeTypeDocument} or {EnvelopeData.EnvelopeTypeContract}");
         if (signedEnvelope.NotariusPublicus.Count > 0)
             return BadRequest($"Envelope already has a notary public section");
         var intact = signedEnvelope.CheckIntact();

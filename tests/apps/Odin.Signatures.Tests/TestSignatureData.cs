@@ -348,6 +348,31 @@ public class SignatureDataTest
         Assert.That(Es384.IsSameKey(browserJwk, NewKey().key.PublicKeyJwkBase64Url()), Is.False);
     }
 
+    [Test]
+    public void AKeyIsHandedOutWithItsFourMembersOnly()
+    {
+        var (_, key) = NewKey();
+        var plain = key.PublicKeyJwkBase64Url();
+
+        using var jwk = JsonDocument.Parse(Base64UrlEncoder.DecodeString(plain));
+        var x = jwk.RootElement.GetProperty("x").GetString();
+        var y = jwk.RootElement.GetProperty("y").GetString();
+        var browserJwk = Base64UrlEncoder.Encode("{\"crv\":\"P-384\",\"ext\":true,\"key_ops\":[\"verify\"],\"kty\":\"EC\",\"x\":\"" + x + "\", \"y\":\"" + y + "\"}");
+
+        // Exactly what the identity server's key type writes, so that type and what it has stored read it back
+        Assert.That(Es384.PlainPublicKeyJwkBase64Url(browserJwk), Is.EqualTo(plain));
+        Assert.That(Es384.PlainPublicKeyJwkBase64Url(plain), Is.EqualTo(plain));
+        Assert.That(Base64UrlEncoder.DecodeString(plain), Is.EqualTo("{\"kty\":\"EC\",\"crv\":\"P-384\",\"x\":\"" + x + "\",\"y\":\"" + y + "\"}"));
+        Assert.That(EccPublicKeyData.FromJwkBase64UrlPublicKey(Es384.PlainPublicKeyJwkBase64Url(browserJwk)).PublicKeyJwkBase64Url(), Is.EqualTo(plain));
+
+        // That type does not read the key as the browser wrote it, which is why the plain form is handed out
+        Assert.That(() => EccPublicKeyData.FromJwkBase64UrlPublicKey(browserJwk), Throws.Exception);
+
+        Assert.That(() => Es384.PlainPublicKeyJwkBase64Url(NewKey(EccKeySize.P256).key.PublicKeyJwkBase64Url()), Throws.TypeOf<SignedEnvelopeException>());
+        Assert.That(() => Es384.PlainPublicKeyJwkBase64Url("not a key"), Throws.TypeOf<SignedEnvelopeException>());
+        Assert.That(() => Es384.PlainPublicKeyJwkBase64Url(null), Throws.TypeOf<SignedEnvelopeException>());
+    }
+
     [TestCase("")]
     [TestCase("not base64url!")]
     [TestCase("bm90IGpzb24")] // "not json"
