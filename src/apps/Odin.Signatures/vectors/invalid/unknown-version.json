@@ -1,0 +1,53 @@
+{
+  "description": "The envelope has Version 3. It is signed as such, so the version is all that is wrong with it.",
+  "intact": false,
+  "complete": false,
+  "signedEnvelope": {
+    "Envelope": {
+      "Version": 3,
+      "EnvelopeType": "contract",
+      "EnvelopeSubType": "sale",
+      "TimeStamp": "2026-12-26T14:16:54Z",
+      "Contents": [
+        {
+          "Name": "contract.txt",
+          "ContentHash": "s0YMOxUbaKWOHfMk1z5TyeCmodaYpNwLxHHkdIHU+jU=",
+          "ContentHashAlgorithm": "SHA-256",
+          "ContentLength": 34,
+          "ContentNonce": "kLWsicsGA2Pk9UficvWKhQZMJdJbhNJ1KSFowAi4nf4="
+        }
+      ],
+      "Signers": [
+        "odin.valhalla.com"
+      ],
+      "AdditionalInfo": {
+        "boat": {
+          "berths": 4,
+          "name": "Skíðblaðnir"
+        },
+        "final": true,
+        "pages": 1,
+        "price": "1500.00 EUR",
+        "title": "Sale of a boat",
+        "witnesses": [
+          "Huginn",
+          "Muninn"
+        ]
+      }
+    },
+    "Signatures": [
+      {
+        "Version": 1,
+        "DataHash": "Nsj2/6sVztk2yM4Em/xzXXoRSw/r+hLb7GI1FXZGnAA=",
+        "DataHashAlgorithm": "SHA-256",
+        "Identity": "odin.valhalla.com",
+        "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IlV3X1R5SDlHblkxS09JZGlyRlRJcmRPaWhwdXdCX0pnV3NPQkxIQ3RHcjhfdW5Pa2dfZ202RGtZRkJtTUUwRGoiLCJ5IjoialVqNHJnUTN2cmpKeG94V3lzOWs4VmlhWTFxdXhJQi1TaThiX1pTdmlLaE9uUURaaTd0bXVjckFhZmZ1Q2JWYSJ9",
+        "TimeStamp": "2026-12-26T14:17:02Z",
+        "SignatureAlgorithm": "ES384",
+        "Role": "seller",
+        "Signature": "zD1+ft8FNuH1Lw8pdsUkx3IjYjweRp1z1WqliRlu2BTN+CyhyD3PdgaR5HPTk5IkS1ULy3BeqfFxJ6OLFaTjFSeFe1TmCLmSzT0YtFlVl9/stPu3a/A00rlRd3LvCQPm"
+      }
+    ],
+    "NotariusPublicus": []
+  }
+}

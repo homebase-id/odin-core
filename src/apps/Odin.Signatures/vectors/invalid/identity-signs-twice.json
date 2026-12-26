@@ -1,0 +1,61 @@
+{
+  "description": "odin.valhalla.com has signed twice, as seller and as witness. Both are good signatures.",
+  "intact": false,
+  "complete": false,
+  "signedEnvelope": {
+    "Envelope": {
+      "Version": 1,
+      "EnvelopeType": "contract",
+      "EnvelopeSubType": "sale",
+      "TimeStamp": "2026-12-26T14:16:54Z",
+      "Contents": [
+        {
+          "Name": "contract.txt",
+          "ContentHash": "s0YMOxUbaKWOHfMk1z5TyeCmodaYpNwLxHHkdIHU+jU=",
+          "ContentHashAlgorithm": "SHA-256",
+          "ContentLength": 34,
+          "ContentNonce": "kLWsicsGA2Pk9UficvWKhQZMJdJbhNJ1KSFowAi4nf4="
+        }
+      ],
+      "AdditionalInfo": {
+        "boat": {
+          "berths": 4,
+          "name": "Skíðblaðnir"
+        },
+        "final": true,
+        "pages": 1,
+        "price": "1500.00 EUR",
+        "title": "Sale of a boat",
+        "witnesses": [
+          "Huginn",
+          "Muninn"
+        ]
+      }
+    },
+    "Signatures": [
+      {
+        "Version": 1,
+        "DataHash": "HGm3ahZqT5WTsYGEeqdrwA8OzdG3vWHeqytD6Mhj9vU=",
+        "DataHashAlgorithm": "SHA-256",
+        "Identity": "odin.valhalla.com",
+        "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IlV3X1R5SDlHblkxS09JZGlyRlRJcmRPaWhwdXdCX0pnV3NPQkxIQ3RHcjhfdW5Pa2dfZ202RGtZRkJtTUUwRGoiLCJ5IjoialVqNHJnUTN2cmpKeG94V3lzOWs4VmlhWTFxdXhJQi1TaThiX1pTdmlLaE9uUURaaTd0bXVjckFhZmZ1Q2JWYSJ9",
+        "TimeStamp": "2026-12-26T14:17:02Z",
+        "SignatureAlgorithm": "ES384",
+        "Role": "seller",
+        "Signature": "WxTSzozaJ2LLI9Rx45CLscBjj4RKIkx35qXLX1NwDMTMMogVqHugJqczkN4LG3ONReBTX3xDg7dEU6kJYBwEZDE3frXmenOFBkK4bmTITvX5J5jkAPIw/zv8d0qmfuzk"
+      },
+      {
+        "Version": 1,
+        "DataHash": "HGm3ahZqT5WTsYGEeqdrwA8OzdG3vWHeqytD6Mhj9vU=",
+        "DataHashAlgorithm": "SHA-256",
+        "Identity": "odin.valhalla.com",
+        "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IlV3X1R5SDlHblkxS09JZGlyRlRJcmRPaWhwdXdCX0pnV3NPQkxIQ3RHcjhfdW5Pa2dfZ202RGtZRkJtTUUwRGoiLCJ5IjoialVqNHJnUTN2cmpKeG94V3lzOWs4VmlhWTFxdXhJQi1TaThiX1pTdmlLaE9uUURaaTd0bXVjckFhZmZ1Q2JWYSJ9",
+        "TimeStamp": "2026-12-26T14:18:40Z",
+        "SignatureAlgorithm": "ES384",
+        "Role": "witness",
+        "Signature": "PxeiuQwV+7OsUO2NEJDXiJ6BaM6r4oiDO3oYLpaatiR1f64LgEqnNbn/D+yV4X5VZKm5AxtqOfd6kbyQ1JcfGuy3VSBEbbz4SemUvz63oNRlz4loibhoL7Xdnre2Uqsz"
+      }
+    ],
+    "NotariusPublicus": []
+  }
+}

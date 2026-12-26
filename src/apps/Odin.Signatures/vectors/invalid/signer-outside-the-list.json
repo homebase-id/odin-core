@@ -1,0 +1,65 @@
+{
+  "description": "loki.valhalla.com has signed (a good signature of this envelope) and is not on the Signers list.",
+  "intact": false,
+  "complete": false,
+  "signedEnvelope": {
+    "Envelope": {
+      "Version": 1,
+      "EnvelopeType": "contract",
+      "EnvelopeSubType": "sale",
+      "TimeStamp": "2026-12-26T14:16:54Z",
+      "Contents": [
+        {
+          "Name": "contract.txt",
+          "ContentHash": "s0YMOxUbaKWOHfMk1z5TyeCmodaYpNwLxHHkdIHU+jU=",
+          "ContentHashAlgorithm": "SHA-256",
+          "ContentLength": 34,
+          "ContentNonce": "kLWsicsGA2Pk9UficvWKhQZMJdJbhNJ1KSFowAi4nf4="
+        }
+      ],
+      "Signers": [
+        "odin.valhalla.com",
+        "thor.valhalla.com"
+      ],
+      "AdditionalInfo": {
+        "boat": {
+          "berths": 4,
+          "name": "Skíðblaðnir"
+        },
+        "final": true,
+        "pages": 1,
+        "price": "1500.00 EUR",
+        "title": "Sale of a boat",
+        "witnesses": [
+          "Huginn",
+          "Muninn"
+        ]
+      }
+    },
+    "Signatures": [
+      {
+        "Version": 1,
+        "DataHash": "IeA8hHc4khfpPAMkFEQdQz+ZOLq972gwAcMvocLXWhU=",
+        "DataHashAlgorithm": "SHA-256",
+        "Identity": "odin.valhalla.com",
+        "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IlV3X1R5SDlHblkxS09JZGlyRlRJcmRPaWhwdXdCX0pnV3NPQkxIQ3RHcjhfdW5Pa2dfZ202RGtZRkJtTUUwRGoiLCJ5IjoialVqNHJnUTN2cmpKeG94V3lzOWs4VmlhWTFxdXhJQi1TaThiX1pTdmlLaE9uUURaaTd0bXVjckFhZmZ1Q2JWYSJ9",
+        "TimeStamp": "2026-12-26T14:17:02Z",
+        "SignatureAlgorithm": "ES384",
+        "Role": "seller",
+        "Signature": "LOvHerCUxCrRnV65BuUlwe8GJQPiZkz7ZVi2vwQNhkRiVKn5Fff0TboHMJ1mQBOE3FVKEeH4E+KmSPzDDPU1xgzv/tIwGKScVrZhDQJ2I55x/cNlJwqQO5fz1vGSlr9h"
+      },
+      {
+        "Version": 1,
+        "DataHash": "IeA8hHc4khfpPAMkFEQdQz+ZOLq972gwAcMvocLXWhU=",
+        "DataHashAlgorithm": "SHA-256",
+        "Identity": "loki.valhalla.com",
+        "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IndmSXJfQ3RtWkJFWmJmWkNVSDVoenI5RUE2UlE3UFFBMmFQMUd6SkFWZjRCQkV2OVNuNVdlWVBCY1JrdzVLRmgiLCJ5IjoiSHdoNWJTQ2hzaWg5eGVQN2UwV0xJdG53LXZ4U2YzN2dKZTJZclJlUnVTMFpMRHRXN1BTRHViWnYzZnpEdzA0QiJ9",
+        "TimeStamp": "2026-12-26T14:18:40Z",
+        "SignatureAlgorithm": "ES384",
+        "Role": "buyer",
+        "Signature": "xegseZsV7211OuXQf/UZsEDkZpaiFwPURJVslCm2fWsFGlDWdukvhUgWtYVOOsegdHtgkkneaRaa495NytnQwQOf9uSeSk3oHAt4mZmu6Bpsu7yedllPxQe7oUSlF038"
+      }
+    ],
+    "NotariusPublicus": []
+  }
+}
