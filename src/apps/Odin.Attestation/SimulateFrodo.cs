@@ -96,7 +96,7 @@ namespace Odin.Attestation
             // Let's build the envelope that Frodo will send
             var signedEnvelope = SimulateFrodo.RequestEnvelope(dataToAttest);
 
-            SaveLocally(signedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64());
+            SaveLocally(signedEnvelope.Envelope.GetEnvelopeId().ToBase64());
 
             // Todd, call the attestation server via HttpClient(Factory)
             // Here I had to hack it

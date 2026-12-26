@@ -25,18 +25,7 @@ namespace Odin.Signatures
         /// </summary>
         public static bool IsPublicKey(string publicKeyJwkBase64Url)
         {
-            if (!TryReadPublicKey(publicKeyJwkBase64Url, out var point))
-                return false;
-
-            try
-            {
-                using var _ = Import(point); // refuses a point that is not on the curve
-                return true;
-            }
-            catch (CryptographicException)
-            {
-                return false;
-            }
+            return TryImport(publicKeyJwkBase64Url, _ => true);
         }
 
         /// <summary>
@@ -57,18 +46,8 @@ namespace Odin.Signatures
             if (data == null || rawSignature == null || rawSignature.Length != SignatureLength)
                 return false;
 
-            if (!TryReadPublicKey(publicKeyJwkBase64Url, out var point))
-                return false;
-
-            try
-            {
-                using var ecdsa = Import(point);
-                return ecdsa.VerifyData(data, rawSignature, HashAlgorithmName.SHA384, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
-            }
-            catch (CryptographicException)
-            {
-                return false;
-            }
+            return TryImport(publicKeyJwkBase64Url, ecdsa =>
+                ecdsa.VerifyData(data, rawSignature, HashAlgorithmName.SHA384, DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
         }
 
         /// <summary>Signs the data with a P-384 key and returns the raw signature (96 bytes).</summary>
@@ -126,9 +105,22 @@ namespace Odin.Signatures
             number.CopyTo(target.Slice(target.Length - number.Length));
         }
 
-        private static ECDsa Import(ECPoint point)
+        // Reads the key, imports it and hands it to "use" for its answer. False when the text is not a public key on P-384
+        private static bool TryImport(string publicKeyJwkBase64Url, Func<ECDsa, bool> use)
         {
-            return ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP384, Q = point });
+            if (!TryReadPublicKey(publicKeyJwkBase64Url, out var point))
+                return false;
+
+            try
+            {
+                // refuses a point that is not on the curve
+                using var ecdsa = ECDsa.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP384, Q = point });
+                return use(ecdsa);
+            }
+            catch (CryptographicException)
+            {
+                return false;
+            }
         }
 
         private static bool TryReadPublicKey(string publicKeyJwkBase64Url, out ECPoint point)

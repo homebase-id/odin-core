@@ -13,6 +13,7 @@ using Odin.Core;
 using Odin.Core.Cryptography.Data;
 using Odin.Core.Identity;
 using Odin.Core.Time;
+using static Odin.Signatures.Tests.TestHelpers;
 
 namespace Odin.Signatures.Tests
 {
@@ -100,8 +101,8 @@ namespace Odin.Signatures.Tests
                 intact: true, complete: true, keysConfirmed: false, Tree(forged));
 
             var plain = new EnvelopeData { EnvelopeType = EnvelopeData.EnvelopeTypeDocument, TimeStamp = new UnixTimeUtc(EnvelopeTime) };
-            plain.Contents.Add(Content("contract.txt", Contract, 1));
-            plain.Contents.Add(Content("boat.jpg", Photo, 2));
+            plain.Contents.Add(NewContent("contract.txt", Contract, 1));
+            plain.Contents.Add(NewContent("boat.jpg", Photo, 2));
             var twoContents = new SignedEnvelope { Envelope = plain };
             Sign(twoContents, Odin, OdinSignsAt, role: null);
             Write("valid", "two-contents", "Two contents; no EnvelopeSubType, Signers, AdditionalInfo or Role: a member that has no value is left out.",
@@ -225,7 +226,7 @@ namespace Odin.Signatures.Tests
                 EnvelopeSubType = "sale",
                 TimeStamp = new UnixTimeUtc(EnvelopeTime)
             };
-            envelope.Contents.Add(Content("contract.txt", Contract, 1));
+            envelope.Contents.Add(NewContent("contract.txt", Contract, 1));
             if (signers != null)
                 envelope.SetSigners(signers.Select(s => new OdinId(s)));
             envelope.SetAdditionalInfo(new SortedDictionary<string, object>
@@ -241,7 +242,7 @@ namespace Odin.Signatures.Tests
         }
 
         // A fixed nonce, so the content hash is the same in every run
-        private static EnvelopeContent Content(string name, byte[] bytes, int number)
+        private static EnvelopeContent NewContent(string name, byte[] bytes, int number)
         {
             using var stream = new MemoryStream(bytes);
             return new EnvelopeContent(name, stream, SHA256.HashData(Encoding.UTF8.GetBytes($"signed envelope test vector nonce {number}")));
@@ -272,36 +273,16 @@ namespace Odin.Signatures.Tests
             return envelope;
         }
 
-        // A signature as another implementation would make it: the canonical JSON of the members, signed, no rule applied
+        // With the identity's fixed key
         private SortedDictionary<string, object> ByHand(string identity, byte[] covered, long at, string role = null, int version = 2,
             string signatureAlgorithm = "ES384", string dataHashAlgorithm = "SHA-256", bool sign = true)
         {
             var (pwd, key) = _keys[identity];
-            var signature = new SortedDictionary<string, object>(StringComparer.Ordinal)
-            {
-                { "Version", version },
-                { "DataHash", Convert.ToBase64String(SHA256.HashData(covered)) },
-                { "DataHashAlgorithm", dataHashAlgorithm },
-                { "Identity", identity },
-                { "PublicKeyJwkBase64Url", key.PublicKeyJwkBase64Url() },
-                { "TimeStamp", at },
-                { "SignatureAlgorithm", signatureAlgorithm }
-            };
-            if (role != null)
-                signature["Role"] = role;
-            if (sign)
-                signature["Signature"] = Convert.ToBase64String(Es384.Sign(pwd, key, CanonicalJson.Serialize(signature)));
-            return signature;
+            return SignedByHand(identity, pwd, key, covered, at, role, version, signatureAlgorithm, dataHashAlgorithm, sign);
         }
 
-        private static SortedDictionary<string, object> Tree(SignedEnvelope envelope) =>
-            (SortedDictionary<string, object>)CanonicalJson.Parse(envelope.GetCompactSortedJson());
-
-        private static SortedDictionary<string, object> Envelope(SortedDictionary<string, object> t) => (SortedDictionary<string, object>)t["Envelope"];
-        private static SortedDictionary<string, object> Content(SortedDictionary<string, object> t) => (SortedDictionary<string, object>)((List<object>)Envelope(t)["Contents"])[0];
         private static List<object> Signatures(SortedDictionary<string, object> t) => (List<object>)t["Signatures"];
         private static List<object> Closures(SortedDictionary<string, object> t) => (List<object>)t["NotariusPublicus"];
-        private static SortedDictionary<string, object> Signature(SortedDictionary<string, object> t) => (SortedDictionary<string, object>)Signatures(t)[0];
 
         //
         // Writing files
@@ -310,10 +291,10 @@ namespace Odin.Signatures.Tests
         private Dictionary<string, (SensitiveByteArray pwd, EccFullKeyData key)> ReadOrWriteKeys()
         {
             var file = Path.Combine(_folder, "keys.json");
-            var pwd = new SensitiveByteArray(Guid.Empty.ToByteArray());
 
             if (!File.Exists(file))
             {
+                var pwd = Vectors.KeyPassword();
                 var keys = new JsonArray();
                 foreach (var identity in new[] { Odin, Thor, Loki, Notarius, SecondNotarius })
                 {
@@ -335,10 +316,7 @@ namespace Odin.Signatures.Tests
                 File.WriteAllText(file, document.ToJsonString(Readable) + "\n");
             }
 
-            using var read = JsonDocument.Parse(File.ReadAllText(file));
-            return read.RootElement.GetProperty("keys").EnumerateArray().ToDictionary(
-                k => k.GetProperty("identity").GetString(),
-                k => (pwd, EccFullKeyData.FromJwkPrivateKey(pwd, k.GetProperty("privateKeyJwk").GetRawText(), hours: 24 * 365)));
+            return Vectors.Keys(file);
         }
 
         private void Write(string folder, string name, string description, SortedDictionary<string, object> signedEnvelope)
@@ -452,27 +430,6 @@ namespace Odin.Signatures.Tests
                 default:
                     return JsonValue.Create((long)value);
             }
-        }
-
-        // Members last to first, every text as \uXXXX escapes, whitespace between all tokens
-        private static string WrittenAnotherWay(JsonNode node)
-        {
-            switch (node)
-            {
-                case JsonObject o:
-                    return "{\n" + string.Join(" ,\n", o.Reverse().Select(m => Escaped(m.Key) + " :\t" + WrittenAnotherWay(m.Value))) + "\n}";
-                case JsonArray a:
-                    return "[ " + string.Join(" , ", a.Select(WrittenAnotherWay)) + " ]";
-                case JsonValue v when v.GetValueKind() == JsonValueKind.String:
-                    return Escaped(v.GetValue<string>());
-                default:
-                    return node.ToJsonString();
-            }
-        }
-
-        private static string Escaped(string text)
-        {
-            return "\"" + string.Concat(text.Select(c => "\\" + "u" + ((int)c).ToString("x4"))) + "\"";
         }
     }
 }

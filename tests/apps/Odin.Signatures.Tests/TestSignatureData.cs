@@ -10,6 +10,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using NUnit.Framework.Legacy;
+using static Odin.Signatures.Tests.TestHelpers;
 
 [TestFixture]
 public class SignatureDataTest
@@ -39,12 +40,6 @@ public class SignatureDataTest
 
     private static readonly OdinId Odin = new OdinId("odin.valhalla.com");
     private static readonly byte[] TestData = Encoding.UTF8.GetBytes("Test data");
-
-    private static (SensitiveByteArray pwd, EccFullKeyData key) NewKey(EccKeySize size = EccKeySize.P384)
-    {
-        var pwd = new SensitiveByteArray(Guid.NewGuid().ToByteArray());
-        return (pwd, new EccFullKeyData(pwd, size, 1));
-    }
 
 
     [Test]

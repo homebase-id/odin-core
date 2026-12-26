@@ -70,10 +70,7 @@ namespace Odin.Signatures
                 Role = role
             };
 
-            var problem = s.FindProblem(signed: false);
-            if (problem != null)
-                throw new SignedEnvelopeException(problem);
-
+            s.ThrowIfProblem(signed: false);
             return s;
         }
 
@@ -82,10 +79,7 @@ namespace Odin.Signatures
         /// </summary>
         public byte[] GetBytesToSign()
         {
-            var problem = FindProblem(signed: false);
-            if (problem != null)
-                throw new SignedEnvelopeException(problem);
-
+            ThrowIfProblem(signed: false);
             return CanonicalJson.Serialize(ToCanonicalObject(withSignature: false));
         }
 
@@ -175,15 +169,21 @@ namespace Odin.Signatures
                 return $"{who} has the SignatureAlgorithm {SignatureAlgorithm}; the one known is {Es384.Name}";
             if (DataHash == null || DataHash.Length != DataHashLength)
                 return $"{who} needs a DataHash of {DataHashLength} bytes";
-            if (TimeStamp.milliseconds > CanonicalJson.MaxNumber || TimeStamp.milliseconds < -CanonicalJson.MaxNumber)
-                return $"{who} has a TimeStamp that is not a time";
             if (!Es384.IsPublicKey(PublicKeyJwkBase64Url))
                 return $"{who} needs a public key on {Es384.Curve} as a base64url JWK, the curve of {Es384.Name}";
             if (signed && (Signature == null || Signature.Length != Es384.SignatureLength))
                 return $"{who} needs a raw Signature of {Es384.SignatureLength} bytes";
 
-            // What is left is text: the role
+            // What is left are the values: the text of the role and the range of the time
             return CanonicalJson.FindProblem(ToCanonicalObject(withSignature: false));
+        }
+
+        // A signature read from a document says where in the document it stands
+        private void ThrowIfProblem(bool signed, string where = null)
+        {
+            var problem = FindProblem(signed);
+            if (problem != null)
+                throw new SignedEnvelopeException(where == null ? problem : $"{where}: {problem}");
         }
 
         internal SortedDictionary<string, object> ToCanonicalObject(bool withSignature)
@@ -214,15 +214,9 @@ namespace Odin.Signatures
                 nameof(Version), nameof(DataHash), nameof(DataHashAlgorithm), nameof(Identity), nameof(PublicKeyJwkBase64Url),
                 nameof(TimeStamp), nameof(SignatureAlgorithm), nameof(Role), nameof(Signature));
 
-            if (!members.Has(nameof(Version)))
-                throw new SignedEnvelopeException($"{where} has no Version: it is the prototype's format, which is no longer read");
-            var version = members.Number(nameof(Version));
-            if (version != CurrentVersion)
-                throw new SignedEnvelopeException($"{where} has the version {version}; the one known is {CurrentVersion}");
-
             var signature = new SignatureData
             {
-                Version = CurrentVersion,
+                Version = members.Version(CurrentVersion),
                 DataHash = members.Base64(nameof(DataHash)),
                 DataHashAlgorithm = members.Text(nameof(DataHashAlgorithm)),
                 Identity = members.Identity(nameof(Identity)),
@@ -233,10 +227,7 @@ namespace Odin.Signatures
                 Signature = members.Base64(nameof(Signature))
             };
 
-            var problem = signature.FindProblem();
-            if (problem != null)
-                throw new SignedEnvelopeException($"{where}: {problem}");
-
+            signature.ThrowIfProblem(signed: true, where);
             return signature;
         }
     }

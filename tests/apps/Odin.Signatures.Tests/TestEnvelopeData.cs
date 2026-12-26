@@ -352,8 +352,7 @@ namespace Odin.Tests
                 { "boat", new SortedDictionary<string, object> { { "name", "Skíðblaðnir" }, { "berths", 4 } } }
             };
 
-            Assert.That(EnvelopeData.VerifyAdditionalInfoTypes(info), Is.True);
-            envelope.SetAdditionalInfo(info);
+            Assert.That(() => envelope.SetAdditionalInfo(info), Throws.Nothing);
             envelope.AddContent("contract.pdf", new byte[] { 1 });
             Assert.That(envelope.FindProblem(), Is.Null);
         }
@@ -370,7 +369,6 @@ namespace Odin.Tests
         {
             var info = new SortedDictionary<string, object> { { "title", "fine" }, { "value", value } };
 
-            Assert.That(EnvelopeData.VerifyAdditionalInfoTypes(info), Is.False);
             var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, "test");
             Assert.That(() => envelope.SetAdditionalInfo(info), Throws.ArgumentException);
             Assert.That(envelope.AdditionalInfo, Is.Null);
@@ -381,7 +379,6 @@ namespace Odin.Tests
         {
             var info = new SortedDictionary<string, object> { { "title", null } };
 
-            Assert.That(EnvelopeData.VerifyAdditionalInfoTypes(info), Is.False);
             Assert.That(() => new EnvelopeData(EnvelopeData.EnvelopeTypeDocument, "test").SetAdditionalInfo(info), Throws.ArgumentException);
         }
 

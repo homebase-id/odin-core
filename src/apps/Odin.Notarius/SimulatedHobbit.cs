@@ -84,10 +84,6 @@ namespace Odin.Notarius
                 { "otherdata", UnixTimeUtc.Now().AddSeconds(3600*24*14).seconds }
             };
 
-            // Make sure it's valid
-            if (EnvelopeData.VerifyAdditionalInfoTypes(additionalInfo) == false)
-                throw new Exception("Invalid additional data");
-
             // The document content is the whole of additionalInfo. This would really more likely be a file
             byte[] content = CanonicalJson.Serialize(additionalInfo);
 
@@ -171,7 +167,7 @@ namespace Odin.Notarius
             {
                 var hobbit = HobbitSimulator.GetSimulatedHobbit(new AsciiDomainName(signedInstruction.Signatures[0].Identity)); // TODO FIGURE OUT WHICH ONE
                 var signatureBase64 = hobbit.SignPreviousHashForPublicKeyChainBase64(previousHashBase64);
-                var model = new NotarizeCompleteModel() { EnvelopeIdBase64 = signedInstruction.Envelope.Contents[0].ContentNonce.ToBase64(), SignedPreviousHashBase64 = signatureBase64 };
+                var model = new NotarizeCompleteModel() { EnvelopeIdBase64 = signedInstruction.Envelope.GetEnvelopeId().ToBase64(), SignedPreviousHashBase64 = signatureBase64 };
                 r2 = await webApi.PostNotaryRegistrationComplete(model);
 
                 // Check it got received OK

@@ -12,6 +12,7 @@ using Odin.Core;
 using Odin.Core.Cryptography.Data;
 using Odin.Core.Identity;
 using Odin.Core.Time;
+using static Odin.Signatures.Tests.TestHelpers;
 
 namespace Odin.Signatures.Tests
 {
@@ -37,7 +38,8 @@ namespace Odin.Signatures.Tests
 
         private Party _odin, _thor, _loki, _notarius, _secondNotarius;
 
-        [SetUp]
+        // Once for the class: no test changes a party or its key
+        [OneTimeSetUp]
         public void Setup()
         {
             _odin = new Party("odin.valhalla.com");
@@ -97,28 +99,10 @@ namespace Odin.Signatures.Tests
 
         private static SignedEnvelope RoundTrip(SignedEnvelope envelope) => SignedEnvelope.Deserialize(envelope.GetCompactSortedJson());
 
-        // What a foreign implementation does: sign the canonical JSON of the members, with no rule applied
+        // With the party's key
         private static SortedDictionary<string, object> SignedByHand(Party party, byte[] covered, long timeStamp, string role = null)
         {
-            var signature = new SortedDictionary<string, object>(StringComparer.Ordinal)
-            {
-                { "Version", 2 },
-                { "DataHash", Convert.ToBase64String(SHA256.HashData(covered)) },
-                { "DataHashAlgorithm", "SHA-256" },
-                { "Identity", party.Identity.DomainName },
-                { "PublicKeyJwkBase64Url", party.Jwk },
-                { "TimeStamp", timeStamp },
-                { "SignatureAlgorithm", "ES384" }
-            };
-            if (role != null)
-                signature["Role"] = role;
-            signature["Signature"] = Convert.ToBase64String(Es384.Sign(party.Pwd, party.Key, CanonicalJson.Serialize(signature)));
-            return signature;
-        }
-
-        private static SortedDictionary<string, object> Tree(SignedEnvelope envelope)
-        {
-            return (SortedDictionary<string, object>)CanonicalJson.Parse(envelope.GetCompactSortedJson());
+            return TestHelpers.SignedByHand(party.Identity.DomainName, party.Pwd, party.Key, covered, timeStamp, role);
         }
 
         private static SignedEnvelope FromTree(SortedDictionary<string, object> tree)
@@ -732,11 +716,6 @@ namespace Odin.Signatures.Tests
             return changed;
         }
 
-        private static SortedDictionary<string, object> Envelope(SortedDictionary<string, object> t) => (SortedDictionary<string, object>)t["Envelope"];
-        private static SortedDictionary<string, object> Content(SortedDictionary<string, object> t) => (SortedDictionary<string, object>)((List<object>)Envelope(t)["Contents"])[0];
-        private static SortedDictionary<string, object> Signature(SortedDictionary<string, object> t) => (SortedDictionary<string, object>)((List<object>)t["Signatures"])[0];
-        private static SortedDictionary<string, object> Closure(SortedDictionary<string, object> t) => (SortedDictionary<string, object>)((List<object>)t["NotariusPublicus"])[0];
-
         public static IEnumerable<string> RefusalNames() => Refusals.Keys;
 
         [TestCaseSource(nameof(RefusalNames))]
@@ -877,8 +856,9 @@ namespace Odin.Signatures.Tests
             Assert.That(indented, Does.Contain("\n").And.Contain("\\u00E5").And.Not.Contain("å"));
 
             // 2. Members in the opposite order at every level, every character of every text as an escape,
-            //    and whitespace everywhere it may go
-            var reversed = WriteAnotherWay(JsonNode.Parse(compact));
+            //    and whitespace everywhere it may go, of every kind there is
+            var reversed = (" " + WrittenAnotherWay(JsonNode.Parse(compact)) + "\t").Replace("\n", "\r\n");
+            Assert.That(reversed, Does.Contain("\r\n").And.Contain(" :\t").And.Contain("\\u00e5").And.Not.Contain("å"));
             Assert.That(reversed.IndexOf(Escaped("Signatures"), StringComparison.Ordinal), Is.GreaterThan(0)
                 .And.LessThan(reversed.IndexOf(Escaped("Envelope"), StringComparison.Ordinal)));
             Assert.That(reversed, Does.Not.Contain("salg").And.Not.Contain("Envelope"));
@@ -899,27 +879,6 @@ namespace Odin.Signatures.Tests
             }
 
             Assert.That(JsonSerializer.Serialize(signed), Is.EqualTo(compact));
-        }
-
-        // Members last to first, text as \uXXXX escapes, numbers and literals as they are, whitespace between all tokens
-        private static string WriteAnotherWay(JsonNode node)
-        {
-            switch (node)
-            {
-                case JsonObject o:
-                    return " {\r\n" + string.Join(" ,\t", o.Reverse().Select(m => Escaped(m.Key) + " :  " + WriteAnotherWay(m.Value))) + "\n } ";
-                case JsonArray a:
-                    return " [ " + string.Join("\n,", a.Select(WriteAnotherWay)) + " ] ";
-                case JsonValue v when v.GetValueKind() == JsonValueKind.String:
-                    return Escaped(v.GetValue<string>());
-                default:
-                    return node.ToJsonString();
-            }
-        }
-
-        private static string Escaped(string text)
-        {
-            return "\"" + string.Concat(text.Select(c => "\\" + "u" + ((int)c).ToString("X4"))) + "\"";
         }
 
         [Test]

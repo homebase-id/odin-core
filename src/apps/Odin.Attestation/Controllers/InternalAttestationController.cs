@@ -128,7 +128,7 @@ public class InternalAttestationController : ControllerBase
         SortedDictionary<string, object>? dataObject = requestEnvelope.Envelope.AdditionalInfo["data"] as SortedDictionary<string, object>;
 
         // The attestations carry the ID of the request: the nonce of the request's one content
-        var attestationId = requestEnvelope.Envelope.Contents[0].ContentNonce;
+        var attestationId = requestEnvelope.Envelope.GetEnvelopeId();
 
         //
         // Parse the additional info in the request and generate a series of attestations

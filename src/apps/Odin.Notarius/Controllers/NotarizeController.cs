@@ -320,7 +320,7 @@ public class NotarizeController : ControllerBase
         var previousHashBase64 = lastRowRecord.recordHash.ToBase64();
 
         var preregisteredEntry = new PendingRegistrationData(signedEnvelope, previousHashBase64, requestor, publicKey.PublicKeyJwkBase64Url());
-        if (_pendingRegistrationCache.TryAdd(signedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64(), preregisteredEntry) == false)
+        if (_pendingRegistrationCache.TryAdd(signedEnvelope.Envelope.GetEnvelopeId().ToBase64(), preregisteredEntry) == false)
             return BadRequest("You appear to have sent a duplicate request");
 
         CleanupPendingRegistrationCache(); // Remove any old cache entries

@@ -42,9 +42,7 @@ namespace Odin.Signatures
             ContentHashAlgorithm = HashUtil.SHA256Algorithm;
             (ContentHash, ContentLength) = HashUtil.StreamSHA256(content, ContentNonce);
 
-            var problem = FindProblem("The content");
-            if (problem != null)
-                throw new SignedEnvelopeException(problem);
+            ThrowIfProblem("The content");
         }
 
         /// <summary>
@@ -82,9 +80,16 @@ namespace Odin.Signatures
                 return $"{where} needs a ContentHash of {HashLength} bytes";
             if (ContentNonce == null || ContentNonce.Length != NonceLength)
                 return $"{where} needs a ContentNonce of {NonceLength} bytes";
-            if (ContentLength < 0 || ContentLength > CanonicalJson.MaxNumber)
+            if (ContentLength < 0)
                 return $"{where} has a ContentLength that is not a length";
-            return null;
+            return null; // the upper end of the range is checked with the envelope's other numbers
+        }
+
+        private void ThrowIfProblem(string where)
+        {
+            var problem = FindProblem(where);
+            if (problem != null)
+                throw new SignedEnvelopeException(problem);
         }
 
         internal SortedDictionary<string, object> ToCanonicalObject()

@@ -8,44 +8,7 @@ using System.Threading.Tasks;
 using Odin.Core.Cryptography.Data;
 using Odin.Core.Identity;
 
-/* JSON outline of a signed envelope. SPEC.md in this folder describes the format, what is signed and how
-   it is checked; the folder vectors holds examples that must verify and ones that must not.
-        {
-            "Envelope": {
-                "Version": 2,
-                "EnvelopeType": "contract",
-                "EnvelopeSubType": "sale",
-                "TimeStamp": 1798292214554,
-                "Contents": [
-                    {
-                        "Name": "contract.pdf",
-                        "ContentHash": "<base64>",
-                        "ContentHashAlgorithm": "SHA-256",
-                        "ContentLength": 48213,
-                        "ContentNonce": "<base64, 32 bytes>"
-                    }
-                ],
-                "Signers": ["odin.valhalla.com", "thor.valhalla.com"],
-                "AdditionalInfo": { "title": "Sale of a boat", "price": "1500.00 EUR" }
-            },
-            "Signatures": [
-                {
-                    "Version": 2,
-                    "DataHash": "<base64>",
-                    "DataHashAlgorithm": "SHA-256",
-                    "Identity": "odin.valhalla.com",
-                    "PublicKeyJwkBase64Url": "<base64url of the JWK>",
-                    "TimeStamp": 1798292214638,
-                    "SignatureAlgorithm": "ES384",
-                    "Role": "seller",
-                    "Signature": "<base64 of the raw signature, 96 bytes>"
-                }
-            ],
-            "NotariusPublicus": [
-                { the same members as a signature }
-            ]
-        }
-*/
+// SPEC.md in this folder describes the format, what is signed and how it is checked; the folder vectors holds examples.
 
 namespace Odin.Signatures
 {
@@ -66,7 +29,7 @@ namespace Odin.Signatures
         /// list, nobody outside it has signed; no signature is newer than the first closure.
         /// Says nothing about whose the keys are: that is the second result.
         /// </summary>
-        public bool Intact { get; init; }
+        public bool Intact => Problem == null;
 
         /// <summary>The envelope is intact, it has a Signers list and all on it have signed.</summary>
         public bool Complete { get; init; }
@@ -79,10 +42,10 @@ namespace Odin.Signatures
     public class EnvelopeKeysResult
     {
         /// <summary>For every signature and closure, the key is that identity's signing key.</summary>
-        public bool KeysConfirmed { get; init; }
+        public bool KeysConfirmed => NotConfirmed.Count == 0;
 
         /// <summary>The identities whose key was not confirmed.</summary>
-        public List<OdinId> NotConfirmed { get; init; }
+        public List<OdinId> NotConfirmed { get; init; } = new List<OdinId>();
     }
 
     /// <summary>
@@ -96,18 +59,15 @@ namespace Odin.Signatures
         public EnvelopeData Envelope { get; set; }
 
         // List of signatures on this envelope, ordered by TimeStamp, then by Identity
-        public List<SignatureData> Signatures { get; set; } = new List<SignatureData>();
+        public List<SignatureData> Signatures { get; } = new List<SignatureData>();
 
         // The closures by a Notarius Publicus, in the order they were made. Empty until the envelope is closed
-        public List<SignatureData> NotariusPublicus { get; set; } = new List<SignatureData>();
+        public List<SignatureData> NotariusPublicus { get; } = new List<SignatureData>();
 
 
         public SignedEnvelope()
         {
         }
-
-        private List<SignatureData> SignatureList => Signatures ??= new List<SignatureData>();
-        private List<SignatureData> ClosureList => NotariusPublicus ??= new List<SignatureData>();
 
 
         //
@@ -157,8 +117,7 @@ namespace Odin.Signatures
                 throw new SignedEnvelopeException("The prepared signature does not cover this envelope");
 
             prepared.SetSignature(rawSignature);
-            SignatureList.Add(prepared);
-            Signatures = InOrder(Signatures);
+            AddInOrder(new[] { prepared });
         }
 
         private void ThrowIfMayNotSign(OdinId identity)
@@ -169,12 +128,36 @@ namespace Odin.Signatures
 
             if (!identity.HasValue())
                 throw new SignedEnvelopeException("A signature needs an identity");
-            if (ClosureList.Count > 0)
+            if (NotariusPublicus.Count > 0)
                 throw new SignedEnvelopeException("The envelope is closed: after the first closure nobody else signs");
-            if (SignatureList.Any(s => s.Identity == identity))
+            if (TimesSigned(identity) > 0)
                 throw new SignedEnvelopeException($"{identity.DomainName} has already signed: an identity signs once");
-            if (Envelope.Signers != null && !Envelope.Signers.Contains(identity))
+            if (IsOutsideSignersList(identity))
                 throw new SignedEnvelopeException($"{identity.DomainName} is not on the Signers list");
+        }
+
+
+        //
+        // The rules about who signs and when. Each is written once and asked twice: before a signature or a
+        // closure is added, and when the envelope is checked.
+        //
+
+        // An identity signs once
+        private int TimesSigned(OdinId identity)
+        {
+            return Signatures.Count(s => s.Identity == identity);
+        }
+
+        // With a Signers list, nobody outside it signs
+        private bool IsOutsideSignersList(OdinId identity)
+        {
+            return Envelope.Signers != null && !Envelope.Signers.Contains(identity);
+        }
+
+        // No signature is dated after the first closure: the first that is, or null
+        private SignatureData FirstSignedAfter(SignatureData firstClosure)
+        {
+            return Signatures.FirstOrDefault(s => s.TimeStamp > firstClosure.TimeStamp);
         }
 
 
@@ -214,7 +197,7 @@ namespace Odin.Signatures
                 throw new SignedEnvelopeException(
                     $"Not closed: the key is not confirmed for {string.Join(", ", keys.NotConfirmed.Select(i => i.DomainName))}");
 
-            var prepared = SignatureData.Prepare(GetBytesClosureCovers(ClosureList.Count), identity, publicKeyJwkBase64Url, role);
+            var prepared = SignatureData.Prepare(GetBytesClosureCovers(NotariusPublicus.Count), identity, publicKeyJwkBase64Url, role);
             ThrowIfSignedAfter(prepared);
             return prepared;
         }
@@ -228,12 +211,12 @@ namespace Odin.Signatures
             if (prepared == null)
                 throw new ArgumentNullException(nameof(prepared));
 
-            if (!prepared.Covers(ByteArrayUtil.CalculateSHA256Hash(GetBytesClosureCovers(ClosureList.Count))))
+            if (!prepared.Covers(ByteArrayUtil.CalculateSHA256Hash(GetBytesClosureCovers(NotariusPublicus.Count))))
                 throw new SignedEnvelopeException("The prepared closure does not cover this envelope and its signatures");
             ThrowIfSignedAfter(prepared);
 
             prepared.SetSignature(rawSignature);
-            ClosureList.Add(prepared);
+            NotariusPublicus.Add(prepared);
         }
 
         /// <summary>
@@ -243,16 +226,16 @@ namespace Odin.Signatures
         /// </summary>
         public void RemoveClosures()
         {
-            ClosureList.Clear();
+            NotariusPublicus.Clear();
         }
 
         // Closing must leave the envelope intact, and no signature may be newer than the first closure
         private void ThrowIfSignedAfter(SignatureData closure)
         {
-            if (ClosureList.Count > 0)
+            if (NotariusPublicus.Count > 0)
                 return;
 
-            var late = SignatureList.FirstOrDefault(s => s.TimeStamp > closure.TimeStamp);
+            var late = FirstSignedAfter(closure);
             if (late != null)
                 throw new SignedEnvelopeException($"Not closed: the signature of {late.Identity.DomainName} is dated after the closure");
         }
@@ -278,13 +261,11 @@ namespace Odin.Signatures
         public EnvelopeIntactResult CheckIntact()
         {
             var problem = FindIntactProblem();
-            var intact = problem == null;
 
             return new EnvelopeIntactResult
             {
-                Intact = intact,
-                Complete = intact && Envelope.Signers != null &&
-                           Envelope.Signers.All(signer => SignatureList.Any(s => s.Identity == signer)),
+                Complete = problem == null && Envelope.Signers != null &&
+                           Envelope.Signers.All(signer => TimesSigned(signer) > 0),
                 Problem = problem
             };
         }
@@ -299,13 +280,13 @@ namespace Odin.Signatures
                 throw new ArgumentNullException(nameof(isSigningKeyOf));
 
             var notConfirmed = new List<OdinId>();
-            foreach (var signature in SignatureList.Concat(ClosureList).ToList())
+            foreach (var signature in Signatures.Concat(NotariusPublicus).ToList())
             {
                 if (!await isSigningKeyOf(signature.Identity, signature.PublicKeyJwkBase64Url))
                     notConfirmed.Add(signature.Identity);
             }
 
-            return new EnvelopeKeysResult { KeysConfirmed = notConfirmed.Count == 0, NotConfirmed = notConfirmed };
+            return new EnvelopeKeysResult { NotConfirmed = notConfirmed };
         }
 
         private string FindIntactProblem()
@@ -317,10 +298,10 @@ namespace Odin.Signatures
             if (problem != null)
                 return problem;
 
-            if (SignatureList.Count < 1)
+            if (Signatures.Count < 1)
                 return "Nobody has signed the envelope";
 
-            var closures = ClosureList;
+            var closures = NotariusPublicus;
             if (Signatures.Concat(closures).Any(s => s == null))
                 return "A signature is missing from its list";
 
@@ -337,16 +318,13 @@ namespace Odin.Signatures
                     return $"The signature of {signature.Identity.DomainName} does not verify";
             }
 
-            var twice = Signatures.GroupBy(s => s.Identity.DomainName).FirstOrDefault(g => g.Count() > 1);
+            var twice = Signatures.FirstOrDefault(s => TimesSigned(s.Identity) > 1);
             if (twice != null)
-                return $"{twice.Key} has signed twice";
+                return $"{twice.Identity.DomainName} has signed twice";
 
-            if (Envelope.Signers != null)
-            {
-                var outsider = Signatures.FirstOrDefault(s => !Envelope.Signers.Contains(s.Identity));
-                if (outsider != null)
-                    return $"{outsider.Identity.DomainName} has signed and is not on the Signers list";
-            }
+            var outsider = Signatures.FirstOrDefault(s => IsOutsideSignersList(s.Identity));
+            if (outsider != null)
+                return $"{outsider.Identity.DomainName} has signed and is not on the Signers list";
 
             for (var i = 0; i < closures.Count; i++)
             {
@@ -358,7 +336,7 @@ namespace Odin.Signatures
 
             if (closures.Count > 0)
             {
-                var late = Signatures.FirstOrDefault(s => s.TimeStamp > closures[0].TimeStamp);
+                var late = FirstSignedAfter(closures[0]);
                 if (late != null)
                     return $"The signature of {late.Identity.DomainName} is newer than the first closure";
             }
@@ -382,7 +360,7 @@ namespace Odin.Signatures
                 throw new ArgumentNullException(nameof(Envelope));
             Envelope.ThrowIfProblem();
 
-            return CanonicalJson.SerializeToString(ToCanonicalObject(ClosureList.Count));
+            return CanonicalJson.SerializeToString(ToCanonicalObject(NotariusPublicus.Count));
         }
 
         /// <summary>
@@ -397,13 +375,11 @@ namespace Odin.Signatures
             var members = new Members(CanonicalJson.Parse(json), "The signed envelope",
                 nameof(Envelope), nameof(Signatures), nameof(NotariusPublicus));
 
-            return new SignedEnvelope
-            {
-                Envelope = EnvelopeData.FromCanonicalObject(members.Value(nameof(Envelope))),
-                // A loaded envelope's signatures are put in order, whatever order they were written in
-                Signatures = InOrder(ReadSignatures(members, nameof(Signatures))),
-                NotariusPublicus = ReadSignatures(members, nameof(NotariusPublicus))
-            };
+            var signedEnvelope = new SignedEnvelope { Envelope = EnvelopeData.FromCanonicalObject(members.Value(nameof(Envelope))) };
+            // A loaded envelope's signatures are put in order, whatever order they were written in
+            signedEnvelope.AddInOrder(ReadSignatures(members, nameof(Signatures)));
+            signedEnvelope.NotariusPublicus.AddRange(ReadSignatures(members, nameof(NotariusPublicus)));
+            return signedEnvelope;
         }
 
         private static List<SignatureData> ReadSignatures(Members members, string name)
@@ -411,6 +387,14 @@ namespace Odin.Signatures
             // A list with nothing in it may be left out
             var list = members.OptionalList(name) ?? new List<object>();
             return list.Select((s, i) => SignatureData.FromCanonicalObject(s, $"{name}[{i}]")).ToList();
+        }
+
+        // How signatures come onto the list, from signing and from reading: the list is then in order
+        private void AddInOrder(IEnumerable<SignatureData> signatures)
+        {
+            var inOrder = InOrder(Signatures.Concat(signatures));
+            Signatures.Clear();
+            Signatures.AddRange(inOrder);
         }
 
         // By TimeStamp, then by Identity
@@ -427,8 +411,9 @@ namespace Odin.Signatures
             return new SortedDictionary<string, object>(StringComparer.Ordinal)
             {
                 { nameof(Envelope), Envelope.ToCanonicalObject() },
-                { nameof(Signatures), InOrder(SignatureList).Select(s => (object)s.ToCanonicalObject(withSignature: true)).ToList() },
-                { nameof(NotariusPublicus), ClosureList.Take(closures).Select(s => (object)s.ToCanonicalObject(withSignature: true)).ToList() }
+                // The list is the caller's to change, so what is written and covered is put in order here as well
+                { nameof(Signatures), InOrder(Signatures).Select(s => (object)s.ToCanonicalObject(withSignature: true)).ToList() },
+                { nameof(NotariusPublicus), NotariusPublicus.Take(closures).Select(s => (object)s.ToCanonicalObject(withSignature: true)).ToList() }
             };
         }
     }

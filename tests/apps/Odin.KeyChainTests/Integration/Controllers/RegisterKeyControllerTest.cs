@@ -164,7 +164,7 @@ public class RegisterKeyControllerTest
 
         // Finalize it
         var signedPreviousHash = frodo.SignPreviousHashForPublicKeyChain(previousHashBase64);
-        var postBodyFinalize = new RegistrationCompleteModel() { EnvelopeIdBase64 = signedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64(), SignedPreviousHashBase64 = signedPreviousHash };
+        var postBodyFinalize = new RegistrationCompleteModel() { EnvelopeIdBase64 = signedEnvelope.Envelope.GetEnvelopeId().ToBase64(), SignedPreviousHashBase64 = signedPreviousHash };
         var postContent = new StringContent(JsonSerializer.Serialize(postBodyFinalize), Encoding.UTF8, "application/json");
 
         var response = await _client.PostAsync("/RegisterKey/PublicKeyRegistrationComplete", postContent);
@@ -222,42 +222,42 @@ public class RegisterKeyControllerTest
 
         ClassicAssert.IsTrue(frodoPreviousHashBase64 == samPreviousHashBase64);
         ClassicAssert.IsTrue(frodoPreviousHashBase64 == gandalfPreviousHashBase64);
-        ClassicAssert.IsTrue(frodoSignedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64() != samSignedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64());
-        ClassicAssert.IsTrue(frodoSignedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64() != gandalfSignedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64());
+        ClassicAssert.IsTrue(frodoSignedEnvelope.Envelope.GetEnvelopeId().ToBase64() != samSignedEnvelope.Envelope.GetEnvelopeId().ToBase64());
+        ClassicAssert.IsTrue(frodoSignedEnvelope.Envelope.GetEnvelopeId().ToBase64() != gandalfSignedEnvelope.Envelope.GetEnvelopeId().ToBase64());
 
         // We now have three simultaneous Begin requests all with the same previousHash
 
         // Let's finalize #2 first
-        var r2 = await FinalizeRegistration(samwiseDomain, samPreviousHashBase64, samSignedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64());
+        var r2 = await FinalizeRegistration(samwiseDomain, samPreviousHashBase64, samSignedEnvelope.Envelope.GetEnvelopeId().ToBase64());
         Assert.That(r2.StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
         // Let's finalize #1 but fail
-        var r1 = await FinalizeRegistration(frodoDomain, frodoPreviousHashBase64, frodoSignedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64());
+        var r1 = await FinalizeRegistration(frodoDomain, frodoPreviousHashBase64, frodoSignedEnvelope.Envelope.GetEnvelopeId().ToBase64());
         Assert.That(r1.StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
         frodoPreviousHashBase64 = await r1.Content.ReadAsStringAsync(); // Get the new hash to sign
         ClassicAssert.IsTrue(frodoPreviousHashBase64 != samPreviousHashBase64);
         // Let's leave it non-finalized
 
         // Let's finailize #3 but fail
-        var r3 = await FinalizeRegistration(gandalfDomain, gandalfPreviousHashBase64, gandalfSignedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64());
+        var r3 = await FinalizeRegistration(gandalfDomain, gandalfPreviousHashBase64, gandalfSignedEnvelope.Envelope.GetEnvelopeId().ToBase64());
         Assert.That(r3.StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
         gandalfPreviousHashBase64 = await r3.Content.ReadAsStringAsync(); // Get the new hash to sign
         ClassicAssert.IsTrue(samPreviousHashBase64 != gandalfPreviousHashBase64);
         ClassicAssert.IsTrue(frodoPreviousHashBase64 == gandalfPreviousHashBase64);
 
         // Let's do it again for #3 to get it done
-        r3 = await FinalizeRegistration(gandalfDomain, gandalfPreviousHashBase64, gandalfSignedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64());
+        r3 = await FinalizeRegistration(gandalfDomain, gandalfPreviousHashBase64, gandalfSignedEnvelope.Envelope.GetEnvelopeId().ToBase64());
         Assert.That(r3.StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
         // Now let's finally complete #1
-        r1 = await FinalizeRegistration(frodoDomain, frodoPreviousHashBase64, frodoSignedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64());
+        r1 = await FinalizeRegistration(frodoDomain, frodoPreviousHashBase64, frodoSignedEnvelope.Envelope.GetEnvelopeId().ToBase64());
         Assert.That(r1.StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
         frodoPreviousHashBase64 = await r1.Content.ReadAsStringAsync(); // Get the new hash to sign
         ClassicAssert.IsTrue(frodoPreviousHashBase64 != samPreviousHashBase64);
         ClassicAssert.IsTrue(frodoPreviousHashBase64 != gandalfPreviousHashBase64);
 
         // So do it again
-        r1 = await FinalizeRegistration(frodoDomain, frodoPreviousHashBase64, frodoSignedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64());
+        r1 = await FinalizeRegistration(frodoDomain, frodoPreviousHashBase64, frodoSignedEnvelope.Envelope.GetEnvelopeId().ToBase64());
         Assert.That(r1.StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
         var db = _factory.Services.GetRequiredService<KeyChainDatabase>();
@@ -271,7 +271,7 @@ public class RegisterKeyControllerTest
         // Create an entry
         var frodoDomain = new AsciiDomainName("frodobaggins.me");
         var (previousHashBase64, signedEnvelope) = await BeginRegistration(frodoDomain);
-        var r = await FinalizeRegistration(frodoDomain, previousHashBase64, signedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64());
+        var r = await FinalizeRegistration(frodoDomain, previousHashBase64, signedEnvelope.Envelope.GetEnvelopeId().ToBase64());
         Assert.That(r.StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
         // Try to call verify
@@ -294,7 +294,7 @@ public class RegisterKeyControllerTest
         // Create an entry for frodobaggins.me
         var frodoDomain = new AsciiDomainName("frodobaggins.me");
         var (previousHashBase64, signedEnvelope) = await BeginRegistration(frodoDomain);
-        var r = await FinalizeRegistration(frodoDomain, previousHashBase64, signedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64());
+        var r = await FinalizeRegistration(frodoDomain, previousHashBase64, signedEnvelope.Envelope.GetEnvelopeId().ToBase64());
         Assert.That(r.StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
         // Act
@@ -327,7 +327,7 @@ public class RegisterKeyControllerTest
         RegisterKeyController.simulateTime = new UnixTimeUtc(instant1);
 
         var (previousHashBase64, signedEnvelope) = await BeginRegistration(frodoDomain);
-        var r = await FinalizeRegistration(frodoDomain, previousHashBase64, signedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64());
+        var r = await FinalizeRegistration(frodoDomain, previousHashBase64, signedEnvelope.Envelope.GetEnvelopeId().ToBase64());
         Assert.That(r.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         EccPublicKeyData eccPublicKeyData1 = EccPublicKeyData.FromJwkBase64UrlPublicKey(signedEnvelope.Signatures[0].PublicKeyJwkBase64Url);
 
@@ -344,7 +344,7 @@ public class RegisterKeyControllerTest
         frodo.OverwriteKey(p, e);
 
         (previousHashBase64, signedEnvelope) = await BeginRegistration(frodoDomain);
-        r = await FinalizeRegistration(frodoDomain, previousHashBase64, signedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64());
+        r = await FinalizeRegistration(frodoDomain, previousHashBase64, signedEnvelope.Envelope.GetEnvelopeId().ToBase64());
         Assert.That(r.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         EccPublicKeyData eccPublicKeyData2 = EccPublicKeyData.FromJwkBase64UrlPublicKey(signedEnvelope.Signatures[0].PublicKeyJwkBase64Url);
 
@@ -361,7 +361,7 @@ public class RegisterKeyControllerTest
         frodo.OverwriteKey(p, e);
 
         (previousHashBase64, signedEnvelope) = await BeginRegistration(frodoDomain);
-        r = await FinalizeRegistration(frodoDomain, previousHashBase64, signedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64());
+        r = await FinalizeRegistration(frodoDomain, previousHashBase64, signedEnvelope.Envelope.GetEnvelopeId().ToBase64());
         Assert.That(r.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         EccPublicKeyData eccPublicKeyData3 = EccPublicKeyData.FromJwkBase64UrlPublicKey(signedEnvelope.Signatures[0].PublicKeyJwkBase64Url);
 

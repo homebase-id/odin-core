@@ -46,23 +46,30 @@ namespace Odin.Signatures.Tests
                 : new List<string>();
         }
 
-        /// <summary>The fixed test keys of keys.json: each identity's signing key, private half included.</summary>
-        public static Dictionary<string, (SensitiveByteArray pwd, EccFullKeyData key)> Keys()
+        /// <summary>What the private halves of the fixed test keys are locked with.</summary>
+        public static SensitiveByteArray KeyPassword() => new SensitiveByteArray(Guid.Empty.ToByteArray());
+
+        /// <summary>
+        /// The fixed test keys of keys.json: each identity's signing key, private half included. The generator
+        /// reads the file in the source tree; the tests read the copy beside them.
+        /// </summary>
+        public static Dictionary<string, (SensitiveByteArray pwd, EccFullKeyData key)> Keys(string file = null)
         {
-            var pwd = new SensitiveByteArray(Guid.Empty.ToByteArray());
-            using var keys = Read("keys.json");
-            return keys.RootElement.GetProperty("keys").EnumerateArray().ToDictionary(
-                k => k.GetProperty("identity").GetString(),
-                k => (pwd, EccFullKeyData.FromJwkPrivateKey(pwd, k.GetProperty("privateKeyJwk").GetRawText(), hours: 24 * 365)));
+            var pwd = KeyPassword();
+            return ReadKeys(file, k => (pwd, EccFullKeyData.FromJwkPrivateKey(pwd, k.GetProperty("privateKeyJwk").GetRawText(), hours: 24 * 365)));
+        }
+
+        // One entry of keys.json for each identity
+        private static Dictionary<string, T> ReadKeys<T>(string file, Func<JsonElement, T> read)
+        {
+            using var keys = JsonDocument.Parse(File.ReadAllText(file ?? Path.Combine(Folder, "keys.json")));
+            return keys.RootElement.GetProperty("keys").EnumerateArray().ToDictionary(k => k.GetProperty("identity").GetString(), read);
         }
 
         /// <summary>Answers "is this the identity's signing key" from keys.json.</summary>
         public static SigningKeyCheck KeyCheck()
         {
-            using var keys = Read("keys.json");
-            var known = keys.RootElement.GetProperty("keys").EnumerateArray().ToDictionary(
-                k => k.GetProperty("identity").GetString(),
-                k => k.GetProperty("publicKeyJwkBase64Url").GetString());
+            var known = ReadKeys(null, k => k.GetProperty("publicKeyJwkBase64Url").GetString());
 
             return (OdinId identity, string publicKeyJwkBase64Url) => System.Threading.Tasks.Task.FromResult(
                 known.TryGetValue(identity.DomainName, out var key) && Es384.IsSameKey(key, publicKeyJwkBase64Url));

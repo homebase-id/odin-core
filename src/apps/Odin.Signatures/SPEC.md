@@ -386,6 +386,7 @@ an implementation checks these and does not reproduce them.
 | check | `CheckIntact()` gives `Intact`, `Complete` and `Problem`; `CheckKeysConfirmedAsync(isSigningKeyOf)` gives `KeysConfirmed` and `NotConfirmed` |
 | get canonical JSON | `CanonicalJson.Serialize(value)` and `CanonicalJson.Parse(json)` |
 | turn a DER signature into the raw form | `Es384.DerToRaw(der)` |
+| tell one envelope from another, as the three services do | `EnvelopeData.GetEnvelopeId()`: the nonce of the first content. Not a member of the format |
 
 `isSigningKeyOf` is a function the caller supplies: given an identity and the key a signature carries, it answers
 whether that is the identity's signing key. The library makes no network calls itself. `Es384.IsSameKey` compares

@@ -43,8 +43,6 @@ namespace Odin.Signatures
             const string ATTESTATIONTYPE_PERSONALINFO = "personalInfo";
             string USAGEPOLICY_URL = $"https://{identity.DomainName}/policies/attestation-usage-policy";
 
-            const string CONTENTTYPE_ATTESTATION = "attestation";
-
             // Verify dataToAttest is not null and contains data
             if (dataToAttest == null || dataToAttest.Count == 0)
             {
@@ -66,17 +64,13 @@ namespace Odin.Signatures
                 { "data", dataToAttest }  // Insert dataToAttest here
             };
 
-            // Make sure it's valid
-            if (EnvelopeData.VerifyAdditionalInfoTypes(additionalInfo) == false)
-                throw new ArgumentException("Invalid attestation data. A value is of a type the envelope does not allow.");
-
-            // The document content is the data attested, as canonical JSON
-            byte[] content = CanonicalJson.Serialize(dataToAttest);
-
-            // Create an Envelope for this document, we calculate the HASH based on the data attested
-            var envelope = new EnvelopeData(CONTENTTYPE_ATTESTATION, "");
+            // Create an Envelope for this document. Setting the info makes sure it's valid: it refuses a value
+            // of a type the envelope does not allow
+            var envelope = new EnvelopeData(EnvelopeData.EnvelopeTypeAttestation, "");
             envelope.SetAdditionalInfo(additionalInfo);
-            envelope.AddContent(CONTENT_NAME, content);
+
+            // The document content is the data attested, as canonical JSON: we calculate the HASH based on it
+            envelope.AddContent(CONTENT_NAME, CanonicalJson.Serialize(dataToAttest));
 
             // Create an identity and keys needed
             OdinId authorityIdentity = new OdinId(AUTHORITY_IDENTITY);
@@ -85,10 +79,6 @@ namespace Odin.Signatures
 
             //  Now let's sign the envelope.
             signedEnvelope.CreateEnvelopeSignature(authorityIdentity, pwd, eccKey);
-
-
-            // For michael to look at the JSON
-            // string s = signedEnvelope.GetCompactSortedJson();
 
             return signedEnvelope;
         }

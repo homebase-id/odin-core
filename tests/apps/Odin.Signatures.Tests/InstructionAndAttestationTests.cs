@@ -5,8 +5,8 @@ using System.Linq;
 using System.Text;
 using NUnit.Framework;
 using Odin.Core;
-using Odin.Core.Cryptography.Data;
 using Odin.Core.Util;
+using static Odin.Signatures.Tests.TestHelpers;
 
 namespace Odin.Signatures.Tests
 {
@@ -17,12 +17,6 @@ namespace Odin.Signatures.Tests
     public class InstructionAndAttestationTests
     {
         private static readonly AsciiDomainName Frodo = new AsciiDomainName("frodo.baggins.me");
-
-        private static (SensitiveByteArray pwd, EccFullKeyData key) NewKey()
-        {
-            var pwd = new SensitiveByteArray(Guid.NewGuid().ToByteArray());
-            return (pwd, new EccFullKeyData(pwd, EccKeySize.P384, 1));
-        }
 
         private static SortedDictionary<string, object> Address() => new SortedDictionary<string, object>
         {
@@ -83,7 +77,7 @@ namespace Odin.Signatures.Tests
 
             // And the address from the request goes into an attestation whole
             var (authorityPwd, authorityKey) = NewKey();
-            var attestation = AttestationManagement.AttestResidentialAddress(authorityKey, authorityPwd, Frodo, loaded.Envelope.Contents[0].ContentNonce, address);
+            var attestation = AttestationManagement.AttestResidentialAddress(authorityKey, authorityPwd, Frodo, loaded.Envelope.GetEnvelopeId(), address);
             var attested = (SortedDictionary<string, object>)((SortedDictionary<string, object>)attestation.Envelope.AdditionalInfo["data"])[AttestationManagement.JsonKeyResidentialAddress];
             Assert.That(CanonicalJson.SerializeToString(attested), Is.EqualTo(CanonicalJson.SerializeToString(Address())));
         }

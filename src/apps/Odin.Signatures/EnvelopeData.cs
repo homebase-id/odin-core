@@ -55,7 +55,7 @@ namespace Odin.Signatures
 
         public EnvelopeData()
         {
-            // Default constructor for restoring via DB or deserializing
+            // For reading, and for an envelope whose members are set one by one
         }
 
         /// <summary>
@@ -85,13 +85,12 @@ namespace Odin.Signatures
 
 
         /// <summary>
-        /// Can be used to verify that the free-form info holds only values the format allows
+        /// What the services (Notarius, KeyChain, Attestation) use to tell one envelope from another: the nonce
+        /// of the first content. It is not a member of the format.
         /// </summary>
-        /// <param name="additionalInfo"></param>
-        /// <returns>true when it does, or when there is none</returns>
-        public static bool VerifyAdditionalInfoTypes(SortedDictionary<string, object> additionalInfo)
+        public byte[] GetEnvelopeId()
         {
-            return additionalInfo == null || CanonicalJson.FindProblem(additionalInfo) == null;
+            return Contents[0].ContentNonce;
         }
 
 
@@ -189,8 +188,6 @@ namespace Odin.Signatures
                 return $"The envelope has the version {Version}; the one known is {CurrentVersion}";
             if (EnvelopeType == null)
                 return "The envelope has no EnvelopeType";
-            if (TimeStamp.milliseconds > CanonicalJson.MaxNumber || TimeStamp.milliseconds < -CanonicalJson.MaxNumber)
-                return "The envelope has a TimeStamp that is not a time";
             if (Contents == null || Contents.Count < 1)
                 return "The envelope has no Contents; it needs at least one";
 
@@ -208,14 +205,8 @@ namespace Odin.Signatures
                     return problem;
             }
 
-            if (AdditionalInfo != null)
-            {
-                var problem = CanonicalJson.FindProblem(AdditionalInfo);
-                if (problem != null)
-                    return $"Invalid type in {nameof(AdditionalInfo)}: {problem}";
-            }
-
-            // What is left is text: the type, the subtype and the names
+            // What is left are the values: the text of the type, the subtype and the names, the range of the
+            // time, and all of the free-form info
             return CanonicalJson.FindProblem(ToCanonicalObject());
         }
 
@@ -265,15 +256,9 @@ namespace Odin.Signatures
                 nameof(Version), nameof(EnvelopeType), nameof(EnvelopeSubType), nameof(TimeStamp),
                 nameof(Contents), nameof(Signers), nameof(AdditionalInfo));
 
-            if (!members.Has(nameof(Version)))
-                throw new SignedEnvelopeException($"{where} has no Version: it is the prototype's format, which is no longer read");
-            var version = members.Number(nameof(Version));
-            if (version != CurrentVersion)
-                throw new SignedEnvelopeException($"{where} has the version {version}; the one known is {CurrentVersion}");
-
             var envelope = new EnvelopeData
             {
-                Version = CurrentVersion,
+                Version = members.Version(CurrentVersion),
                 EnvelopeType = members.Text(nameof(EnvelopeType)),
                 EnvelopeSubType = members.OptionalText(nameof(EnvelopeSubType)),
                 TimeStamp = new UnixTimeUtc(members.Number(nameof(TimeStamp))),

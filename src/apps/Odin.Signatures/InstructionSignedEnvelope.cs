@@ -20,9 +20,6 @@ namespace Odin.Signatures
 
         public static SignedEnvelope VerifyInstructionEnvelope(string instructionSignedEnvelope)
         {
-            if (instructionSignedEnvelope.Length < 10)
-                throw new ArgumentException("Too small, expecting an ODIN signed envelope JSON");
-
             SignedEnvelope signedEnvelope;
 
             try
@@ -40,18 +37,8 @@ namespace Odin.Signatures
             if (intact.Intact == false)
                 throw new ArgumentException($"Unable to verify signatures. {intact.Problem}");
 
-            AsciiDomainName id;
-            try
-            {
-                id = new AsciiDomainName(signedEnvelope.Signatures[0].Identity);
-            }
-            catch (Exception ex)
-            {
-                throw new ArgumentException($"Invalid identity {ex.Message}");
-            }
-
             if (signedEnvelope.Envelope.EnvelopeType != EnvelopeData.EnvelopeTypeInstruction)
-                throw new ArgumentException($"ContentType must be 'request'");
+                throw new ArgumentException($"EnvelopeType must be '{EnvelopeData.EnvelopeTypeInstruction}'");
 
             if (signedEnvelope.Signatures[0].TimeStamp < UnixTimeUtc.Now().AddMinutes(-20) || signedEnvelope.Signatures[0].TimeStamp > UnixTimeUtc.Now().AddMinutes(+20))
                 throw new ArgumentException($"Your clock is too much out of sync or request too old");
@@ -69,7 +56,6 @@ namespace Odin.Signatures
             // We want some additional information in the envelope
             var additionalInfo = new SortedDictionary<string, object>
             {
-                // { "identity", identity.DomainName },
                 { "requestTimestampSeconds", UnixTimeUtc.Now().seconds },
                 { "expirationTimestampSeconds", UnixTimeUtc.Now().AddSeconds(3600*24*14).seconds },
                 { "usagePolicyUrl", USAGEPOLICY_URL }
@@ -78,10 +64,6 @@ namespace Odin.Signatures
             // Insert data relevant for the request here. A member that has no value is left out
             if (instructionData != null)
                 additionalInfo["data"] = instructionData;
-
-            // Make sure it's valid
-            if (EnvelopeData.VerifyAdditionalInfoTypes(additionalInfo) == false)
-                throw new Exception("Invalid additional data");
 
             // The document content is the whole of additionalInfo, as canonical JSON
             byte[] content = CanonicalJson.Serialize(additionalInfo);
@@ -95,10 +77,6 @@ namespace Odin.Signatures
 
             //  Now let's sign the envelope.
             signedEnvelope.CreateEnvelopeSignature(new OdinId(identity), pwd, eccKey);
-
-
-            // For michael to look at the JSON
-            // string s = signedEnvelope.GetCompactSortedJson();
 
             return signedEnvelope;
         }

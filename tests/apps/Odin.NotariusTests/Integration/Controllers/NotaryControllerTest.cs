@@ -130,7 +130,7 @@ public class NotaryControllerTest
         // Nothing was notarized: there is nothing to complete
         var completeBody = new NotarizeCompleteModel()
         {
-            EnvelopeIdBase64 = signedDocument.Envelope.Contents[0].ContentNonce.ToBase64(),
+            EnvelopeIdBase64 = signedDocument.Envelope.GetEnvelopeId().ToBase64(),
             SignedPreviousHashBase64 = Convert.ToBase64String(new byte[32])
         };
         postContent = new StringContent(JsonSerializer.Serialize(completeBody), Encoding.UTF8, "application/json");
@@ -212,7 +212,7 @@ public class NotaryControllerTest
         // Wrap the string inside a JSON object
         var postBody = new NotarizeCompleteModel()
         {
-            EnvelopeIdBase64 = signedDocument.Envelope.Contents[0].ContentNonce.ToBase64(),
+            EnvelopeIdBase64 = signedDocument.Envelope.GetEnvelopeId().ToBase64(),
             SignedPreviousHashBase64 = signatureBase64
         };
 

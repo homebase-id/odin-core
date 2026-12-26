@@ -133,7 +133,7 @@ public class AttestationRequestController : ControllerBase
 
         // Save request in database for later administrative staff review
         //
-        var r = new AttestationRequestRecord() { attestationId = signedEnvelope.Envelope.Contents[0].ContentNonce.ToBase64(), requestEnvelope = signedEnvelope.GetCompactSortedJson(), timestamp = UnixTimeUtc.Now() };
+        var r = new AttestationRequestRecord() { attestationId = signedEnvelope.Envelope.GetEnvelopeId().ToBase64(), requestEnvelope = signedEnvelope.GetCompactSortedJson(), timestamp = UnixTimeUtc.Now() };
 
         try
         {

@@ -46,6 +46,21 @@ namespace Odin.Signatures
             return Value(name) as long? ?? throw new SignedEnvelopeException($"{_where}.{name} has to be a whole number");
         }
 
+        /// <summary>
+        /// The Version member, which has to be the one version the reader knows. A document without one is the
+        /// prototype's.
+        /// </summary>
+        public int Version(int known)
+        {
+            const string name = "Version";
+            if (!Has(name))
+                throw new SignedEnvelopeException($"{_where} has no {name}: it is the prototype's format, which is no longer read");
+            var version = Number(name);
+            if (version != known)
+                throw new SignedEnvelopeException($"{_where} has the version {version}; the one known is {known}");
+            return known;
+        }
+
         public List<object> List(string name)
         {
             return Value(name) as List<object> ?? throw new SignedEnvelopeException($"{_where}.{name} has to be a list");
@@ -89,18 +104,11 @@ namespace Odin.Signatures
         /// </summary>
         public static OdinId ReadIdentity(object value, string where)
         {
-            if (value is string text)
+            if (value is string text && OdinId.IsValid(text))
             {
-                try
-                {
-                    var identity = new OdinId(text);
-                    if (identity.DomainName == text)
-                        return identity;
-                }
-                catch (Exception)
-                {
-                    // not a domain name
-                }
+                var identity = new OdinId(text);
+                if (identity.DomainName == text)
+                    return identity;
             }
 
             throw new SignedEnvelopeException($"{where} has to be an identity: a domain name in lower case");
