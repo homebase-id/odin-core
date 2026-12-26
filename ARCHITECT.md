@@ -24,6 +24,9 @@ What holds for every change today.
 - **A file's version tag is the reliable mark that its content changed.** `updated` also moves when a reaction, the
   transfer history, the local app data or a share changes. Which of the two a client reads depends on what it is
   looking for.
+- **An app's install request is its whole definition.** The server's own descriptions of the pre-installed apps are
+  only for setting up a new identity: on an install, the request wins, and the server neither checks it against them
+  nor fills anything in from them.
 - **No code for older servers,** for the time being: we run the server farm ourselves, so there are none.
 
 ## Being replaced
