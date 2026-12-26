@@ -11,7 +11,8 @@ keep a copy, instead of asking the friend first.
 empty. The answer is the caller's own view (`PeerKeysService`), by its own grants: a connected identity's come from
 its circles, and any other caller is answered as the public is.
 
-- the identity's keys: `identitySigning`, `identityOnline`, `identityOffline`;
+- the identity's keys: `identitySigning`, `identityOnline`, `identityOffline`. `identitySigning` is the signing key
+  the identity publishes ([owner-keys.md](owner-keys.md#the-signing-key)); an identity that has none yet gives none;
 - `driveWriteOnly`: the write-only key of every drive the caller may write to. Each is named by `driveId`, the
   drive's id, which a send to the drive names it by on any identity; by `appId`, the app it belongs to; and by
   `appSlug` and `driveSlug`, as `/apps/{appSlug}/drives/{driveSlug}` names it, each missing when the app or the drive
