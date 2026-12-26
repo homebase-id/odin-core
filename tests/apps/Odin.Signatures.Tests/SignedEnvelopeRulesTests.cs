@@ -693,12 +693,25 @@ namespace Odin.Signatures.Tests
             { "a signer twice", t => Envelope(t)["Signers"] = new List<object> { "odin.valhalla.com", "odin.valhalla.com" } },
             { "base64 without padding", t => Signature(t)["DataHash"] = ((string)Signature(t)["DataHash"]).TrimEnd('=') },
             { "base64url", t => Content(t)["ContentNonce"] = Base64UrlEncoder.Encode(new byte[] { 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff, 0xfe, 0xfb, 0xff }) },
+            { "base64 with a space in it", t => Signature(t)["DataHash"] = ((string)Signature(t)["DataHash"]).Insert(8, " ") },
+            { "base64 with bits set beyond the last byte", t => Signature(t)["DataHash"] = WithStrayBits((string)Signature(t)["DataHash"]) },
             { "short nonce", t => Content(t)["ContentNonce"] = Convert.ToBase64String(new byte[16]) },
             { "signature in DER", t => Signature(t)["Signature"] = Convert.ToBase64String(new byte[] { 0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x01 }) },
             { "role not text", t => Signature(t)["Role"] = 7 },
             { "info not an object", t => Envelope(t)["AdditionalInfo"] = "title" },
             { "signatures not a list", t => t["Signatures"] = Signature(t) }
         };
+
+        // The same 32 bytes written another way: the last character before the padding carries two bits no byte uses
+        private static string WithStrayBits(string base64)
+        {
+            const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            var last = base64.Length - 2;
+            var changed = base64.Substring(0, last) + alphabet[alphabet.IndexOf(base64[last]) | 1] + "=";
+            Assert.That(changed, Is.Not.EqualTo(base64));
+            Assert.That(Convert.FromBase64String(changed), Is.EqualTo(Convert.FromBase64String(base64)), "the same bytes");
+            return changed;
+        }
 
         private static SortedDictionary<string, object> Envelope(SortedDictionary<string, object> t) => (SortedDictionary<string, object>)t["Envelope"];
         private static SortedDictionary<string, object> Content(SortedDictionary<string, object> t) => (SortedDictionary<string, object>)((List<object>)Envelope(t)["Contents"])[0];
@@ -769,6 +782,48 @@ namespace Odin.Signatures.Tests
 
             envelope.Envelope.Version = 1;
             AssertNotIntact(envelope, "version 1");
+        }
+
+        //
+        // The type check of AdditionalInfo runs on reading as it does on creating
+        //
+
+        [TestCase("null")]
+        [TestCase("1500.5")]
+        [TestCase("{\"amount\":1500.5}")]
+        [TestCase("[1,2.5]")]
+        [TestCase("{\"currency\":null}")]
+        [TestCase("9007199254740994")]
+        public void TheTypeCheckOfTheFreeFormInfoRunsOnReading(string value)
+        {
+            var envelope = NewEnvelope();
+            Sign(envelope, _odin);
+            var json = envelope.GetCompactSortedJson();
+            Assert.That(json, Does.Contain("\"price\":\"1500.00 EUR\""));
+            Assert.That(() => SignedEnvelope.Deserialize(json), Throws.Nothing);
+
+            var changed = json.Replace("\"price\":\"1500.00 EUR\"", "\"price\":" + value);
+
+            Assert.That(() => SignedEnvelope.Deserialize(changed), Throws.TypeOf<SignedEnvelopeException>());
+            Assert.That(() => JsonSerializer.Deserialize<SignedEnvelope>(changed), Throws.TypeOf<SignedEnvelopeException>());
+        }
+
+        [Test]
+        public void TheFreeFormInfoReadFromJsonHoldsTheValuesAsTheyAre()
+        {
+            var envelope = NewEnvelope();
+            var json = envelope.GetCompactSortedJson().Replace("\"price\":\"1500.00 EUR\"",
+                "\"price\":\"1500.00 EUR\",\"pages\":12,\"final\":true,\"parties\":[\"odin\",\"thor\"],\"boat\":{\"berths\":4,\"hull\":{\"planks\":\"oak\"}}");
+
+            var info = SignedEnvelope.Deserialize(json).Envelope.AdditionalInfo;
+
+            Assert.That(info["price"], Is.EqualTo("1500.00 EUR"));
+            Assert.That(info["pages"], Is.EqualTo(12L));
+            Assert.That(info["final"], Is.EqualTo(true));
+            Assert.That(info["parties"], Is.EqualTo(new List<object> { "odin", "thor" }));
+            var boat = (SortedDictionary<string, object>)info["boat"];
+            Assert.That(boat["berths"], Is.EqualTo(4L));
+            Assert.That(((SortedDictionary<string, object>)boat["hull"])["planks"], Is.EqualTo("oak"));
         }
 
         //

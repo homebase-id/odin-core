@@ -274,7 +274,7 @@ signature and is made the same way. Only what it covers differs.
 just before closing, with `NotariusPublicus` written as `[]`.
 
 **More closures may follow.** Each covers everything before it: the envelope, the signatures and the earlier
-closures. A document can be closed again years later, by the same notarius or another, with a newer kind of key.
+closures. A document can be closed again years later, by the same notarius or another.
 
 **Before it closes, a notarius runs [the two checks](#the-two-checks):** that the envelope is intact, and that the
 keys are confirmed. If either fails it does not close. The first notarius also does not close when a signature is
@@ -285,7 +285,7 @@ dated after its closure's time: that closure would leave the envelope not intact
 A reader takes a document in any formatting. It refuses a document that is not a version 2 signed envelope:
 
 - it is not JSON, or holds a value [Values](#values) does not allow;
-- a `Version` is missing or is not 2. A document with no `Version` is the prototype's format;
+- a `Version` is missing or is not 2;
 - an algorithm is not the one this version knows: `SHA-256` for hashes, `ES384` for signatures;
 - a required member is missing, a member has the wrong kind of value, or there is a member this version does not
   know;
@@ -293,8 +293,7 @@ A reader takes a document in any formatting. It refuses a document that is not a
 - a hash or a nonce is not 32 bytes, a signature is not 96 bytes, a key is not a P-384 JWK;
 - `Contents` is empty, or `Signers` is empty or names an identity twice.
 
-A reader that refuses a version or an algorithm it does not know leaves room for later versions: other algorithms
-come with another `Version`.
+A reader never guesses: a version or an algorithm it does not know is refused, not skipped.
 
 ## The two checks
 
