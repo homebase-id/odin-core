@@ -1,0 +1,48 @@
+# Architect: odin-core
+
+What Michael has said about the server (2026-12-25, unless a line says otherwise). A design that goes against one of
+these says so, and why.
+
+## Principles
+
+What holds for every change today.
+
+- **Drive types behave the same.** Prefer one rule for every drive type over a rule per type. A difference needs a
+  reason a reader can check.
+
+## Being replaced
+
+What exists today and is to go, and what takes its place.
+
+- **The channel type drive is to be retired,** when it can be. Build nothing new for it; what it needs meanwhile is
+  kept small and easy to remove (the `isCommunityChannel` mark in a contact's keys is such a thing).
+- **The community moves to a Private Share drive.** There a post is one file on the host's drive, and who may edit it
+  is its share row's `Write` bit.
+- **The feed is a hack, to be replaced by drive subscriptions** (below). Build nothing new on the feed's own paths.
+
+## Where things are going
+
+Not a roadmap: there is no order and there are no dates, and nothing here is being built until its own issue says so.
+What it asks of today's work is to not build against it.
+
+- **Drive subscriptions** (also called data subscriptions: the same thing). One feature for every drive, not one per
+  kind of data.
+  - They replace the feed (see "Being replaced"). The feed shows the direction: read its paths for how a subscription
+    to a drive is meant to work, not as the design.
+  - The profile drive is a wanted case: when your profile data changes, your connections are notified, or get a copy.
+    Which of the two is not decided.
+- **Post-quantum public keys.** The public-key cryptography is to be replaced by one that holds against a quantum
+  computer. The issue is [#2395](https://github.com/homebase-id/odin-core/issues/2395): the findings for each
+  platform, what we are waiting for, and the open questions. Michael's requirements (2026-12-25); a pick has to meet
+  all of them:
+  - **Both uses:** signing and public key exchange. Two algorithms are acceptable; one key would be nice.
+  - **In the browser's own APIs** (Web Crypto), not a library the page brings.
+  - **On every part of the platform:** C#, Kotlin Multiplatform and Rust, besides the browser.
+  - **Works in YouAuth with browser redirects, and YouAuth keeps its flow** (decided 2026-12-26): the keys stay in
+    the URLs, with no new endpoint and no extra round trip. Measured on a real Chat sign-in: the longest URL is about
+    2,200 characters today and about 4,200 with a post-quantum key; the server's limit is 8,192 bytes.
+  - **Pick the best replacement.** Not decided. Candidate so far: `MLKEM768-X25519` (or `ML-KEM-768` alone) for
+    exchange and `ML-DSA-65` for signing, both made from one seed.
+
+  New formats carrying a public key or a sealed value leave room for it: a version or algorithm mark, and no fixed
+  key length. (The architect's addition, not Michael's words.)
