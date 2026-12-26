@@ -11,7 +11,7 @@ using NodaTime;
 using Odin.Core.Time;
 using System.Globalization;
 using NUnit.Framework.Legacy;
-using Odin.Core.Cryptography.Signatures;
+using Odin.Signatures;
 using Odin.Core.Cryptography.Data;
 
 namespace Odin.Tests

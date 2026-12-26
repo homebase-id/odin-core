@@ -5,7 +5,7 @@ using Odin.Attestation.Database;
 using Odin.Attestation.Database.Table;
 using Odin.Core;
 using Odin.Core.Cryptography.Data;
-using Odin.Core.Cryptography.Signatures;
+using Odin.Signatures;
 using Odin.Core.Time;
 using Odin.Core.Util;
 

@@ -1,11 +1,12 @@
 ﻿using Odin.Core.Cryptography.Crypto;
+using Odin.Core;
 using Odin.Core.Identity;
 using Odin.Core.Time;
 using System.Text.Json.Serialization;
 using System;
 using Odin.Core.Cryptography.Data;
 
-namespace Odin.Core.Cryptography.Signatures
+namespace Odin.Signatures
 {
     public class SignatureData
     {

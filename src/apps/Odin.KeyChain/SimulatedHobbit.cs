@@ -1,7 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Odin.Core;
 using Odin.Core.Cryptography.Data;
-using Odin.Core.Cryptography.Signatures;
+using Odin.Signatures;
 using Odin.Core.Util;
 using Odin.KeyChain.Controllers;
 using static Odin.KeyChain.Controllers.RegisterKeyController;

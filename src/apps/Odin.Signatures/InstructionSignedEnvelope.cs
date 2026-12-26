@@ -1,11 +1,12 @@
 ﻿using Odin.Core.Cryptography.Data;
+using Odin.Core;
 using Odin.Core.Identity;
 using Odin.Core.Time;
 using Odin.Core.Util;
 using System;
 using System.Collections.Generic;
 
-namespace Odin.Core.Cryptography.Signatures
+namespace Odin.Signatures
 {
     public class InstructionSignedEnvelope
     {
