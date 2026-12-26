@@ -82,18 +82,6 @@ public sealed record ZkKeyRecord
     /// </summary>
     public SymmetricKeyEncryptedAes ShamirResetKeyEncryptedMasterKey { get; init; }
 
-    /// <summary>
-    /// The public half of the identity's signing key pair (P-384, a JWK), made by the browser: the key the identity
-    /// publishes (docs/owner-keys.md, <c>Sign-PK-Pub</c>).  Null until the browser stores one.
-    /// </summary>
-    public string SigningPublicKeyJwk { get; init; }
-
-    /// <summary>
-    /// The private half of the signing key pair (PKCS8), locked by the zero-knowledge master key.  Stored as given:
-    /// nothing on the server opens it or signs with it.
-    /// </summary>
-    public string ZkMasterKeyEncryptedSigningPrivateKey { get; init; }
-
     public UnixTimeUtc Created { get; init; }
 
     public UnixTimeUtc Updated { get; init; }
@@ -113,6 +101,32 @@ public sealed record ZkKeyRecord
     public bool HasPhraseCopies() => PhraseKeyEncryptedZkMasterKey != null && ZkMasterKeyEncryptedPhraseKey != null &&
                                      PhrasePublicKeyJwk != null && PhraseKeyEncryptedPhrasePrivateKey != null &&
                                      ResetKeyEncryptedMasterKey != null;
+}
+
+/// <summary>
+/// The identity's signing key pair, as stored (docs/owner-keys.md, "The signing key"): made by the browser, written
+/// once, on an identity that has none, and never changed.
+/// </summary>
+/// <remarks>
+/// A record of its own beside <see cref="ZkKeyRecord"/>, not a part of it: that record's writers (a password login,
+/// the phrase, a friend deal) each write the whole of it back, and would put it back without a signing key stored
+/// since they read it.  A reset with today's master key forgets both records together.
+/// </remarks>
+public sealed record ZkSigningKeyRecord
+{
+    /// <summary>
+    /// The public half (P-384, a JWK of its four members <c>kty</c>, <c>crv</c>, <c>x</c> and <c>y</c>): the key the
+    /// identity publishes (docs/owner-keys.md, <c>Sign-PK-Pub</c>).
+    /// </summary>
+    public string SigningPublicKeyJwk { get; init; }
+
+    /// <summary>
+    /// The private half (PKCS8), locked by the zero-knowledge master key.  Stored as given: nothing on the server opens
+    /// it or signs with it.
+    /// </summary>
+    public string ZkMasterKeyEncryptedSigningPrivateKey { get; init; }
+
+    public UnixTimeUtc Created { get; init; }
 }
 
 /// <summary>
@@ -149,8 +163,10 @@ public sealed class ZkKeysRequest
 public sealed class ZkSigningKeyRequest
 {
     /// <summary>
-    /// The public half, a JWK: its members <c>kty</c>, <c>crv</c>, <c>x</c> and <c>y</c>.  One that also carries the
-    /// private part (<c>d</c>) is refused, so the server is never handed the key it must not hold.
+    /// The public half, a JWK: its text members <c>kty</c> (<c>EC</c>), <c>crv</c> (<c>P-384</c>), <c>x</c> and
+    /// <c>y</c>.  Any other member is ignored, whatever its type, so a browser's <c>exportKey("jwk")</c> is taken as it
+    /// is, with its <c>ext</c> and <c>key_ops</c>.  One that carries the private part (<c>d</c>) is refused, so the
+    /// server is never handed the key it must not hold.
     /// </summary>
     public string SigningPublicKeyJwk { get; set; }
 
@@ -159,24 +175,61 @@ public sealed class ZkSigningKeyRequest
 
     public void Validate()
     {
-        ZkBlob.AssertPublicKey(SigningPublicKeyJwk, nameof(SigningPublicKeyJwk));
-        using (var jwk = JsonDocument.Parse(SigningPublicKeyJwk))
-        {
-            if (jwk.RootElement.TryGetProperty("d", out _))
-            {
-                throw new OdinClientException($"{nameof(SigningPublicKeyJwk)} carries the private key (d); send the public half only",
-                    OdinClientErrorCode.ArgumentError);
-            }
-        }
-
+        PlainSigningPublicKeyJwk();
         ZkBlob.AssertLocked(ZkMasterKeyEncryptedSigningPrivateKey, nameof(ZkMasterKeyEncryptedSigningPrivateKey));
     }
 
     /// <summary>
     /// The public half as it is stored and published: the four members <c>kty</c>, <c>crv</c>, <c>x</c> and <c>y</c>,
-    /// and nothing else that was posted with them.
+    /// and nothing else that was posted with them.  Refuses a <see cref="SigningPublicKeyJwk"/> that is not a P-384
+    /// public key, or carries <c>d</c>.
     /// </summary>
-    internal string PlainSigningPublicKeyJwk() => ZkSeal.PublicKeyJwk(ZkSeal.RawPublicKey(SigningPublicKeyJwk));
+    /// <remarks>
+    /// The four members are read here, not by <see cref="ZkBlob.AssertPublicKey"/>, whose reader takes a JWK of text
+    /// members only; it then checks the plain form made from them.
+    /// </remarks>
+    internal string PlainSigningPublicKeyJwk()
+    {
+        OdinValidationUtils.AssertNotNullOrEmpty(SigningPublicKeyJwk, nameof(SigningPublicKeyJwk));
+
+        string fourMembers = null;
+        try
+        {
+            using var jwk = JsonDocument.Parse(SigningPublicKeyJwk);
+            var root = jwk.RootElement;
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                if (root.TryGetProperty("d", out _))
+                {
+                    throw new OdinClientException(
+                        $"{nameof(SigningPublicKeyJwk)} carries the private key (d); send the public half only",
+                        OdinClientErrorCode.ArgumentError);
+                }
+
+                if (TextMember(root, "kty") == "EC" && TextMember(root, "crv") == "P-384" &&
+                    TextMember(root, "x") is { } x && TextMember(root, "y") is { } y)
+                {
+                    fourMembers = JsonSerializer.Serialize(new { kty = "EC", crv = "P-384", x, y });
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // not JSON: refused below, as any other value that is not the key
+        }
+
+        if (fourMembers == null)
+        {
+            throw new OdinClientException($"{nameof(SigningPublicKeyJwk)} is not a P-384 public key", OdinClientErrorCode.ArgumentError);
+        }
+
+        ZkBlob.AssertPublicKey(fourMembers, nameof(SigningPublicKeyJwk));
+        return ZkSeal.PublicKeyJwk(ZkSeal.RawPublicKey(fourMembers));
+    }
+
+    /// <summary>The member <paramref name="name"/> of <paramref name="jwk"/> when it is text; null when it is missing or of another type.</summary>
+    private static string TextMember(JsonElement jwk, string name) =>
+        jwk.TryGetProperty(name, out var member) && member.ValueKind == JsonValueKind.String ? member.GetString() : null;
 }
 
 /// <summary>

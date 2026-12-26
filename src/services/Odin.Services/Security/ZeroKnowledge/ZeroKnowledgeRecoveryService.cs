@@ -38,6 +38,7 @@ public class ZeroKnowledgeRecoveryService(
     public async Task<ZkStatusResponse> GetStatusAsync(IOdinContext odinContext)
     {
         var keys = await zeroKnowledgeKeyService.GetKeysAsync(odinContext);
+        var signingKey = await zeroKnowledgeKeyService.GetSigningKeyAsync(odinContext);
         var (exists, takenOver) = await passwordKeyRecoveryService.GetPhraseStateAsync();
 
         var phrase = !exists ? RecoveryPhraseState.None
@@ -55,8 +56,8 @@ public class ZeroKnowledgeRecoveryService(
             ShamirPublicKeyJwk = keys?.HasShamirCopies() == true ? keys.ShamirPublicKeyJwk : null,
             HasShamirPasswordCopy = keys?.ShamirPublicKeyEncryptedPassword != null,
             DealNeedsDealing = await DealNeedsDealingAsync(keys, odinContext),
-            SigningPublicKeyJwk = keys?.SigningPublicKeyJwk,
-            ZkMasterKeyEncryptedSigningPrivateKey = keys?.ZkMasterKeyEncryptedSigningPrivateKey
+            SigningPublicKeyJwk = signingKey?.SigningPublicKeyJwk,
+            ZkMasterKeyEncryptedSigningPrivateKey = signingKey?.ZkMasterKeyEncryptedSigningPrivateKey
         };
     }
 

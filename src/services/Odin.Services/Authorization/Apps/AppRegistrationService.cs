@@ -793,7 +793,9 @@ namespace Odin.Services.Authorization.Apps
 
         /// <summary>
         /// A signing key is stored on an identity that had none: an app's copy left from an earlier key (one a reset with
-        /// today's master key forgot) locks that key, and the owner's browser makes new ones.
+        /// today's master key forgot) locks that key, so it goes.  Nothing takes its place here: after such a reset the
+        /// app's zero-knowledge key is still locked by the forgotten zero-knowledge master key, so the app has no copy
+        /// until the owner's browser can open that app's key again.
         /// </summary>
         public Task RemoveSigningKeyCopiesAsync(IOdinContext odinContext)
         {

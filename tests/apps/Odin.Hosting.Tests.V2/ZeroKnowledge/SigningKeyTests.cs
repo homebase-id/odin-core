@@ -142,6 +142,9 @@ public class SigningKeyTests : V2Fixture
     [TestCase("public key missing")]
     [TestCase("public key on another curve")]
     [TestCase("public key not a key")]
+    [TestCase("public key not JSON")]
+    [TestCase("public key of another key type")]
+    [TestCase("public key with a member that is not text")]
     [TestCase("public key with its private part")]
     [TestCase("private half missing")]
     [TestCase("private half too short")]
@@ -157,6 +160,9 @@ public class SigningKeyTests : V2Fixture
             case "public key missing": request.SigningPublicKeyJwk = null; break;
             case "public key on another curve": request.SigningPublicKeyJwk = P256PublicKeyJwk(); break;
             case "public key not a key": request.SigningPublicKeyJwk = "{\"kty\":\"EC\",\"crv\":\"P-384\"}"; break;
+            case "public key not JSON": request.SigningPublicKeyJwk = "not a JWK"; break;
+            case "public key of another key type": request.SigningPublicKeyJwk = WithMember(request.SigningPublicKeyJwk, "kty", "RSA"); break;
+            case "public key with a member that is not text": request.SigningPublicKeyJwk = WithMember(request.SigningPublicKeyJwk, "x", 5); break;
             case "public key with its private part": request.SigningPublicKeyJwk = PrivateKeyJwk(); break;
             case "private half missing": request.ZkMasterKeyEncryptedSigningPrivateKey = null; break;
             case "private half too short": request.ZkMasterKeyEncryptedSigningPrivateKey = new byte[28].ToBase64(); break;
@@ -211,6 +217,30 @@ public class SigningKeyTests : V2Fixture
         Assert.That((await GetStatusAsync(owner)).SigningPublicKeyJwk, Is.EqualTo(key.PublicKeyJwk), "kty, crv, x and y, and nothing else");
     }
 
+    /// <summary>
+    /// A browser's <c>exportKey("jwk")</c> of a public key carries <c>ext</c> (a boolean) and <c>key_ops</c> (a list)
+    /// beside the four members: they are ignored, whatever their type, and not stored.
+    /// </summary>
+    [Test]
+    public async Task APublicKeyAsABrowserExportsItIsStoredInItsPlainForm()
+    {
+        var owner = await LoginAsOwner();
+        var zkMasterKey = await CreateKeysAsync(owner, Password);
+        var key = MakeSigningKey(zkMasterKey);
+        var members = JsonSerializer.Deserialize<Dictionary<string, string>>(key.PublicKeyJwk)!;
+        key.Request.SigningPublicKeyJwk = JsonSerializer.Serialize(new Dictionary<string, object>
+        {
+            ["crv"] = members["crv"], ["ext"] = true, ["key_ops"] = new[] { "verify" }, ["kty"] = members["kty"],
+            ["x"] = members["x"], ["y"] = members["y"]
+        });
+
+        var response = await Client(owner).SaveSigningKey(key.Request);
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
+        Assert.That((await GetStatusAsync(owner)).SigningPublicKeyJwk, Is.EqualTo(key.PublicKeyJwk), "kty, crv, x and y, and nothing else");
+        Assert.That((await PublishedAsync(owner.Identity, PublicSigningKeyRoute)).PublicKeyJwk, Is.EqualTo(key.PublicKeyJwk), "and so it is published");
+    }
+
     [Test]
     public async Task ASecondStoreIsRefusedWhileTheIdentityHasAKey()
     {
@@ -247,6 +277,31 @@ public class SigningKeyTests : V2Fixture
         var status = await GetStatusAsync(owner);
         Assert.That((status.SigningPublicKeyJwk, status.ZkMasterKeyEncryptedSigningPrivateKey),
             Is.EqualTo((winner.PublicKeyJwk, winner.Request.ZkMasterKeyEncryptedSigningPrivateKey)), "both halves are the winner's");
+    }
+
+    /// <summary>
+    /// The signing key is a record of its own, so the writers of the browser's other keys, which write their whole
+    /// record back, can't take it with them: here the phrase's takeover (the write a re-entry of the phrase makes) and
+    /// a password login's password copy, one after the other.  It was only ever at risk when such a write crossed the
+    /// store of the key, which a test can't arrange: this passes with the key inside that record too.
+    /// </summary>
+    [Test]
+    public async Task TheOtherWritersOfTheBrowsersKeysLeaveTheSigningKeyInPlace()
+    {
+        var owner = await LoginAsOwner();
+        var zkMasterKey = await CreateKeysAsync(owner, Password);
+        var key = await StoreSigningKeyAsync(owner, zkMasterKey);
+
+        await ZkOwnerSteps.TakeOverPhraseAsync(owner, Password, zkMasterKey);
+        var taken = await GetStatusAsync(owner);
+        Assert.That(taken.RecoveryPhrase, Is.EqualTo(RecoveryPhraseState.TakenOver), "precondition: the phrase's copies were written");
+        var saved = await ZkOwnerSteps.SavePasswordAsync(owner, Password, ZkBrowser.SealPassword(Password, taken.PhrasePublicKeyJwk));
+        Assert.That(saved.StatusCode, Is.EqualTo(HttpStatusCode.OK), saved.Error?.Content);
+
+        var status = await GetStatusAsync(owner);
+        Assert.That((status.SigningPublicKeyJwk, status.ZkMasterKeyEncryptedSigningPrivateKey),
+            Is.EqualTo((key.PublicKeyJwk, key.Request.ZkMasterKeyEncryptedSigningPrivateKey)), "both halves, as stored");
+        Assert.That((await PublishedAsync(owner.Identity, PublicSigningKeyRoute)).PublicKeyJwk, Is.EqualTo(key.PublicKeyJwk), "and still published");
     }
 
     [Test]
@@ -598,7 +653,9 @@ public class SigningKeyTests : V2Fixture
 
     /// <summary>
     /// A key is only stored on an identity that has none, so an app's copy can only be left from an earlier key after
-    /// a reset with the master key, which forgets the signing key and keeps the apps' copies of it.
+    /// a reset with the master key, which forgets the signing key and keeps the apps' copies of it.  Storing the new
+    /// key removes them, and gives the apps nothing in their place: after a reset the browser can't open an app's
+    /// zero-knowledge key, which the forgotten zero-knowledge master key locks, so it has nothing to lock a new copy with.
     /// </summary>
     [Test]
     public async Task StoringASigningKeyRemovesEveryAppsCopyLeftFromAnEarlierKey()
@@ -606,13 +663,13 @@ public class SigningKeyTests : V2Fixture
         var owner = await LoginAsOwner();
         var zkMasterKey = await CreateKeysAsync(owner, Password);
         await StoreSigningKeyAsync(owner, zkMasterKey);
-        var (first, firstKey) = await NewSigningAppWithCopyAsync(owner, zkMasterKey);
+        var (first, _) = await NewSigningAppWithCopyAsync(owner, zkMasterKey);
         var (second, _) = await NewSigningAppWithCopyAsync(owner, zkMasterKey);
         (owner, zkMasterKey) = await ResetWithTheMasterKeyAsync(owner);
         Assert.That((await GetStatusAsync(owner)).SigningPublicKeyJwk, Is.Null, "precondition: the reset forgot the signing key");
         Assert.That(new[] { await ReadCopyAsync(first), await ReadCopyAsync(second) }, Has.None.Null, "precondition: and left the apps' copies of it");
 
-        var newKey = await StoreSigningKeyAsync(owner, zkMasterKey);
+        await StoreSigningKeyAsync(owner, zkMasterKey);
 
         foreach (var app in new[] { first, second })
         {
@@ -620,10 +677,6 @@ public class SigningKeyTests : V2Fixture
             Assert.That((keys.MaySignDocuments, keys.HasSigningKeyCopy), Is.EqualTo((true, false)), "it may still sign, with no copy of the old key");
             Assert.That(await ReadCopyAsync(app), Is.Null);
         }
-
-        // The browser gives each a copy of the new key
-        await GiveCopyAsync(owner, first.AppId, firstKey, zkMasterKey);
-        Assert.That(ZkBrowser.Open((await ReadCopyAsync(first))!, firstKey), Is.EqualTo(newKey.PrivateKeyPkcs8));
     }
 
     [Test]
@@ -676,6 +729,14 @@ public class SigningKeyTests : V2Fixture
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var q = ecdsa.ExportParameters(false).Q;
         return JsonSerializer.Serialize(new { kty = "EC", crv = "P-256", x = Base64UrlEncoder.Encode(q.X!), y = Base64UrlEncoder.Encode(q.Y!) });
+    }
+
+    /// <summary><paramref name="jwk"/> with its member <paramref name="name"/> set to <paramref name="value"/>.</summary>
+    private static string WithMember(string jwk, string name, object value)
+    {
+        var members = JsonSerializer.Deserialize<Dictionary<string, object>>(jwk)!;
+        members[name] = value;
+        return JsonSerializer.Serialize(members);
     }
 
     /// <summary>A P-384 key pair as a JWK with its private part, <c>d</c>: what the browser must never post.</summary>

@@ -264,7 +264,9 @@ Later:
     (`GET security/zk`); both need the master key (`UnifiedPolicies.Owner`, `AssertHasMasterKey`) **(V, tested for an
     app, a guest and no caller)**. It stores one only on an identity that has none: a second store is refused
     (`ZeroKnowledgeKeysAlreadySet`), so a stale tab or a second first login can't replace the key the identity has
-    **(V, tested)**. A public key posted with its private part (a JWK with `d`) is refused, and only the public
+    **(V, tested)**. The key is a key-value record of its own (`ZkSigningKeyRecord`), written by that store alone:
+    the writers of the browser's other keys (`ZkKeyRecord`: a password login, the phrase, a friend deal) don't
+    touch it **(V)**. A public key posted with its private part (a JWK with `d`) is refused, and only the public
     JWK's four members are kept **(V, tested)**.
   - Only an app holding `SignDocuments` is given a copy, locked by the owner's browser with the app's zero-knowledge
     key: the owner console writes it (`POST app-keys`), and the server refuses it for an app without the permission
