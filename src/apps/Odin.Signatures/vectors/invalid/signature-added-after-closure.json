@@ -1,0 +1,72 @@
+{
+  "description": "thor's signature (a good one, dated before the closure) was added after the envelope was closed: the closure does not cover it.",
+  "intact": false,
+  "complete": false,
+  "signedEnvelope": {
+    "Envelope": {
+      "Version": 1,
+      "EnvelopeType": "contract",
+      "EnvelopeSubType": "sale",
+      "TimeStamp": "2026-12-26T14:16:54Z",
+      "Contents": [
+        {
+          "Name": "contract.txt",
+          "ContentHash": "s0YMOxUbaKWOHfMk1z5TyeCmodaYpNwLxHHkdIHU+jU=",
+          "ContentHashAlgorithm": "SHA-256",
+          "ContentLength": 34,
+          "ContentNonce": "kLWsicsGA2Pk9UficvWKhQZMJdJbhNJ1KSFowAi4nf4="
+        }
+      ],
+      "AdditionalInfo": {
+        "boat": {
+          "berths": 4,
+          "name": "Skíðblaðnir"
+        },
+        "final": true,
+        "pages": 1,
+        "price": "1500.00 EUR",
+        "title": "Sale of a boat",
+        "witnesses": [
+          "Huginn",
+          "Muninn"
+        ]
+      }
+    },
+    "Signatures": [
+      {
+        "Version": 1,
+        "DataHash": "HGm3ahZqT5WTsYGEeqdrwA8OzdG3vWHeqytD6Mhj9vU=",
+        "DataHashAlgorithm": "SHA-256",
+        "Identity": "odin.valhalla.com",
+        "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IlV3X1R5SDlHblkxS09JZGlyRlRJcmRPaWhwdXdCX0pnV3NPQkxIQ3RHcjhfdW5Pa2dfZ202RGtZRkJtTUUwRGoiLCJ5IjoialVqNHJnUTN2cmpKeG94V3lzOWs4VmlhWTFxdXhJQi1TaThiX1pTdmlLaE9uUURaaTd0bXVjckFhZmZ1Q2JWYSJ9",
+        "TimeStamp": "2026-12-26T14:17:02Z",
+        "SignatureAlgorithm": "ES384",
+        "Role": "seller",
+        "Signature": "8M6D9IKIy83ic6GvPkaAC2kfzaUwXd/HedrnHRop6dxzC42QkdasXGng6PDeWWUGJfHLqobZcNHAU2bvVY+Euq/8eR2xHfZN7KCNHoVB7/SUv4K4BWisrjBFP0x8G/oy"
+      },
+      {
+        "Version": 1,
+        "DataHash": "HGm3ahZqT5WTsYGEeqdrwA8OzdG3vWHeqytD6Mhj9vU=",
+        "DataHashAlgorithm": "SHA-256",
+        "Identity": "thor.valhalla.com",
+        "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IlZZMEtqUFhhamJGLXlnUWFwNk0ybWlQVGJzRnEtN3NpYkhwMjNDTUtpNWdZbjFQVnFFa2ZQRjhRc184NkNUX3QiLCJ5IjoiYVZjckRId0dFRTFqaDdRQmdwdzdBaFJpS1d3QjZfN3NJU3R6aENZTV9aNEcyNzFlaU9pMkc2Nkpmd0lZSEZoYyJ9",
+        "TimeStamp": "2026-12-26T14:18:40Z",
+        "SignatureAlgorithm": "ES384",
+        "Role": "buyer",
+        "Signature": "L0o0It/jsf/q/zbQHMMrtsRfkPYpVGqOftEEj3+Zlr3VRboObwtr2U7ob7fnsavvNG9J2rH2XX9IKQC+PZWe7CMDLi9ArF7YqAl5gEDlw6WiOtth+vr00PvqCNf8wDkO"
+      }
+    ],
+    "NotariusPublicus": [
+      {
+        "Version": 1,
+        "DataHash": "I4rU26QMhB0fJypY6uvmrBnJJdeRMyWmx+h/LU8nXLw=",
+        "DataHashAlgorithm": "SHA-256",
+        "Identity": "notarius.odin.earth",
+        "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IjFGVmswcjJJcS1ia0s1a1plcGlkV05md2xER3AxNVEyQ1pUYV80VWNHZUlRZWpScnl3MHNyX29FV0RPWmw0MVYiLCJ5IjoiUVRoTmZRczVXUmhoZnRvb25FSEFmT0UwYjA2cXdwaGlfempzUHhLZkRxOVFaNHRHMW5Hc1hnaUhwckdibGhRWiJ9",
+        "TimeStamp": "2026-12-26T14:20:00Z",
+        "SignatureAlgorithm": "ES384",
+        "Signature": "6ym6OdpOXfU+KkanozlLZ2aJ9LQMlpLPGhbAq2m3lFrwBkXsouK2xMCoAyHbCsA364ceRdel8h9FMCv631vN+L5Y6+0TvY2yrUkV7BBuITmjoxC/AFRuFIz9fWUlNpn8"
+      }
+    ]
+  }
+}

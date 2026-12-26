@@ -105,7 +105,7 @@ namespace Odin.KeyChain
             {
 
                 var signatureBase64 = SignPreviousHashForPublicKeyChain(previousHashBase64);
-                var model = new RegistrationCompleteModel() { EnvelopeIdBase64 = signedInstruction.Envelope.ContentNonce.ToBase64(), SignedPreviousHashBase64 = signatureBase64 };
+                var model = new RegistrationCompleteModel() { EnvelopeIdBase64 = signedInstruction.Envelope.GetEnvelopeId().ToBase64(), SignedPreviousHashBase64 = signatureBase64 };
                 r2 = await webApi.PostPublicKeyRegistrationComplete(model);
 
                 // Check it got received OK

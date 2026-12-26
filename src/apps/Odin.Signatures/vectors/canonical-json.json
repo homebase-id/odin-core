@@ -1,0 +1,141 @@
+{
+  "description": "Canonical JSON (RFC 8785) for the values a signed envelope may hold. Each entry of 'canonical' is a JSON text and the canonical text it must give; 'canonicalUtf8Hex' is that text's bytes. Each entry of 'refused' is a text a reader must refuse. See SPEC.md.",
+  "canonical": [
+    {
+      "name": "Text and its escapes",
+      "source": "RFC 8785 section 3.2.2, the member 'string' of its sample",
+      "json": "{\"string\":\"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\"}",
+      "canonical": "{\"string\":\"€$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\"}",
+      "canonicalUtf8Hex": "7b22737472696e67223a22e282ac245c75303030665c6e4127425c225c5c5c5c5c222f227d"
+    },
+    {
+      "name": "Member names are sorted by their UTF-16 code units",
+      "source": "RFC 8785 section 3.2.3",
+      "json": "{\n  \"\\u20ac\": \"Euro Sign\",\n  \"\\r\": \"Carriage Return\",\n  \"\\ufb33\": \"Hebrew Letter Dalet With Dagesh\",\n  \"1\": \"One\",\n  \"\\ud83d\\ude00\": \"Emoji: Grinning Face\",\n  \"\\u0080\": \"Control\",\n  \"\\u00f6\": \"Latin Small Letter O With Diaeresis\"\n}",
+      "canonical": "{\"\\r\":\"Carriage Return\",\"1\":\"One\",\"\":\"Control\",\"ö\":\"Latin Small Letter O With Diaeresis\",\"€\":\"Euro Sign\",\"😀\":\"Emoji: Grinning Face\",\"דּ\":\"Hebrew Letter Dalet With Dagesh\"}",
+      "canonicalUtf8Hex": "7b225c72223a2243617272696167652052657475726e222c2231223a224f6e65222c22c280223a22436f6e74726f6c222c22c3b6223a224c6174696e20536d616c6c204c6574746572204f205769746820446961657265736973222c22e282ac223a224575726f205369676e222c22f09f9880223a22456d6f6a693a204772696e6e696e672046616365222c22efacb3223a22486562726577204c65747465722044616c6574205769746820446167657368227d"
+    },
+    {
+      "name": "A shorter name comes before a longer one that starts with it",
+      "source": "RFC 8785 section 3.2.3",
+      "json": "{\"ab\":4,\"aa\":3,\"\":1,\"a\":2}",
+      "canonical": "{\"\":1,\"a\":2,\"aa\":3,\"ab\":4}",
+      "canonicalUtf8Hex": "7b22223a312c2261223a322c226161223a332c226162223a347d"
+    },
+    {
+      "name": "Zero, minus zero, the largest and the smallest whole number",
+      "source": "RFC 8785 appendix B for zero and minus zero; the range is this format's",
+      "json": "[0,-0,9007199254740991,-9007199254740991]",
+      "canonical": "[0,0,9007199254740991,-9007199254740991]",
+      "canonicalUtf8Hex": "5b302c302c393030373139393235343734303939312c2d393030373139393235343734303939315d"
+    },
+    {
+      "name": "true and false",
+      "source": "RFC 8785 section 3.2.2.1",
+      "json": "[true,false]",
+      "canonical": "[true,false]",
+      "canonicalUtf8Hex": "5b747275652c66616c73655d"
+    },
+    {
+      "name": "Whitespace goes, member order is fixed, list order stays",
+      "source": "this format",
+      "json": " { \"b\" : [ 3 , 1 , { \"z\" : true , \"a\" : false } ] ,\n\t\"a\" : \"x\" } ",
+      "canonical": "{\"a\":\"x\",\"b\":[3,1,{\"a\":false,\"z\":true}]}",
+      "canonicalUtf8Hex": "7b2261223a2278222c2262223a5b332c312c7b2261223a66616c73652c227a223a747275657d5d7d"
+    },
+    {
+      "name": "A whole number written another way is the same number",
+      "source": "this format",
+      "json": "[2.0,1e3,20e-1,1E+2,-7.0]",
+      "canonical": "[2,1000,2,100,-7]",
+      "canonicalUtf8Hex": "5b322c313030302c322c3130302c2d375d"
+    },
+    {
+      "name": "Control characters are escaped, in lower case; nothing else is but the quote and the backslash",
+      "source": "RFC 8785 section 3.2.2.2",
+      "json": "[\"\\u0000\\u0001\\u001F\\u0008\\u0009\\u000A\\u000C\\u000D\\u007F\\u2028<>&'\\/\"]",
+      "canonical": "[\"\\u0000\\u0001\\u001f\\b\\t\\n\\f\\r <>&'/\"]",
+      "canonicalUtf8Hex": "5b225c75303030305c75303030315c75303031665c625c745c6e5c665c727fe280a83c3e26272f225d"
+    },
+    {
+      "name": "Text outside ASCII is written as it is, in UTF-8",
+      "source": "this format",
+      "json": "{\"navn\":\"Sm\\u00f8rrebr\\u00f8d\",\"emoji\":\"\\ud83d\\ude00\",\"pris\":\"1500,00 kr.\"}",
+      "canonical": "{\"emoji\":\"😀\",\"navn\":\"Smørrebrød\",\"pris\":\"1500,00 kr.\"}",
+      "canonicalUtf8Hex": "7b22656d6f6a69223a22f09f9880222c226e61766e223a22536dc3b87272656272c3b864222c2270726973223a22313530302c3030206b722e227d"
+    },
+    {
+      "name": "Empty objects and lists",
+      "source": "this format",
+      "json": "{\"b\":[],\"a\":{}}",
+      "canonical": "{\"a\":{},\"b\":[]}",
+      "canonicalUtf8Hex": "7b2261223a7b7d2c2262223a5b5d7d"
+    }
+  ],
+  "refused": [
+    {
+      "name": "null in an object",
+      "json": "{\"a\":null}"
+    },
+    {
+      "name": "null in a list",
+      "json": "[null]"
+    },
+    {
+      "name": "A decimal",
+      "json": "{\"price\":1500.5}"
+    },
+    {
+      "name": "A decimal with an exponent",
+      "json": "[2e-3]"
+    },
+    {
+      "name": "2^53: the range ends one below it",
+      "json": "[9007199254740992]"
+    },
+    {
+      "name": "2^53 + 1: a browser reads it as 2^53, which is beyond the range",
+      "json": "[9007199254740993]"
+    },
+    {
+      "name": "-2^53",
+      "json": "[-9007199254740992]"
+    },
+    {
+      "name": "A number no double holds",
+      "json": "[1e400]"
+    },
+    {
+      "name": "The sample of RFC 8785 section 3.2.2 as a whole: it holds decimals and null",
+      "json": "{\n  \"numbers\": [333333333.33333329, 1E30, 4.50,\n              2e-3, 0.000000000000000000000000001],\n  \"string\": \"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\",\n  \"literals\": [null, true, false]\n}"
+    },
+    {
+      "name": "A member name used twice",
+      "json": "{\"a\":1,\"a\":2}"
+    },
+    {
+      "name": "A member name used twice, written two ways",
+      "json": "{\"a\":1,\"\\u0061\":2}"
+    },
+    {
+      "name": "Half of a surrogate pair in a text",
+      "json": "[\"\\ud800\"]"
+    },
+    {
+      "name": "Half of a surrogate pair in a member name",
+      "json": "{\"\\udc00\":1}"
+    },
+    {
+      "name": "A comma after the last member",
+      "json": "{\"a\":1,}"
+    },
+    {
+      "name": "A comment",
+      "json": "{\"a\":1} // one"
+    },
+    {
+      "name": "Not JSON",
+      "json": "envelope"
+    }
+  ]
+}
