@@ -13,6 +13,8 @@ using Odin.Core.Util;
 using NUnit.Framework.Legacy;
 using Odin.Signatures;
 using Odin.Core.Cryptography.Data;
+using Odin.Core.Time;
+using static Odin.Signatures.Tests.TestHelpers;
 
 namespace Odin.Tests
 {
@@ -161,7 +163,7 @@ namespace Odin.Tests
             ClassicAssert.IsNotNull(envelope.TimeStamp);
             ClassicAssert.AreEqual(document.Length, content.ContentLength);
             ClassicAssert.AreEqual(additionalInfo, envelope.AdditionalInfo);
-            Assert.That(envelope.Version, Is.EqualTo(2));
+            Assert.That(envelope.Version, Is.EqualTo(1));
             Assert.That(envelope.FindProblem(), Is.Null);
         }
 
@@ -303,7 +305,8 @@ namespace Odin.Tests
             { "short hash", e => e.Contents[0].ContentHash = new byte[20] },
             { "negative length", e => e.Contents[0].ContentLength = -1 },
             { "unknown version", e => e.Version = 3 },
-            { "the prototype's version", e => e.Version = 1 },
+            { "version 0", e => e.Version = 0 },
+            { "a time after the year 9999", e => e.TimeStamp = new UnixTimeUtc(253402300800000) },
             { "no type", e => e.EnvelopeType = null },
             { "empty signers list", e => e.Signers = new List<OdinId>() },
             { "a signer twice", e => e.Signers = new List<OdinId> { new OdinId("odin.valhalla.com"), new OdinId("odin.valhalla.com") } },
@@ -408,8 +411,8 @@ namespace Odin.Tests
                 "\"ContentLength\":3,\"ContentNonce\":\"" + Convert.ToBase64String(content.ContentNonce) + "\",\"Name\":\"contract.pdf\"}]," +
                 "\"EnvelopeSubType\":\"sale\",\"EnvelopeType\":\"contract\"," +
                 "\"Signers\":[\"thor.valhalla.com\",\"odin.valhalla.com\"]," + // a list keeps its order
-                "\"TimeStamp\":" + envelope.TimeStamp.milliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," +
-                "\"Version\":2}"));
+                "\"TimeStamp\":\"" + Iso(envelope.TimeStamp) + "\"," +
+                "\"Version\":1}"));
         }
 
         [Test]
@@ -422,7 +425,7 @@ namespace Odin.Tests
 
             Assert.That(json, Does.Not.Contain("null"));
             Assert.That(json, Does.Not.Contain("EnvelopeSubType").And.Not.Contain("Signers").And.Not.Contain("AdditionalInfo"));
-            Assert.That(json, Does.Contain("\"Version\":2"));
+            Assert.That(json, Does.Contain("\"Version\":1"));
         }
     }
 }

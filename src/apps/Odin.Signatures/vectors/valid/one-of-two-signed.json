@@ -5,10 +5,10 @@
   "keysConfirmed": true,
   "signedEnvelope": {
     "Envelope": {
-      "Version": 2,
+      "Version": 1,
       "EnvelopeType": "contract",
       "EnvelopeSubType": "sale",
-      "TimeStamp": 1798292214554,
+      "TimeStamp": "2026-12-26T14:16:54Z",
       "Contents": [
         {
           "Name": "contract.txt",
@@ -39,15 +39,15 @@
     },
     "Signatures": [
       {
-        "Version": 2,
-        "DataHash": "G5NrTF7M1gg+VFoqrXGY8cpXf5/2sI6MvIMBqc9KRBs=",
+        "Version": 1,
+        "DataHash": "IeA8hHc4khfpPAMkFEQdQz+ZOLq972gwAcMvocLXWhU=",
         "DataHashAlgorithm": "SHA-256",
         "Identity": "thor.valhalla.com",
         "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IlZZMEtqUFhhamJGLXlnUWFwNk0ybWlQVGJzRnEtN3NpYkhwMjNDTUtpNWdZbjFQVnFFa2ZQRjhRc184NkNUX3QiLCJ5IjoiYVZjckRId0dFRTFqaDdRQmdwdzdBaFJpS1d3QjZfN3NJU3R6aENZTV9aNEcyNzFlaU9pMkc2Nkpmd0lZSEZoYyJ9",
-        "TimeStamp": 1798292214700,
+        "TimeStamp": "2026-12-26T14:18:40Z",
         "SignatureAlgorithm": "ES384",
         "Role": "buyer",
-        "Signature": "cflz1Dhf4zMIMjjjT+XOjjLAzvdanXrP+JRaDDmOhLpO4GrI8Mr/iCgyTa9r1cX2LuD5z1lJCNRv6Y0GB/HVXFFxnGFOahtfZC9scwFYh2wThNIYEKd50NDeF6FJclIn"
+        "Signature": "IkvQHUnZ/lZohB2VYP1msSc3DbraO14XwF+P1lrJ9o+fvhZZ0s65Eqv0jhCGl9aFAaxA2nHLMxWp5Bd8cgrIVkcAuI5LpxRhF/GJNvfHBjIbCwHvCtcGU4getVg3b7mT"
       }
     ],
     "NotariusPublicus": []

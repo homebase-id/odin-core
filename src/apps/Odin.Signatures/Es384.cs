@@ -8,7 +8,7 @@ using Odin.Core.Cryptography.Data;
 namespace Odin.Signatures
 {
     /// <summary>
-    /// ES384, the one signature algorithm of version 2: ECDSA on the curve P-384 with SHA-384. The signature
+    /// ES384, the one signature algorithm of version 1: ECDSA on the curve P-384 with SHA-384. The signature
     /// is the two numbers r and s one after the other, 48 bytes each (what a browser's WebCrypto makes), not
     /// DER. The key travels as a JWK, base64url encoded.
     /// </summary>

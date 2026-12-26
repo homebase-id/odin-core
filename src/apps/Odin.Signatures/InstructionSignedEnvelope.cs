@@ -53,11 +53,12 @@ namespace Odin.Signatures
             string USAGEPOLICY_URL = $"https://{identity.DomainName}/policies/request-usage-policy";
 
             // Let's say we have a document (possibly a file)
-            // We want some additional information in the envelope
+            // We want some additional information in the envelope. Its times are written as the envelope's own
+            var requested = IsoTime.ToTheSecond(UnixTimeUtc.Now());
             var additionalInfo = new SortedDictionary<string, object>
             {
-                { "requestTimestampSeconds", UnixTimeUtc.Now().seconds },
-                { "expirationTimestampSeconds", UnixTimeUtc.Now().AddSeconds(3600*24*14).seconds },
+                { "requested", IsoTime.Write(requested) },
+                { "expiration", IsoTime.Write(requested.AddSeconds(3600*24*14)) },
                 { "usagePolicyUrl", USAGEPOLICY_URL }
             };
 

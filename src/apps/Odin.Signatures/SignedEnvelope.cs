@@ -26,7 +26,8 @@ namespace Odin.Signatures
         /// <summary>
         /// Versions and algorithms are known; there is at least one signature; every signature and closure
         /// verifies against what it covers with the key it carries; no identity signs twice; with a Signers
-        /// list, nobody outside it has signed; no signature is newer than the first closure.
+        /// list, nobody outside it has signed; no signature is dated more than the clock tolerance after the
+        /// first closure.
         /// Says nothing about whose the keys are: that is the second result.
         /// </summary>
         public bool Intact => Problem == null;
@@ -55,6 +56,13 @@ namespace Odin.Signatures
     [JsonConverter(typeof(SignedEnvelopeJsonConverter))]
     public class SignedEnvelope
     {
+        /// <summary>
+        /// The clock tolerance, five minutes: a signature dated up to this long after the first closure is
+        /// accepted, by closing and by the intact check alike. A notarius does not refuse to close because a
+        /// signer's clock runs a little ahead of its own.
+        /// </summary>
+        public const int ClockToleranceSeconds = 5 * 60;
+
         // The original envelope
         public EnvelopeData Envelope { get; set; }
 
@@ -184,11 +192,15 @@ namespace Odin.Signatures
             return Envelope.Signers != null && !Envelope.Signers.Contains(identity);
         }
 
-        // No signature is dated after the first closure: the first that is, or null
-        private SignatureData FirstSignedAfter(SignatureData firstClosure)
+        // No signature is dated more than the clock tolerance after the first closure: the first that is, or null
+        private SignatureData FirstSignedTooLongAfter(SignatureData firstClosure)
         {
-            return Signatures.FirstOrDefault(s => s.TimeStamp > firstClosure.TimeStamp);
+            var latest = firstClosure.TimeStamp.AddSeconds(ClockToleranceSeconds);
+            return Signatures.FirstOrDefault(s => s.TimeStamp > latest);
         }
+
+        // How the rule above reads in a message: "is dated more than 5 minutes after"
+        private static readonly string TooLongAfter = $"is dated more than {ClockToleranceSeconds / 60} minutes after";
 
 
         //
@@ -228,7 +240,7 @@ namespace Odin.Signatures
                     $"Not closed: the key is not confirmed for {string.Join(", ", keys.NotConfirmed.Select(i => i.DomainName))}");
 
             var prepared = SignatureData.Prepare(GetBytesClosureCovers(NotariusPublicus.Count), identity, publicKeyJwkBase64Url, role);
-            ThrowIfSignedAfter(prepared);
+            ThrowIfSignedTooLongAfter(prepared);
             return prepared;
         }
 
@@ -244,7 +256,7 @@ namespace Odin.Signatures
             ThrowIfFormatProblem();
             if (!prepared.Covers(ByteArrayUtil.CalculateSHA256Hash(GetBytesClosureCovers(NotariusPublicus.Count))))
                 throw new SignedEnvelopeException("The prepared closure does not cover this envelope and its signatures");
-            ThrowIfSignedAfter(prepared);
+            ThrowIfSignedTooLongAfter(prepared);
 
             prepared.SetSignature(rawSignature);
             NotariusPublicus.Add(prepared);
@@ -260,15 +272,16 @@ namespace Odin.Signatures
             NotariusPublicus.Clear();
         }
 
-        // Closing must leave the envelope intact, and no signature may be newer than the first closure
-        private void ThrowIfSignedAfter(SignatureData closure)
+        // Closing must leave the envelope intact, and no signature may be dated more than the clock tolerance
+        // after the first closure
+        private void ThrowIfSignedTooLongAfter(SignatureData closure)
         {
             if (NotariusPublicus.Count > 0)
                 return;
 
-            var late = FirstSignedAfter(closure);
+            var late = FirstSignedTooLongAfter(closure);
             if (late != null)
-                throw new SignedEnvelopeException($"Not closed: the signature of {late.Identity.DomainName} is dated after the closure");
+                throw new SignedEnvelopeException($"Not closed: the signature of {late.Identity.DomainName} {TooLongAfter} the closure");
         }
 
         /// <summary>
@@ -360,9 +373,9 @@ namespace Odin.Signatures
 
             if (closures.Count > 0)
             {
-                var late = FirstSignedAfter(closures[0]);
+                var late = FirstSignedTooLongAfter(closures[0]);
                 if (late != null)
-                    return $"The signature of {late.Identity.DomainName} is newer than the first closure";
+                    return $"The signature of {late.Identity.DomainName} {TooLongAfter} the first closure";
             }
 
             return null;
@@ -389,9 +402,10 @@ namespace Odin.Signatures
         }
 
         /// <summary>
-        /// Reads a signed envelope from JSON in any formatting. Refuses what is not a version 2 signed envelope:
+        /// Reads a signed envelope from JSON in any formatting. Refuses what is not a version 1 signed envelope:
         /// no version or one it does not know, an algorithm it does not know, a member it does not know, a
-        /// missing member, a value the format does not allow. Whether the signatures hold is then
+        /// missing member, a time that is not written the one way, a value the format does not allow. Whether
+        /// the signatures hold is then
         /// <see cref="CheckIntact"/>.
         /// </summary>
         /// <exception cref="SignedEnvelopeException">The JSON is refused; the message says why</exception>

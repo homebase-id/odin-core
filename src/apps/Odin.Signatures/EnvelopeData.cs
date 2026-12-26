@@ -15,7 +15,7 @@ namespace Odin.Signatures
     /// </summary>
     public class EnvelopeData
     {
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 1;
 
         // The levels of nesting are counted from the document, the signed envelope: it is the one object around
         // the envelope, and AdditionalInfo has the envelope around it as well
@@ -39,8 +39,17 @@ namespace Odin.Signatures
         /// <summary>A finer kind the app chooses. Optional.</summary>
         public string EnvelopeSubType { get; set; }
 
-        /// <summary>When the envelope was made, as its maker states it.</summary>
-        public UnixTimeUtc TimeStamp { get; set; }
+        /// <summary>
+        /// When the envelope was made, as its maker states it. Held to the whole second, which is how it is
+        /// written and signed: a time set here is cut to the second it is in.
+        /// </summary>
+        public UnixTimeUtc TimeStamp
+        {
+            get => _timeStamp;
+            set => _timeStamp = IsoTime.ToTheSecond(value);
+        }
+
+        private UnixTimeUtc _timeStamp;
 
         /// <summary>One entry for each stream of bytes the signatures stand for. At least one.</summary>
         public List<EnvelopeContent> Contents { get; set; } = new List<EnvelopeContent>();
@@ -74,7 +83,7 @@ namespace Odin.Signatures
         {
             EnvelopeType = envelopeType;
             EnvelopeSubType = envelopeSubType;
-            TimeStamp = UnixTimeUtc.Now();
+            TimeStamp = UnixTimeUtc.Now(); // cut to the whole second
         }
 
 
@@ -185,7 +194,8 @@ namespace Odin.Signatures
 
         /// <summary>
         /// What keeps the envelope from being one the format allows, or null when it is fine: the version, the
-        /// members that have to be there, the algorithms, the list of signers and the values of the free-form info.
+        /// members that have to be there, the algorithms, the time, the list of signers and the values of the
+        /// free-form info.
         /// </summary>
         public string FindProblem()
         {
@@ -193,6 +203,8 @@ namespace Odin.Signatures
                 return $"The envelope has the version {Version}; the one known is {CurrentVersion}";
             if (EnvelopeType == null)
                 return "The envelope has no EnvelopeType";
+            if (!IsoTime.CanWrite(TimeStamp))
+                return "The envelope has a TimeStamp outside the years 0001 to 9999";
             if (Contents == null || Contents.Count < 1)
                 return "The envelope has no Contents; it needs at least one";
 
@@ -210,8 +222,8 @@ namespace Odin.Signatures
                     return problem;
             }
 
-            // What is left are the values: the text of the type, the subtype and the names, the range of the
-            // time, and all of the free-form info
+            // What is left are the values: the text of the type, the subtype and the names, and all of the
+            // free-form info
             return CanonicalJson.FindProblem(ToCanonicalObject(), LevelsAboveEnvelope);
         }
 
@@ -239,7 +251,7 @@ namespace Odin.Signatures
             {
                 { nameof(Version), (long)Version },
                 { nameof(EnvelopeType), EnvelopeType },
-                { nameof(TimeStamp), TimeStamp.milliseconds },
+                { nameof(TimeStamp), IsoTime.Write(TimeStamp) },
                 { nameof(Contents), Contents.Select(c => (object)c.ToCanonicalObject()).ToList() }
             };
 
@@ -266,7 +278,7 @@ namespace Odin.Signatures
                 Version = members.Version(CurrentVersion),
                 EnvelopeType = members.Text(nameof(EnvelopeType)),
                 EnvelopeSubType = members.OptionalText(nameof(EnvelopeSubType)),
-                TimeStamp = new UnixTimeUtc(members.Number(nameof(TimeStamp))),
+                TimeStamp = members.Time(nameof(TimeStamp)),
                 Contents = members.List(nameof(Contents))
                     .Select((c, i) => EnvelopeContent.FromCanonicalObject(c, $"{where}.Contents[{i}]")).ToList(),
                 Signers = members.OptionalList(nameof(Signers))

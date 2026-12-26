@@ -12,7 +12,7 @@ namespace Odin.Signatures.Tests
 {
     /// <summary>
     /// Rule 11: instructions and attestations use the same envelope; their content is the canonical JSON of
-    /// their data. And the older defects in the two classes.
+    /// their data. And the defects in the two classes.
     /// </summary>
     public class InstructionAndAttestationTests
     {
@@ -41,20 +41,47 @@ namespace Odin.Signatures.Tests
             var (pwd, key) = NewKey();
             var instruction = InstructionSignedEnvelope.CreateInstructionAttestation(key, pwd, Frodo, DataToAttest());
 
-            Assert.That(instruction.Envelope.Version, Is.EqualTo(2));
+            Assert.That(instruction.Envelope.Version, Is.EqualTo(1));
             Assert.That(instruction.Envelope.EnvelopeType, Is.EqualTo(EnvelopeData.EnvelopeTypeInstruction));
             Assert.That(instruction.Envelope.EnvelopeSubType, Is.EqualTo(InstructionSignedEnvelope.ENVELOPE_SUB_TYPE_ATTESTATION));
             Assert.That(instruction.CheckIntact().Problem, Is.Null);
             Assert.That(instruction.Signatures.Select(s => s.Identity.DomainName), Is.EqualTo(new[] { "frodo.baggins.me" }));
 
-            // An instruction hashes the whole of its AdditionalInfo, as before; now as canonical JSON
+            // An instruction hashes the whole of its AdditionalInfo, as canonical JSON
             var content = instruction.Envelope.Contents.Single();
             Assert.That(content.Name, Is.EqualTo(InstructionSignedEnvelope.CONTENT_NAME));
             Assert.That(content.Matches(CanonicalJson.Serialize(instruction.Envelope.AdditionalInfo)), Is.True);
 
             var text = CanonicalJson.SerializeToString(instruction.Envelope.AdditionalInfo);
             Assert.That(text, Does.StartWith("{\"data\":{\"Birthdate\":\"1073-10-29\",\"LegalName\":\"Frodo Baggins\",\"ResidentialAddress\":{\"city\":\"Hobbiton\""));
-            Assert.That(text, Does.Contain("\"expirationTimestampSeconds\":").And.Contain("\"usagePolicyUrl\":\"https://frodo.baggins.me/policies/request-usage-policy\"}"));
+            Assert.That(text, Does.Contain("\"expiration\":\"").And.Contain("\"requested\":\"").And.Contain("\"usagePolicyUrl\":\"https://frodo.baggins.me/policies/request-usage-policy\"}"));
+        }
+
+        [Test]
+        public void AnInstructionSaysWhenItWasRequestedAndWhenItExpiresAsIsoText()
+        {
+            var (pwd, key) = NewKey();
+            var before = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var instruction = InstructionSignedEnvelope.CreateInstructionKeyRegistration(key, pwd, Frodo, null);
+            var after = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            var info = instruction.Envelope.AdditionalInfo;
+            Assert.That(info.Keys, Is.EquivalentTo(new[] { "requested", "expiration", "usagePolicyUrl" }));
+
+            // The one spelling of the envelope's own times: UTC, to the second
+            const string theOneSpelling = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$";
+            Assert.That(info["requested"], Is.TypeOf<string>().And.Match(theOneSpelling));
+            Assert.That(info["expiration"], Is.TypeOf<string>().And.Match(theOneSpelling));
+
+            var requested = At((string)info["requested"]);
+            Assert.That(requested.seconds, Is.InRange(before, after));
+            Assert.That(At((string)info["expiration"]) - requested, Is.EqualTo(TimeSpan.FromDays(14)));
+
+            // They are part of what the instruction hashes, and read back the same
+            var loaded = InstructionSignedEnvelope.VerifyInstructionEnvelope(instruction.GetCompactSortedJson());
+            Assert.That(loaded.Envelope.AdditionalInfo["requested"], Is.EqualTo(info["requested"]));
+            Assert.That(loaded.Envelope.AdditionalInfo["expiration"], Is.EqualTo(info["expiration"]));
+            Assert.That(loaded.Envelope.Contents[0].Matches(CanonicalJson.Serialize(loaded.Envelope.AdditionalInfo)), Is.True);
         }
 
         [Test]
@@ -133,13 +160,13 @@ namespace Odin.Signatures.Tests
             var attestationId = Guid.NewGuid().ToByteArray();
             var attestation = AttestationManagement.AttestResidentialAddress(key, pwd, Frodo, attestationId, Address());
 
-            Assert.That(attestation.Envelope.Version, Is.EqualTo(2));
+            Assert.That(attestation.Envelope.Version, Is.EqualTo(1));
             Assert.That(attestation.Envelope.EnvelopeType, Is.EqualTo(EnvelopeData.EnvelopeTypeAttestation));
             Assert.That(AttestationManagement.VerifyAttestation(attestation), Is.True);
             Assert.That(attestation.Signatures.Select(s => s.Identity.DomainName), Is.EqualTo(new[] { AttestationManagement.AUTHORITY_IDENTITY }));
             Assert.That(attestation.Envelope.AdditionalInfo["attestationId"], Is.EqualTo(attestationId.ToBase64()));
 
-            // An attestation hashes the data attested, the member "data" of its AdditionalInfo, as before; now as canonical JSON
+            // An attestation hashes the data attested, the member "data" of its AdditionalInfo, as canonical JSON
             var content = attestation.Envelope.Contents.Single();
             Assert.That(content.Name, Is.EqualTo(AttestationManagement.CONTENT_NAME));
             var data = attestation.Envelope.AdditionalInfo["data"];
@@ -202,6 +229,7 @@ namespace Odin.Signatures.Tests
                 Assert.That(data[AttestationManagement.JsonKeyBirthdate], Is.EqualTo("2020-10-24"));
                 Assert.That(attestation.Envelope.Contents[0].Matches(Encoding.UTF8.GetBytes("{\"Birthdate\":\"2020-10-24\"}")), Is.True);
                 Assert.That(attestation.Envelope.AdditionalInfo["issued"], Does.Match("^20[0-9][0-9]-[01][0-9]-[0-3][0-9]$"));
+                Assert.That(attestation.Envelope.AdditionalInfo["expiration"], Does.Match("^20[0-9][0-9]-[01][0-9]-[0-3][0-9]$"));
             }
             finally
             {

@@ -1,13 +1,13 @@
 {
-  "description": "Every signature verifies and the closure covers both, but thor's signature is dated one millisecond after the first closure.",
+  "description": "Every signature verifies and the closure covers both, but thor's signature is dated five minutes and one second after the first closure: one second more than the clock tolerance.",
   "intact": false,
   "complete": false,
   "signedEnvelope": {
     "Envelope": {
-      "Version": 2,
+      "Version": 1,
       "EnvelopeType": "contract",
       "EnvelopeSubType": "sale",
-      "TimeStamp": 1798292214554,
+      "TimeStamp": "2026-12-26T14:16:54Z",
       "Contents": [
         {
           "Name": "contract.txt",
@@ -38,38 +38,38 @@
     },
     "Signatures": [
       {
-        "Version": 2,
-        "DataHash": "G5NrTF7M1gg+VFoqrXGY8cpXf5/2sI6MvIMBqc9KRBs=",
+        "Version": 1,
+        "DataHash": "IeA8hHc4khfpPAMkFEQdQz+ZOLq972gwAcMvocLXWhU=",
         "DataHashAlgorithm": "SHA-256",
         "Identity": "odin.valhalla.com",
         "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IlV3X1R5SDlHblkxS09JZGlyRlRJcmRPaWhwdXdCX0pnV3NPQkxIQ3RHcjhfdW5Pa2dfZ202RGtZRkJtTUUwRGoiLCJ5IjoialVqNHJnUTN2cmpKeG94V3lzOWs4VmlhWTFxdXhJQi1TaThiX1pTdmlLaE9uUURaaTd0bXVjckFhZmZ1Q2JWYSJ9",
-        "TimeStamp": 1798292214638,
+        "TimeStamp": "2026-12-26T14:17:02Z",
         "SignatureAlgorithm": "ES384",
         "Role": "seller",
-        "Signature": "LmC1XUATSVq/zTztjKp54nJtgcpm4cR7dO+DwBawAM0mC2kqXksClVjTSjhWHStfUcVk71UaN2Q7AvKfI2qZ4kn3/P02UdUxtaJXyh+bfEVWJRWtxquAkahtHTZ6kqqR"
+        "Signature": "ivX5iS919giWkGNP+9VmtUduDd66GGO69RxKEctSgGgQByR9TvyxICo2UbO5oDaDcubQqCaIxjkh1TnNOJxJfZQ4dZDfVjFyoTsP4yfHwsb+s/CZNs0IQ6GQCwR33YT3"
       },
       {
-        "Version": 2,
-        "DataHash": "G5NrTF7M1gg+VFoqrXGY8cpXf5/2sI6MvIMBqc9KRBs=",
+        "Version": 1,
+        "DataHash": "IeA8hHc4khfpPAMkFEQdQz+ZOLq972gwAcMvocLXWhU=",
         "DataHashAlgorithm": "SHA-256",
         "Identity": "thor.valhalla.com",
         "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IlZZMEtqUFhhamJGLXlnUWFwNk0ybWlQVGJzRnEtN3NpYkhwMjNDTUtpNWdZbjFQVnFFa2ZQRjhRc184NkNUX3QiLCJ5IjoiYVZjckRId0dFRTFqaDdRQmdwdzdBaFJpS1d3QjZfN3NJU3R6aENZTV9aNEcyNzFlaU9pMkc2Nkpmd0lZSEZoYyJ9",
-        "TimeStamp": 1798292215001,
+        "TimeStamp": "2026-12-26T14:25:01Z",
         "SignatureAlgorithm": "ES384",
         "Role": "buyer",
-        "Signature": "gf+VipO/Y81mEXUf4ydZQKYVd/+yRz7CCgqeDArQRsXrdwSGwCG6xfuuMDfPD1Nj2UKVIP8H83y7pBEwhO4YPQArAc1NfQLlsRd7gL4r9XB1i8FUPUyhO8tZq/e1AMaT"
+        "Signature": "7kTZWvqsfc2mwrR7ApimmmMisiHXwDWrnqLQH+SoLH+vQhX8SToNVKQqrYeC42o0qBgacQUh5ciMPdOSIntSesPleFpEMNAk0c82TNs8gMQbuWXvAyPLzyKEcmu8lRlY"
       }
     ],
     "NotariusPublicus": [
       {
-        "Version": 2,
-        "DataHash": "toE1ix+nHocUsvpYeLdS+WLUJISRZeBa/nuP/Ie8nXE=",
+        "Version": 1,
+        "DataHash": "uWQBF+3T0CKaAUbEgu18Y5czTBUEMvoaM0hz8c0SV5g=",
         "DataHashAlgorithm": "SHA-256",
         "Identity": "notarius.odin.earth",
         "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IjFGVmswcjJJcS1ia0s1a1plcGlkV05md2xER3AxNVEyQ1pUYV80VWNHZUlRZWpScnl3MHNyX29FV0RPWmw0MVYiLCJ5IjoiUVRoTmZRczVXUmhoZnRvb25FSEFmT0UwYjA2cXdwaGlfempzUHhLZkRxOVFaNHRHMW5Hc1hnaUhwckdibGhRWiJ9",
-        "TimeStamp": 1798292215000,
+        "TimeStamp": "2026-12-26T14:20:00Z",
         "SignatureAlgorithm": "ES384",
-        "Signature": "IEM6i+yQUd/HIbxAw/ToRtxHao21N7cXkoIIS8KDaYlBpTPK3XkvyIaf7WdplOXyOq3BprxoXYjQmFAE3KkeRu+03khXkDA9BTJmUAEMZe+DnbJrIis70ucjyDKAX+zw"
+        "Signature": "SSG4D2PIHo5a8/4pSYegzXrpmvPuUttFrcgbR5crPtz/FLJ2SEV66aCCL5dHgJL/qnol4VL2n64Fuj06MKnqJR4/x7CSyAZR4pBeP+kZNvq7sCaG+TGFABjETnwbO8BF"
       }
     ]
   }

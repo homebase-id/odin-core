@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Odin.Core.Identity;
+using Odin.Core.Time;
 
 namespace Odin.Signatures
 {
@@ -46,19 +47,26 @@ namespace Odin.Signatures
             return Value(name) as long? ?? throw new SignedEnvelopeException($"{_where}.{name} has to be a whole number");
         }
 
-        /// <summary>
-        /// The Version member, which has to be the one version the reader knows. A document without one is the
-        /// prototype's.
-        /// </summary>
+        /// <summary>The Version member, which is required and has to be the one version the reader knows.</summary>
         public int Version(int known)
         {
-            const string name = "Version";
-            if (!Has(name))
-                throw new SignedEnvelopeException($"{_where} has no {name}: it is the prototype's format, which is no longer read");
-            var version = Number(name);
+            var version = Number("Version");
             if (version != known)
                 throw new SignedEnvelopeException($"{_where} has the version {version}; the one known is {known}");
             return known;
+        }
+
+        /// <summary>
+        /// A time written as text in the one spelling (see <see cref="IsoTime"/>). A number, another spelling of
+        /// the same time and a time that does not exist are refused.
+        /// </summary>
+        public UnixTimeUtc Time(string name)
+        {
+            if (Value(name) is string text && IsoTime.TryRead(text, out var time))
+                return time;
+
+            throw new SignedEnvelopeException(
+                $"{_where}.{name} has to be a time in UTC to the second, written as text like {IsoTime.Example}");
         }
 
         public List<object> List(string name)

@@ -1,4 +1,4 @@
-# The signed envelope, version 2
+# The signed envelope, version 1
 
 A signed envelope is a JSON document, in UTF-8. It holds an envelope that describes what is signed, the signatures
 of one or more Homebase identities, and the closures of a notarius publicus.
@@ -31,7 +31,7 @@ large document never has to be sent around to be signed, and one structure serve
 | `Version` | which edition of the format this is, so a reader knows how to read it |
 | `EnvelopeType` | what kind of thing is signed: `document`, `contract`, `attestation`, `instruction`, `smart contract` |
 | `EnvelopeSubType` | a finer kind the app chooses, such as `sale`, or `key registration` for an instruction |
-| `TimeStamp` | when the envelope was made, in milliseconds UTC, as its maker states it |
+| `TimeStamp` | when the envelope was made, as its maker states it: ISO 8601, UTC, to the second |
 | `Contents` | one entry for each stream of bytes the signatures stand for |
 | `Name` (in an entry) | what the entry is, for people and apps: a file name or a payload's name |
 | `ContentHash` | the fingerprint that ties the envelope to exactly those bytes; change one byte and it no longer matches |
@@ -71,10 +71,10 @@ payloads, and an envelope can cover several files: the app decides how payloads 
 ```json
 {
   "Envelope": {
-    "Version": 2,
+    "Version": 1,
     "EnvelopeType": "contract",
     "EnvelopeSubType": "sale",
-    "TimeStamp": 1798292214554,
+    "TimeStamp": "2026-12-26T14:16:54Z",
     "Contents": [
       {
         "Name": "contract.pdf",
@@ -89,12 +89,12 @@ payloads, and an envelope can cover several files: the app decides how payloads 
   },
   "Signatures": [
     {
-      "Version": 2,
+      "Version": 1,
       "DataHash": "<base64, 32 bytes>",
       "DataHashAlgorithm": "SHA-256",
       "Identity": "odin.valhalla.com",
       "PublicKeyJwkBase64Url": "<base64url of the JWK>",
-      "TimeStamp": 1798292214638,
+      "TimeStamp": "2026-12-26T14:17:02Z",
       "SignatureAlgorithm": "ES384",
       "Role": "seller",
       "Signature": "<base64 of the raw signature, 96 bytes>"
@@ -118,10 +118,10 @@ payloads, and an envelope can cover several files: the app decides how payloads 
 
 | Member | | |
 |---|---|---|
-| `Version` | required | the number 2 |
+| `Version` | required | the number 1 |
 | `EnvelopeType` | required | text |
 | `EnvelopeSubType` | optional | text |
-| `TimeStamp` | required | a number: milliseconds since 1970-01-01 UTC |
+| `TimeStamp` | required | a time, as text: `2026-12-26T14:16:54Z` |
 | `Contents` | required | a list of at least one entry |
 | `Signers` | optional | a list of at least one identity, none twice |
 | `AdditionalInfo` | optional | an object. Its members are the app's; see [Values](#values) |
@@ -140,12 +140,12 @@ payloads, and an envelope can cover several files: the app decides how payloads 
 
 | Member | | |
 |---|---|---|
-| `Version` | required | the number 2 |
+| `Version` | required | the number 1 |
 | `DataHash` | required | base64 of 32 bytes: the SHA-256 of what is covered |
 | `DataHashAlgorithm` | required | the text `SHA-256` |
 | `Identity` | required | an identity |
 | `PublicKeyJwkBase64Url` | required | text: the signer's public key; see [Signing](#signing) |
-| `TimeStamp` | required | a number: milliseconds since 1970-01-01 UTC |
+| `TimeStamp` | required | a time, as text: `2026-12-26T14:16:54Z` |
 | `SignatureAlgorithm` | required | the text `ES384` |
 | `Role` | optional | text |
 | `Signature` | required | base64 of 96 bytes |
@@ -158,9 +158,21 @@ Rules for all of it:
 - **An identity** is a Homebase identity's domain name as text, in ASCII and in lower case: `odin.valhalla.com`.
 - **Bytes** are written as text in standard base64 with padding (RFC 4648 section 4). `PublicKeyJwkBase64Url` alone
   is base64url without padding (RFC 4648 section 5).
-- **One way to write each value.** The text of an identity and of base64 is part of what is signed. A reader
-  refuses an identity that is not in lower case, and base64 that is not the one standard spelling of its bytes
-  (missing padding, the base64url alphabet, bits set beyond the last byte).
+- **A time** is text: ISO 8601, in UTC, to the second, in exactly one spelling: `2026-12-26T14:16:54Z`. That is
+  the year in four digits, the month, the day, the hour, the minute and the second in two digits each, with `-`,
+  `T`, `:` and `Z` where the example has them: 20 characters, all ASCII. There is no fraction of a second and no
+  offset, and `T` and `Z` are capitals.
+- **A time is a real date and time.** The year is 0001 to 9999. The day exists in that month of that year, by
+  the Gregorian calendar (also for years before that calendar was in use): there is no 30th of February, and a
+  29th only in a leap year. The hour is 00 to 23, the minute and the second 00 to 59: there is no hour 24 and no
+  second 60.
+- **Times are to the second everywhere,** so what is signed is what is written. A time taken from a clock is cut
+  to the whole second it is in when the envelope or the signature is made.
+- **One way to write each value.** The text of an identity, of base64 and of a time is part of what is signed. A
+  reader refuses an identity that is not in lower case; base64 that is not the one standard spelling of its bytes
+  (missing padding, the base64url alphabet, bits set beyond the last byte); and a time that is not the one
+  spelling of a real time: a number, `2026-12-26T14:16:54.000Z`, `2026-12-26T14:16:54+00:00`,
+  `2026-02-30T12:00:00Z`.
 
 ## Values
 
@@ -172,7 +184,8 @@ A value is one of:
 - **an object:** members with a name and a value, no name twice;
 - **a list** of values.
 
-There is no `null` and there are no decimals. An amount goes in as text: `"1500.00 EUR"`.
+There is no `null` and there are no decimals. An amount goes in as text: `"1500.00 EUR"`. A time is text too, never
+a number: see [the rules for a time](#the-document).
 
 **A number is read as a browser reads it:** as an IEEE 754 double. `2`, `2.0` and `20e-1` are the same number, 2. A
 number whose double is not whole, or is beyond the range, is refused: `1.5`, `2e-3`, `9007199254740992`, `1e400`.
@@ -229,7 +242,7 @@ One or more identities sign, each once.
 **What a signer signs:**
 
 1. Take the canonical JSON of the `Envelope` object. `DataHash` is its SHA-256.
-2. Fill in the signature's members, all but `Signature`: `Version` 2, `DataHash`, `DataHashAlgorithm` `SHA-256`,
+2. Fill in the signature's members, all but `Signature`: `Version` 1, `DataHash`, `DataHashAlgorithm` `SHA-256`,
    `Identity`, `PublicKeyJwkBase64Url`, `TimeStamp`, `SignatureAlgorithm` `ES384`, and `Role` if there is one.
 3. Take the canonical JSON of that signature object, without a `Signature` member. These are the bytes to sign.
 4. Sign them with ES384. `Signature` is the result.
@@ -256,9 +269,10 @@ differ.
 - With a `Signers` list, only the identities on it sign. Without one, any identity may.
 - After the first closure nobody signs.
 
-**The order of `Signatures`:** by `TimeStamp`, lowest first; signatures with the same `TimeStamp` by `Identity`,
+**The order of `Signatures`:** by `TimeStamp`, earliest first; signatures with the same `TimeStamp` by `Identity`,
 compared as text by code unit. A writer writes them in this order. A reader puts them in this order whatever order
-they were written in.
+they were written in. Every time has the one spelling, so comparing two `TimeStamp` texts by code unit gives the
+order of the times.
 
 **Signing in two steps.** The private key need not be where the envelope is. Steps 1 to 3 need only the public key;
 step 4 needs only the bytes to sign. An app can do steps 1 to 3, have another service sign the bytes, and put the
@@ -289,19 +303,26 @@ A copy kept from before still verifies with the closures it has. A notarius may 
 list is not complete: the envelope is then intact and not complete.
 
 **Before it closes, a notarius runs [the two checks](#the-two-checks):** that the envelope is intact, and that the
-keys are confirmed. If either fails it does not close. The first notarius also does not close when a signature is
-dated after its closure's time: that closure would leave the envelope not intact.
+keys are confirmed. If either fails it does not close.
+
+**The clock tolerance is five minutes** (300 seconds). A signer's clock may run a little ahead of the notarius'
+clock, and a notarius does not refuse to close for that: a signature whose `TimeStamp` is up to five minutes after
+the first closure's `TimeStamp` is accepted, by the notarius when it closes and by the intact check alike. Exactly
+five minutes after is accepted; one second more is not. So the first notarius does not close when a signature is
+dated more than five minutes after its closure's time: that closure would leave the envelope not intact. A later
+closure's time is not compared with the signatures.
 
 ## Reading
 
-A reader takes a document in any formatting. It refuses a document that is not a version 2 signed envelope:
+A reader takes a document in any formatting. It refuses a document that is not a version 1 signed envelope:
 
 - it is not JSON, or holds a value [Values](#values) does not allow, or is nested deeper than 64 levels;
-- a `Version` is missing or is not 2;
+- a `Version` is missing or is not 1;
 - an algorithm is not the one this version knows: `SHA-256` for hashes, `ES384` for signatures;
 - a required member is missing, a member has the wrong kind of value, or there is a member this version does not
   know;
-- an identity or base64 is not written the one way;
+- an identity, base64 or a time is not written the one way: for a `TimeStamp`, anything but the one spelling of a
+  real time, such as a number, a fraction of a second, an offset, or a date that does not exist;
 - a hash or a nonce is not 32 bytes, a signature is not 96 bytes, a key is not a P-384 JWK;
 - `Contents` is empty, or `Signers` is empty or names an identity twice.
 
@@ -322,7 +343,8 @@ The envelope and its signatures are what was signed. All of these hold:
 4. No identity has signed twice.
 5. With a `Signers` list, every signature's identity is on it.
 6. Every closure verifies the same way, its `DataHash` being the SHA-256 of what that closure covers.
-7. No signature has a `TimeStamp` greater than the first closure's.
+7. No signature has a `TimeStamp` more than the clock tolerance, five minutes, after the first closure's (see
+   [Closing](#closing)).
 
 **Complete** is reported beside it. An envelope is complete when it is intact, it has a `Signers` list, and every
 identity on the list has signed. An envelope without a list is never complete.
@@ -343,13 +365,15 @@ then not confirmed: confirming it takes a record of the identity's earlier keys.
 Both use the same envelope and are signed and checked the same way.
 
 **An instruction** asks a service to carry something out. Its `EnvelopeType` is `instruction`; its
-`EnvelopeSubType` says what is asked: `key registration`, `attestation`. Its `AdditionalInfo` holds
-`requestTimestampSeconds`, `expirationTimestampSeconds`, `usagePolicyUrl` and, when there is any, `data`. It has one
-content, named `AdditionalInfo`: the canonical JSON of the `AdditionalInfo` object. The requesting identity signs.
+`EnvelopeSubType` says what is asked: `key registration`, `attestation`. Its `AdditionalInfo` holds `requested`,
+`expiration`, `usagePolicyUrl` and, when there is any, `data`. `requested` and `expiration` are times, as text in the
+one spelling of a `TimeStamp`: `2026-12-26T14:16:54Z`. It has one content, named `AdditionalInfo`: the canonical JSON
+of the `AdditionalInfo` object. The requesting identity signs.
 
 **An attestation** is an authority's statement about an identity. Its `EnvelopeType` is `attestation`. Its
 `AdditionalInfo` holds `identity`, `issued`, `expiration`, `authority`, `URL`, `attestationFormat`,
-`usagePolicyUrl`, `attestationId` and `data`, the data attested. Dates are text, `yyyy-MM-dd`. It has one content,
+`usagePolicyUrl`, `attestationId` and `data`, the data attested. `issued` and `expiration` are dates, as text by
+ISO 8601: `2026-12-26`. It has one content,
 named `AdditionalInfo.data`: the canonical JSON of the `data` object. The authority signs.
 
 ## Test vectors
@@ -392,11 +416,15 @@ an implementation checks these and does not reproduce them.
 | check | `CheckIntact()` gives `Intact`, `Complete` and `Problem`; `CheckKeysConfirmedAsync(isSigningKeyOf)` gives `KeysConfirmed` and `NotConfirmed` |
 | get canonical JSON | `CanonicalJson.Serialize(value)` and `CanonicalJson.Parse(json)` |
 | turn a DER signature into the raw form | `Es384.DerToRaw(der)` |
+| know the clock tolerance | `SignedEnvelope.ClockToleranceSeconds`: 300 |
 | tell one envelope from another, as the three services do | `EnvelopeData.GetEnvelopeId()`: the nonce of the first content. Not a member of the format |
 
 `isSigningKeyOf` is a function the caller supplies: given an identity and the key a signature carries, it answers
 whether that is the identity's signing key. The library makes no network calls itself. `Es384.IsSameKey` compares
 two keys.
+
+A `TimeStamp` is a `UnixTimeUtc` held to the whole second: a time set on an envelope or a signature is cut to the
+second it is in, and it is written and read as the text above.
 
 In `AdditionalInfo`, text is a `string`, a whole number an `int` or a `long`, an object a dictionary of `string` to
 `object`, a list any other enumerable.

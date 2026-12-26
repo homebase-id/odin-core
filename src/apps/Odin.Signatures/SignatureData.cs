@@ -15,7 +15,7 @@ namespace Odin.Signatures
     /// </summary>
     public class SignatureData
     {
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 1;
         public const int DataHashLength = 32;
 
         /// <summary>The edition of the signature's own shape. A reader refuses one it does not know.</summary>
@@ -29,8 +29,17 @@ namespace Odin.Signatures
 
         public string PublicKeyJwkBase64Url { get; set; }
 
-        /// <summary>When the signer says it signed.</summary>
-        public UnixTimeUtc TimeStamp { get; set; }
+        /// <summary>
+        /// When the signer says it signed. Held to the whole second, which is how it is written and signed: a
+        /// time set here is cut to the second it is in.
+        /// </summary>
+        public UnixTimeUtc TimeStamp
+        {
+            get => _timeStamp;
+            set => _timeStamp = IsoTime.ToTheSecond(value);
+        }
+
+        private UnixTimeUtc _timeStamp;
 
         public string SignatureAlgorithm { get; set; }
 
@@ -65,7 +74,7 @@ namespace Odin.Signatures
                 DataHashAlgorithm = HashUtil.SHA256Algorithm,
                 Identity = identity,
                 PublicKeyJwkBase64Url = publicKeyJwkBase64Url,
-                TimeStamp = UnixTimeUtc.Now(),
+                TimeStamp = UnixTimeUtc.Now(), // cut to the whole second
                 SignatureAlgorithm = Es384.Name,
                 Role = role
             };
@@ -152,7 +161,7 @@ namespace Odin.Signatures
 
         /// <summary>
         /// What keeps this from being a signature the format allows, or null when it is fine: the version, the
-        /// algorithms, the members that have to be there. Whether the signature verifies is
+        /// algorithms, the members that have to be there, the time. Whether the signature verifies is
         /// <see cref="VerifySignature"/>.
         /// </summary>
         public string FindProblem(bool signed = true)
@@ -173,8 +182,10 @@ namespace Odin.Signatures
                 return $"{who} needs a public key on {Es384.Curve} as a base64url JWK, the curve of {Es384.Name}";
             if (signed && (Signature == null || Signature.Length != Es384.SignatureLength))
                 return $"{who} needs a raw Signature of {Es384.SignatureLength} bytes";
+            if (!IsoTime.CanWrite(TimeStamp))
+                return $"{who} has a TimeStamp outside the years 0001 to 9999";
 
-            // What is left are the values: the text of the role and the range of the time
+            // What is left are the values: the text of the role
             return CanonicalJson.FindProblem(ToCanonicalObject(withSignature: false));
         }
 
@@ -195,7 +206,7 @@ namespace Odin.Signatures
                 { nameof(DataHashAlgorithm), DataHashAlgorithm },
                 { nameof(Identity), Identity.DomainName },
                 { nameof(PublicKeyJwkBase64Url), PublicKeyJwkBase64Url },
-                { nameof(TimeStamp), TimeStamp.milliseconds },
+                { nameof(TimeStamp), IsoTime.Write(TimeStamp) },
                 { nameof(SignatureAlgorithm), SignatureAlgorithm }
             };
 
@@ -221,7 +232,7 @@ namespace Odin.Signatures
                 DataHashAlgorithm = members.Text(nameof(DataHashAlgorithm)),
                 Identity = members.Identity(nameof(Identity)),
                 PublicKeyJwkBase64Url = members.Text(nameof(PublicKeyJwkBase64Url)),
-                TimeStamp = new UnixTimeUtc(members.Number(nameof(TimeStamp))),
+                TimeStamp = members.Time(nameof(TimeStamp)),
                 SignatureAlgorithm = members.Text(nameof(SignatureAlgorithm)),
                 Role = members.OptionalText(nameof(Role)),
                 Signature = members.Base64(nameof(Signature))

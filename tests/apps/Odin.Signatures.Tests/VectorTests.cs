@@ -48,11 +48,13 @@ namespace Odin.Signatures.Tests
         [Test]
         public void TheVectorsTheIssueAsksForAreThere()
         {
-            Assert.That(Valid().Count(), Is.GreaterThanOrEqualTo(7));
+            Assert.That(Valid(), Is.SupersetOf(new[] { "signed-within-the-tolerance.json" }));
+            Assert.That(Valid().Count(), Is.GreaterThanOrEqualTo(8));
             Assert.That(Invalid(), Is.SupersetOf(new[]
             {
                 "changed-content-hash.json", "changed-signers-list.json", "signer-outside-the-list.json",
-                "signature-after-closure.json", "unknown-version.json", "unknown-algorithm.json"
+                "signature-after-closure.json", "unknown-version.json", "unknown-algorithm.json",
+                "timestamp-is-a-number.json", "timestamp-with-a-fraction.json", "timestamp-with-an-offset.json"
             }));
             Assert.That(File.Exists(Path.Combine(Vectors.Folder, "walkthrough.json")), Is.True);
             Assert.That(File.Exists(Path.Combine(Vectors.Folder, "canonical-json.json")), Is.True);
@@ -110,12 +112,12 @@ namespace Odin.Signatures.Tests
         [TestCase("changed-signers-list.json", "The signature of odin.valhalla.com does not cover this envelope")]
         [TestCase("changed-signers-list-shorter.json", "The signature of odin.valhalla.com does not cover this envelope")]
         [TestCase("signer-outside-the-list.json", "loki.valhalla.com has signed and is not on the Signers list")]
-        [TestCase("signature-after-closure.json", "The signature of thor.valhalla.com is newer than the first closure")]
+        [TestCase("signature-after-closure.json", "The signature of thor.valhalla.com is dated more than 5 minutes after the first closure")]
         [TestCase("signature-added-after-closure.json", "The closure of notarius.odin.earth does not cover this envelope and what was signed before it")]
-        [TestCase("unknown-version.json", "Envelope has the version 3; the one known is 2")]
-        [TestCase("unknown-signature-version.json", "Signatures[0] has the version 3; the one known is 2")]
+        [TestCase("unknown-version.json", "Envelope has the version 3; the one known is 1")]
+        [TestCase("unknown-signature-version.json", "Signatures[0] has the version 3; the one known is 1")]
         [TestCase("no-version.json", "Envelope has no Version")]
-        [TestCase("unknown-algorithm.json", "has the SignatureAlgorithm SHA-384withECDSA; the one known is ES384")]
+        [TestCase("unknown-algorithm.json", "has the SignatureAlgorithm ES512; the one known is ES384")]
         [TestCase("unknown-hash-algorithm.json", "has the DataHashAlgorithm SHA-512; the one known is SHA-256")]
         [TestCase("identity-signs-twice.json", "odin.valhalla.com has signed twice")]
         [TestCase("nobody-signed.json", "Nobody has signed the envelope")]
@@ -125,6 +127,9 @@ namespace Odin.Signatures.Tests
         [TestCase("decimal-in-additional-info.json", "a number has to be whole")]
         [TestCase("null-member.json", "is null; a member without a value is left out")]
         [TestCase("unknown-member.json", "Envelope has the member Comment, which this version of the format does not know")]
+        [TestCase("timestamp-is-a-number.json", "Envelope.TimeStamp has to be a time in UTC to the second, written as text")]
+        [TestCase("timestamp-with-a-fraction.json", "Signatures[0].TimeStamp has to be a time in UTC to the second, written as text")]
+        [TestCase("timestamp-with-an-offset.json", "Signatures[0].TimeStamp has to be a time in UTC to the second, written as text")]
         public void AnInvalidVectorIsRefusedForWhatItsDescriptionNames(string file, string expectedProblem)
         {
             using var vector = Vectors.Read("invalid", file);

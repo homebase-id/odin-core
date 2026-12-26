@@ -1,13 +1,13 @@
 {
-  "description": "The SignatureAlgorithm is SHA-384withECDSA, the prototype's name for it, and the signature is signed as such.",
+  "description": "The SignatureAlgorithm is ES512, which this version does not know, and the signature is signed as such.",
   "intact": false,
   "complete": false,
   "signedEnvelope": {
     "Envelope": {
-      "Version": 2,
+      "Version": 1,
       "EnvelopeType": "contract",
       "EnvelopeSubType": "sale",
-      "TimeStamp": 1798292214554,
+      "TimeStamp": "2026-12-26T14:16:54Z",
       "Contents": [
         {
           "Name": "contract.txt",
@@ -37,15 +37,15 @@
     },
     "Signatures": [
       {
-        "Version": 2,
-        "DataHash": "0PUDuJv7BvfVo4dT9T+QvqrrPKvXhrFd/1iRTfulrZI=",
+        "Version": 1,
+        "DataHash": "CSVf5GZ3wNH2JQNixeGPJyl7sKSxKCv0J0/rnFdr6xQ=",
         "DataHashAlgorithm": "SHA-256",
         "Identity": "odin.valhalla.com",
         "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IlV3X1R5SDlHblkxS09JZGlyRlRJcmRPaWhwdXdCX0pnV3NPQkxIQ3RHcjhfdW5Pa2dfZ202RGtZRkJtTUUwRGoiLCJ5IjoialVqNHJnUTN2cmpKeG94V3lzOWs4VmlhWTFxdXhJQi1TaThiX1pTdmlLaE9uUURaaTd0bXVjckFhZmZ1Q2JWYSJ9",
-        "TimeStamp": 1798292214638,
-        "SignatureAlgorithm": "SHA-384withECDSA",
+        "TimeStamp": "2026-12-26T14:17:02Z",
+        "SignatureAlgorithm": "ES512",
         "Role": "seller",
-        "Signature": "5fRb54XyHhgJKUIqRjMNK92YkxUSdUDKU5MUSZrNiz2IFXS05Of3PNxLE15ceyPFhtxvrVimDsXqjtN7v3s3olUApSAlx6Dor9MoLpRjsDpSCqcftVlA1nygzuS6vWWg"
+        "Signature": "FXYpseu9N/X7e3ZXK0v4SPaqrDjpwpg2hc/7R/Nk+xnMy2MBGbD4B4bdsTa7EROsoKLW4nFUv+tNm9bai3LYGTIBD1WlaskfvodgozRE1zASmQHJUrlxZ8sI76XTUD3b"
       }
     ],
     "NotariusPublicus": []

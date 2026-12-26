@@ -73,15 +73,15 @@ or entity's digital presence by means of digital signatures.
 
 
 ## Attestation JSON Structure
-An attestation is a signed envelope, version 2. The format, what is signed and how it is checked are described in
+An attestation is a signed envelope, version 1. The format, what is signed and how it is checked are described in
 [the signed envelope spec](../Odin.Signatures/SPEC.md). Here's an outline of an attestation:
 
 {
     "Envelope": {
-        "Version": 2,
+        "Version": 1,
         "EnvelopeType": "attestation",
         "EnvelopeSubType": "",
-        "TimeStamp": <UNIX timestamp in milliseconds>,
+        "TimeStamp": "<Time in UTC to the second, e.g. '2026-12-26T14:16:54Z'>",
         "Contents": [
             {
                 "Name": "AdditionalInfo.data",
@@ -98,21 +98,21 @@ An attestation is a signed envelope, version 2. The format, what is signed and h
             "data": {
                 "LegalName": "<Legal name of the identity>"
             },
-            "expiration": "<Expiration date of the attestation>",
+            "expiration": "<Expiration date of the attestation, e.g. '2031-12-25'>",
             "identity": "<Identity being attested, e.g. 'frodo.baggins.me'>",
-            "issued": "<Issued date of the attestation>",
+            "issued": "<Issued date of the attestation, e.g. '2026-12-26'>",
             "URL": "<URL for verification> ($signature is to be replaced with the signature value below)",
             "usagePolicyUrl": "<URL of the usage policy>"
         }
     },
     "Signatures": [
         {
-            "Version": 2,
+            "Version": 1,
             "DataHash": "<SHA-256 hash of the canonical JSON of Envelope>",
             "DataHashAlgorithm": "SHA-256",
             "Identity": "<Identity of the signing authority, e.g. 'id.odin.earth'>",
             "PublicKeyJwkBase64Url": "<Public key of the signing authority, a JWK>",
-            "TimeStamp": <UNIX timestamp in milliseconds>,
+            "TimeStamp": "<Time in UTC to the second, e.g. '2026-12-26T14:16:54Z'>",
             "SignatureAlgorithm": "ES384",
             "Signature": "<Signature of the signing authority>"
         }

@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Odin.Core;
 using Odin.Core.Cryptography.Data;
+using Odin.Core.Time;
 
 namespace Odin.Signatures.Tests
 {
@@ -21,11 +23,25 @@ namespace Odin.Signatures.Tests
             return (pwd, new EccFullKeyData(pwd, size, 1));
         }
 
+        //
+        // A time as the format writes it, spelled out here as another implementation would do it
+        //
+
+        /// <summary>The one spelling of a time: 2026-12-26T14:16:54Z.</summary>
+        public static string Iso(DateTimeOffset time) => time.ToUniversalTime().ToString("yyyy'-'MM'-'dd'T'HH':'mm':'ss'Z'", CultureInfo.InvariantCulture);
+
+        public static string Iso(UnixTimeUtc time) => Iso(time.ToDateTimeOffset());
+
+        /// <summary>The time a text in the one spelling says.</summary>
+        public static UnixTimeUtc At(string iso) => new UnixTimeUtc(DateTimeOffset.ParseExact(iso, "yyyy'-'MM'-'dd'T'HH':'mm':'ss'Z'",
+            CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal));
+
         /// <summary>
         /// A signature as another implementation would make it: the canonical JSON of the members, signed, no rule applied.
+        /// The time goes in as it is to be written: text in the one spelling, or whatever a test wants refused.
         /// </summary>
         public static SortedDictionary<string, object> SignedByHand(string identity, SensitiveByteArray pwd, EccFullKeyData key,
-            byte[] covered, long timeStamp, string role = null, int version = 2,
+            byte[] covered, object timeStamp, string role = null, int version = 1,
             string signatureAlgorithm = "ES384", string dataHashAlgorithm = "SHA-256", bool sign = true)
         {
             var signature = new SortedDictionary<string, object>(StringComparer.Ordinal)

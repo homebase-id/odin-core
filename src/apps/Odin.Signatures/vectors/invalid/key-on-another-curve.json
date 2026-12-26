@@ -4,10 +4,10 @@
   "complete": false,
   "signedEnvelope": {
     "Envelope": {
-      "Version": 2,
+      "Version": 1,
       "EnvelopeType": "contract",
       "EnvelopeSubType": "sale",
-      "TimeStamp": 1798292214554,
+      "TimeStamp": "2026-12-26T14:16:54Z",
       "Contents": [
         {
           "Name": "contract.txt",
@@ -34,15 +34,15 @@
     },
     "Signatures": [
       {
-        "Version": 2,
-        "DataHash": "M0L06JRwI2LMAiMCPcmz83hETrLuFUnGwkD3lV0og+o=",
+        "Version": 1,
+        "DataHash": "HGm3ahZqT5WTsYGEeqdrwA8OzdG3vWHeqytD6Mhj9vU=",
         "DataHashAlgorithm": "SHA-256",
         "Identity": "odin.valhalla.com",
-        "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMjU2IiwieCI6ImlGMkd5cF9ra2JDSktoUnFqczBDd3hXcnhIYV9hTTVJejdPcFIzUERZNnMiLCJ5IjoiUldBdzMzV3c0RnQ3VjNMNlZyazlvaUtIZ0ZTVjZtMk5OYmpaZWhLbTNfVSJ9",
-        "TimeStamp": 1798292214638,
+        "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMjU2IiwieCI6ImRQMGZuUnBqdE40Q1lsdXEwRHVWS0FFQWxydjlER1l6SThmWjNUTHItY3ciLCJ5IjoiV1cxR2xkdkMycHYzWGhCTVd6X3ZBa2ZSWXBSRUtjTVVEUW41UjJNLXAyayJ9",
+        "TimeStamp": "2026-12-26T14:17:02Z",
         "SignatureAlgorithm": "ES384",
         "Role": "seller",
-        "Signature": "mE8cUntiNBtRNbC/zDGdaWE6j4GGN7Lqhpm/EArWRrm757e7V0XWEdlmaYtxbPW01KwWjmalOfgR+hOZ2BSB1Q=="
+        "Signature": "a3OTwnF/IVQq/bHWGJQ8EJlgcdnwQrkKGG4WCpxbyYoicwxfyav3r6Rk/aW0fxaCIS3MoKKOapd/s4uEVo8nlQ=="
       }
     ],
     "NotariusPublicus": []

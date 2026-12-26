@@ -1,13 +1,13 @@
 {
-  "description": "The envelope has a member version 2 does not know. It is signed as such.",
+  "description": "The envelope has a member this version does not know. It is signed as such.",
   "intact": false,
   "complete": false,
   "signedEnvelope": {
     "Envelope": {
-      "Version": 2,
+      "Version": 1,
       "EnvelopeType": "contract",
       "EnvelopeSubType": "sale",
-      "TimeStamp": 1798292214554,
+      "TimeStamp": "2026-12-26T14:16:54Z",
       "Contents": [
         {
           "Name": "contract.txt",
@@ -31,19 +31,19 @@
           "Muninn"
         ]
       },
-      "Comment": "not a member of version 2"
+      "Comment": "not a member of the format"
     },
     "Signatures": [
       {
-        "Version": 2,
-        "DataHash": "gYD8MwZjGzhpCswcOESzmQckESLQirX0qZZNWy40q4g=",
+        "Version": 1,
+        "DataHash": "PI7AP1oMeD/Vi6gWRO+ey99yXdB75VAUEHrbeyJEYgc=",
         "DataHashAlgorithm": "SHA-256",
         "Identity": "odin.valhalla.com",
         "PublicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IlV3X1R5SDlHblkxS09JZGlyRlRJcmRPaWhwdXdCX0pnV3NPQkxIQ3RHcjhfdW5Pa2dfZ202RGtZRkJtTUUwRGoiLCJ5IjoialVqNHJnUTN2cmpKeG94V3lzOWs4VmlhWTFxdXhJQi1TaThiX1pTdmlLaE9uUURaaTd0bXVjckFhZmZ1Q2JWYSJ9",
-        "TimeStamp": 1798292214638,
+        "TimeStamp": "2026-12-26T14:17:02Z",
         "SignatureAlgorithm": "ES384",
         "Role": "seller",
-        "Signature": "XzYs7ZAFz09BgmK4yDQywu+lEmyqo38rA3lLBO24k8SPSjEEfYHdVDjgItrnlpUr4jabHbFn/FjgE46PZB+wFJcXSj7i8dTT9xJYTTNPs3chAY3/k2pGQf1MmUjHBL51"
+        "Signature": "prJYFjyoKHIokrEAHICxnrgKtGXTqaKxwkWXkJe1PUGwRW6veZJZc3bF6hJULkr8GLQp0t9luDdsi87nhyauB0YVU8+S8Hn06bKmaXzxYEBkKdVt4hRuS67/vdpDkoAE"
       }
     ],
     "NotariusPublicus": []

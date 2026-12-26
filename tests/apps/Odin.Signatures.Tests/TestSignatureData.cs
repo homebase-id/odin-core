@@ -113,7 +113,7 @@ public class SignatureDataTest
         var (pwd, key) = NewKey();
         var signature = SignatureData.NewSignature(TestData, Odin, pwd, key, "seller");
 
-        Assert.That(signature.Version, Is.EqualTo(2));
+        Assert.That(signature.Version, Is.EqualTo(1));
         Assert.That(signature.DataHash, Is.EqualTo(SHA256.HashData(TestData)));
         Assert.That(signature.DataHashAlgorithm, Is.EqualTo("SHA-256"));
         Assert.That(signature.SignatureAlgorithm, Is.EqualTo("ES384"));
@@ -136,8 +136,8 @@ public class SignatureDataTest
             "\"PublicKeyJwkBase64Url\":\"" + key.PublicKeyJwkBase64Url() + "\"," +
             "\"Role\":\"seller\"," +
             "\"SignatureAlgorithm\":\"ES384\"," +
-            "\"TimeStamp\":" + signature.TimeStamp.milliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," +
-            "\"Version\":2}";
+            "\"TimeStamp\":\"" + Iso(signature.TimeStamp) + "\"," +
+            "\"Version\":1}";
         Assert.That(Encoding.UTF8.GetString(signature.GetBytesToSign()), Is.EqualTo(expected));
 
         // And the signature is plain ES384 over those bytes: another implementation (here .NET's own, where
@@ -200,7 +200,7 @@ public class SignatureDataTest
     // Defect: the algorithm names in a signature are not checked.
     //
 
-    [TestCase("SHA-256", "SHA-384withECDSA")] // the prototype's name
+    [TestCase("SHA-256", "ES512")]
     [TestCase("SHA-256", "ES256")]
     [TestCase("SHA-256", "nonsense")]
     [TestCase("SHA-512", "ES384")]
@@ -240,7 +240,7 @@ public class SignatureDataTest
             { "DataHashAlgorithm", s.DataHashAlgorithm },
             { "Identity", s.Identity.DomainName },
             { "PublicKeyJwkBase64Url", s.PublicKeyJwkBase64Url },
-            { "TimeStamp", s.TimeStamp.milliseconds },
+            { "TimeStamp", Iso(s.TimeStamp) },
             { "SignatureAlgorithm", s.SignatureAlgorithm }
         });
     }
@@ -265,7 +265,7 @@ public class SignatureDataTest
     [Test]
     public void ASignatureWhoseKeyIsNotOnTheCurveOfItsAlgorithmDoesNotVerify()
     {
-        // A P-256 key signs (SHA-256 with ECDSA, in DER) and labels the signature ES384, as the prototype did
+        // A P-256 key signs (SHA-256 with ECDSA, in DER) and labels the signature ES384
         var (pwd256, key256) = NewKey(EccKeySize.P256);
         var (_, key384) = NewKey();
         var signature = SignatureData.Prepare(TestData, Odin, key384.PublicKeyJwkBase64Url());
