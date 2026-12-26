@@ -32,6 +32,13 @@ What holds for every change today.
   being there. (Today the list is in code and the same on every host; it is to move to the host's configuration.)
 - **No code for older servers,** for the time being: we run the server farm ourselves, so there are none.
 
+## To clean up soon
+
+Near-term clean-up of what exists, ahead of new features.
+
+- **Every drive gets the right sharing model.** Go through all drives: many that are something else today need to be
+  Private Share, and some may need to be Private.
+
 ## Being replaced
 
 What exists today and is to go, and what takes its place.
