@@ -66,7 +66,7 @@ class Paths(unittest.TestCase):
                   "androidApp/src/main/resources/META-INF/services/kotlinx.coroutines.CoroutineExceptionHandler",
                   "iosApp/iosApp.xcodeproj/xcshareddata/xcschemes/iosApp.xcscheme", "iosApp/ShareExtension/Base.lproj/MainInterface.storyboard",
                   "src/Odin.Oidc.Login/Pages/Consent.cshtml", "Dockerfile", "Makefile", "web/app.css", "web/vite.config.cjs",
-                  "packaging/linux/homebase-filesync.spec"]
+                  "packaging/linux/homebase-filesync.spec", "packages/libs/js-lib/src/auth/auth.ts"]
         skips = ["a/src/jvmTest/kotlin/ATest.kt", "tests/apps/DriveTests.cs", "docs/x.kt", "README.md",
                  "webApp/src/wasmJsMain/resources/sql-wasm.js", "webApp/src/wasmJsMain/resources/mp4box.all.min.js",
                  "webApp/src/wasmJsMain/resources/ffmpeg-wasm/core/esm/ffmpeg-core.js", "androidApp/src/main/res/drawable/x.xml",

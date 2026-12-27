@@ -17,7 +17,7 @@ SPECIAL = {"def"}  # a cinterop .def: # comments above its --- line, C below it
 NAMES = {"Fastfile": "rb", "Podfile": "rb", "Gemfile": "rb", "CMakeLists.txt": "cmake", "Dockerfile": "docker",
          "Makefile": "make", "objc-entry-points.txt": "lines"}
 NOT_CODE = re.compile(
-    r"(^|/)(libs|vendor|third_party|gradle/local-repo|node_modules|docs|fixtures?|\.idea|ffmpeg-wasm/core)/"
+    r"(^|/)(vendor|third_party|gradle/local-repo|node_modules|docs|fixtures?|\.idea|ffmpeg-wasm/core)/"
     r"|\.xcframework/|stb_image|/cpp/blake3/|\.min\.js$|(^|/)sql-wasm\.js$|\.lock$|package-lock\.json$"
     r"|(^|/)composeResources/|(^|/)res/(?!xml/)|(^|/)resources/(?!META-INF/|.*\.(js|mjs|html|json)$)"
     r"|(^|/)src/[A-Za-z]*[Tt]est[A-Za-z]*/|^tests?/|(^|/)(__tests__|test-utils|test-fixtures|iosAppTests)/"
