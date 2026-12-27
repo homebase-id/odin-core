@@ -230,7 +230,7 @@ public class SendReviewedConnectionRequestTests : V2Fixture
         await frodo.Admin.CreateDrive(drive, "readDrive", allowAnonymousReads: false);
 
         var appId = Guid.NewGuid();
-        var app = await AppSession.SetupAsync(frodo, drive, DrivePermission.Read, PermissionKeyAllowance.Apps, knownAppId: appId);
+        var app = await AppSession.SetupAsync(frodo, drive, DrivePermission.Read, TestAppPermissions.AllButSigning, knownAppId: appId);
 
         var circle = Guid.NewGuid();
         await frodo.Admin.CreateCircle(circle, "read-circle", new PermissionSetGrantRequest

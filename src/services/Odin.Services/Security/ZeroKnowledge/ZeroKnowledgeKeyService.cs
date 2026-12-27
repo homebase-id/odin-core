@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Core.Storage;
+using Odin.Core.Storage.Cache;
 using Odin.Core.Cryptography.Data;
 using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Storage.Database.Identity.Table;
@@ -19,6 +20,7 @@ using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Standard;
 using Odin.Services.Drives.Management;
+using Odin.Services.EncryptionKeyService;
 using Odin.Services.Security.PasswordRecovery.Shamir.ShardRequestApproval;
 
 namespace Odin.Services.Security.ZeroKnowledge;
@@ -40,9 +42,17 @@ public class ZeroKnowledgeKeyService(
     StandardFileSystem fileSystem,
     IAppRegistrationService appRegistrationService,
     Provisioner provisioner,
+    PublicPrivateKeyService publicPrivateKeyService,
     IdentityDatabase db)
 {
     private static readonly Guid ZkKeyStorageId = Guid.Parse("4f1c2b8e-7d3a-4c6b-9e5f-1a2b3c4d5e6f");
+
+    /// <summary>
+    /// Where the signing key is kept (<see cref="ZkSigningKeyRecord"/>): a record of its own beside
+    /// <see cref="ZkKeyRecord"/>, so that record's writers, which write the whole of it back, never touch it.
+    /// </summary>
+    private static readonly Guid ZkSigningKeyStorageId = Guid.Parse("76ad2b8f-1cbb-4b89-aa6b-7b696dbb62c4");
+
     private const string ZkKeyContextKey = "b3e7c1d2-5a4f-4e8b-9c6d-7f8a9b0c1d2e";
 
     private static readonly SingleKeyValueStorage Storage =
@@ -69,6 +79,76 @@ public class ZeroKnowledgeKeyService(
         {
             throw new OdinClientException("Zero-knowledge keys are already set",
                 OdinClientErrorCode.ZeroKnowledgeKeysAlreadySet);
+        }
+    }
+
+    /// <summary>
+    /// Stores the identity's signing key pair, made by the browser, on an identity that has none: the public half,
+    /// which the identity publishes from here on, and the private half locked by the zero-knowledge master key, as
+    /// given.  A record of its own (<see cref="ZkSigningKeyRecord"/>), so no writer of the other keys can put an older
+    /// state back over it.  Refused when there is a signing key: replacing one is not built, so two first logins can't
+    /// both win and a stale tab can't replace the key the identity has.  In one transaction the signing key the server
+    /// made for an older identity is deleted, and so is any app's copy of the private half: one can only be left from
+    /// an earlier key, forgotten by a reset with today's master key (<see cref="DeleteAsync"/>).
+    /// </summary>
+    public async Task SaveSigningKeyAsync(ZkSigningKeyRequest request, IOdinContext odinContext)
+    {
+        odinContext.Caller.AssertHasMasterKey();
+        request.Validate();
+        var record = new ZkSigningKeyRecord
+        {
+            SigningPublicKeyJwk = request.PlainSigningPublicKeyJwk(),
+            ZkMasterKeyEncryptedSigningPrivateKey = request.ZkMasterKeyEncryptedSigningPrivateKey,
+            Created = UnixTimeUtc.Now()
+        };
+
+        await using var tx = await db.BeginStackedTransactionAsync();
+
+        // The zero-knowledge master key locks the private half, so it must exist
+        await GetRecordOrFailAsync();
+
+        // Insert-if-absent, not check-then-write: two first logins at once must not both win.
+        if (!await Storage.TryInsertAsync(tblKeyValue, ZkSigningKeyStorageId, record))
+        {
+            throw new OdinClientException("The identity already has a signing key",
+                OdinClientErrorCode.ZeroKnowledgeKeysAlreadySet);
+        }
+
+        await publicPrivateKeyService.DeleteServerMadeSigningKeyAsync();
+        await appRegistrationService.RemoveSigningKeyCopiesAsync(odinContext);
+        tx.Commit();
+    }
+
+    /// <summary>The signing key the browser stored, both halves as stored; null for none.  For the owner console's status.</summary>
+    public async Task<ZkSigningKeyRecord> GetSigningKeyAsync(IOdinContext odinContext)
+    {
+        odinContext.Caller.AssertHasMasterKey();
+        return await Storage.GetAsync<ZkSigningKeyRecord>(tblKeyValue, ZkSigningKeyStorageId);
+    }
+
+    /// <summary>
+    /// The signing public key the browser stored (a JWK), null for none: read by
+    /// <see cref="PublicPrivateKeyService.GetSigningPublicKeyAsync"/>, which publishes it.
+    /// </summary>
+    internal static async Task<string> GetSigningPublicKeyJwkAsync(TableKeyValueCached tblKeyValue) =>
+        (await Storage.GetAsync<ZkSigningKeyRecord>(tblKeyValue, ZkSigningKeyStorageId))?.SigningPublicKeyJwk;
+
+    /// <summary>
+    /// Whether the browser has stored a signing key, so an app may be given the permission to sign and a copy of the
+    /// key.  A cached "no" refuses something, so it is confirmed past the cache: another node may have stored the key
+    /// since this one cached that there is none.  A cached "yes" is taken as it is: at worst an app is given the
+    /// permission just after a reset on another node forgot the key, the state a reset leaves every signing app in.
+    /// </summary>
+    internal async Task<bool> HasSigningKeyAsync()
+    {
+        if (await GetSigningPublicKeyJwkAsync(tblKeyValue) != null)
+        {
+            return true;
+        }
+
+        using (ReadPastCache.Begin())
+        {
+            return await GetSigningPublicKeyJwkAsync(tblKeyValue) != null;
         }
     }
 
@@ -286,11 +366,13 @@ public class ZeroKnowledgeKeyService(
     /// Forgets the keys after a reset with today's master key: they are locked by the forgotten
     /// password and can never be opened again.  The browser makes new ones at the next login.  The apps' keys
     /// and their copies of drive keys stay: the devices that hold an app's key may be the only way left into its
-    /// zero-knowledge drives.
+    /// zero-knowledge drives.  The signing key is forgotten with the keys: the zero-knowledge master key that locks
+    /// its private half is one of them.
     /// </summary>
     public async Task DeleteAsync()
     {
         await Storage.DeleteAsync(tblKeyValue, ZkKeyStorageId);
+        await Storage.DeleteAsync(tblKeyValue, ZkSigningKeyStorageId);
     }
 
     /// <summary>

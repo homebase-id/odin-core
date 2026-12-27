@@ -284,7 +284,7 @@ public class AppCircleDefinitionTests : V2Fixture
     {
         var owner = await LoginAsOwner();
         var appClient = await CreateAppAndClient(owner,
-            PermissionKeyAllowance.Apps.ToArray());
+            TestAppPermissions.AllButSigning.ToArray());
 
         Guid? otherAppId = null;
         if (ownedByAnotherApp)
@@ -322,7 +322,7 @@ public class AppCircleDefinitionTests : V2Fixture
     {
         var owner = await LoginAsOwner();
         var appClient = await CreateAppAndClient(owner,
-            PermissionKeyAllowance.Apps.ToArray());
+            TestAppPermissions.AllButSigning.ToArray());
 
         var otherAppId = Guid.NewGuid();
         await CreateAppAndClient(owner, otherAppId, PermissionKeys.ReadCircleMembership);
@@ -408,7 +408,7 @@ public class AppCircleDefinitionTests : V2Fixture
     public async Task AppFailsToRemoveMembersOfAnotherAppsCircle()
     {
         var owner = await LoginAsOwner();
-        var appClient = await CreateAppAndClient(owner, PermissionKeyAllowance.Apps.ToArray());
+        var appClient = await CreateAppAndClient(owner, TestAppPermissions.AllButSigning.ToArray());
 
         var otherAppId = Guid.NewGuid();
         await CreateAppAndClient(owner, otherAppId);
@@ -478,7 +478,7 @@ public class AppCircleDefinitionTests : V2Fixture
     {
         var owner = await LoginAsOwner();
         var appClient = await CreateAppAndClient(owner,
-            PermissionKeyAllowance.Apps.ToArray());
+            TestAppPermissions.AllButSigning.ToArray());
         var def = await CreateRandomCircle(owner);
 
         var response = await appClient.RefitFor<IConnectionNetworkHttpClientApiV2>().DeleteCircle(def.Id.Value);
@@ -937,7 +937,7 @@ public class AppCircleDefinitionTests : V2Fixture
     {
         var owner = await LoginAsOwner();
         var appClient = await CreateAppAndClient(owner,
-            PermissionKeyAllowance.Apps.ToArray());
+            TestAppPermissions.AllButSigning.ToArray());
         var def = await CreateRandomCircle(owner);
 
         var response = await appClient.RefitFor<IConnectionNetworkHttpClientApiV2>().DisableCircle(def.Id.Value);

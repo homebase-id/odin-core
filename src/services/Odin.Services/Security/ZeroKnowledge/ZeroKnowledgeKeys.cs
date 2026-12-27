@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json;
 using Odin.Core;
 using Odin.Core.Cryptography.Data;
 using Odin.Core.Cryptography.Login;
@@ -16,7 +17,9 @@ namespace Odin.Services.Security.ZeroKnowledge;
 /// </summary>
 /// <remarks>
 /// One record, so a reset with today's master key, which forgets it, forgets every copy tied to the
-/// lost zero-knowledge master key with it.
+/// lost zero-knowledge master key with it.  One value locked by that key lives outside it, in
+/// <see cref="ZkSigningKeyRecord"/>; <c>ZeroKnowledgeKeyService.DeleteAsync</c> removes both.  A value
+/// added as a record of its own has to be added there too.
 /// </remarks>
 public sealed record ZkKeyRecord
 {
@@ -103,6 +106,32 @@ public sealed record ZkKeyRecord
 }
 
 /// <summary>
+/// The identity's signing key pair, as stored (docs/owner-keys.md, "The signing key"): made by the browser, written
+/// once, on an identity that has none, and never changed.
+/// </summary>
+/// <remarks>
+/// A record of its own beside <see cref="ZkKeyRecord"/>, not a part of it: that record's writers (a password login,
+/// the phrase, a friend deal) each write the whole of it back, and would put it back without a signing key stored
+/// since they read it.  A reset with today's master key forgets both records together.
+/// </remarks>
+public sealed record ZkSigningKeyRecord
+{
+    /// <summary>
+    /// The public half (P-384, a JWK of its four members <c>kty</c>, <c>crv</c>, <c>x</c> and <c>y</c>): the key the
+    /// identity publishes (docs/owner-keys.md, <c>Sign-PK-Pub</c>).
+    /// </summary>
+    public string SigningPublicKeyJwk { get; init; }
+
+    /// <summary>
+    /// The private half (PKCS8), locked by the zero-knowledge master key.  Stored as given: nothing on the server opens
+    /// it or signs with it.
+    /// </summary>
+    public string ZkMasterKeyEncryptedSigningPrivateKey { get; init; }
+
+    public UnixTimeUtc Created { get; init; }
+}
+
+/// <summary>
 /// The browser's keys, sent when it first makes them and on every password change: a password change
 /// re-locks the master key.
 /// </summary>
@@ -127,6 +156,98 @@ public sealed class ZkKeysRequest
         ZkBlob.AssertSealedOrNull(PhrasePublicKeyEncryptedPassword, nameof(PhrasePublicKeyEncryptedPassword));
         ZkBlob.AssertSealedOrNull(ShamirPublicKeyEncryptedPassword, nameof(ShamirPublicKeyEncryptedPassword));
     }
+}
+
+/// <summary>
+/// The identity's signing key pair, made by the browser: the public half, and the private half locked by the
+/// zero-knowledge master key.  Stored only on an identity that has no signing key.
+/// </summary>
+public sealed class ZkSigningKeyRequest
+{
+    /// <summary>
+    /// The public half, a JWK: its text members <c>kty</c> (<c>EC</c>), <c>crv</c> (<c>P-384</c>), <c>x</c> and
+    /// <c>y</c>.  Any other member is ignored, whatever its type, so a browser's <c>exportKey("jwk")</c> is taken as it
+    /// is, with its <c>ext</c> and <c>key_ops</c>.  One that carries the private part (<c>d</c>) is refused, so the
+    /// server is never handed the key it must not hold.
+    /// </summary>
+    public string SigningPublicKeyJwk { get; set; }
+
+    /// <summary>The private half (PKCS8), locked by the zero-knowledge master key.</summary>
+    public string ZkMasterKeyEncryptedSigningPrivateKey { get; set; }
+
+    public void Validate()
+    {
+        PlainSigningPublicKeyJwk();
+        ZkBlob.AssertLocked(ZkMasterKeyEncryptedSigningPrivateKey, nameof(ZkMasterKeyEncryptedSigningPrivateKey),
+            maxLength: MaxLockedPrivateKeyLength);
+    }
+
+    /// <summary>
+    /// The most characters a locked private half may have, as stored for the identity and as an app's copy: one
+    /// limit, so that whatever is stored can also be copied.  A locked P-384 PKCS8 is under 300.
+    /// </summary>
+    public const int MaxLockedPrivateKeyLength = 1024;
+
+    /// <summary>The most characters a posted public JWK may have.  A P-384 one as a browser exports it is under 300.</summary>
+    public const int MaxPublicKeyJwkLength = 1024;
+
+    /// <summary>
+    /// The public half as it is stored and published: the four members <c>kty</c>, <c>crv</c>, <c>x</c> and <c>y</c>,
+    /// and nothing else that was posted with them.  Refuses a <see cref="SigningPublicKeyJwk"/> that is not a P-384
+    /// public key, or carries <c>d</c>.
+    /// </summary>
+    /// <remarks>
+    /// The four members are read here, not by <see cref="ZkBlob.AssertPublicKey"/>, whose reader takes a JWK of text
+    /// members only; it then checks the plain form made from them.
+    /// </remarks>
+    internal string PlainSigningPublicKeyJwk()
+    {
+        OdinValidationUtils.AssertNotNullOrEmpty(SigningPublicKeyJwk, nameof(SigningPublicKeyJwk));
+        if (SigningPublicKeyJwk.Length > MaxPublicKeyJwkLength)
+        {
+            throw new OdinClientException(
+                $"{nameof(SigningPublicKeyJwk)} is longer than {MaxPublicKeyJwkLength} characters",
+                OdinClientErrorCode.ArgumentError);
+        }
+
+        string fourMembers = null;
+        try
+        {
+            using var jwk = JsonDocument.Parse(SigningPublicKeyJwk);
+            var root = jwk.RootElement;
+            if (root.ValueKind == JsonValueKind.Object)
+            {
+                if (root.TryGetProperty("d", out _))
+                {
+                    throw new OdinClientException(
+                        $"{nameof(SigningPublicKeyJwk)} carries the private key (d); send the public half only",
+                        OdinClientErrorCode.ArgumentError);
+                }
+
+                if (TextMember(root, "kty") == "EC" && TextMember(root, "crv") == "P-384" &&
+                    TextMember(root, "x") is { } x && TextMember(root, "y") is { } y)
+                {
+                    fourMembers = JsonSerializer.Serialize(new { kty = "EC", crv = "P-384", x, y });
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // not JSON: refused below, as any other value that is not the key
+        }
+
+        if (fourMembers == null)
+        {
+            throw new OdinClientException($"{nameof(SigningPublicKeyJwk)} is not a P-384 public key", OdinClientErrorCode.ArgumentError);
+        }
+
+        ZkBlob.AssertPublicKey(fourMembers, nameof(SigningPublicKeyJwk));
+        return ZkSeal.PublicKeyJwk(ZkSeal.RawPublicKey(fourMembers));
+    }
+
+    /// <summary>The member <paramref name="name"/> of <paramref name="jwk"/> when it is text; null when it is missing or of another type.</summary>
+    private static string TextMember(JsonElement jwk, string name) =>
+        jwk.TryGetProperty(name, out var member) && member.ValueKind == JsonValueKind.String ? member.GetString() : null;
 }
 
 /// <summary>
@@ -351,6 +472,18 @@ public sealed class ZkStatusResponse
     /// copy.
     /// </summary>
     public bool DealNeedsDealing { get; init; }
+
+    /// <summary>
+    /// The identity's signing public key (a JWK) once the browser has stored one; null until then, and the browser
+    /// makes the pair at a password login.
+    /// </summary>
+    public string SigningPublicKeyJwk { get; init; }
+
+    /// <summary>
+    /// With <see cref="SigningPublicKeyJwk"/>: the signing private key locked by the zero-knowledge master key, which
+    /// the browser opens to lock a copy for an app that may sign.
+    /// </summary>
+    public string ZkMasterKeyEncryptedSigningPrivateKey { get; init; }
 }
 
 /// <summary>The recovery phrase, handed over once for the takeover.</summary>

@@ -87,8 +87,7 @@ public class ContactKeysTests : V2Fixture
         var newKey = SealKeyId((await ZkOwnerSteps.ConvertShardRecoveryDriveAsync(sam, samsZkMasterKey)).WriteOnlyPublicKeyJwk);
         Assert.That(newKey, Is.Not.EqualTo(oldKey), "precondition");
 
-        var sync = await new V2ContactsClient(frodo.Identity, frodo.Factory).SyncAsync(sam.Identity.DomainName);
-        Assert.That(sync.StatusCode, Is.EqualTo(HttpStatusCode.Accepted));
+        await SyncContactAsync(frodo, sam.Identity);
 
         var keys = (await KeysFileAsync(frodo, sam)).Keys!.Keys;
         Assert.That(keys.Single(k => k.KeyId == newKey).Retired, Is.Null, "the drive's key now");
@@ -235,22 +234,21 @@ public class ContactKeysTests : V2Fixture
         Assert.That(Key(PeerPublicKey.P384, raw.ToBase64(), keyId: "").IsWellFormed(), Is.False, "no id");
     }
 
+    /// <summary>
+    /// <paramref name="owner"/>'s keys file of <paramref name="of"/>, its header with its keys (<see cref="ZkTestFiles.KeysFileAsync"/>);
+    /// nulls when there is none.
+    /// </summary>
     private static async Task<(SharedSecretEncryptedFileHeader? Header, StoredKeys? Keys)> KeysFileAsync(OwnerSession owner,
         OwnerSession of)
     {
-        var uniqueId = ContactKeysService.ToKeysUniqueId(of.Identity);
-        var header = await owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, ContactDriveId);
+        var header = await owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(ContactKeysService.ToKeysUniqueId(of.Identity), ContactDriveId);
         if (header.StatusCode == HttpStatusCode.NotFound)
         {
             return (null, null);
         }
 
         Assert.That(header.IsSuccessStatusCode, Is.True, $"reading the keys file: {header.StatusCode}");
-        var payload = await owner.Drives.Reader.GetPayloadByUniqueIdAsync(uniqueId, ContactDriveId, ContactKeysService.KeysPayloadKey);
-        Assert.That(payload.IsSuccessStatusCode, Is.True, $"reading its payload: {payload.StatusCode}");
-        var json = await payload.Content!.ReadAsStringAsync();
-        Assert.That(json, Does.Not.Contain("versionTag"), "the version tag is the file's, not in its payload");
-        return (header.Content, OdinSystemSerializer.Deserialize<StoredKeys>(json));
+        return (header.Content, await ZkTestFiles.KeysFileAsync(owner, of.Identity));
     }
 
     private static string SealKeyId(string publicKeyJwk) => PeerKeysService.DriveKeyId(ZkSeal.RawPublicKey(publicKeyJwk));

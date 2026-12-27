@@ -79,7 +79,21 @@ unused end it **(V)**.
 `ReadConnections` 10, `ReadConnectionRequests` 30, `ReadCircleMembership` 50, `ManageCircleMembership` 51,
 `ReadWhoIFollow` 80, `ReadMyFollowers` 130, `ManageFeed` 150, `ManageContacts` 160, `ManageProfile` 170,
 `UseTransitWrite` 210, `UseTransitRead` 305, `SendPushNotifications` 405, `PublishStaticContent` 505,
-`SendOnBehalfOfOwner` 707, `AllowIntroductions` 808, `SendIntroductions` 909. Some imply others (`Implications`).
+`SendOnBehalfOfOwner` 707, `AllowIntroductions` 808, `SendIntroductions` 909, `SignDocuments` 1010. Some imply others
+(`Implications`).
+
+- **`SignDocuments` counts only in an app's own grant.** A circle definition can't carry it: it isn't among the keys a
+  circle may hold (`PermissionKeyAllowance.Circles`, checked when a circle is written,
+  `CircleDefinitionService.AssertValidPermissionSet`) **(V, tested)**. An app's own grant can, and there it decides
+  one thing: whether the app is given a copy of the identity's signing key ("The signing key", section 2), read from
+  the app's own registration (`AppRegistration.MaySignDocuments`) **(V, tested)**. The permission is given only on an
+  identity that has a browser-made signing key (`AppRegistrationService.AssertSigningKeyForPermissionAsync`, at registration and when a
+  permission update adds it) **(V, tested)**. An app's grant to circle members
+  (`CircleMemberPermissionGrant`) can list the number too: it is stored as given when the app is registered and when
+  its authorized circles are updated **(V)**. There it gives a member nothing: no call asks for the key (no route
+  signs), and a copy is kept on the app's registration and read only in the app's own permission context **(V)**.
+  The owner console doesn't hold the key either (`PermissionKeys.All`): it grants the right to sign and signs
+  nothing.
 
 ## 2. Apps
 
@@ -244,6 +258,33 @@ Later:
   those keys only while the key it was given is still the app's (`AppClientRegistration.ZkAppKeyId`) **(V)**. A reset
   with today's master key keeps every app's key and copies: the devices holding them may be the only way left into
   the drives (`ZeroKnowledgeKeyService.DeleteAsync`) **(V)**. See `zero-knowledge-drive-api-plan.md`, step 3.
+- **The signing key:** the identity signs with a key pair the owner's browser makes, whose private half the server
+  stores locked with the zero-knowledge master key and never opens; no route signs, and no code on the server holds
+  the private half unlocked ([owner-keys.md](owner-keys.md#the-signing-key)) **(V)**. An app signs only with a copy
+  of it on its own devices:
+  - The owner console alone stores the key (`POST /api/v2/security/zk/signing-key`) and reads its locked private half
+    (`GET security/zk`); both need the master key (`UnifiedPolicies.Owner`, `AssertHasMasterKey`) **(V, tested for an
+    app, a guest and no caller)**. It stores one only on an identity that has none: a second store is refused
+    (`ZeroKnowledgeKeysAlreadySet`), so a stale tab or a second first login can't replace the key the identity has
+    **(V, tested)**. The key is a key-value record of its own (`ZkSigningKeyRecord`), written by that store alone:
+    the writers of the browser's other keys (`ZkKeyRecord`: a password login, the phrase, a friend deal) don't
+    touch it **(V)**. A public key posted with its private part (a JWK with `d`) is refused, and only the public
+    JWK's four members are kept **(V, tested)**.
+  - Only an app holding `SignDocuments` is given a copy, locked by the owner's browser with the app's zero-knowledge
+    key: the owner console writes it (`POST app-keys`), and the server refuses it for an app without the permission
+    (`AppRegistrationService.ApplySigningKeyCopyAsync`) **(V, tested)**.
+  - The app reads its copy in its own permission context, as its zero-knowledge drive keys
+    (`RedactedPermissionContext.ZkAppKeyEncryptedSigningPrivateKey`, from `AppRegistrationService.BuildAppPermissionContextAsync`);
+    no other caller's context carries one: not the owner console's, a guest's, a peer's or an anonymous caller's
+    **(V, tested)**.
+  - The copy lives as long as the permission: any save of an app that doesn't hold `SignDocuments` drops it, so the
+    permission update that takes the key away takes the copy in the same write (`AppRegistrationService.SaveAsync`)
+    **(V, tested)**. Storing a signing key drops any app's copy left from an earlier key, which a reset with today's
+    master key leaves (`RemoveSigningKeyCopiesAsync`) **(V, tested)**.
+  - The server checks only the shape of what it stores. It can't tell what a copy holds, nor take back a key a device
+    has already opened: that needs a new signing key, and replacing one is **Not decided**.
+  - The public half is for anyone (`GET /api/v2/public/keys/signing`, which answers it as DER and as a JWK; the V1
+    guest route; the DID document; the keys given to contacts) **(V, tested)**.
 - **Signing in as several apps:** an app's sign-in may name other registered apps (`also_apps`). The server always sends
   the browser to the consent page for it (`NeedConsent`) **(V)**, which lists every app, and the owner's one click
   approves them all; the page is the owner app's. Each app gets a client of its own, with its own grants, key and
@@ -564,7 +605,8 @@ The full description, today's and Private Share's, is [file-access.md](file-acce
     longer than a cache invalidation takes to arrive), else build it the same way, and follow again a change heard while
     they did. Which apps: the app whose registration changed (permissions or drive grants, authorized circles, revoke
     and allow, zero-knowledge keys, uninstall); every app for a new drive, a drive's anonymous reads changed, a drive
-    anyone reads archived or unarchived, a drive turned zero knowledge, or a deleted circle; otherwise the drive's or
+    anyone reads archived or unarchived, a drive turned zero knowledge, a deleted circle, or a signing key stored (a
+    copy of an earlier one goes); otherwise the drive's or
     circle's owning app, and the one it was moved from (none for the owner's). A circle's grants and state are in no
     app's grants. An app whose grants differ from those the client was last given gets a context of now, keeps only the
     drives it may still read, and the client gets `AppGrantsChanged` (7002) with them in full, naming the app as a drive
@@ -721,3 +763,5 @@ How they bypass **(V)**:
 - On anonymous drives the comment file system skips the `Comment` check **(V)**; the impact is **(?)**.
 - `CommentFileStorageService.CanWriteToDrive` checks `Write` while `AssertCanWriteToDrive` checks `Comment` **(V)**.
 - `PlatformApps` says "Nothing reads this yet" while `Provisioner` walks it: one of the two is stale **(V)**.
+- `PermissionKeyAllowance.IsValidAppPermission` is called nowhere: the permission keys an app asks for aren't checked
+  against the keys an app may hold (`PermissionKeyAllowance.Apps`) **(V)**.

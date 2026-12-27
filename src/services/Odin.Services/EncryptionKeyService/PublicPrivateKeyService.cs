@@ -13,6 +13,7 @@ using Odin.Core.Storage.Database.Identity.Wrappers;
 using Odin.Core.Time;
 using Odin.Services.Base;
 using Odin.Services.Membership.Connections;
+using Odin.Services.Security.ZeroKnowledge;
 using WebPush;
 
 namespace Odin.Services.EncryptionKeyService
@@ -25,7 +26,12 @@ namespace Odin.Services.EncryptionKeyService
 
     public class PublicPrivateKeyService
     {
-        private readonly Guid _signingKeyStorageId = Guid.Parse("d61a2789-2bc0-46c9-b6b9-19dcb3d076ab");
+        /// <summary>Where the signing key the server made is kept, in the storage of <see cref="KeyStorageContextKey"/>.</summary>
+        internal static readonly Guid SigningKeyStorageId = Guid.Parse("d61a2789-2bc0-46c9-b6b9-19dcb3d076ab");
+
+        /// <summary>The context key of the storage this service keeps its keys in.</summary>
+        internal const string KeyStorageContextKey = "a61dfbbb-1086-445f-8bfb-e8f3bd04a939";
+
         private readonly Guid _onlineEccKeyStorageId = Guid.Parse("0d4cbb31-bd2e-4910-806c-42a516e63174");
 
         private readonly Guid _onlineIcrEncryptedEccKeyStorageId = Guid.Parse("f1b4601c-6c50-4443-9113-624b55a8c636");
@@ -55,8 +61,7 @@ namespace Odin.Services.EncryptionKeyService
             _logger = logger;
             _tblKeyValue = tblKeyValue;
 
-            const string keyCacheStorageContextKey = "a61dfbbb-1086-445f-8bfb-e8f3bd04a939";
-            _storage = TenantSystemStorage.CreateSingleKeyValueStorage(Guid.Parse(keyCacheStorageContextKey));
+            _storage = TenantSystemStorage.CreateSingleKeyValueStorage(Guid.Parse(KeyStorageContextKey));
         }
 
         /// <summary>
@@ -207,10 +212,30 @@ namespace Odin.Services.EncryptionKeyService
             return fullEccKey.crc32c == publicKeyCrc32C;
         }
 
+        /// <summary>
+        /// The identity's signing public key, as the guest route, the DID document and the keys given to contacts
+        /// publish it: the one the owner's browser made, once it has stored one (docs/owner-keys.md, "The signing
+        /// key"); until then the one the server made at setup, which only an identity from before the browser's has.
+        /// Null for an identity with neither.
+        /// </summary>
         public async Task<EccPublicKeyData> GetSigningPublicKeyAsync()
         {
-            var keyPair = await GetCurrentEccKeyFromStorageAsync(_signingKeyStorageId);
-            return keyPair;
+            var browserMadeJwk = await ZeroKnowledgeKeyService.GetSigningPublicKeyJwkAsync(_tblKeyValue);
+            if (browserMadeJwk != null)
+            {
+                return EccPublicKeyData.FromJwkPublicKey(browserMadeJwk);
+            }
+
+            return await GetCurrentEccKeyFromStorageAsync(SigningKeyStorageId);
+        }
+
+        /// <summary>
+        /// Deletes the signing key the server made at setup, both halves: the browser has stored the identity's own
+        /// (<see cref="ZeroKnowledgeKeyService.SaveSigningKeyAsync"/>), and nothing ever signed with this one.
+        /// </summary>
+        internal async Task DeleteServerMadeSigningKeyAsync()
+        {
+            await _storage.DeleteAsync(_tblKeyValue, SigningKeyStorageId);
         }
 
         public async Task<EccPublicKeyData> GetOnlineEccPublicKeyAsync()
@@ -319,7 +344,7 @@ namespace Odin.Services.EncryptionKeyService
                 await KeyCreationLock.WaitAsync();
                 var mk = odinContext.Caller.GetMasterKey();
 
-                await this.CreateNewEccKeysAsync(mk, _signingKeyStorageId);
+                // No signing key: the owner's browser makes it, at its first login (ZeroKnowledgeKeyService.SaveSigningKeyAsync)
                 await this.CreateNewEccKeysAsync(mk, _onlineEccKeyStorageId);
                 await this.CreateNewEccKeysAsync(OfflinePrivateKeyEncryptionKey.ToSensitiveByteArray(), _offlineEccKeyStorageId);
 

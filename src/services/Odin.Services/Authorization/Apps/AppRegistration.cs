@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using Odin.Core;
 using Odin.Services.Authorization.ExchangeGrants;
+using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 
 using Odin.Services.Apps.Platform;
@@ -66,6 +67,17 @@ namespace Odin.Services.Authorization.Apps
         /// without the browser (<see cref="AppRegistrationService.UpdateAppPermissionsAsync"/>).
         /// </summary>
         public Dictionary<Guid, string> ZkAppKeyEncryptedStorageKeys { get; set; }
+
+        /// <summary>
+        /// The app's copy of the identity's signing private key (PKCS8), locked by the browser with AppZkK: what the
+        /// app's devices open to sign (docs/owner-keys.md, "The signing key").  Here only while the app holds
+        /// <see cref="PermissionKeys.SignDocuments"/>: a save without the permission removes it
+        /// (<c>AppRegistrationService.SaveAsync</c>), and so does storing a signing key, which only an identity with none does.
+        /// </summary>
+        public string ZkAppKeyEncryptedSigningPrivateKey { get; set; }
+
+        /// <summary>Whether the app's own grant holds <see cref="PermissionKeys.SignDocuments"/>.</summary>
+        public bool MaySignDocuments() => AppKeyStore?.PermissionSet?.HasKey(PermissionKeys.SignDocuments) == true;
 
         /// <summary>
         /// Names one app key without opening it: a device records the id of the key it was given

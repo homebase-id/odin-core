@@ -44,6 +44,19 @@ public class V2ZeroKnowledgeController(
         return Ok();
     }
 
+    /// <summary>
+    /// Stores the identity's signing key pair, made by the browser, on an identity that has none: the public half,
+    /// published from here on, and the private half locked by the zero-knowledge master key.  Refused
+    /// (<c>ZeroKnowledgeKeysAlreadySet</c>) when the identity has a signing key.  V2 only.
+    /// </summary>
+    [HttpPost("signing-key")]
+    [SwaggerOperation(Tags = [SwaggerInfo.OwnerSecurity])]
+    public async Task<IActionResult> SaveSigningKey([FromBody] ZkSigningKeyRequest request)
+    {
+        await zeroKnowledgeKeyService.SaveSigningKeyAsync(request, WebOdinContext);
+        return Ok();
+    }
+
     [HttpPost("password")]
     [SwaggerOperation(Tags = [SwaggerInfo.OwnerSecurity])]
     public async Task<IActionResult> SavePassword([FromBody] ZkPasswordRequest request)

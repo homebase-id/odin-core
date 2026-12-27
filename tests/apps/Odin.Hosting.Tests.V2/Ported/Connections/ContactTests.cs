@@ -65,7 +65,7 @@ public class ContactTests : V2Fixture
     public async Task Upsert_WithOdinId_CreatesContact_KeyedDeterministically(CallerKind kind)
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var contacts = await GetContactsClientAsync(owner, kind, PermissionKeyAllowance.Apps);
+        var contacts = await GetContactsClientAsync(owner, kind, TestAppPermissions.AllButSigning);
 
         var content = new ContactContent
         {
@@ -98,7 +98,7 @@ public class ContactTests : V2Fixture
     public async Task Upsert_SameOdinId_UpdatesInPlaceAndMerges_NoDuplicate(CallerKind kind)
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var contacts = await GetContactsClientAsync(owner, kind, PermissionKeyAllowance.Apps);
+        var contacts = await GetContactsClientAsync(owner, kind, TestAppPermissions.AllButSigning);
 
         var create = await contacts.CreateAsync(new CreateContactRequest
         {
@@ -177,7 +177,7 @@ public class ContactTests : V2Fixture
     public async Task Upsert_WithoutOdinId_CreatesRandomKeyedContact(CallerKind kind)
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var contacts = await GetContactsClientAsync(owner, kind, PermissionKeyAllowance.Apps);
+        var contacts = await GetContactsClientAsync(owner, kind, TestAppPermissions.AllButSigning);
 
         var response = await contacts.CreateAsync(new CreateContactRequest
         {
@@ -236,7 +236,7 @@ public class ContactTests : V2Fixture
     public async Task Delete_RemovesContact(CallerKind kind)
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var contacts = await GetContactsClientAsync(owner, kind, PermissionKeyAllowance.Apps);
+        var contacts = await GetContactsClientAsync(owner, kind, TestAppPermissions.AllButSigning);
 
         var create = await contacts.CreateAsync(new CreateContactRequest
         {
@@ -269,7 +269,7 @@ public class ContactTests : V2Fixture
     public async Task Sync_Returns202(CallerKind kind)
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var contacts = await GetContactsClientAsync(owner, kind, PermissionKeyAllowance.Apps);
+        var contacts = await GetContactsClientAsync(owner, kind, TestAppPermissions.AllButSigning);
 
         var response = await contacts.SyncAsync(Identities.Sam);
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Accepted));
@@ -549,7 +549,7 @@ public class ContactTests : V2Fixture
     public async Task OverwritingField_AppendsMergeLogEntry(CallerKind kind)
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var contacts = await GetContactsClientAsync(owner, kind, PermissionKeyAllowance.Apps);
+        var contacts = await GetContactsClientAsync(owner, kind, TestAppPermissions.AllButSigning);
 
         var create = await contacts.CreateAsync(new CreateContactRequest
         {
@@ -1216,7 +1216,7 @@ public class ContactTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var app = await AppSession.SetupAsync(owner, ContactsApp.ContactDrive, DrivePermission.Read,
-            PermissionKeyAllowance.Apps);
+            TestAppPermissions.AllButSigning);
         var contacts = new V2ContactsClient(app.Identity, app.Factory);
 
         var create = await contacts.CreateAsync(new CreateContactRequest
@@ -1297,7 +1297,7 @@ public class ContactTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var app = await AppSession.SetupAsync(owner, ContactsApp.ContactDrive, DrivePermission.Read,
-            PermissionKeyAllowance.Apps);
+            TestAppPermissions.AllButSigning);
         var appContacts = new V2ContactsClient(app.Identity, app.Factory);
         var ownerContacts = new V2ContactsClient(owner.Identity, owner.Factory);
 
@@ -1357,7 +1357,7 @@ public class ContactTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var app = await AppSession.SetupAsync(owner, ContactsApp.ContactDrive, DrivePermission.Read,
-            PermissionKeyAllowance.Apps);
+            TestAppPermissions.AllButSigning);
         var contacts = new V2ContactsClient(app.Identity, app.Factory);
 
         var create = await contacts.CreateAsync(new CreateContactRequest
@@ -1414,7 +1414,7 @@ public class ContactTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var app = await AppSession.SetupAsync(owner, ContactsApp.ContactDrive, DrivePermission.Read,
-            PermissionKeyAllowance.Apps);
+            TestAppPermissions.AllButSigning);
         var contacts = new V2ContactsClient(app.Identity, app.Factory);
 
         var create = await contacts.CreateAsync(new CreateContactRequest
@@ -1493,7 +1493,7 @@ public class ContactTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var app = await AppSession.SetupAsync(owner, ContactsApp.ContactDrive, DrivePermission.Read,
-            PermissionKeyAllowance.Apps);
+            TestAppPermissions.AllButSigning);
         var appContacts = new V2ContactsClient(app.Identity, app.Factory);
         var ownerContacts = new V2ContactsClient(owner.Identity, owner.Factory);
 
@@ -1558,7 +1558,7 @@ public class ContactTests : V2Fixture
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var app = await AppSession.SetupAsync(owner, ContactsApp.ContactDrive, DrivePermission.Read,
-            PermissionKeyAllowance.Apps);
+            TestAppPermissions.AllButSigning);
         var contacts = new V2ContactsClient(app.Identity, app.Factory);
 
         var create = await contacts.CreateAsync(new CreateContactRequest
@@ -1651,9 +1651,9 @@ public class ContactTests : V2Fixture
         OwnerSession owner)
     {
         var appA = await AppSession.SetupAsync(owner, ContactsApp.ContactDrive, DrivePermission.Read,
-            PermissionKeyAllowance.Apps);
+            TestAppPermissions.AllButSigning);
         var appB = await AppSession.SetupAsync(owner, ContactsApp.ContactDrive, DrivePermission.Read,
-            PermissionKeyAllowance.Apps);
+            TestAppPermissions.AllButSigning);
         return (new V2ContactsClient(appA.Identity, appA.Factory), new V2ContactsClient(appB.Identity, appB.Factory), appA, appB);
     }
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Text.Json.Serialization;
 using Odin.Core;
 using Odin.Core.Cryptography.Data;
 using Odin.Core.Exceptions;
@@ -375,12 +376,14 @@ namespace Odin.Services.Base
             return false;
         }
 
-        /// <param name="app">An app caller's zero-knowledge drives and its locked keys to them, shown on their grants</param>
+        /// <param name="app">An app caller's zero-knowledge drives and its locked keys to them, shown on their grants,
+        /// and its copy of the signing key</param>
         public RedactedPermissionContext Redacted(OdinClientContext app = null)
         {
             return new RedactedPermissionContext()
             {
                 PermissionGroups = PermissionGroups.Values.Select(pg => pg.Redacted(app)),
+                ZkAppKeyEncryptedSigningPrivateKey = app?.ZkAppKeyEncryptedSigningPrivateKey
             };
         }
     }
@@ -388,5 +391,13 @@ namespace Odin.Services.Base
     public class RedactedPermissionContext
     {
         public IEnumerable<RedactedPermissionGroup> PermissionGroups { get; init; }
+
+        /// <summary>
+        /// For an app that may sign documents (<c>PermissionKeys.SignDocuments</c>) and has been given its copy: the
+        /// identity's signing private key (PKCS8), locked with the app's zero-knowledge key, for the app's devices to
+        /// open.  Left out for every other caller.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string ZkAppKeyEncryptedSigningPrivateKey { get; init; }
     }
 }

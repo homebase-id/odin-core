@@ -66,9 +66,10 @@ public sealed class AppGrants
     public static async Task<AppGrants> OfAsync(Guid appId, IOdinContext appContext, IDriveManager driveManager,
         IEnumerable<CircleDefinition> circles)
     {
+        var redacted = appContext.PermissionsContext.Redacted(appContext.Caller.OdinClientContext);
         var permissions = new RedactedPermissionContext
         {
-            PermissionGroups = appContext.PermissionsContext.Redacted(appContext.Caller.OdinClientContext).PermissionGroups
+            PermissionGroups = redacted.PermissionGroups
                 .Select(g => new RedactedPermissionGroup
                 {
                     PermissionSet = new RedactedPermissionSet { Keys = (g.PermissionSet?.Keys ?? []).Order().ToList() },
@@ -79,7 +80,8 @@ public sealed class AppGrants
                         .ToList()
                 })
                 .OrderBy(g => OdinSystemSerializer.Serialize(g), StringComparer.Ordinal)
-                .ToList()
+                .ToList(),
+            ZkAppKeyEncryptedSigningPrivateKey = redacted.ZkAppKeyEncryptedSigningPrivateKey
         };
 
         var (drives, circleIds) = await CallingApp.OwnedAsync(appId, driveManager, circles, appContext);

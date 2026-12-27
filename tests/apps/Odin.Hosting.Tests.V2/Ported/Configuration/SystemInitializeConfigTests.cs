@@ -91,12 +91,11 @@ public class SystemInitializeConfigTests : V2Fixture
         var keys = PublicKeyClient();
 
         //
-        // Signing Key should exist
+        // No signing key yet: setup makes none, the owner's browser makes it at its first login
+        // (docs/owner-keys.md, "The signing key")
         //
         var signingKey = await keys.GetSigningPublicKey();
-        Assert.That(signingKey.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That(signingKey.Content!.PublicKey.Length, Is.GreaterThan(0));
-        Assert.That(signingKey.Content.Crc32, Is.GreaterThan(0));
+        Assert.That(signingKey.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
 
         //
         // Online Ecc key should exist

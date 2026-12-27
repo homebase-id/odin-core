@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Net;
 using Odin.Core;
 using Odin.Core.Identity;
+using Odin.Core.Serialization;
 using Odin.Hosting.Tests._Universal.DriveTests;
 using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.V2.Api;
@@ -13,6 +14,7 @@ using Odin.Hosting.Tests.V2.Peer;
 using Odin.Hosting.UnifiedV2.Drive.Write;
 using Odin.Services.Apps;
 using Odin.Services.Authorization.Acl;
+using Odin.Services.Contacts;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Shares;
 using Odin.Services.Drives.DriveCore.Query;
@@ -180,6 +182,24 @@ internal static class ZkTestFiles
             .GetDriveWriteOnlyPublicKey(owner.DomainName, appSlug.ToString(), driveSlug.ToString());
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
         return response.Content!;
+    }
+
+    /// <summary>Has <paramref name="owner"/>'s server ask <paramref name="of"/> for its keys again, as a contact sync does.</summary>
+    public static async Task SyncContactAsync(OwnerSession owner, OdinId of)
+    {
+        var sync = await new V2ContactsClient(owner.Identity, owner.Factory).SyncAsync(of.DomainName);
+        Assert.That(sync.StatusCode, Is.EqualTo(HttpStatusCode.Accepted), sync.Error?.Content);
+    }
+
+    /// <summary>The keys <paramref name="owner"/>'s server keeps of <paramref name="of"/>, from its keys file, which must be there.</summary>
+    public static async Task<StoredKeys> KeysFileAsync(OwnerSession owner, OdinId of)
+    {
+        var payload = await owner.Drives.Reader.GetPayloadByUniqueIdAsync(ContactKeysService.ToKeysUniqueId(of),
+            ContactsApp.ContactDrive.Alias, ContactKeysService.KeysPayloadKey);
+        Assert.That(payload.IsSuccessStatusCode, Is.True, $"reading the keys file's payload: {payload.StatusCode}");
+        var json = await payload.Content!.ReadAsStringAsync();
+        Assert.That(json, Does.Not.Contain("versionTag"), "the version tag is the file's, not in its payload");
+        return OdinSystemSerializer.Deserialize<StoredKeys>(json)!;
     }
 
     /// <summary>The content of <paramref name="header"/>, as its owner's client opens it with their shared secret.</summary>
