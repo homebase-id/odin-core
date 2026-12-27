@@ -19,7 +19,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections;
 /// <summary>
 /// Port of <c>_V2/Tests/Connections/V2AutoConnectTests</c>. Each scenario runs against the Owner
 /// caller and the App caller (an app registered on the sender with the
-/// <see cref="PermissionKeyAllowance.Apps"/> key set), exercising the V2 auto-connect endpoint's
+/// <see cref="TestAppPermissions.AllButSigning"/> key set), exercising the V2 auto-connect endpoint's
 /// outcome matrix: no-prior-state, recipient-disabled-auto-accept (PendingManualApproval),
 /// existing-incoming-from-recipient (AcceptedFromExistingIncoming), already-connected, existing
 /// outgoing IdentityOwner request, self-recipient (InvalidRequest), caller-supplied origin is

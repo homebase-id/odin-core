@@ -674,9 +674,9 @@ namespace Odin.Services.Authorization.Apps
 
         /// <summary>
         /// <see cref="PermissionKeys.SignDocuments"/> is given only on an identity whose browser has stored a signing
-        /// key, so no app holds the right to sign with nothing to sign with: the owner console makes the key first.
+        /// key, so no app holds the right to sign with nothing to sign with.
         /// </summary>
-        private async Task AssertSigningKeyForPermissionAsync(PermissionSet permissionSet)
+        private async Task AssertSigningKeyForPermissionAsync(PermissionSet? permissionSet)
         {
             if (permissionSet?.HasKey(PermissionKeys.SignDocuments) == true && !await zeroKnowledgeKeys.Value.HasSigningKeyAsync())
             {

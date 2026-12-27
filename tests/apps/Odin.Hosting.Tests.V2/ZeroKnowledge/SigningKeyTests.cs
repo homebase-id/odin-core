@@ -561,29 +561,25 @@ public class SigningKeyTests : V2Fixture
         var zkMasterKey = await CreateKeysAsync(owner, Password);
         var signing = new PermissionSetGrantRequest { Drives = [], PermissionSet = new PermissionSet(PermissionKeys.SignDocuments) };
         var reader = await NewAppAsync(owner, PermissionKeys.ReadConnections);
-        UpdateAppPermissionsRequest Giving(Guid appId) => new()
-        {
-            AppId = appId,
-            PermissionSet = new PermissionSet(PermissionKeys.ReadConnections, PermissionKeys.SignDocuments),
-            Drives = new List<DriveGrantRequest>()
-        };
-
         var newAppId = Guid.NewGuid();
         var registered = await owner.Admin.TryRegisterApp(newAppId, signing);
         DriveAsserts.AssertRejected(registered, OdinClientErrorCode.ArgumentError);
         Assert.That(registered.Error?.Content, Does.Contain("no signing key"), "it says what is missing");
         Assert.That(await owner.Admin.IsAppRegistered(newAppId), Is.False, "the refused registration left no app");
 
-        var updated = await Client(owner).UpdateAppPermissions(Giving(reader.AppId));
+        var updated = await Client(owner).UpdateAppPermissions(new UpdateAppPermissionsRequest
+        {
+            AppId = reader.AppId,
+            PermissionSet = new PermissionSet(PermissionKeys.ReadConnections, PermissionKeys.SignDocuments),
+            Drives = new List<DriveGrantRequest>()
+        });
         DriveAsserts.AssertRejected(updated, OdinClientErrorCode.ArgumentError);
         Assert.That((await GetAppKeysAsync(owner, reader.AppId)).MaySignDocuments, Is.False, "the refused update changed nothing");
 
+        // With a signing key both go through
         await StoreSigningKeyAsync(owner, zkMasterKey);
-
-        registered = await owner.Admin.TryRegisterApp(newAppId, signing);
-        Assert.That(registered.StatusCode, Is.EqualTo(HttpStatusCode.OK), registered.Error?.Content);
-        updated = await Client(owner).UpdateAppPermissions(Giving(reader.AppId));
-        Assert.That(updated.StatusCode, Is.EqualTo(HttpStatusCode.OK), updated.Error?.Content);
+        await NewSigningAppAsync(owner);
+        await SetPermissionsAsync(owner, reader.AppId, PermissionKeys.ReadConnections, PermissionKeys.SignDocuments);
         Assert.That((await GetAppKeysAsync(owner, reader.AppId)).MaySignDocuments, Is.True);
     }
 

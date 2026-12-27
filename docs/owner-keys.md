@@ -245,8 +245,8 @@ The identity signs with one key pair, `Sign-PK`, which the server can never use:
 4. **Letting an app sign.** An app asks for the permission key `SignDocuments` (1010), which only an app can hold
    ([security-model.md](security-model.md), "Permission keys"). The server gives it only on an identity that has a
    signing key: registering an app with it, or adding it to an app's permissions, is refused without one (2,
-   `ArgumentError`), so the browser makes the key first **(V, tested)**. An app that already holds it keeps it
-   through other changes, also after a reset forgot the key. For an app that holds it, the browser opens
+   `ArgumentError`) **(V, tested)**. An app that already holds it keeps it through other changes, also after a reset
+   forgot the key **(V, tested)**. For an app that holds it, the browser opens
    `Sign-PK-Priv` with `ZKMK` and the app's `AppZkK`, and posts `aes(AppZkK, Sign-PK-Priv)` with the app's other
    keys (`POST app-keys`, `zkAppKeyEncryptedSigningPrivateKey`). The server stores it as given, and refuses it for an
    app without the permission, an app with no `AppZkK` (9030), and an identity with no signing key (2, `ArgumentError`)
