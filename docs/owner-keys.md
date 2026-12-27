@@ -77,7 +77,7 @@ its 16-byte tag **(V)**. The shorthand doesn't tell them apart; the tables say w
 
 | Shorthand | Name | What it is | Made by | Kept where |
 |---|---|---|---|---|
-| `Sign-PK` (`Sign-PK-Pub` / `Sign-PK-Priv`) | the identity's signing key pair | a P-384 key pair, one per identity. It signs signed-envelope signatures and nothing else, so a signature can't be passed off as another kind of message; that rule is the signing apps', since the server never signs | the browser, at a password login that finds none (**to build**, in the owner console) | `Sign-PK-Pub` stored as a JWK of its four members (`kty`, `crv`, `x`, `y`) and published; `Sign-PK-Priv` locked, next lines |
+| `Sign-PK` (`Sign-PK-Pub` / `Sign-PK-Priv`) | the identity's signing key pair | a P-384 key pair, one per identity. It signs signed-envelope signatures and nothing else, so a signature can't be passed off as another kind of message; that rule is the signing apps', since the server never signs | the browser, at a password login that finds none: a new identity's first-run login, an existing identity's next one; also when an app is first given the permission to sign in a session that began before a login made it **(V, odin-js; run in a browser)** | `Sign-PK-Pub` stored as a JWK of its four members (`kty`, `crv`, `x`, `y`) and published; `Sign-PK-Priv` locked, next lines |
 | `EncSign-PK-Priv` | the stored signing private key | `aes(ZKMK, Sign-PK-Priv)`: the private half as PKCS8, locked by `ZKMK` with AES-GCM, as every zero-knowledge value: base64 of a 12-byte IV, the ciphertext and its 16-byte tag (`zkLock`). The server checks only that shape **(V)** | the browser, with the pair | the server (`ZkSigningKeyRecord.ZkMasterKeyEncryptedSigningPrivateKey`) **(V)**, which can't open it |
 | `EncSign-PK-Priv_app` | an app's copy of the signing private key | `aes(AppZkK, Sign-PK-Priv)`, as above with the app's zero-knowledge key | the browser, for an app the owner lets sign | the server, on the app registration (`AppRegistration.ZkAppKeyEncryptedSigningPrivateKey`) **(V)**, which can't open it; the app's devices open it with `AppZkK` |
 | `Srv-Sign-PK` | the server-made signing key pair | a P-384 key pair with its private half locked by `MK`. Nothing ever signed with it | the server, at the setup of an identity from before the browser made the signing key | the server (`PublicPrivateKeyService`, its own key-value record) until the browser stores `Sign-PK`, which deletes both halves **(V, tested)** |
@@ -158,7 +158,9 @@ ciphertext and tag`. The AES key is `hkdf-sha256(ECDH(throwaway, recipient), no 
    other; `MK` opens on each request **(V)**.
 2. The server makes `SessK` for the session **(V)**.
 3. The browser makes `ZKMK-KEK` from `pw` and opens `ZKMK` from `EncZKMK` (or makes `ZKMK` the first
-   time). It stores `aes(SessK, ZKMK)` in localStorage **(V)**.
+   time). It stores `aes(SessK, ZKMK)` in localStorage **(V)**. It makes `Sign-PK` when the identity has none
+   ("The signing key"; the order of the browser's steps is under "A new identity's keys, and adding a key the
+   browser makes").
 4. If the phrase is taken over and `EncPw_bip` is missing, it writes `seal(Bip-PK-Pub, pw)`, with a
    fresh proof of `pw` **(V)**. The same for `EncPw_smr` after a friend deal, with `Smr-PK-Pub`
    **(V)**.
@@ -268,6 +270,78 @@ The identity signs with one key pair, `Sign-PK`, which the server can never use:
    ([zero-knowledge-drive-api-plan.md](zero-knowledge-drive-api-plan.md), 3.6). So after a reset an app has no
    copy of the new key until the browser can open that app's key again. What a reset should do with the signing
    key and those copies is **Not decided**.
+
+### A new identity's keys, and adding a key the browser makes
+Where the keys of a new identity come from, what to watch when another browser-made key is added, and how the
+browser asks for the password when it needs it again. The owner console's code is in odin-js; what is said of it
+here was read there and run in a browser against a local server **(V, odin-js)**.
+
+**Where a new identity's keys are made**
+
+- **The server's keys** (`MK` and what it locks, the server-made key pairs) are made on the server, at the moments
+  the tables above name.
+- **The browser's keys:** `ZKMK` and `Sign-PK` are made by one function of the owner console,
+  `ensureZeroKnowledgeKeys` (`packages/apps/owner-app/src/provider/auth/ZeroKnowledgeProvider.ts`). It runs after
+  every password login, while the browser still has `pw`, makes what is missing and leaves the rest alone. It also
+  makes the built-in private drives' keys and any `AppZkK` or app copy still missing; an app's own private drive
+  and its `AppZkK` can be made earlier, where the owner installs the app or signs it in **(V, odin-js)**.
+- **For a new identity that login is part of creating the account:** the first-run page sets the password and logs
+  in straight away (`FirstRun.tsx`). For an identity that exists already it is the next password login. A session
+  that began before a key shipped has none until then **(V, odin-js)**.
+
+**A new identity's first login comes before its setup**
+
+The first-run login happens before the setup wizard has run `initialize`, so the identity has no drives and no
+apps yet. The login's steps run in this order **(V, odin-js; run in a browser)**:
+
+1. `ZKMK` is made and stored (`POST security/zk/keys`), and kept for the session as `aes(SessK, ZKMK)`.
+2. `Sign-PK` is made and stored (`POST security/zk/signing-key`), beside step 3.
+3. The Shard Recovery drive is converted. **On a new identity the server refuses this** (`InvalidDrive`: the drive
+   is not there yet), and the login's key steps stop here.
+4. The built-in private drives, each app's `AppZkK` and copies, the recovery deal and the takeover.
+
+After the setup the wizard finishes the drives and the apps' keys with the session's `ZKMK` (`useInit.ts`,
+`completeZkDrivesAndAppKeys`), and deals the automatic recovery when the owner chose it. The conversion and the
+takeover wait for the second password login.
+
+So a key that needs nothing from the setup belongs with steps 1 and 2. A key that needs a drive or an app belongs
+in step 4 and in what the wizard finishes, or a new identity has none until its second login. That is the fault a
+step placed after step 3 has, and no test shows it unless its server refuses the conversion as the real one does.
+
+**Adding a key the browser makes**
+
+- **Storage:** the public half openly, the private half locked by `ZKMK` (or by the key it belongs under), stored
+  as given. The server checks only the shape and never opens it.
+- **A record of its own,** not a member of `ZkKeyRecord`: the password, phrase and deal flows write that record
+  back whole and would erase a key stored in between (`ZkSigningKeyRecord` is the example) **(V)**.
+- **Stored only when there is none:** an insert, and a refusal after it (9008), so two first logins can't both win
+  and a stale tab can't replace the key **(V, tested)**.
+- **Read with the status** (`GET security/zk`), so the login knows what is missing without another call **(V)**.
+- **Made in `ensureZeroKnowledgeKeys`,** in the step its needs allow (above). Its failure is logged and does not
+  stop the login; the next login tries again. The login gives all these steps 10 seconds before it moves on
+  (`useAuth.ts`), so a new step must not hold up the others **(V, odin-js)**.
+- **Say what a password change and a reset do to it.** A password change re-locks `ZKMK` only. A reset with
+  today's master key deletes the zero-knowledge record (`ZeroKnowledgeKeyService.DeleteAsync`); whatever `ZKMK`
+  locked is lost with it **(V)**.
+- **A new route or field is discussed first** ([`ARCHITECT.md`](../ARCHITECT.md)).
+- **Run it in a browser on a new identity** before it merges: the first-run page, then the setup.
+
+**When the browser needs the password again**
+
+The browser opens `ZKMK` from `aes(SessK, ZKMK)` in its storage. When that is missing (a session from another
+browser, storage cleared, a login from before the session key) it has to ask for `pw`. It asks on a page that
+already does, never in a new dialog **(V, odin-js; run in a browser)**:
+
+- **On a consent page** (an app is installed, or asks for more): the page's own password field
+  (`ZkPasswordField`, `useZkPasswordPrompt`). The request throws `ZkPasswordNeededError` before anything is saved,
+  the field appears, and the request is made again with the password. The key is used for that request and kept
+  for the session when it can be.
+- **Anywhere else:** the login page, shown to an owner who is logged in, with a reason and the way back
+  (`loginHref(returnUrl, { redeal: … })`; the reasons are in `hooks/auth/loginQuery.ts`, their texts in
+  `templates/Login/Login.tsx`). It is a full password login, so it also runs every step above, and then returns.
+  Nothing was saved before it, so the owner does the action again. A new case adds a reason and its text.
+
+Either way nothing that depends on the key is saved before the key is at hand.
 
 ## ⚠ Why the phrase, not ZKMK, guards the password
 

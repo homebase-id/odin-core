@@ -21,6 +21,13 @@ What holds for every change today.
   written by hand beside it. Everything runs on both databases.
 - **Cryptography goes through the existing types.** Keys, IVs and envelope encryption are not handled outside them.
 - **AES-GCM is preferred for encrypting data; AES-CBC stays for video streaming.**
+- **A key the server must never be able to use is made in the owner's browser,** at a password login, and stored
+  locked by the zero-knowledge master key. Where a new identity's keys are made, the order they are made in, and
+  what to watch when adding one: [`docs/owner-keys.md`](docs/owner-keys.md), "A new identity's keys, and adding a
+  key the browser makes".
+- **No new password dialog.** When the browser needs the owner's password again, it asks on a page that already
+  asks for it: a consent page's own password field, or the login page with a reason and a way back. The same
+  section says how.
 - **A file's version tag is the reliable mark that its content changed.** `updated` also moves when a reaction, the
   transfer history, the local app data or a share changes. Which of the two a client reads depends on what it is
   looking for.
