@@ -69,8 +69,31 @@ public interface IIdentityRegistrationService
     /// Create identity on own or managed domain. Its plan, quota and public web presence come only from the
     /// invitation code; without them it has no plan and the host's default quota (docs/hosting-plans.md).
     /// </summary>
+    /// <param name="signupPassId">From <see cref="RequestSignupPassAsync"/>; used up here, and given back if creating fails</param>
     /// <returns>First-run token</returns>
-    Task<Guid> CreateIdentityOnDomainAsync(AsciiDomainName domain, string email, string invitationCode);
+    Task<Guid> CreateIdentityOnDomainAsync(AsciiDomainName domain, string email, string invitationCode, string signupPassId);
+
+    /// <summary>
+    /// Whether the visitor could sign up now, for the page to show its form or not, and with an invitation code or not.
+    /// Counts nothing (docs/signup-guard.md).
+    /// </summary>
+    Task<SignupCheck> CheckSignupAsync(string ip, string signupPassId);
+
+    /// <summary>
+    /// Whether the name could still become an identity here, by the registry alone. Its DNS may be made already: the visitor
+    /// whose it is may be asking for a new pass.
+    /// </summary>
+    Task<bool> CanSignUpWithAsync(AsciiDomainName domain);
+
+    /// <summary>
+    /// Asks for the pass that creating this name needs, which counts towards the limits (docs/signup-guard.md)
+    /// </summary>
+    Task<SignupPass> RequestSignupPassAsync(AsciiDomainName domain, string ip, string signupPassId, string invitationCode);
+
+    /// <summary>
+    /// Throws unless the pass is good for this name; does not use it up. Before any DNS is made for a sign-up.
+    /// </summary>
+    Task AssertSignupPassAsync(AsciiDomainName domain, string signupPassId);
     
     //
     // Managed Domain
@@ -163,8 +186,9 @@ public interface IIdentityRegistrationService
     Task<bool> HasValidCertificate(AsciiDomainName domain);
 
     /// <summary>
-    /// Checks if invitation code is needed
+    /// Whether signing up takes an invitation code.
     /// </summary>
+    /// <exception cref="OdinRetryLaterException">The invitation-code service, which has the switch, could not be asked</exception>
     Task<bool> IsInvitationCodeNeeded();
 
     /// <summary>
@@ -181,7 +205,8 @@ public interface IIdentityRegistrationService
 
     /// <summary>
     /// Determines if the invitation code grants a public web presence.
-    /// True unless the code is configured in Registry:InvitationCodesWithoutPublicWebPresence.
+    /// True unless the code is configured in Registry:InvitationCodesWithoutPublicWebPresence, or there is none on a host
+    /// with the invitation-code service: verifying, or a plan, then turns it on.
     /// </summary>
     Task<bool> CodeGrantsPublicWebPresence(string code);
 }
