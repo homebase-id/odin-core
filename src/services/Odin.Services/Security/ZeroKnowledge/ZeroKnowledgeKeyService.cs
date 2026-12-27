@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Core.Storage;
+using Odin.Core.Storage.Cache;
 using Odin.Core.Cryptography.Data;
 using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Storage.Database.Identity.Table;
@@ -132,8 +133,23 @@ public class ZeroKnowledgeKeyService(
     internal static async Task<string> GetSigningPublicKeyJwkAsync(TableKeyValueCached tblKeyValue) =>
         (await Storage.GetAsync<ZkSigningKeyRecord>(tblKeyValue, ZkSigningKeyStorageId))?.SigningPublicKeyJwk;
 
-    /// <summary>Whether the browser has stored a signing key, so an app may be given a copy of it.</summary>
-    internal async Task<bool> HasSigningKeyAsync() => await GetSigningPublicKeyJwkAsync(tblKeyValue) != null;
+    /// <summary>
+    /// Whether the browser has stored a signing key, so an app may be given the permission to sign and a copy of the
+    /// key.  A "no" refuses something, so it is read past the cache first: another node may have stored the key since
+    /// this one cached that there is none.
+    /// </summary>
+    internal async Task<bool> HasSigningKeyAsync()
+    {
+        if (await GetSigningPublicKeyJwkAsync(tblKeyValue) != null)
+        {
+            return true;
+        }
+
+        using (ReadPastCache.Begin())
+        {
+            return await GetSigningPublicKeyJwkAsync(tblKeyValue) != null;
+        }
+    }
 
     /// <summary>
     /// The password change half: the browser re-locked the zero-knowledge master key with the new

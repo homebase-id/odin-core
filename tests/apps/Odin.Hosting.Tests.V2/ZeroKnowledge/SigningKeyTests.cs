@@ -69,6 +69,9 @@ public class SigningKeyTests : V2Fixture
         Assert.That(PermissionKeyAllowance.IsValidAppPermission(PermissionKeys.SignDocuments), Is.True, "an app may ask for it");
         Assert.That(PermissionKeyAllowance.IsValidCirclePermission(PermissionKeys.SignDocuments), Is.False, "a circle may not grant it");
         Assert.That(PermissionKeys.All, Does.Not.Contain(PermissionKeys.SignDocuments), "the owner console signs nothing");
+        // The platform registers its apps at setup, when an identity has no signing key: the permission would be refused
+        Assert.That(PlatformApps.All.Where(a => a.Permissions.HasKey(PermissionKeys.SignDocuments)).Select(a => a.Name), Is.Empty,
+            "no app the platform registers asks for it");
     }
 
     [Test]
@@ -558,6 +561,8 @@ public class SigningKeyTests : V2Fixture
     public async Task ThePermissionIsGivenOnlyOnAnIdentityWithASigningKey()
     {
         var owner = await LoginAsOwner();
+        // A server-made key is not one: the server could sign with it
+        await PlantServerMadeSigningKeyAsync(owner.Identity);
         var zkMasterKey = await CreateKeysAsync(owner, Password);
         var signing = new PermissionSetGrantRequest { Drives = [], PermissionSet = new PermissionSet(PermissionKeys.SignDocuments) };
         var reader = await NewAppAsync(owner, PermissionKeys.ReadConnections);
@@ -576,9 +581,10 @@ public class SigningKeyTests : V2Fixture
         DriveAsserts.AssertRejected(updated, OdinClientErrorCode.ArgumentError);
         Assert.That((await GetAppKeysAsync(owner, reader.AppId)).MaySignDocuments, Is.False, "the refused update changed nothing");
 
-        // With a signing key both go through
+        // With a signing key both go through, the refused registration tried again too
         await StoreSigningKeyAsync(owner, zkMasterKey);
-        await NewSigningAppAsync(owner);
+        registered = await owner.Admin.TryRegisterApp(newAppId, signing);
+        Assert.That(registered.StatusCode, Is.EqualTo(HttpStatusCode.OK), registered.Error?.Content);
         await SetPermissionsAsync(owner, reader.AppId, PermissionKeys.ReadConnections, PermissionKeys.SignDocuments);
         Assert.That((await GetAppKeysAsync(owner, reader.AppId)).MaySignDocuments, Is.True);
     }
@@ -750,6 +756,8 @@ public class SigningKeyTests : V2Fixture
         Assert.That(await asNobody.Content.ReadAsStringAsync(), Does.Not.Contain("SigningPrivateKey").IgnoreCase, "no one");
         Assert.That((await guest.RefitFor<IZkSigningOwnerClient>().GetStatus()).StatusCode,
             Is.AnyOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden), "nor the locked private half the owner console reads");
+        Assert.That((await app.RefitFor<IZkSigningOwnerClient>().SaveSigningKey(MakeSigningKey(zkMasterKey).Request)).StatusCode,
+            Is.AnyOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden), "and an app that may sign stores no signing key");
         Assert.That((await app.RefitFor<IZkSigningOwnerClient>().GetStatus()).StatusCode,
             Is.AnyOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden), "which an app doesn't read either");
     }
