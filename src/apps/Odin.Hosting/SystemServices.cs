@@ -203,6 +203,7 @@ public static class SystemServices
 
         services.AddScoped<IIdentityRegistrationService, IdentityRegistrationService>();
         services.AddSingleton<InvitationCodeServiceClient>();
+        services.AddSingleton<SignupGuardClient>();
 
         services.AddSingleton<IAuthoritativeDnsLookup, AuthoritativeDnsLookup>();
         services.AddSingleton<IDnssecLookup, DnssecLookup>();

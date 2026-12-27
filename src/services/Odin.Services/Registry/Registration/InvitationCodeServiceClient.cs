@@ -1,6 +1,8 @@
 using System;
+using System.Net;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Odin.Core.Exceptions;
 using Odin.Core.Http;
 using Odin.Services.Configuration;
 using Refit;
@@ -23,6 +25,7 @@ public record InvitationCodeUse(string Code, string? Owner, string Source, strin
     bool? PublicWebPresence = null)
 {
     public RegistrationInvitation ToRegistrationInvitation() => new(Code, Owner, Source);
+    public SignupPlan ToSignupPlan() => new(PlanId, QuotaBytes, PublicWebPresence);
 }
 
 /// <param name="Identity">Who is signing up, sent with a use only: the service keeps it on the use, for its channel
@@ -83,11 +86,11 @@ public class InvitationCodeServiceClient
 
         if (_apiKey == "")
         {
-            logger.LogError("Invitation codes are OFF: Registry:InvitationCodeService:Url is set but :ApiKey is not");
+            logger.LogError("Invitation codes and the sign-up guard are OFF: Registry:InvitationCodeService:Url is set but :ApiKey is not");
         }
         else if (!TryParseSafeUrl(url, out var baseUri))
         {
-            logger.LogError("Invitation codes are OFF: Registry:InvitationCodeService:Url must be https (or loopback), " +
+            logger.LogError("Invitation codes and the sign-up guard are OFF: Registry:InvitationCodeService:Url must be https (or loopback), " +
                             "so the key is never sent in clear: {url}", url);
         }
         else
@@ -97,6 +100,19 @@ public class InvitationCodeServiceClient
     }
 
     public bool IsEnabled => _baseUri != null;
+
+    /// <summary>
+    /// The service's API <typeparamref name="T"/>, with the key. Only when <see cref="IsEnabled"/>. The sign-up guard is
+    /// on the same service and uses this too (<see cref="SignupGuardClient"/>).
+    /// </summary>
+    internal T CreateApi<T>()
+    {
+        var httpClient = _httpClientFactory.CreateClient($"{nameof(InvitationCodeServiceClient)}:{_baseUri!.Host}");
+        httpClient.BaseAddress = _baseUri;
+        httpClient.Timeout = TimeSpan.FromSeconds(10);
+        httpClient.DefaultRequestHeaders.Add(ApiKeyHeader, _apiKey);
+        return RestService.For<T>(httpClient);
+    }
 
     /// <summary>
     /// Whether the input has the shape of a code at all. Checked before every call, so garbage costs nothing.
@@ -126,52 +142,68 @@ public class InvitationCodeServiceClient
     }
 
     /// <summary>
-    /// Whether the code exists and has a use left. False, not an error, when the service fails: signup then
-    /// refuses the code, which is the safe answer.
+    /// Whether the code exists and has a use left
     /// </summary>
+    /// <exception cref="OdinRetryLaterException">The service could not be asked: a good code is not called a bad one</exception>
     public async Task<bool> IsValidAsync(string code)
     {
-        return (await TryCallAsync("validate", code, (api, request) => api.Validate(request)))?.Valid == true;
+        return CanBeAsked(code) && Answered(await TryCallAsync("validate", code, (api, request) => api.Validate(request))).Valid;
     }
 
     /// <summary>
     /// Takes one use of the code for the identity signing up and returns what it carries; null if it has none left
-    /// or does not exist, and null too when the service fails, so signup refuses the code as invalid.
+    /// or does not exist
     /// </summary>
+    /// <exception cref="OdinRetryLaterException">The service could not be asked: a good code is not called a bad one</exception>
     public async Task<InvitationCodeUse?> TryUseAsync(string code, string? identity = null)
     {
-        var response = await TryCallAsync("use", code, (api, request) => api.Use(request), identity);
-        return response is { Used: true } ? response.Code : null;
+        if (!CanBeAsked(code))
+        {
+            return null;
+        }
+        var response = Answered(await TryCallAsync("use", code, (api, request) => api.Use(request), identity));
+        return response.Used ? response.Code : null;
     }
 
     /// <summary>
     /// Gives back the code's latest use, for a signup that failed after taking it. A failure here only leaks
-    /// that use, so it is logged rather than thrown.
+    /// that use, so it is logged rather than thrown. The identity says whose signup failed: others may use the same code.
     /// </summary>
-    public Task TryUndoUseAsync(string code)
+    public Task TryUndoUseAsync(string code, string identity)
     {
         return TryCallAsync("undo-use", code, async (api, request) =>
         {
             await api.UndoUse(request);
             return true;
-        });
+        }, identity);
     }
 
     //
+
+    private bool CanBeAsked(string code) => IsEnabled && LooksLikeCode(code);
+
+    // How long a visitor is told to wait when the service cannot be asked
+    private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(5);
+
+    /// <summary>The service's answer; null is that there was none</summary>
+    /// <exception cref="OdinRetryLaterException">There was none</exception>
+    internal static T Answered<T>(T? answer) where T : class =>
+        answer ?? throw new OdinRetryLaterException("Sign-ups are not available right now. Try again in a few minutes.",
+            HttpStatusCode.ServiceUnavailable, RetryAfter);
 
     // Every call goes through here: input that cannot be a code is refused without a call, and a failing
     // service is logged as an error and answered with null
     private async Task<T?> TryCallAsync<T>(string what, string code,
         Func<IInvitationCodeApi, InvitationCodeRequest, Task<T>> call, string? identity = null)
     {
-        if (!IsEnabled || !LooksLikeCode(code))
+        if (!CanBeAsked(code))
         {
             return default;
         }
 
         try
         {
-            return await call(Api, new InvitationCodeRequest(code, identity));
+            return await call(CreateApi<IInvitationCodeApi>(), new InvitationCodeRequest(code, identity));
         }
         catch (Exception e)
         {
@@ -179,18 +211,6 @@ public class InvitationCodeServiceClient
             // never fail, or lose its cleanup, because the service misbehaved
             _logger.LogError(e, "Invitation-code {what} failed; the invitation-code service is enabled but failing", what);
             return default;
-        }
-    }
-
-    private IInvitationCodeApi Api
-    {
-        get
-        {
-            var httpClient = _httpClientFactory.CreateClient($"{nameof(IInvitationCodeApi)}:{_baseUri!.Host}");
-            httpClient.BaseAddress = _baseUri;
-            httpClient.Timeout = TimeSpan.FromSeconds(10);
-            httpClient.DefaultRequestHeaders.Add(ApiKeyHeader, _apiKey);
-            return RestService.For<IInvitationCodeApi>(httpClient);
         }
     }
 

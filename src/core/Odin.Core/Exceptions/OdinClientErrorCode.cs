@@ -233,4 +233,7 @@ public enum OdinClientErrorCode
 
     // A key holder's transform of a deposit into the drive's own key header (docs/zero-knowledge-drives.md)
     NotSealed = 9034,
+
+    // Creating something at sign-up without a pass that is good for the name (docs/signup-guard.md)
+    SignupPassNotValid = 9035,
 }

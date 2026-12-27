@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Odin.Core.Exceptions;
 using Odin.Core.Http;
 using Odin.Core.Identity;
+using Odin.Core.Storage.Concurrency;
 using Odin.Core.Util;
 using Odin.Services.Configuration;
 using Odin.Services.Dns;
@@ -32,6 +33,8 @@ public class IdentityRegistrationService : IIdentityRegistrationService
     private readonly IDnsLookupService _dnsLookupService;
     private readonly IJobManager _jobManager;
     private readonly InvitationCodeServiceClient _invitationCodes;
+    private readonly SignupGuardClient _signupGuard;
+    private readonly INodeLock _nodeLock;
 
     public IdentityRegistrationService(
         ILogger<IdentityRegistrationService> logger,
@@ -41,7 +44,9 @@ public class IdentityRegistrationService : IIdentityRegistrationService
         IDynamicHttpClientFactory httpClientFactory,
         IDnsLookupService dnsLookupService,
         IJobManager jobManager,
-        InvitationCodeServiceClient invitationCodes)
+        InvitationCodeServiceClient invitationCodes,
+        SignupGuardClient signupGuard,
+        INodeLock nodeLock)
     {
         _logger = logger;
         _configuration = configuration;
@@ -51,6 +56,8 @@ public class IdentityRegistrationService : IIdentityRegistrationService
         _dnsLookupService = dnsLookupService;
         _jobManager = jobManager;
         _invitationCodes = invitationCodes;
+        _signupGuard = signupGuard;
+        _nodeLock = nodeLock;
     }
 
     //
@@ -707,35 +714,50 @@ public class IdentityRegistrationService : IIdentityRegistrationService
 
     //
 
-    public async Task<Guid> CreateIdentityOnDomainAsync(AsciiDomainName domain, string email, string invitationCode)
+    public async Task<Guid> CreateIdentityOnDomainAsync(AsciiDomainName domain, string email, string invitationCode,
+        string? signupPassId)
     {
+        // One at a time for a name: the loser of two would clean up by name, and so delete what the other just made
+        await using var _ = await _nodeLock.LockAsync(NodeLockKey.Create("create-identity", domain.DomainName.ToLowerInvariant()));
+
         var identity = await _registry.GetAsync(domain.DomainName);
         if (identity != null)
         {
             throw new OdinSystemException($"Identity {domain} already exists");
         }
 
+        var code = NormalizeInvitationCode(invitationCode);
+        var startPlan = await _signupGuard.UseAsync(signupPassId, domain, withoutCode: code == null);
+
         // A code from the invitation-code service is used up here, not when it was checked: two signups
         // racing for its last use must not both get it. Codes from config are not counted.
-        var code = NormalizeInvitationCode(invitationCode);
         InvitationCodeUse? used = null;
         if (code != null && IsServiceCode(code))
         {
-            used = await _invitationCodes.TryUseAsync(code, domain.DomainName)
-                   ?? throw new OdinClientException("Invalid or expired Invitation Code");
+            try
+            {
+                used = await _invitationCodes.TryUseAsync(code, domain.DomainName)
+                       ?? throw new OdinClientException("Invalid or expired Invitation Code");
+            }
+            catch (Exception)
+            {
+                await _signupGuard.TryUndoUseAsync(signupPassId, domain, code == null);
+                throw;
+            }
         }
 
+        var plan = used?.ToSignupPlan() ?? startPlan;
         var request = new IdentityRegistrationRequest()
         {
             Id = null, // Sanity
             OdinId = new OdinId(domain),
             Email = email,
-            // Only a code gives a plan, never the signup request. What the plan gives comes with it; without it, the
-            // host's default quota and the public web presence a configured code (or none) gives.
-            PlanId = used?.PlanId,
-            QuotaBytes = used?.QuotaBytes > 0 ? used.QuotaBytes : null,
+            // The service gives the plan, by the code or for having none, never the signup request. What the plan gives
+            // comes with it; without it, the host's default quota and the public web presence a configured code (or none) gives.
+            PlanId = plan?.PlanId,
+            QuotaBytes = plan?.QuotaBytes > 0 ? plan.QuotaBytes : null,
             IsCertificateManaged = false, //TODO
-            EnablePublicWebPresence = used?.PublicWebPresence ?? await CodeGrantsPublicWebPresence(code ?? ""),
+            EnablePublicWebPresence = plan?.PublicWebPresence ?? await CodeGrantsPublicWebPresence(code ?? ""),
             Invitation = used?.ToRegistrationInvitation() ?? (code != null ? new RegistrationInvitation(code, null, null) : null),
         };
 
@@ -784,10 +806,9 @@ public class IdentityRegistrationService : IIdentityRegistrationService
         }
         catch (Exception)
         {
-            if (used != null)
-            {
-                await _invitationCodes.TryUndoUseAsync(used.Code);
-            }
+            await Task.WhenAll(
+                _signupGuard.TryUndoUseAsync(signupPassId, domain, code == null),
+                used != null ? _invitationCodes.TryUndoUseAsync(used.Code, domain.DomainName) : Task.CompletedTask);
             await _registry.DeleteRegistration(domain.DomainName);
             // The zone may have been created above (or earlier during DNS validation);
             // without a registration nothing else reclaims it (there is no prune sweep)
@@ -798,9 +819,46 @@ public class IdentityRegistrationService : IIdentityRegistrationService
 
     //
 
-    public Task<bool> IsInvitationCodeNeeded()
+    public async Task<SignupCheck> CheckSignupAsync(string ip, string? signupPassId)
     {
-        return Task.FromResult(InvitationCodeRequired);
+        var (answer, codeRequired) = await _signupGuard.CheckAsync(ip, signupPassId);
+        return new SignupCheck(answer, TakesInvitationCodes && codeRequired, TakesInvitationCodes);
+    }
+
+    //
+
+    public Task<SignupPass> RequestSignupPassAsync(AsciiDomainName domain, string ip, string? signupPassId, string? invitationCode)
+    {
+        // A code of this host's own configuration stays here
+        var code = NormalizeInvitationCode(invitationCode);
+        return _signupGuard.RequestAsync(domain, !IsManagedDomain(domain.DomainName), ip, signupPassId,
+            code != null && IsServiceCode(code) ? code : null);
+    }
+
+    //
+
+    public async Task<bool> CanSignUpWithAsync(AsciiDomainName domain)
+    {
+        // A managed name has as many labels before its apex as the apex asks for; the apex itself has none
+        var name = domain.DomainName;
+        var fitsAnApex = _configuration.Registry.ManagedDomainApexes.Any(x =>
+            name.EndsWith("." + x.Apex, StringComparison.OrdinalIgnoreCase) &&
+            name[..^(x.Apex.Length + 1)].Split('.').Length == x.PrefixLabels.Count);
+        return (fitsAnApex || !IsManagedDomain(name)) && await _registry.CanAddNewRegistration(name);
+    }
+
+    //
+
+    public Task AssertSignupPassAsync(AsciiDomainName domain, string? signupPassId)
+    {
+        return _signupGuard.AssertValidAsync(signupPassId, domain);
+    }
+
+    //
+
+    public async Task<bool> IsInvitationCodeNeeded()
+    {
+        return TakesInvitationCodes && await _signupGuard.IsCodeRequiredAsync();
     }
 
     //
@@ -821,8 +879,9 @@ public class IdentityRegistrationService : IIdentityRegistrationService
 
     public Task<bool> CodeGrantsPublicWebPresence(string code)
     {
-        var withoutPresence = !string.IsNullOrEmpty(code) &&
-                              MatchesAny(_configuration.Registry.InvitationCodesWithoutPublicWebPresence, code);
+        var withoutPresence = string.IsNullOrEmpty(code)
+            ? _invitationCodes.IsEnabled
+            : MatchesAny(_configuration.Registry.InvitationCodesWithoutPublicWebPresence, code);
         return Task.FromResult(!withoutPresence);
     }
 
@@ -832,7 +891,7 @@ public class IdentityRegistrationService : IIdentityRegistrationService
     // using it, which CreateIdentityOnDomainAsync does, is the real check.
     private async Task<bool> CheckInvitationCodeAsync(string input, bool askService)
     {
-        if (!InvitationCodeRequired)
+        if (!TakesInvitationCodes)
         {
             return true;
         }
@@ -840,7 +899,7 @@ public class IdentityRegistrationService : IIdentityRegistrationService
         var code = NormalizeInvitationCode(input);
         if (code == null)
         {
-            return false;
+            return !await _signupGuard.IsCodeRequiredAsync();
         }
 
         if (IsConfiguredInvitationCode(code))
@@ -858,7 +917,7 @@ public class IdentityRegistrationService : IIdentityRegistrationService
             : InvitationCodeServiceClient.LooksLikeCode(code);
     }
 
-    private bool InvitationCodeRequired =>
+    private bool TakesInvitationCodes =>
         _configuration.Registry.InvitationCodes.Count > 0 ||
         _configuration.Registry.InvitationCodesWithoutPublicWebPresence.Count > 0 ||
         _invitationCodes.IsEnabled;

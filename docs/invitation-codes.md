@@ -19,18 +19,22 @@ The host-wide codes in `Registry:InvitationCodes` keep working as before; the tw
   in its json column. The `use` answer also carries the code's plan values: `planId`,
   `quotaBytes` and `publicWebPresence`, stored on the registration (docs/hosting-plans.md). Without them the
   identity has no plan and the host's default quota, and a public home page unless its code is one configured
-  without (`Registry:InvitationCodesWithoutPublicWebPresence`).
-- An identity's hosting plan comes only from its invitation code (`planId`), never from the signup request:
+  without (`Registry:InvitationCodesWithoutPublicWebPresence`), or it had no code and the service
+  names no plan to start on (`docs/signup-guard.md`).
+- An identity's hosting plan comes only from its invitation code (`planId`), or from the service when it had none
+  (`docs/signup-guard.md`), never from the signup request:
   `create-identity-on-domain` no longer takes a `planId`, and one the client still sends is ignored. A code
   without a plan, a configured code, a service from before plans, or a host with no codes leaves it unset, and
   the identity gets the host's default quota. What a plan gives is the hosting provider's (raven-hosting).
+
+The same service also limits how many identities are created, code or not: `docs/signup-guard.md`.
 
 ## Configuration (Homebase-run identity hosts only)
 
 | Key | Value |
 |---|---|
-| `Registry__InvitationCodeService__Url` | the service's base URL; off when empty. Must be `https`, or `http` on loopback |
+| `Registry__InvitationCodeService__Url` | the service's base URL; codes and the sign-up guard are off when empty. Must be `https`, or `http` on loopback |
 | `Registry__InvitationCodeService__ApiKey` | the service's signup key. **Never give it to self-hosted servers.** |
 
-A URL without a key, or a plain-http URL that is not loopback, leaves invitation codes off and logs an error the
+A URL without a key, or a plain-http URL that is not loopback, leaves invitation codes and the sign-up guard off and logs an error the
 first time signup needs the client, rather than failing to start or sending the key in clear.

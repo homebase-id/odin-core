@@ -12,6 +12,7 @@ using Moq;
 using NUnit.Framework;
 using Odin.Core.Dns;
 using Odin.Core.Exceptions;
+using Odin.Core.Storage.Concurrency;
 using Odin.Core.Util;
 using Odin.Core.Http;
 using Odin.Services.Configuration;
@@ -52,13 +53,21 @@ public class IdentityRegistrationServiceTest
             _httpClientFactory.Object,
             dnsLookupService,
             _jobManager.Object,
-            InvitationCodeClient(configuration));
+            InvitationCodeClient(configuration),
+            SignupGuard(configuration),
+            new NodeLock());
     }
 
     private InvitationCodeServiceClient InvitationCodeClient(OdinConfiguration configuration)
     {
         return new InvitationCodeServiceClient(configuration, _httpClientFactory.Object,
             new Mock<ILogger<InvitationCodeServiceClient>>().Object);
+    }
+
+    private SignupGuardClient SignupGuard(OdinConfiguration configuration)
+    {
+        return new SignupGuardClient(InvitationCodeClient(configuration), configuration,
+            new Mock<ILogger<SignupGuardClient>>().Object);
     }
 
     //
@@ -138,11 +147,11 @@ public class IdentityRegistrationServiceTest
 
         var capturedRequest = CaptureRegistration();
 
-        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", "no-presence");
+        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", "no-presence", null);
         Assert.That(capturedRequest(), Is.Not.Null);
         Assert.That(capturedRequest()!.EnablePublicWebPresence, Is.False);
 
-        await registration.CreateIdentityOnDomainAsync(D("sam.example.com"), "sam@example.com", "with-presence");
+        await registration.CreateIdentityOnDomainAsync(D("sam.example.com"), "sam@example.com", "with-presence", null);
         Assert.That(capturedRequest()!.EnablePublicWebPresence, Is.True);
     }
 
@@ -153,9 +162,22 @@ public class IdentityRegistrationServiceTest
     private sealed class StubInvitationCodeService : HttpMessageHandler
     {
         public readonly List<string> Calls = [];
+        public IEnumerable<string> Paths => Calls.Select(c => c.Split(' ')[0]);
         public readonly List<string> Bodies = [];
         public bool Used = true;
         public bool Unreachable;
+
+        // The sign-up guard: what it says to check and request, whether the pass is good, and whether it is down
+        public string GuardAnswer = "pass";
+        public bool GoodPass = true;
+        public bool GuardUnreachable;
+        public bool CodesUnreachable;
+
+        // The plan someone without a code starts on; null is a service that names none
+        public object? StartPlan;
+
+        // Whether a code is required; null is a service from before there was a switch for it
+        public bool? CodeRequired;
 
         // The plan on the used code. SendPlanId false answers like a service from before plans, with no
         // planId field at all; true sends PlanId, null included.
@@ -177,12 +199,32 @@ public class IdentityRegistrationServiceTest
             var body = await request.Content!.ReadAsStringAsync(cancellationToken);
             Calls.Add($"{path} {request.Headers.GetValues("Odin-Api-Key").Single()}");
             Bodies.Add(body);
+            if (path.StartsWith("/api/v1/signup-guard/") ? GuardUnreachable : CodesUnreachable)
+            {
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { RequestMessage = request };
+            }
+            if (path == GuardPath + "invitation-code" && CodeRequired == null)
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request };
+            }
             object answer = path switch
             {
                 "/api/v1/invitation-codes/validate" => new { valid = body.Contains(ServiceCode) },
                 "/api/v1/invitation-codes/use" => Used
                     ? new { used = true, code = UsedCode() }
                     : new { used = false, code = (object?)null },
+                "/api/v1/signup-guard/check" => CodeRequired == null
+                    ? new { answer = GuardAnswer }
+                    : new { answer = GuardAnswer, codeRequired = CodeRequired },
+                "/api/v1/signup-guard/request" => GuardAnswer == "pass"
+                    ? new { answer = GuardAnswer, passId = "pass-1", expiresAt = 1234L }
+                    : new { answer = GuardAnswer },
+                "/api/v1/signup-guard/validate" => new { valid = GoodPass },
+                "/api/v1/signup-guard/use" => new
+                {
+                    used = GoodPass, plan = body.Contains("\"withoutCode\":true") ? StartPlan : null,
+                },
+                "/api/v1/signup-guard/invitation-code" => new { required = CodeRequired },
                 _ => new { }
             };
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(answer) };
@@ -246,6 +288,8 @@ public class IdentityRegistrationServiceTest
                 InvitationCodes = configuredCodes ?? [],
                 InvitationCodeServiceUrl = url,
                 InvitationCodeServiceApiKey = key,
+                ProvisioningDomain = "provisioning.example.com",
+                ManagedDomainApexes = [new() { Apex = "homebase.example", PrefixLabels = ["name"] }],
             }
         };
     }
@@ -262,8 +306,9 @@ public class IdentityRegistrationServiceTest
         Assert.That(await registration.IsValidInvitationCode(""), Is.False);
         Assert.That(service.Calls, Has.All.EndsWith(" signup-key"));
 
+        // Not the same as a bad code: the visitor is told to try again
         service.Unreachable = true;
-        Assert.That(await registration.IsValidInvitationCode(ServiceCode), Is.False);
+        Assert.ThrowsAsync<OdinRetryLaterException>(() => registration.IsValidInvitationCode(ServiceCode));
     }
 
     [Test]
@@ -284,11 +329,11 @@ public class IdentityRegistrationServiceTest
 
         var capturedRequest = CaptureRegistration();
 
-        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", "k7qx m2pd 9fhw");
+        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", "k7qx m2pd 9fhw", null);
 
-        Assert.That(service.Calls.Select(c => c.Split(' ')[0]), Is.EqualTo(new[] { "/api/v1/invitation-codes/use" }));
+        Assert.That(service.Paths, Is.EqualTo(new[] { GuardPath + "use", "/api/v1/invitation-codes/use" }));
         // Who is signing up goes with the use, so the service can say who used the code
-        Assert.That(service.Bodies.Single(), Does.Contain("\"identity\":\"frodo.example.com\""));
+        Assert.That(service.Bodies[1], Does.Contain("\"identity\":\"frodo.example.com\""));
         Assert.That(capturedRequest()!.Invitation, Is.EqualTo(new RegistrationInvitation(ServiceCode, "sam.example.com", "spring")));
         // The code's older enablePublicWebPresence (false here) is ignored: only the plan's publicWebPresence counts
         Assert.That(capturedRequest()!.EnablePublicWebPresence, Is.True);
@@ -306,7 +351,7 @@ public class IdentityRegistrationServiceTest
 
         var capturedRequest = CaptureRegistration();
 
-        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", ServiceCode);
+        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", ServiceCode, null);
 
         Assert.That(capturedRequest()!.PlanId, Is.EqualTo("free-1gb"));
         Assert.That(capturedRequest()!.QuotaBytes, Is.EqualTo(1_073_741_824));
@@ -323,7 +368,7 @@ public class IdentityRegistrationServiceTest
 
         var capturedRequest = CaptureRegistration();
 
-        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", ServiceCode);
+        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", ServiceCode, null);
 
         Assert.That(capturedRequest()!.QuotaBytes, Is.Null, "the host's default quota");
         Assert.That(capturedRequest()!.EnablePublicWebPresence, Is.True, "as signup without a plan gives");
@@ -341,7 +386,7 @@ public class IdentityRegistrationServiceTest
 
         var capturedRequest = CaptureRegistration();
 
-        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", ServiceCode);
+        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", ServiceCode, null);
 
         Assert.That(capturedRequest()!.PlanId, Is.EqualTo(expectedPlan));
     }
@@ -356,10 +401,10 @@ public class IdentityRegistrationServiceTest
 
         var capturedRequest = CaptureRegistration();
 
-        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", "configured");
+        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", "configured", null);
 
         Assert.That(capturedRequest()!.PlanId, Is.Null);
-        Assert.That(service.Calls, Is.Empty);
+        Assert.That(service.Calls, Has.None.Contain("invitation-codes"));
     }
 
     [TestCase("https://invites.example.com", "key", true)]
@@ -408,7 +453,6 @@ public class IdentityRegistrationServiceTest
 
         Assert.That(await registration.IsInvitationCodeWorthUsing(ServiceCode), Is.True);
         Assert.That(await registration.IsInvitationCodeWorthUsing("configured"), Is.True);
-        Assert.That(await registration.IsInvitationCodeWorthUsing(""), Is.False);
         Assert.That(service.Calls, Is.Empty);
     }
 
@@ -423,8 +467,9 @@ public class IdentityRegistrationServiceTest
         NoExistingRegistration();
         _registry.Invocations.Clear(); // the mock is shared by the fixture's tests
 
-        Assert.ThrowsAsync<OdinClientException>(() =>
-            registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", ServiceCode));
+        Assert.That(async () =>
+                await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", ServiceCode, null),
+            unreachable ? Throws.InstanceOf<OdinRetryLaterException>() : Throws.InstanceOf<OdinClientException>());
         _registry.Verify(r => r.AddRegistration(It.IsAny<IdentityRegistrationRequest>()), Times.Never);
     }
 
@@ -438,9 +483,278 @@ public class IdentityRegistrationServiceTest
             .ThrowsAsync(new OdinSystemException("disk full"));
 
         Assert.ThrowsAsync<OdinSystemException>(() =>
-            registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", ServiceCode));
-        Assert.That(service.Calls.Select(c => c.Split(' ')[0]),
-            Is.EqualTo(new[] { "/api/v1/invitation-codes/use", "/api/v1/invitation-codes/undo-use" }));
+            registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", ServiceCode, null));
+        Assert.That(service.Paths,
+            Is.EquivalentTo(new[]
+            {
+                GuardPath + "use", "/api/v1/invitation-codes/use", GuardPath + "undo-use", "/api/v1/invitation-codes/undo-use",
+            }),
+            "also without a pass: the service counts the identity as made until it hears otherwise");
+        Assert.That(service.Bodies.Skip(2), Has.All.Contain("frodo.example.com"), "whose signup failed");
+    }
+
+    //
+
+    [Test]
+    public async Task ItShouldNotDeleteWhatAnotherSignupForTheSameNameJustMade()
+    {
+        _registry.Invocations.Clear();
+        UseInvitationCodeService();
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService(["configured"]));
+        IdentityRegistration? made = null;
+        var adding = new TaskCompletionSource();
+        var finish = new TaskCompletionSource();
+        _registry.Setup(r => r.GetAsync(It.IsAny<string>())).ReturnsAsync(() => made);
+        _registry.Setup(r => r.AddRegistration(It.IsAny<IdentityRegistrationRequest>())).Returns(async () =>
+        {
+            if (!adding.TrySetResult())
+            {
+                throw new OdinSystemException("the name is unique");
+            }
+            await finish.Task;
+            made = new IdentityRegistration();
+            return Guid.NewGuid();
+        });
+
+        var first = registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", "configured", null);
+        await adding.Task;
+        var second = registration.CreateIdentityOnDomainAsync(D("Frodo.example.com"), "frodo@example.com", "configured", null);
+        Assert.That(second.IsCompleted, Is.False, "it waits for the first");
+        finish.SetResult();
+
+        await first;
+        Assert.ThrowsAsync<OdinSystemException>(() => second);
+        _registry.Verify(r => r.DeleteRegistration(It.IsAny<string>()), Times.Never);
+    }
+
+    //
+
+    private const string GuardPath = "/api/v1/signup-guard/";
+
+    private Task<Guid> CreateWithPassAsync(IdentityRegistrationService registration, string code = "configured") =>
+        registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", code, "pass-1");
+
+    [Test]
+    public async Task WithoutTheServiceEveryoneMaySignUpAndNothingIsAsked()
+    {
+        var service = UseInvitationCodeService();
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodes([], []));
+        CaptureRegistration();
+
+        Assert.That(await registration.CheckSignupAsync("203.0.113.7", null), Is.EqualTo(new SignupCheck(SignupAnswer.Pass, false, false)));
+        Assert.That(await registration.RequestSignupPassAsync(D("frodo.example.com"), "203.0.113.7", null, null),
+            Is.EqualTo(new SignupPass(SignupAnswer.Pass)));
+        await registration.AssertSignupPassAsync(D("frodo.example.com"), null);
+        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", null!, null);
+        Assert.That(service.Calls, Is.Empty);
+    }
+
+    [TestCase("pass", SignupAnswer.Pass)]
+    [TestCase("busy", SignupAnswer.Busy)]
+    [TestCase("later", SignupAnswer.Later)]
+    [TestCase("something new", SignupAnswer.Unavailable)]
+    public async Task ItShouldTellTheVisitorWhatTheGuardSays(string answer, SignupAnswer expected)
+    {
+        var service = UseInvitationCodeService();
+        service.GuardAnswer = answer;
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService());
+
+        Assert.That((await registration.CheckSignupAsync("203.0.113.7", null)).Answer, Is.EqualTo(expected));
+        Assert.That(service.Bodies.Single(), Does.Contain("203.0.113.7").And.Contain("provisioning.example.com"));
+        var pass = await registration.RequestSignupPassAsync(D("frodo.example.com"), "203.0.113.7", null, ServiceCode);
+        Assert.That(pass.Answer, Is.EqualTo(expected));
+        Assert.That(pass.PassId, Is.EqualTo(expected == SignupAnswer.Pass ? "pass-1" : null));
+    }
+
+    [TestCase(ServiceCode, true)]
+    [TestCase("configured", false)]
+    public async Task OnlyAServiceCodeIsToldToTheGuard(string code, bool told)
+    {
+        var service = UseInvitationCodeService();
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService(["configured"]));
+
+        await registration.RequestSignupPassAsync(D("frodo.example.com"), "203.0.113.7", null, code);
+        Assert.That(service.Bodies.Single().Contains(code), Is.EqualTo(told));
+    }
+
+    [TestCase("homebase.example", true, false, Description = "a managed apex itself")]
+    [TestCase("frodo.homebase.example", true, true)]
+    [TestCase("a.b.homebase.example", true, false, Description = "too many labels for the apex")]
+    [TestCase("frodo.example.com", true, true)]
+    [TestCase("frodo.example.com", false, false, Description = "taken")]
+    public async Task ItShouldSayWhetherANameCouldStillBecomeAnIdentity(string domain, bool free, bool expected)
+    {
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService());
+        _registry.Setup(r => r.CanAddNewRegistration(domain)).ReturnsAsync(free);
+        Assert.That(await registration.CanSignUpWithAsync(D(domain)), Is.EqualTo(expected));
+    }
+
+    [TestCase("frodo.homebase.example", false)]
+    [TestCase("frodo.example.com", true)]
+    public async Task ItShouldSayWhetherTheNameIsTheVisitorsOwnDomain(string domain, bool ownDomain)
+    {
+        var service = UseInvitationCodeService();
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService());
+
+        await registration.RequestSignupPassAsync(D(domain), "203.0.113.7", "pass-1", null);
+        var body = System.Text.Json.Nodes.JsonNode.Parse(service.Bodies.Single())!;
+        Assert.That((bool)body["ownDomain"]!, Is.EqualTo(ownDomain));
+        Assert.That((string?)body["passId"], Is.EqualTo("pass-1"));
+        Assert.That((string?)body["domain"], Is.EqualTo(domain));
+    }
+
+    [Test]
+    public async Task ItShouldRefuseABadPassAndSayWhenTheGuardIsDown()
+    {
+        var service = UseInvitationCodeService();
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService());
+        await registration.AssertSignupPassAsync(D("frodo.example.com"), "pass-1");
+
+        service.GoodPass = false;
+        var refused = Assert.ThrowsAsync<OdinClientException>(() => registration.AssertSignupPassAsync(D("frodo.example.com"), "pass-1"));
+        Assert.That(refused!.ErrorCode, Is.EqualTo(OdinClientErrorCode.SignupPassNotValid));
+        // A pass is good only on the host it was given for
+        Assert.That(service.Bodies, Has.All.Contain("\"server\":\""));
+
+        service.GuardUnreachable = true;
+        var e = Assert.ThrowsAsync<OdinRetryLaterException>(() => registration.AssertSignupPassAsync(D("frodo.example.com"), "pass-1"));
+        Assert.That(e!.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+        Assert.That((await registration.CheckSignupAsync("203.0.113.7", null)).Answer, Is.EqualTo(SignupAnswer.Unavailable));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ItShouldNotRegisterNorUseTheCodeWithoutAGoodPass(bool unreachable)
+    {
+        var service = UseInvitationCodeService();
+        service.GoodPass = false;
+        service.GuardUnreachable = unreachable;
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService());
+        NoExistingRegistration();
+        _registry.Invocations.Clear();
+
+        Assert.That(async () => await CreateWithPassAsync(registration, ServiceCode), Throws.InstanceOf<OdinException>());
+        _registry.Verify(r => r.AddRegistration(It.IsAny<IdentityRegistrationRequest>()), Times.Never);
+        // With no answer the pass may have been used without us hearing so, so it is given back too
+        Assert.That(service.Paths, Is.EqualTo(unreachable
+            ? new[] { GuardPath + "use", GuardPath + "undo-use" }
+            : [GuardPath + "use"]));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ACodeThatIsRefusedOrCannotBeAskedAboutGivesThePassBack(bool unreachable)
+    {
+        var service = UseInvitationCodeService();
+        service.Used = false;
+        service.CodesUnreachable = unreachable;
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService());
+        NoExistingRegistration();
+
+        Assert.That(async () => await CreateWithPassAsync(registration, ServiceCode),
+            unreachable ? Throws.InstanceOf<OdinRetryLaterException>() : Throws.InstanceOf<OdinClientException>());
+        Assert.That(async () => await registration.IsValidInvitationCode(ServiceCode),
+            unreachable ? Throws.InstanceOf<OdinRetryLaterException>() : Is.True);
+        Assert.That(service.Paths.Take(3), Is.EqualTo(new[] { GuardPath + "use", "/api/v1/invitation-codes/use", GuardPath + "undo-use" }));
+    }
+
+    [Test]
+    public async Task ItShouldUseThePassAndGiveItBackWhenRegistrationFails()
+    {
+        var service = UseInvitationCodeService();
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService(["configured"]));
+        CaptureRegistration();
+        await CreateWithPassAsync(registration);
+        Assert.That(service.Paths, Is.EqualTo(new[] { GuardPath + "use" }));
+
+        _registry.Setup(r => r.AddRegistration(It.IsAny<IdentityRegistrationRequest>()))
+            .ThrowsAsync(new OdinSystemException("disk full"));
+        Assert.ThrowsAsync<OdinSystemException>(() => CreateWithPassAsync(registration));
+        Assert.That(service.Paths.Skip(1), Is.EqualTo(new[] { GuardPath + "use", GuardPath + "undo-use" }));
+    }
+
+    //
+
+    [TestCase(null, true)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public async Task ItShouldNeedACodeUnlessTheServiceSaysNot(bool? required, bool needed)
+    {
+        var service = UseInvitationCodeService();
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService(["configured"]));
+        service.CodeRequired = required;
+        Assert.That(await registration.CheckSignupAsync("203.0.113.7", null), Is.EqualTo(new SignupCheck(SignupAnswer.Pass, needed, true)));
+        Assert.That(service.Calls, Has.Count.EqualTo(1), "the page waits for one call only");
+        Assert.That(await registration.IsInvitationCodeNeeded(), Is.EqualTo(needed));
+        Assert.That(await registration.IsValidInvitationCode(" "), Is.EqualTo(!needed));
+        Assert.That(await registration.IsInvitationCodeWorthUsing(null!), Is.EqualTo(!needed));
+
+        // One that is entered is checked all the same
+        Assert.That(await registration.IsValidInvitationCode("AAAA-BBBB-CCCC"), Is.False);
+        Assert.That(await registration.IsValidInvitationCode(ServiceCode), Is.True);
+        Assert.That(await registration.IsValidInvitationCode("configured"), Is.True);
+    }
+
+    [Test]
+    public void ItShouldNotLetAnyoneInWithoutACodeWhenTheServiceIsDown()
+    {
+        var service = UseInvitationCodeService();
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService([]));
+        service.CodeRequired = false;
+        service.GuardUnreachable = true;
+        Assert.ThrowsAsync<OdinRetryLaterException>(registration.IsInvitationCodeNeeded);
+        Assert.ThrowsAsync<OdinRetryLaterException>(() => registration.IsValidInvitationCode(null!));
+    }
+
+    [Test]
+    public async Task ItShouldGiveNoPublicWebPresenceToASignupWithoutACode()
+    {
+        var service = UseInvitationCodeService();
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService(["configured"]));
+        service.CodeRequired = false;
+        var captured = CaptureRegistration();
+
+        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", "", "pass-1");
+        Assert.That(captured()!.EnablePublicWebPresence, Is.False);
+        Assert.That(captured()!.PlanId, Is.Null);
+        Assert.That(captured()!.Invitation, Is.Null);
+
+        await registration.CreateIdentityOnDomainAsync(D("sam.example.com"), "sam@example.com", "configured", "pass-1");
+        Assert.That(captured()!.EnablePublicWebPresence, Is.True);
+    }
+
+    [TestCase("", true)]
+    [TestCase("configured", false)]
+    public void ItShouldSayWhetherThereWasACodeWhenRegistrationFails(string code, bool withoutCode)
+    {
+        var service = UseInvitationCodeService();
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService(["configured"]));
+        NoExistingRegistration();
+        _registry.Setup(r => r.AddRegistration(It.IsAny<IdentityRegistrationRequest>()))
+            .ThrowsAsync(new OdinSystemException("disk full"));
+
+        Assert.ThrowsAsync<OdinSystemException>(() => CreateWithPassAsync(registration, code));
+        Assert.That(service.Paths, Is.EqualTo(new[] { GuardPath + "use", GuardPath + "undo-use" }));
+        Assert.That(service.Bodies, Has.All.Contain($"\"withoutCode\":{(withoutCode ? "true" : "false")}"));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task ItShouldStartASignupWithoutACodeOnThePlanTheServiceSays(bool publicWebPresence)
+    {
+        var service = UseInvitationCodeService();
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService(["configured"]));
+        service.CodeRequired = false;
+        service.StartPlan = new { planId = "free", quotaBytes = 5368709120, publicWebPresence };
+        var captured = CaptureRegistration();
+
+        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", " ", "pass-1");
+        Assert.That(captured()!.PlanId, Is.EqualTo("free"));
+        Assert.That(captured()!.QuotaBytes, Is.EqualTo(5368709120));
+        Assert.That(captured()!.EnablePublicWebPresence, Is.EqualTo(publicWebPresence));
+
+        await registration.CreateIdentityOnDomainAsync(D("sam.example.com"), "sam@example.com", "configured", "pass-1");
+        Assert.That(captured()!.PlanId, Is.Null, "a code of this host's own configuration gives none, as before");
     }
 
     //
@@ -669,7 +983,9 @@ public class IdentityRegistrationServiceTest
             _httpClientFactory.Object,
             dnsLookupService.Object,
             _jobManager.Object,
-            InvitationCodeClient(ConfigurationWithZoneHosting()));
+            InvitationCodeClient(ConfigurationWithZoneHosting()),
+            SignupGuard(ConfigurationWithZoneHosting()),
+            new NodeLock());
 
         var result = await registration.CreateOwnDomainZone(D("michael.seifert.page"));
 
@@ -942,7 +1258,9 @@ public class IdentityRegistrationServiceTest
             _httpClientFactory.Object,
             dnsLookupService.Object,
             _jobManager.Object,
-            InvitationCodeClient(ConfigurationWithZoneHosting()));
+            InvitationCodeClient(ConfigurationWithZoneHosting()),
+            SignupGuard(ConfigurationWithZoneHosting()),
+            new NodeLock());
 
         var result = await registration.GetDnssecStatusAsync(D("frodo.example.com"));
 

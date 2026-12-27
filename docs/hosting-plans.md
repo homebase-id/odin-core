@@ -155,7 +155,8 @@ then confirms the identity is its own. An unknown `host` is ignored, so an edite
 raven-hosting's `use` answer carries the code's `planId` and what the plan gives, `quotaBytes` and
 `publicWebPresence`; the host stores all three on the new registration. A service that sends no `quotaBytes` leaves
 the default quota, and no `publicWebPresence` leaves what signup gives without a plan (on, unless a configured code
-says otherwise). The code's older `enablePublicWebPresence` is ignored.
+says otherwise). The code's older `enablePublicWebPresence` is ignored. Someone without a code starts on the service's
+free plan, stored the same way (`docs/signup-guard.md`).
 
 ## 9. Admin metrics
 
