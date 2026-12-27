@@ -17,11 +17,11 @@ SPECIAL = {"def"}  # a cinterop .def: # comments above its --- line, C below it
 NAMES = {"Fastfile": "rb", "Podfile": "rb", "Gemfile": "rb", "CMakeLists.txt": "cmake", "Dockerfile": "docker",
          "Makefile": "make", "objc-entry-points.txt": "lines"}
 NOT_CODE = re.compile(
-    r"(^|/)(libs|vendor|third_party|gradle/local-repo|node_modules|docs|fixtures?|\.idea|ffmpeg-wasm/core)/"
-    r"|\.xcframework/|stb_image|/cpp/blake3/|\.min\.js$|(^|/)sql-wasm\.js$|\.lock$|package-lock\.json$"
+    r"(^|/)(vendor|third_party|gradle/local-repo|node_modules|docs|fixtures?|\.idea|ffmpeg-wasm/core)/"
+    r"|\.xcframework/|stb_image|/cpp/blake3/|\.min\.js$|(^|/)(sql-wasm|ffmpeg-wasm-worker-loader)\.js$|\.lock$|package-lock\.json$"
     r"|(^|/)composeResources/|(^|/)res/(?!xml/)|(^|/)resources/(?!META-INF/|.*\.(js|mjs|html|json)$)"
     r"|(^|/)src/[A-Za-z]*[Tt]est[A-Za-z]*/|^tests?/|(^|/)(__tests__|test-utils|test-fixtures|iosAppTests)/"
-    r"|\.(test|spec)\.(ts|tsx|js)$|_test\.(rs|py)$"
+    r"|\.(test|spec)(\.disabled)?\.(ts|tsx|js)$|_test\.(rs|py)$"
 )
 # Plumbing-level settings, so the count doesn't depend on whoever runs it, or where.
 GIT = ["git", "-c", "core.quotePath=false", "-c", "diff.renames=true"]

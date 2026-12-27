@@ -66,12 +66,14 @@ class Paths(unittest.TestCase):
                   "androidApp/src/main/resources/META-INF/services/kotlinx.coroutines.CoroutineExceptionHandler",
                   "iosApp/iosApp.xcodeproj/xcshareddata/xcschemes/iosApp.xcscheme", "iosApp/ShareExtension/Base.lproj/MainInterface.storyboard",
                   "src/Odin.Oidc.Login/Pages/Consent.cshtml", "Dockerfile", "Makefile", "web/app.css", "web/vite.config.cjs",
-                  "packaging/linux/homebase-filesync.spec"]
+                  "packaging/linux/homebase-filesync.spec", "packages/libs/js-lib/src/auth/auth.ts"]
         skips = ["a/src/jvmTest/kotlin/ATest.kt", "tests/apps/DriveTests.cs", "docs/x.kt", "README.md",
                  "webApp/src/wasmJsMain/resources/sql-wasm.js", "webApp/src/wasmJsMain/resources/mp4box.all.min.js",
                  "webApp/src/wasmJsMain/resources/ffmpeg-wasm/core/esm/ffmpeg-core.js", "androidApp/src/main/res/drawable/x.xml",
                  "androidApp/src/main/res/values-da/strings.xml", "a/src/commonMain/composeResources/files/emoji_data.json",
-                 "homebase-blake3/src/main/cpp/blake3/blake3.c", "yarn.lock", "scripts/pass_stats_test.py"]
+                 "homebase-blake3/src/main/cpp/blake3/blake3.c", "yarn.lock", "scripts/pass_stats_test.py",
+                 "packages/libs/js-lib/src/media/Video/ffmpeg-wasm-worker-loader.js",
+                 "packages/libs/js-lib/src/helpers/HashUtil.test.disabled.ts", "packages/libs/js-lib/src/auth/auth.test.ts"]
         self.assertEqual([], [p for p in counts if not ps.is_code(p)])
         self.assertEqual([], [p for p in skips if ps.is_code(p)])
 
