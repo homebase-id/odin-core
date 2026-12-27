@@ -86,7 +86,9 @@ unused end it **(V)**.
   circle may hold (`PermissionKeyAllowance.Circles`, checked when a circle is written,
   `CircleDefinitionService.AssertValidPermissionSet`) **(V, tested)**. An app's own grant can, and there it decides
   one thing: whether the app is given a copy of the identity's signing key ("The signing key", section 2), read from
-  the app's own registration (`AppRegistration.MaySignDocuments`) **(V, tested)**. An app's grant to circle members
+  the app's own registration (`AppRegistration.MaySignDocuments`) **(V, tested)**. It is given only on an identity
+  that has a signing key (`AppRegistrationService.AssertSigningKeyForPermissionAsync`, at registration and when a
+  permission update adds it) **(V, tested)**. An app's grant to circle members
   (`CircleMemberPermissionGrant`) can list the number too: it is stored as given when the app is registered and when
   its authorized circles are updated **(V)**. There it gives a member nothing: no call asks for the key (no route
   signs), and a copy is kept on the app's registration and read only in the app's own permission context **(V)**.

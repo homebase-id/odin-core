@@ -87,7 +87,7 @@ public class DeleteFileIdBatchPeerTestsV2
         var callerContext = new AppTestCase(
             TargetDrive.NewTargetDrive(),
             DrivePermission.ReadWrite,
-            new TestPermissionKeyList(PermissionKeyAllowance.Apps.ToArray()));
+            new TestPermissionKeyList(TestAppPermissions.AllButSigning.ToArray()));
 
         var targetDrive = callerContext.TargetDrive;
         await PrepareScenario(senderOwner, [recipientOwner], targetDrive);
@@ -135,7 +135,7 @@ public class DeleteFileIdBatchPeerTestsV2
         var callerContext = new AppTestCase(
             TargetDrive.NewTargetDrive(),
             DrivePermission.Write,
-            new TestPermissionKeyList(PermissionKeyAllowance.Apps.ToArray()));
+            new TestPermissionKeyList(TestAppPermissions.AllButSigning.ToArray()));
 
         var targetDrive = callerContext.TargetDrive;
         await PrepareScenario(senderOwner, [recipientOwner], targetDrive);
@@ -374,7 +374,7 @@ public class DeleteFileIdBatchPeerTestsV2
         var appCallerContext = new AppTestCase(
             targetDrive,
             DrivePermission.ReadWrite,
-            new TestPermissionKeyList(PermissionKeyAllowance.Apps.ToArray()));
+            new TestPermissionKeyList(TestAppPermissions.AllButSigning.ToArray()));
         await appCallerContext.Initialize(recipientOwner);
         var appV2Reader = new DriveReaderV2Client(recipient.OdinId, appCallerContext.GetFactory());
 

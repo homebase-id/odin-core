@@ -288,7 +288,7 @@ public class AutoConnectTests : V2Fixture
         // AutoConnect under the app's auth scheme.
         var drive = TargetDrive.NewTargetDrive();
         await sender.Admin.CreateDrive(drive, "auto-connect app drive");
-        var app = await AppSession.SetupAsync(sender, drive, DrivePermission.Read, PermissionKeyAllowance.Apps);
+        var app = await AppSession.SetupAsync(sender, drive, DrivePermission.Read, TestAppPermissions.AllButSigning);
         var client = new V2ConnectionRequestsClient(app.Identity, app.Factory);
         return await client.AutoConnectAsync(header);
     }

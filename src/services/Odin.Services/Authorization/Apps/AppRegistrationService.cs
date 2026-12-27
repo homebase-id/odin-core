@@ -74,6 +74,8 @@ namespace Odin.Services.Authorization.Apps
                 throw AlreadyRegistered(request.AppId);
             }
 
+            await AssertSigningKeyForPermissionAsync(request.PermissionSet);
+
             // The app, then what belongs to it, from the request alone, in one transaction: a refused install leaves
             // nothing behind.  The notifications below come after its commit.
             AppRegistration appReg;
@@ -168,6 +170,12 @@ namespace Odin.Services.Authorization.Apps
             if (null == appReg)
             {
                 throw new OdinClientException("Invalid AppId", OdinClientErrorCode.AppNotRegistered);
+            }
+
+            // Only when it is given: an app that holds it keeps it through any other change
+            if (!appReg.MaySignDocuments())
+            {
+                await AssertSigningKeyForPermissionAsync(request.PermissionSet);
             }
 
             var masterKey = odinContext.Caller.GetMasterKey();
@@ -662,6 +670,20 @@ namespace Odin.Services.Authorization.Apps
 
             await SaveAsync(appReg);
             await AppGrantsChangedAsync(request.AppId);
+        }
+
+        /// <summary>
+        /// <see cref="PermissionKeys.SignDocuments"/> is given only on an identity whose browser has stored a signing
+        /// key, so no app holds the right to sign with nothing to sign with: the owner console makes the key first.
+        /// </summary>
+        private async Task AssertSigningKeyForPermissionAsync(PermissionSet permissionSet)
+        {
+            if (permissionSet?.HasKey(PermissionKeys.SignDocuments) == true && !await zeroKnowledgeKeys.Value.HasSigningKeyAsync())
+            {
+                throw new OdinClientException(
+                    "The identity has no signing key, so no app can be given the permission to sign documents",
+                    OdinClientErrorCode.ArgumentError);
+            }
         }
 
         /// <summary>

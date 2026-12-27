@@ -188,7 +188,7 @@ public class SigningKeyTests : V2Fixture
         var zkMasterKey = await CreateKeysAsync(owner, Password);
         var drive = TargetDrive.NewTargetDrive();
         await owner.Admin.CreateDrive(drive, "a drive", allowAnonymousReads: false);
-        var app = await AppSession.SetupAsync(owner, drive, DrivePermission.All, PermissionKeyAllowance.Apps);
+        var app = await AppSession.SetupAsync(owner, drive, DrivePermission.All, TestAppPermissions.AllButSigning);
         var guest = await GuestSession.SetupAsync(owner, drive, DrivePermission.Read);
         var request = MakeSigningKey(zkMasterKey).Request;
 
@@ -555,12 +555,52 @@ public class SigningKeyTests : V2Fixture
     }
 
     [Test]
+    public async Task ThePermissionIsGivenOnlyOnAnIdentityWithASigningKey()
+    {
+        var owner = await LoginAsOwner();
+        var zkMasterKey = await CreateKeysAsync(owner, Password);
+        var signing = new PermissionSetGrantRequest { Drives = [], PermissionSet = new PermissionSet(PermissionKeys.SignDocuments) };
+        var reader = await NewAppAsync(owner, PermissionKeys.ReadConnections);
+        UpdateAppPermissionsRequest Giving(Guid appId) => new()
+        {
+            AppId = appId,
+            PermissionSet = new PermissionSet(PermissionKeys.ReadConnections, PermissionKeys.SignDocuments),
+            Drives = new List<DriveGrantRequest>()
+        };
+
+        var newAppId = Guid.NewGuid();
+        var registered = await owner.Admin.TryRegisterApp(newAppId, signing);
+        DriveAsserts.AssertRejected(registered, OdinClientErrorCode.ArgumentError);
+        Assert.That(registered.Error?.Content, Does.Contain("no signing key"), "it says what is missing");
+        Assert.That(await owner.Admin.IsAppRegistered(newAppId), Is.False, "the refused registration left no app");
+
+        var updated = await Client(owner).UpdateAppPermissions(Giving(reader.AppId));
+        DriveAsserts.AssertRejected(updated, OdinClientErrorCode.ArgumentError);
+        Assert.That((await GetAppKeysAsync(owner, reader.AppId)).MaySignDocuments, Is.False, "the refused update changed nothing");
+
+        await StoreSigningKeyAsync(owner, zkMasterKey);
+
+        registered = await owner.Admin.TryRegisterApp(newAppId, signing);
+        Assert.That(registered.StatusCode, Is.EqualTo(HttpStatusCode.OK), registered.Error?.Content);
+        updated = await Client(owner).UpdateAppPermissions(Giving(reader.AppId));
+        Assert.That(updated.StatusCode, Is.EqualTo(HttpStatusCode.OK), updated.Error?.Content);
+        Assert.That((await GetAppKeysAsync(owner, reader.AppId)).MaySignDocuments, Is.True);
+    }
+
+    /// <summary>
+    /// Only a reset with the master key leaves an app the permission on an identity with no signing key: it forgets the
+    /// key and keeps the apps' permissions.  Such an app keeps its permission through other changes, and gets no copy.
+    /// </summary>
+    [Test]
     public async Task ACopyNeedsASigningKeyToCopy()
     {
         var owner = await LoginAsOwner();
         var zkMasterKey = await CreateKeysAsync(owner, Password);
+        await StoreSigningKeyAsync(owner, zkMasterKey);
         var app = await NewSigningAppAsync(owner);
         var appKey = await GiveAppItsKeyAsync(owner, app.AppId, zkMasterKey);
+        (owner, zkMasterKey) = await ResetWithTheMasterKeyAsync(owner);
+        await SetPermissionsAsync(owner, app.AppId, PermissionKeys.SignDocuments, PermissionKeys.ReadConnections);
 
         var response = await Client(owner).SaveAppKeys(new ZkAppKeysRequest
         {

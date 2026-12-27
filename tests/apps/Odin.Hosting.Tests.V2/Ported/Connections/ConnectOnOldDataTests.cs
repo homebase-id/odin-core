@@ -393,7 +393,7 @@ public class ConnectOnOldDataTests : V2Fixture
 
         var drive = TargetDrive.NewTargetDrive();
         await sender.Admin.CreateDrive(drive, "auto-connect app drive");
-        var app = await AppSession.SetupAsync(sender, drive, DrivePermission.Read, PermissionKeyAllowance.Apps);
+        var app = await AppSession.SetupAsync(sender, drive, DrivePermission.Read, TestAppPermissions.AllButSigning);
         return await new V2ConnectionRequestsClient(app.Identity, app.Factory).AutoConnectAsync(header);
     }
 

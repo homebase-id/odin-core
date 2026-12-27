@@ -38,7 +38,7 @@ public class ContactsV1Tests : V2Fixture
         // through a V1 route.
         var owner = await LoginAsOwner(Identities.Frodo);
         var app = await AppSession.SetupAsync(owner, ContactsApp.ContactDrive, DrivePermission.Read,
-            PermissionKeyAllowance.Apps);
+            TestAppPermissions.AllButSigning);
 
         var ownerContacts = new V1ContactsClient(owner.Identity, owner.Factory);
         var appContacts = new V1ContactsClient(app.Identity, app.Factory);
@@ -81,7 +81,7 @@ public class ContactsV1Tests : V2Fixture
         // Proves the app shell + app-token auth are wired on the V1 route.
         var owner = await LoginAsOwner(Identities.Frodo);
         var app = await AppSession.SetupAsync(owner, ContactsApp.ContactDrive, DrivePermission.Read,
-            PermissionKeyAllowance.Apps);
+            TestAppPermissions.AllButSigning);
         var appContacts = new V1ContactsClient(app.Identity, app.Factory);
 
         var create = await appContacts.AppCreateAsync(new CreateContactRequest
