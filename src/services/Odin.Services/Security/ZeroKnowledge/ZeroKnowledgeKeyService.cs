@@ -135,8 +135,9 @@ public class ZeroKnowledgeKeyService(
 
     /// <summary>
     /// Whether the browser has stored a signing key, so an app may be given the permission to sign and a copy of the
-    /// key.  A "no" refuses something, so it is read past the cache first: another node may have stored the key since
-    /// this one cached that there is none.
+    /// key.  A cached "no" refuses something, so it is confirmed past the cache: another node may have stored the key
+    /// since this one cached that there is none.  A cached "yes" is taken as it is: at worst an app is given the
+    /// permission just after a reset on another node forgot the key, the state a reset leaves every signing app in.
     /// </summary>
     internal async Task<bool> HasSigningKeyAsync()
     {

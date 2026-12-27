@@ -579,6 +579,7 @@ public class SigningKeyTests : V2Fixture
             Drives = new List<DriveGrantRequest>()
         });
         DriveAsserts.AssertRejected(updated, OdinClientErrorCode.ArgumentError);
+        Assert.That(updated.Error?.Content, Does.Contain("no signing key"), "it says what is missing");
         Assert.That((await GetAppKeysAsync(owner, reader.AppId)).MaySignDocuments, Is.False, "the refused update changed nothing");
 
         // With a signing key both go through, the refused registration tried again too
@@ -613,6 +614,16 @@ public class SigningKeyTests : V2Fixture
         DriveAsserts.AssertRejected(response, OdinClientErrorCode.ArgumentError);
         Assert.That(response.Error?.Content, Does.Contain("no signing key"), "it says what is missing");
         Assert.That((await GetAppKeysAsync(owner, app.AppId)).HasSigningKeyCopy, Is.False);
+
+        // Once it has given the permission up, asking for it again is refused like any app's
+        await SetPermissionsAsync(owner, app.AppId, PermissionKeys.ReadConnections);
+        var again = await Client(owner).UpdateAppPermissions(new UpdateAppPermissionsRequest
+        {
+            AppId = app.AppId,
+            PermissionSet = new PermissionSet(PermissionKeys.ReadConnections, PermissionKeys.SignDocuments),
+            Drives = new List<DriveGrantRequest>()
+        });
+        DriveAsserts.AssertRejected(again, OdinClientErrorCode.ArgumentError);
     }
 
     [TestCase("too short")]
