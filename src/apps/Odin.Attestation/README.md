@@ -73,45 +73,56 @@ or entity's digital presence by means of digital signatures.
 
 
 ## Attestation JSON Structure
-Here's an outline of the Attestation JSON structure:
+An attestation is a signed envelope, version 1. The format, what is signed and how it is checked are described in
+[the signed envelope spec](../Odin.Signatures/SPEC.md). Here's an outline of an attestation:
 
 {
     "Envelope": {
-        "ContentHash": "<SHA-256 hash of the content>",
-        "Nonce": "<Unique nonce for the attestation>",
-        "ContentHashAlgorithm": "<Hash algorithm used, e.g. 'SHA-256'>",
-        "ContentType": "<Type of content, e.g. 'attestation'>",
-        "TimeStamp": <UNIX timestamp>,
-        "Length": <Length of the content>,
+        "Version": 1,
+        "EnvelopeType": "attestation",
+        "EnvelopeSubType": "",
+        "TimeStamp": "<Time in UTC to the second, e.g. '2026-12-26T14:16:54Z'>",
+        "Contents": [
+            {
+                "Name": "AdditionalInfo.data",
+                "ContentHash": "<SHA-256 hash of the nonce followed by the canonical JSON of data>",
+                "ContentHashAlgorithm": "SHA-256",
+                "ContentLength": <Length of the content>,
+                "ContentNonce": "<Unique nonce for the content>"
+            }
+        ],
         "AdditionalInfo": {
             "attestationFormat": "<Format of attestation, e.g. 'personalInfo'>",
+            "attestationId": "<The ID of the attestation: the nonce of the request>",
             "authority": "<Authority issuing the attestation, e.g. 'id.odin.earth'>",
             "data": {
                 "LegalName": "<Legal name of the identity>"
             },
-            "expiration": "<Expiration date of the attestation>",
-            "identity": "<Identity being attested, e.g. 'frodo.baggins.me'> ($signature is to be replaced with the signature value below)",
-            "issued": "<Issued date of the attestation>",
-            "URL": "<URL for verification>",
+            "expiration": "<Expiration date of the attestation, e.g. '2031-12-25'>",
+            "identity": "<Identity being attested, e.g. 'frodo.baggins.me'>",
+            "issued": "<Issued date of the attestation, e.g. '2026-12-26'>",
+            "URL": "<URL for verification> ($signature is to be replaced with the signature value below)",
             "usagePolicyUrl": "<URL of the usage policy>"
         }
     },
     "Signatures": [
         {
-            "DataHash": "<SHA-256 hash of the data>",
-            "DataHashAlgorithm": "<Hash algorithm used, e.g. 'SHA-256'>",
+            "Version": 1,
+            "DataHash": "<SHA-256 hash of the canonical JSON of Envelope>",
+            "DataHashAlgorithm": "SHA-256",
             "Identity": "<Identity of the signing authority, e.g. 'id.odin.earth'>",
-            "PublicKeyDer": "<Public key of the signing authority>",
-            "TimeStamp": <UNIX timestamp>,
-            "SignatureAlgorithm": "<Signature algorithm used, e.g. 'SHA-384withECDSA'>",
+            "PublicKeyJwkBase64Url": "<Public key of the signing authority, a JWK>",
+            "TimeStamp": "<Time in UTC to the second, e.g. '2026-12-26T14:16:54Z'>",
+            "SignatureAlgorithm": "ES384",
             "Signature": "<Signature of the signing authority>"
         }
-    ]
+    ],
+    "NotariusPublicus": []
 }
 
 In the Signatures array, each object represents a signature provided by a signing authority.
 Each signature includes a DataHash which is the hash of the data being signed, the DataHashAlgorithm used,
-the Identity of the signing authority, their public key (PublicKeyDer), a timestamp of when the signature 
+the Identity of the signing authority, their public key (PublicKeyJwkBase64Url), a timestamp of when the signature
 was made, the SignatureAlgorithm used, and the Signature itself.
 
 ## Web Services

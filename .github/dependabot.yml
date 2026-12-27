@@ -13,6 +13,7 @@ updates:
       - "/tests/apps/Odin.Hosting.Tests"
       - "/tests/apps/Odin.PushNotification.Tests"
       - "/tests/apps/Odin.SetupHelper.Tests"
+      - "/tests/apps/Odin.Signatures.Tests"
       - "/tests/core/Odin.Core.Cryptography.Tests"
       - "/tests/core/Odin.Core.Storage.Tests"
       - "/tests/core/Odin.Core.Tests"

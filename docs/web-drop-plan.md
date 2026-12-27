@@ -477,7 +477,7 @@ streaming variants above a few MB.
    - update may shorten `Ttl`, never extend
    - `Cache-Control` clamped to the remaining lifetime
 3. **WebDrop tests** under `tests/apps/Odin.Hosting.Tests.V2/`, per the `_V2` conventions in
-   CLAUDE.md (`OwnerTestCase`, `await callerContext.Initialize(...)` before `GetFactory()`): owner
+   BUILD.md (`OwnerTestCase`, `await callerContext.Initialize(...)` before `GetFactory()`): owner
    uploads a drop and an unauthenticated client reads the header and both payloads by uid; deleting
    the file 404s it; anonymous `query-batch` on the drive is rejected while `by-uid` succeeds; the
    drive is absent from the anonymous drive list and from both system circles' grants.

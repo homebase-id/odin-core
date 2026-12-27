@@ -10,7 +10,7 @@ each in CLAUDE.md under the section named, and reported like a bug when broken:
 
 - **"Security model":** a permission check added, changed or centralized without following
   `docs/security-model.md`; a caller reaching data its key or circle doesn't grant.
-- **"Multi-Tenancy", "Database", "Drives & File System" and "Peer-to-Peer":** one tenant's data reachable from
+- **"Multi-Tenancy", "Database", "Database work in parallel", "Drives & File System" and "Peer-to-Peer":** one tenant's data reachable from
   another; parallel work on one scoped connection; a drive or peer change against the rules there.
 - **"Authentication & API Versions":** an endpoint on the wrong auth path, or a V1 change a V2 caller needs too.
 - **"Cryptography":** keys, IVs or envelope encryption handled outside the existing types.

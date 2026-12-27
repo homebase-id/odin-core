@@ -1,5 +1,5 @@
 ﻿using Odin.Core.Time;
-using Odin.Core.Cryptography.Signatures;
+using Odin.Signatures;
 using Odin.Core.Identity;
 using Odin.Core.Util;
 

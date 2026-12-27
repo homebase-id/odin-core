@@ -361,7 +361,7 @@ owner context); `KeyHeader` / `DriveStorageServiceBase` encrypt pattern (`FeedWr
   decodes (camelCase) back to `ContactContent`; an odin-js-written encrypted contact is readable unchanged
   (and a legacy `source` field is tolerated, never re-emitted); merge over an existing file appends overwritten
   values to `merge_log` and respects the growth bound; first-time fills do **not** log.
-- **Integration** (`_Universal`, two identities, peer flow per CLAUDE.md):
+- **Integration** (`_Universal`, two identities, peer flow per BUILD.md):
   - Frodo introduced to Sam → a contact file appears (`fileType=100`, keyed on `ToGuidId(sam)`); enrichment
     fills name/photo from Sam's **public** profile (`pub/profile`); **no status field on the file**.
   - Request pending → same file (no new file).

@@ -1,7 +1,7 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Odin.Core;
 using Odin.Core.Cryptography.Data;
-using Odin.Core.Cryptography.Signatures;
+using Odin.Signatures;
 using Odin.Core.Util;
 using Odin.KeyChain.Controllers;
 using static Odin.KeyChain.Controllers.RegisterKeyController;
@@ -105,7 +105,7 @@ namespace Odin.KeyChain
             {
 
                 var signatureBase64 = SignPreviousHashForPublicKeyChain(previousHashBase64);
-                var model = new RegistrationCompleteModel() { EnvelopeIdBase64 = signedInstruction.Envelope.ContentNonce.ToBase64(), SignedPreviousHashBase64 = signatureBase64 };
+                var model = new RegistrationCompleteModel() { EnvelopeIdBase64 = signedInstruction.Envelope.GetEnvelopeId().ToBase64(), SignedPreviousHashBase64 = signatureBase64 };
                 r2 = await webApi.PostPublicKeyRegistrationComplete(model);
 
                 // Check it got received OK

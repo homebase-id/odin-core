@@ -1,0 +1,50 @@
+{
+  "description": "The JWK in PublicKeyJwkBase64Url has a d member: it is odin's private key (the test key of keys.json), as a browser's exportKey(\"jwk\", privateKey) writes it, where the public key belongs. Without the d it is odin's public key. The signature is odin's and is signed as such.",
+  "intact": false,
+  "complete": false,
+  "signedEnvelope": {
+    "Envelope": {
+      "Version": 1,
+      "EnvelopeType": "contract",
+      "EnvelopeSubType": "sale",
+      "TimeStamp": "2026-12-26T14:16:54Z",
+      "Contents": [
+        {
+          "Name": "contract.txt",
+          "ContentHash": "s0YMOxUbaKWOHfMk1z5TyeCmodaYpNwLxHHkdIHU+jU=",
+          "ContentHashAlgorithm": "SHA-256",
+          "ContentLength": 34,
+          "ContentNonce": "kLWsicsGA2Pk9UficvWKhQZMJdJbhNJ1KSFowAi4nf4="
+        }
+      ],
+      "AdditionalInfo": {
+        "boat": {
+          "berths": 4,
+          "name": "Skíðblaðnir"
+        },
+        "final": true,
+        "pages": 1,
+        "price": "1500.00 EUR",
+        "title": "Sale of a boat",
+        "witnesses": [
+          "Huginn",
+          "Muninn"
+        ]
+      }
+    },
+    "Signatures": [
+      {
+        "Version": 1,
+        "DataHash": "HGm3ahZqT5WTsYGEeqdrwA8OzdG3vWHeqytD6Mhj9vU=",
+        "DataHashAlgorithm": "SHA-256",
+        "Identity": "odin.valhalla.com",
+        "PublicKeyJwkBase64Url": "eyJjcnYiOiJQLTM4NCIsImQiOiJsbnA1ZXA0clBoQXdQY3FtcEVpREJMeWtNOGZMRnpCZ3JkNWIyeUtLUG14eXRHTW9ZUFQwZnlvbUJ5NVZWRWtEIiwiZXh0Ijp0cnVlLCJrZXlfb3BzIjpbInNpZ24iXSwia3R5IjoiRUMiLCJ4IjoiVXdfVHlIOUduWTFLT0lkaXJGVElyZE9paHB1d0JfSmdXc09CTEhDdEdyOF91bk9rZ19nbTZEa1lGQm1NRTBEaiIsInkiOiJqVWo0cmdRM3Zyakp4b3hXeXM5azhWaWFZMXF1eElCLVNpOGJfWlN2aUtoT25RRFppN3RtdWNyQWFmZnVDYlZhIn0",
+        "TimeStamp": "2026-12-26T14:17:02Z",
+        "SignatureAlgorithm": "ES384",
+        "Role": "seller",
+        "Signature": "tcEN5MD7hDpTUdBjcn4SSIpEkiS4IOIr0hdrMFm3frtZxha/gAl9LpRP8DqNGr+qqtb2RhLVTLybWN20l0lXHtAVl8JoNYkkIv/DivJUXX2jQqlYv8Y9t2zzIrfKBH9T"
+      }
+    ],
+    "NotariusPublicus": []
+  }
+}

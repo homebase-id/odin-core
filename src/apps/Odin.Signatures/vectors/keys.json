@@ -1,0 +1,60 @@
+{
+  "description": "Test keys on P-384 for the signed envelope vectors, private halves included. Each is the signing key of the identity it is listed with: the answer to 'keys confirmed' for the vectors. Never use them for anything else.",
+  "keys": [
+    {
+      "identity": "odin.valhalla.com",
+      "publicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IlV3X1R5SDlHblkxS09JZGlyRlRJcmRPaWhwdXdCX0pnV3NPQkxIQ3RHcjhfdW5Pa2dfZ202RGtZRkJtTUUwRGoiLCJ5IjoialVqNHJnUTN2cmpKeG94V3lzOWs4VmlhWTFxdXhJQi1TaThiX1pTdmlLaE9uUURaaTd0bXVjckFhZmZ1Q2JWYSJ9",
+      "privateKeyJwk": {
+        "kty": "EC",
+        "crv": "P-384",
+        "x": "Uw_TyH9GnY1KOIdirFTIrdOihpuwB_JgWsOBLHCtGr8_unOkg_gm6DkYFBmME0Dj",
+        "y": "jUj4rgQ3vrjJxoxWys9k8ViaY1quxIB-Si8b_ZSviKhOnQDZi7tmucrAaffuCbVa",
+        "d": "lnp5ep4rPhAwPcqmpEiDBLykM8fLFzBgrd5b2yKKPmxytGMoYPT0fyomBy5VVEkD"
+      }
+    },
+    {
+      "identity": "thor.valhalla.com",
+      "publicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IlZZMEtqUFhhamJGLXlnUWFwNk0ybWlQVGJzRnEtN3NpYkhwMjNDTUtpNWdZbjFQVnFFa2ZQRjhRc184NkNUX3QiLCJ5IjoiYVZjckRId0dFRTFqaDdRQmdwdzdBaFJpS1d3QjZfN3NJU3R6aENZTV9aNEcyNzFlaU9pMkc2Nkpmd0lZSEZoYyJ9",
+      "privateKeyJwk": {
+        "kty": "EC",
+        "crv": "P-384",
+        "x": "VY0KjPXajbF-ygQap6M2miPTbsFq-7sibHp23CMKi5gYn1PVqEkfPF8Qs_86CT_t",
+        "y": "aVcrDHwGEE1jh7QBgpw7AhRiKWwB6_7sIStzhCYM_Z4G271eiOi2G66JfwIYHFhc",
+        "d": "czYtxzH_ElQ4m67EI1a4SuZem1hyHLMlyJdm_4qoVMAEk6f-fuV7fCXkjtw_Vg4-"
+      }
+    },
+    {
+      "identity": "loki.valhalla.com",
+      "publicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IndmSXJfQ3RtWkJFWmJmWkNVSDVoenI5RUE2UlE3UFFBMmFQMUd6SkFWZjRCQkV2OVNuNVdlWVBCY1JrdzVLRmgiLCJ5IjoiSHdoNWJTQ2hzaWg5eGVQN2UwV0xJdG53LXZ4U2YzN2dKZTJZclJlUnVTMFpMRHRXN1BTRHViWnYzZnpEdzA0QiJ9",
+      "privateKeyJwk": {
+        "kty": "EC",
+        "crv": "P-384",
+        "x": "wfIr_CtmZBEZbfZCUH5hzr9EA6RQ7PQA2aP1GzJAVf4BBEv9Sn5WeYPBcRkw5KFh",
+        "y": "Hwh5bSChsih9xeP7e0WLItnw-vxSf37gJe2YrReRuS0ZLDtW7PSDubZv3fzDw04B",
+        "d": "CIFq-HQP4eivCp5Yq97ajJ3R0JEi4rxmhTB-wnPCWsEkSFb5GsjncLZbkiQz5XMZ"
+      }
+    },
+    {
+      "identity": "notarius.odin.earth",
+      "publicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6IjFGVmswcjJJcS1ia0s1a1plcGlkV05md2xER3AxNVEyQ1pUYV80VWNHZUlRZWpScnl3MHNyX29FV0RPWmw0MVYiLCJ5IjoiUVRoTmZRczVXUmhoZnRvb25FSEFmT0UwYjA2cXdwaGlfempzUHhLZkRxOVFaNHRHMW5Hc1hnaUhwckdibGhRWiJ9",
+      "privateKeyJwk": {
+        "kty": "EC",
+        "crv": "P-384",
+        "x": "1FVk0r2Iq-bkK5kZepidWNfwlDGp15Q2CZTa_4UcGeIQejRryw0sr_oEWDOZl41V",
+        "y": "QThNfQs5WRhhftoonEHAfOE0b06qwphi_zjsPxKfDq9QZ4tG1nGsXgiHprGblhQZ",
+        "d": "GyBEE3JwvqZOS6QP8CWjKWBH_Ygo5UTItdiTP2I3OGuiXA5syJTe8cutvf2Q9EZd"
+      }
+    },
+    {
+      "identity": "notarius.asgard.earth",
+      "publicKeyJwkBase64Url": "eyJrdHkiOiJFQyIsImNydiI6IlAtMzg0IiwieCI6InRqN3lHZ2l0YXlHMnRzZlBzRHZWTlJHLWgwMjRDRG94TlVzMVUtcHN4YS1ZcDRyS0RyeS1ZZGF3OUd6dExZRUwiLCJ5IjoiV3hfMU1weHJVZ05iTnZNVXlIRFdwWVFIV0JVSDZVakVBUnJ5YzBiMW9EUGxaOFNFcy1KRFlhWF90VDlEZXdSUiJ9",
+      "privateKeyJwk": {
+        "kty": "EC",
+        "crv": "P-384",
+        "x": "tj7yGgitayG2tsfPsDvVNRG-h024CDoxNUs1U-psxa-Yp4rKDry-Ydaw9GztLYEL",
+        "y": "Wx_1MpxrUgNbNvMUyHDWpYQHWBUH6UjEARryc0b1oDPlZ8SEs-JDYaX_tT9DewRR",
+        "d": "I0bzT3bqI7zvJRRzJF_ubIgrBkWKJrM25-iP7DpPqzN60HHK0k7uNyYAp3KI0j0e"
+      }
+    }
+  ]
+}
