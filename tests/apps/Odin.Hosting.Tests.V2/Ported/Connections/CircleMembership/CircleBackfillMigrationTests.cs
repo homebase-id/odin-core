@@ -34,6 +34,12 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections.CircleMembership;
 [TestFixture]
 public class CircleBackfillMigrationTests : V2Fixture
 {
+    /// <summary>
+    /// The identities stand for ones made before the Chat drive was created Private (#2418): each keeps the Server Share
+    /// Chat drive setup made, with the Chat circle and the Chat app's registration.
+    /// </summary>
+    protected override bool IdentitiesHaveAnOlderIdentitysChatDrive => true;
+
     /// <remarks>
     /// This fixture's subject is the v17->v18 backfill, whose error paths it drives deliberately: an
     /// identity left out of a circle (#1785). The key-upgrade toleration that sat here is gone -- #1770

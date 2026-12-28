@@ -42,6 +42,9 @@ namespace Odin.Hosting.Tests._Universal.DriveTests.Query.Performance
             _scaffold = new WebScaffold(folder, fixedSubPath);
 
             _scaffold.RunBeforeAnyTests(testIdentities: new List<TestIdentity>() { TestIdentities.Frodo, TestIdentities.Samwise });
+
+            // The test chats on Server Share Chat drives, as identities made before the Chat drive was Private have (#2418)
+            _scaffold.GiveTheChatDriveAnOlderIdentityHasAsync(TestIdentities.Frodo, TestIdentities.Samwise).GetAwaiter().GetResult();
         }
 
         [OneTimeTearDown]

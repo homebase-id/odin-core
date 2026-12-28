@@ -29,6 +29,12 @@ namespace Odin.Hosting.Tests.V2.Ported.Profile;
 [TestFixture]
 public class V10ToV11ChatAppMigrationTests : V2Fixture
 {
+    /// <summary>
+    /// The identities stand for ones made before the Chat drive was created Private (#2418): each keeps the Server Share
+    /// Chat drive setup made, with the Chat circle and the Chat app's registration.
+    /// </summary>
+    protected override bool IdentitiesHaveAnOlderIdentitysChatDrive => true;
+
     [Test]
     public async Task V11_GrantsProfileDriveWriteAndManageProfile_ToChatApp_PreservingExistingGrants()
     {

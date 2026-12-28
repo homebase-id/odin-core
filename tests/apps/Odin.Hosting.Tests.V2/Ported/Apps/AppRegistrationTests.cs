@@ -48,6 +48,12 @@ namespace Odin.Hosting.Tests.V2.Ported.Apps;
 public class AppRegistrationTests : V2Fixture
 {
     /// <summary>
+    /// The identities stand for ones made before the Chat drive was created Private (#2418): each keeps the Server Share
+    /// Chat drive setup made, with the Chat circle and the Chat app's registration.
+    /// </summary>
+    protected override bool IdentitiesHaveAnOlderIdentitysChatDrive => true;
+
+    /// <summary>
     /// An install makes the drives the app owns, as its request defines them, and grants them in the same call: the app
     /// before anything of its own exists only in the request.
     /// </summary>
