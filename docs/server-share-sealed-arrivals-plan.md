@@ -209,8 +209,9 @@ two ways to send: the old one and the sealed one. Removing the inbox (step 3) is
 ### Why the client
 
 - **A zero-knowledge drive's server can't lock a file's key for a recipient:** it holds neither the file key nor
-  anything to lock it with, so such a file is sent only with its key sealed for each recipient by the client
-  (`ZkDriveFiles.AssertMayBeSent`) **(V)**. Chat going private needs to send from one
+  anything to lock it with, so such a file reaches a recipient only with its key sealed for them by the client; sent
+  to a recipient with none, it is stored but not queued for them
+  (`ZkDriveFiles.AssertMayBeSent`; [zero-knowledge-drives.md](zero-knowledge-drives.md), the write rule) **(V)**. Chat going private needs to send from one
   (drive-public-keys-plan.md, "Not in this work"). Only a client that holds the file key can seal it, so this is the code
   a zero-knowledge drive needs anyway; one path for every drive.
 - **No key in the server's hands:** the upload answers at once, the sealed key header waits in the outbox item like any
@@ -240,8 +241,9 @@ two ways to send: the old one and the sealed one. Removing the inbox (step 3) is
   it as a deposit, as today.
 - **Checked at upload:** each is a valid seal (`EncryptedKeyHeader.AssertValidSealed`), for a listed recipient, under the
   file's IV; a standard file only (a comment keeps its own key header rules).
-- **From a zero-knowledge drive** a send is allowed when every recipient has a sealed key header; the file's own key
-  header (`zkDrive`) never leaves.
+- **From a zero-knowledge drive** a file goes to each recipient who has a sealed key header, and is not queued for one
+  who has none ([file-access.md](file-access.md), "A file is sent with its key locked for each recipient"); the
+  file's own key header (`zkDrive`) never leaves.
 - **Deletes, reactions, read receipts and feed distribution** are unchanged: they carry no file key, or the server sends
   them from a drive whose key it holds.
 

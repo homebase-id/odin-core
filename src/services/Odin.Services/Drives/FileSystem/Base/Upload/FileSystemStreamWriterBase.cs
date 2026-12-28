@@ -654,8 +654,9 @@ public abstract class FileSystemStreamWriterBase : IUploadPartWriter
 
         // Before anything is stored, whatever the storage intent
         var transitOptions = package.InstructionSet.TransitOptions;
-        ZkDriveFiles.AssertMayBeSent(drive, metadata.IsEncrypted, keyHeader.Iv, transitOptions?.Recipients?.ToOdinIdList(),
-            transitOptions?.RecipientKeyHeaders, odinContext);
+        ZkDriveFiles.AssertMayBeSent(drive, FileSystem.Storage.GetFileSystemType(), metadata.IsEncrypted, keyHeader.Iv,
+            transitOptions?.Recipients?.ToOdinIdList(), transitOptions?.RecipientKeyHeaders, transitOptions?.IsTransient == true,
+            odinContext);
 
         // The send opens an unencrypted file with the drive key too (Deposits.OpenWithDriveKey).  An encrypted one is a
         // deposit, sent on as it came, or the writer locks it with the key (StandardFileStreamWriter, or EncryptKeyHeader

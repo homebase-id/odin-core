@@ -38,8 +38,8 @@ public class FileUpdateInstructionSetV2
     public AppNotificationOptions AppNotificationOptions { get; init; }
 
     /// <summary>
-    /// The file's key sealed for each recipient by the sender's client, as <see cref="TransitOptions.RecipientKeyHeaders"/>:
-    /// under the IV of the update's own key header.
+    /// The file's key sealed for its recipients by the sender's client, for all of them or for some, as
+    /// <see cref="TransitOptions.RecipientKeyHeaders"/>: under the IV of the update's own key header.
     /// </summary>
     public Dictionary<string, EncryptedKeyHeader> RecipientKeyHeaders { get; init; }
 
