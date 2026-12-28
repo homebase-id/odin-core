@@ -886,9 +886,15 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
             try
             {
                 await fs.Storage.InitiateTransferHistoryAsync(file, recipient, odinContext);
-                await fs.Storage.UpdateTransferHistory(file, recipient,
+                var recorded = await fs.Storage.UpdateTransferHistory(file, recipient,
                     new UpdateTransferHistoryData { LatestTransferStatus = LatestTransferStatus.RecipientKeysUnavailable, IsInOutbox = false },
                     odinContext, markComplete: null);
+                if (!recorded)
+                {
+                    // The history was just set to "in the outbox" for them, and stays so
+                    logger.LogError("Could not record on file {file} that its key couldn't be sealed for {recipient}: the " +
+                                    "transfer history was not updated", file, recipient);
+                }
             }
             catch (Exception e)
             {

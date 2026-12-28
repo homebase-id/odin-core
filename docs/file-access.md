@@ -318,7 +318,9 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
   `recipientKeysUnavailable` (94), a failed send, so the client sends the stored file to them again later
   (`POST …/files/{fileId}/send`), from a zero-knowledge drive with a key header sealed for them. No
   `RecipientKeyHeaders`, or an empty one, is the same rule for every recipient: from a zero-knowledge drive the file
-  is stored, and says 94 for each of them. The two ways of locking the key:
+  is stored, and says 94 for each recipient this identity is connected to. One it isn't connected to gets
+  `EnqueuedFailed` and nothing on the file, from any drive, as the connection is looked up before the key header.
+  The two ways of locking the key:
   - *By the sender's server:* it opens the file's key with the drive's storage key, which only a Server Share
     drive's server can, and locks it for each recipient (`PeerOutgoingTransferService.KeyHeaderForAsync`):
     - *sealed to the recipient's drive public key*, for every drive their keys file lists but a community channel
@@ -348,11 +350,13 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
     (`zkDriveFileCannotBeSent` without key headers, `invalidKeyHeader` with them), and a send by a caller that
     doesn't hold the drive's key, who could seal nothing later (`zkDriveFileCannotBeSent` without key headers, no
     access with them; `…/send` answers no access either way, where it reads the stored file).
-  - *A send that can leave no recipient out* keeps the rule whole: key headers for every recipient or for none
-    (`invalidKeyHeader` for some only), and from a zero-knowledge drive none is refused
-    (`zkDriveFileCannotBeSent`), before anything is stored. That is a send whose recipient, left out, could not be
-    told or could never be sent to later (`ZkDriveFiles.LeavesNoRecipientOut`): one whose file doesn't stay stored,
-    so nothing is left to say it on, which is a file staged on the transient drive (tested for an upload; an update
+  - *Some sends take the client's key headers for every recipient or for none* (`invalidKeyHeader` for some only),
+    and from a zero-knowledge drive none is refused (`zkDriveFileCannotBeSent`), before anything is stored. The rule
+    is about the key headers the client seals, not that nobody is left out: with none from a Server Share drive, a
+    recipient whose keys aren't to be had is still not queued. It holds for a send whose recipient, left out by the
+    client, could not be told or could never be sent to later (`ZkDriveFiles.TakesKeyHeadersForAllOrNone`): one
+    whose file doesn't stay stored, so nothing is left to say it on, which is a file staged on the transient drive
+    (tested for an upload; an update
     sent to peers only names one recipient) and an upload marked `IsTransient` on any drive, whose file the outbox
     deletes once it is sent; and a comment, which is never sealed.
 - **A stored file is sent again, or to someone it was not sent to,** with `POST …/files/{fileId}/send`
