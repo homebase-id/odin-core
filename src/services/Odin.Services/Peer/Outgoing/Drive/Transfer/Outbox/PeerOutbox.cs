@@ -73,6 +73,15 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox
             }
         }
 
+        /// <summary>
+        /// Drops the item still queued of <paramref name="file"/> for <paramref name="recipient"/>, a send or an update, when
+        /// there is one.  One a worker has already taken is sent all the same.
+        /// </summary>
+        public async Task RemoveItemAsync(InternalDriveFileId file, OdinId recipient)
+        {
+            await tblOutbox.DeleteAsync(file.DriveId, file.FileId, recipient);
+        }
+
         public async Task MarkCompleteAsync(Guid marker)
         {
             await tblOutbox.CompleteAndRemoveAsync(marker);

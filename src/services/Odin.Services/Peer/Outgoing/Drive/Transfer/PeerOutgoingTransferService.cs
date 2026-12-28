@@ -842,7 +842,8 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
 
             if (own == null)
             {
-                throw new RecipientKeysUnavailableException(recipient);
+                throw new RecipientKeysUnavailableException(recipient,
+                    "the sender's client sealed no key header for them, and a zero-knowledge drive's server seals none");
             }
 
             if (sealTo is not { } driveId)
@@ -852,7 +853,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
 
             var keys = await contactKeysService.GetConnectedAsync(recipient, odinContext,
                            usable: stored => StoredKey.DriveKey(stored, driveId) != null, sendingToDrive: driveId)
-                       ?? throw new RecipientKeysUnavailableException(recipient);
+                       ?? throw new RecipientKeysUnavailableException(recipient, "none of their public keys could be had");
             // Not listed even now: they don't let this identity write there, and will say so
             if (StoredKey.DriveKey(keys, driveId) is not { IsCommunityChannel: not true } key || !key.IsWellFormed())
             {
@@ -863,14 +864,16 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
         }
 
         /// <summary>The file's key couldn't be sealed for <paramref name="recipient"/> (<see cref="ZkDriveFiles.AssertMayBeSent"/>)</summary>
-        private sealed class RecipientKeysUnavailableException(OdinId recipient)
-            : OdinClientException($"The file's key couldn't be sealed for {recipient}",
+        private sealed class RecipientKeysUnavailableException(OdinId recipient, string why)
+            : OdinClientException($"The file's key couldn't be sealed for {recipient}: {why}",
                 OdinClientErrorCode.RemoteServerOfflineOrUnavailable);
 
         /// <summary>
         /// Says on <paramref name="file"/>'s transfer history that it wasn't queued for <paramref name="recipient"/>
         /// (<see cref="LatestTransferStatus.RecipientKeysUnavailable"/>): a failed send the sender's client sees on the file,
-        /// and makes again later (<see cref="SendStoredFileAsync"/>).
+        /// and makes again later (<see cref="SendStoredFileAsync"/>).  An older send of the file still waiting for them is
+        /// dropped first: it holds the key header of the version it was queued for, and the outbox would send the file as it
+        /// is now under it, which opens nothing once the file has a new IV, and would call it delivered.
         /// </summary>
         private async Task MarkKeysUnavailableAsync(IDriveFileSystem fs, InternalDriveFileId file, OdinId recipient,
             IOdinContext odinContext)
@@ -878,6 +881,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
             // Best effort: the upload's answer says it too, and a failure here must not lose the other recipients' sends
             try
             {
+                await peerOutbox.RemoveItemAsync(file, recipient);
                 await fs.Storage.InitiateTransferHistoryAsync(file, recipient, odinContext);
                 await fs.Storage.UpdateTransferHistory(file, recipient,
                     new UpdateTransferHistoryData { LatestTransferStatus = LatestTransferStatus.RecipientKeysUnavailable, IsInOutbox = false },
@@ -936,8 +940,8 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                          ?? throw new OdinClientException($"No such file {internalFile.FileId}", OdinClientErrorCode.FileNotFound);
             var sealedFor = options.RecipientKeyHeaders;
             var recipients = options.Recipients!.ToOdinIdList();
-            ZkDriveFiles.AssertMayBeSent(drive, header.FileMetadata.IsEncrypted, header.EncryptedKeyHeader?.Iv, recipients, sealedFor,
-                odinContext);
+            ZkDriveFiles.AssertMayBeSent(drive, fileTransferOptions.FileSystemType, header.FileMetadata.IsEncrypted,
+                header.EncryptedKeyHeader?.Iv, recipients, sealedFor, options.IsTransient, odinContext);
             // Sending needs the drive key, except for a deposit: its key header goes on sealed, as it was
             // written, and the recipient's browser opens it.  A zero-knowledge drive has none: its file goes with sealedFor,
             // to those who have one there (KeyHeaderForAsync)

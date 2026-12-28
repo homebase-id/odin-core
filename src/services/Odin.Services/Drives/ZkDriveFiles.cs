@@ -458,13 +458,16 @@ public static class ZkDriveFiles
     /// no key that opens the file's, so the file isn't queued for them and its transfer history says so
     /// (<see cref="LatestTransferStatus.RecipientKeysUnavailable"/>, as when a Server Share drive's server can get none of
     /// the recipient's keys), to be sent to them again with one.  That takes an encrypted file, which has a key to seal,
-    /// and a caller holding the drive's key, who could seal it.</item>
-    /// <item>On the transient drive there is one for every recipient or for none: nothing is stored there to say on who
-    /// was left out.</item>
+    /// a caller holding the drive's key, who could seal it, and a file that isn't a comment
+    /// (<paramref name="fileSystem"/>), which is never sealed (<see cref="Deposits.AssertCanHold"/>).</item>
+    /// <item>Where nothing stays stored there is one for every recipient or for none, as nothing is left to say on who was
+    /// left out: on the transient drive, and for a file sent as transient from any drive
+    /// (<paramref name="isTransient"/>), which the outbox deletes once it is sent.</item>
     /// </list>
     /// </summary>
-    public static void AssertMayBeSent(StorageDrive drive, bool isEncrypted, byte[]? iv, IReadOnlyCollection<OdinId>? recipients,
-        IReadOnlyDictionary<string, EncryptedKeyHeader>? sealedFor, IOdinContext odinContext)
+    public static void AssertMayBeSent(StorageDrive drive, FileSystemType fileSystem, bool isEncrypted, byte[]? iv,
+        IReadOnlyCollection<OdinId>? recipients, IReadOnlyDictionary<string, EncryptedKeyHeader>? sealedFor, bool isTransient,
+        IOdinContext odinContext)
     {
         if (sealedFor is not { Count: > 0 })
         {
@@ -474,6 +477,12 @@ public static class ZkDriveFiles
                 if (!isEncrypted)
                 {
                     throw new OdinClientException("An unencrypted file on a zero-knowledge drive can't be sent",
+                        OdinClientErrorCode.ZkDriveFileCannotBeSent);
+                }
+
+                if (fileSystem == FileSystemType.Comment)
+                {
+                    throw new OdinClientException("A comment on a zero-knowledge drive can't be sent: it is never sealed for a recipient",
                         OdinClientErrorCode.ZkDriveFileCannotBeSent);
                 }
 
@@ -494,10 +503,10 @@ public static class ZkDriveFiles
         }
 
         // Here, before a write stores anything: the send finds out only once it reads the file
-        var staged = SystemDriveConstants.IsTransientTempDrive(drive.Id);
+        var onTransientDrive = SystemDriveConstants.IsTransientTempDrive(drive.Id);
         var holdsDriveKey = drive.IsZeroKnowledge
             ? CallerHoldsDriveKey(drive.Id, odinContext)
-            : staged || odinContext.PermissionsContext.HoldsDriveStorageKey(drive.Id);
+            : onTransientDrive || odinContext.PermissionsContext.HoldsDriveStorageKey(drive.Id);
         if (!holdsDriveKey)
         {
             ThrowNoAccess(drive.Id);
@@ -511,9 +520,9 @@ public static class ZkDriveFiles
         }
 
         // By the count: with none sealed for anyone else, as many as recipients is one for each, each named once
-        if (staged && recipients?.Count != sealedFor.Count)
+        if ((onTransientDrive || isTransient) && recipients?.Count != sealedFor.Count)
         {
-            throw new OdinClientException("A file only staged on the transient drive is sent with a key header sealed for every " +
+            throw new OdinClientException("A file that doesn't stay stored once it is sent has a key header sealed for every " +
                                           "recipient, each named once, or for none", OdinClientErrorCode.InvalidKeyHeader);
         }
 

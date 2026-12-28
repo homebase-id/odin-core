@@ -7,11 +7,14 @@ using System.Threading.Tasks;
 using Autofac;
 using NUnit.Framework;
 using Odin.Core.Exceptions;
+using Odin.Core.Storage;
 using Odin.Core.Storage.Database.Identity.Table;
+using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Auth;
 using Odin.Hosting.UnifiedV2.Drive.Read;
 using Odin.Hosting.UnifiedV2.Drive.Write;
+using Odin.Services.Apps;
 using Odin.Services.Base;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
@@ -177,6 +180,45 @@ public partial class SealedForRecipientsTests
     }
 
     [Test]
+    public async Task ARecipientLeftOutOfAnUpdateIsNotSentItByAnOlderSendStillWaitingForThem()
+    {
+        // The first version is sealed for all three, and Merry's server answers none of the tries, so her send waits in
+        // Frodo's outbox with the key header sealed for her, under that version's IV
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var merry = await JoinAsync(a, Identities.Merry);
+        var uniqueId = Guid.NewGuid();
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            Host.PeerFaults.FailNext(from: a.Frodo.Name, to: merry.Name, "/upload");
+        }
+
+        var (sent, fileKey) = await SendAsync(a, uniqueId, a.Sam, a.Pippin, merry);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        Assert.That(await QueuedForAsync(a, sent.FileId), Is.EqualTo(new[] { merry.Name }), "precondition: only Merry's send still waits");
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo(Content), "precondition: Sam has the first version");
+
+        // The update, under a new IV, is sealed for Sam and Pippin alone
+        var newKey = WithNewIv(fileKey);
+        var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, newKey, a.Frodo.Lock(newKey)!, sent.NewVersionTag,
+            recipients: [a.Sam.Owner.Identity, a.Pippin.Owner.Identity, merry.Owner.Identity], drive: a.Drive,
+            sealedFor: SealFor(newKey, a.Sam, a.Pippin));
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+        Assert.That(update.Content!.RecipientStatus[merry.Name], Is.EqualTo(TransferStatus.EnqueuedFailed));
+
+        // Merry's server answers again
+        Host.PeerFaults.Clear();
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo("updated"));
+        Assert.That(await PippinsContentAsync(a, uniqueId), Is.EqualTo("updated"));
+        var merrys = await merry.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
+        Assert.That(merrys.StatusCode, Is.EqualTo(HttpStatusCode.NotFound),
+            "the updated file never goes to Merry under the key header sealed for the version before it, which doesn't open it");
+        Assert.That(StatusOf(await HistoryAsync(a, sent.FileId), merry), Is.EqualTo(NotQueuedForWantOfAKey), "still said on the file, for Merry");
+        Assert.That(await QueuedForAsync(a, sent.FileId), Is.Empty);
+    }
+
+    [Test]
     public async Task AnUpdateFromAPrivateDriveWithNoSealsIsStoredAndSaysSoForEveryRecipient()
     {
         var a = await ArrangeAsync(DriveSharingModel.Private);
@@ -271,6 +313,115 @@ public partial class SealedForRecipientsTests
         // The control: the same deposit, sent to no one, lands, so the refusal was the send's
         var deposit = await UploadAsAsync(app, a, uniqueId, fileKey, new TransitOptions());
         Assert.That(deposit.StatusCode, Is.EqualTo(HttpStatusCode.OK), deposit.Error?.Content);
+    }
+
+    [Test]
+    public async Task AStoredFileIsSentFromAPrivateDriveToThoseItIsSealedForAndSaysSoForTheOthers()
+    {
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var uniqueId = Guid.NewGuid();
+        var fileKey = KeyHeader.NewRandom16();
+        var stored = await UploadAsync(a, uniqueId, fileKey, null, null);
+
+        var send = await a.Frodo.Owner.Drives.Writer.SendFile(a.Drive.Alias, stored.FileId, new SendFileRequestV2
+        {
+            Recipients = [a.Sam.Name, a.Pippin.Name],
+            RecipientKeyHeaders = SealFor(fileKey, a.Sam)
+        });
+
+        Assert.That(send.StatusCode, Is.EqualTo(HttpStatusCode.OK), send.Error?.Content);
+        Assert.That(send.Content!.RecipientStatus, Is.EquivalentTo(new Dictionary<string, TransferStatus>
+        {
+            [a.Sam.Name] = TransferStatus.Enqueued, [a.Pippin.Name] = TransferStatus.EnqueuedFailed
+        }));
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo(Content));
+        Assert.That((await a.Pippin.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias)).StatusCode,
+            Is.EqualTo(HttpStatusCode.NotFound), "nothing went to Pippin");
+        var history = await HistoryAsync(a, stored.FileId);
+        Assert.That((StatusOf(history, a.Sam), StatusOf(history, a.Pippin)), Is.EqualTo((Delivered, NotQueuedForWantOfAKey)));
+    }
+
+    [Test]
+    public async Task ACallerWithoutThePrivateDrivesKeyDoesNotSendAStoredFileWithNoSealsEither()
+    {
+        // An app device that was not handed the app's zero-knowledge key is refused where the stored file is read for the
+        // send, as having no access to it, before the send's own rules are asked: not with the upload's answer
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var app = await AppSession.SetupAsync(a.Frodo.Owner, a.Drive, DrivePermission.ReadWrite,
+            permissionKeys: [Odin.Services.Authorization.Permissions.PermissionKeys.UseTransitWrite]);
+        var uniqueId = Guid.NewGuid();
+        var stored = await UploadAsync(a, uniqueId, KeyHeader.NewRandom16(), null, null);
+
+        var send = await app.Drives.Writer.SendFile(a.Drive.Alias, stored.FileId, new SendFileRequestV2 { Recipients = [a.Sam.Name] });
+
+        Assert.That(send.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), send.Error?.Content);
+        Assert.That(StatusOf(await HistoryAsync(a, stored.FileId), a.Sam), Is.EqualTo(((LatestTransferStatus?)null, (bool?)null)),
+            "nothing is said on the file");
+    }
+
+    [Test]
+    public async Task ACommentIsNotSentFromAPrivateDriveWithNoSeals()
+    {
+        // A comment is never sealed (Deposits.AssertCanHold), so no later send with a key header sealed for its recipient
+        // could reach them: refused, as it always was, rather than stored to say so for good
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var commentedOn = await UploadAsync(a, Guid.NewGuid(), KeyHeader.NewRandom16(), null, null);
+        var uniqueId = Guid.NewGuid();
+        var key = KeyHeader.NewRandom16();
+        var writer = new DriveWriterV2Client(a.Frodo.Owner.Identity, a.Frodo.Owner.Factory, FileSystemType.Comment);
+
+        UploadFileMetadata Comment()
+        {
+            var metadata = SendableMetadata(uniqueId);
+            metadata.ReferencedFile = new GlobalTransitIdFileIdentifier { GlobalTransitId = commentedOn.GlobalTransitId!.Value, TargetDrive = a.Drive };
+            return metadata;
+        }
+
+        var e = Assert.ThrowsAsync<Exception>(() => writer.CreateEncryptedFile(a.Drive.Alias, Comment(),
+            new TransitOptions { Recipients = [a.Sam.Name] }, keyHeader: key, lockedKeyHeader: a.Frodo.Lock(key)));
+
+        Assert.That(e?.Message, Does.EndWith(nameof(OdinClientErrorCode.ZkDriveFileCannotBeSent)));
+        var read = await a.Frodo.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias, FileSystemType.Comment);
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nothing was stored");
+
+        // The control: the same comment, sent to no one, is stored, so the refusal was the send's
+        var (kept, _, _, _) = await writer.CreateEncryptedFile(a.Drive.Alias, Comment(), new TransitOptions(), keyHeader: key,
+            lockedKeyHeader: a.Frodo.Lock(key));
+        Assert.That(kept.StatusCode, Is.EqualTo(HttpStatusCode.OK), kept.Error?.Content);
+    }
+
+    [Test]
+    public async Task AFileDeletedOnceItIsSentHasKeyHeadersSealedForEveryRecipientOrForNone()
+    {
+        // An upload marked IsTransient, on any drive: its file is gone once the outbox has sent it, and what it said of a
+        // recipient left out with it
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var fileKey = KeyHeader.NewRandom16();
+        var uniqueId = Guid.NewGuid();
+
+        async Task<Refit.ApiResponse<CreateFileResult>> Upload(Dictionary<string, EncryptedKeyHeader> sealedFor, params Party[] recipients)
+        {
+            var (response, _, _, _) = await a.Frodo.Owner.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, SendableMetadata(uniqueId),
+                new TransitOptions { IsTransient = true, Recipients = recipients.Select(r => r.Name).ToList(), RecipientKeyHeaders = sealedFor },
+                keyHeader: fileKey, lockedKeyHeader: a.Frodo.Lock(fileKey));
+            return response;
+        }
+
+        var e = Assert.ThrowsAsync<Exception>(() => Upload(SealFor(fileKey, a.Sam), a.Sam, a.Pippin));
+
+        Assert.That(e?.Message, Does.EndWith(nameof(OdinClientErrorCode.InvalidKeyHeader)));
+        var read = await a.Frodo.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nothing was stored");
+
+        // The control: to the one it is sealed for alone it is sent, and then it is gone from Frodo's drive
+        var upload = await Upload(SealFor(fileKey, a.Sam), a.Sam);
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo(Content));
+        read = await a.Frodo.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "deleted once it was sent");
     }
 
     [Test]
