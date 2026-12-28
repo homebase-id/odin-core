@@ -1521,6 +1521,12 @@ namespace Odin.Services.Membership.Connections.Requests
                     logger.LogError(e, "Adding the {circle} circle ({circleId}) to the request sent to {recipient} failed: skipped",
                         circle.Name, circleId, request.Recipient);
                 }
+                catch (Exception e)
+                {
+                    logger.LogError(e, "Adding the {circle} circle ({circleId}) to the request sent to {recipient} failed: thrown on",
+                        circle.Name, circleId, request.Recipient);
+                    throw;
+                }
             }
 
             return added;

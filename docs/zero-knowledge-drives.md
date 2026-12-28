@@ -465,12 +465,13 @@ A drive made before sharing models existed is Server Share. A new
 drive takes the model its app asks for, Server Share when it asks nothing (`CreateDriveRequest.SharingModel`)
 **(V)**. An existing drive becomes zero knowledge only when the browser converts it, so the label never claims
 zero knowledge the drive doesn't have, and `DriveManager` refuses to save a zero-knowledge drive that still has a
-master-key copy **(V)**. An app converts only a drive it owns, never a system drive, nor any other drive of a core app
+master-key copy **(V)**. An app converts only a drive it owns, never a system drive, nor any other drive a core app's definition names
 (`ZkDriveConversionService`, `Reserved.IsCoreAppDrive`) **(V, tested)**: it asks with its own token (`app-drive-management/conversion-request`) and gets a ticket, a random id
 the server keeps for 10 minutes naming the drive and the model; the link that sends the owner to confirm carries it,
 and the owner's browser converts with it. The conversion removes it. The built-in drives the server makes at setup and uses with
 its own key (the feed, contacts, home, profile, the outgoing sends) stay Server Share, as the table below says. So does
-an older identity's Chat drive, which the server made at setup: a core app's drive is refused with a ticket and without,
+an older identity's Chat drive, which the server made at setup: `ZkDriveConversionService` refuses a drive a core app's
+definition names with a ticket and without,
 though a new identity's Chat drive is Private (how an older identity's converts is **Not decided**) **(V, tested)**.
 Without a ticket, or with one expired, only the pre-installed apps' drives defined zero knowledge (Vault, Email,
 Filesync, Photos, Location) convert, each only to the model its definition gives it, as an older identity's catch up,
@@ -725,7 +726,7 @@ Vault, Email and Filesync already read and write their zero-knowledge drives (st
 - **A message for an identity whose Chat drive isn't made yet** can't be delivered: the recipient's server refuses
   it, the sender's server gives up on it, as a refusal of that kind is final (`OutboxWorkerBase`), and the file's
   transfer history says so. The sender's app sends it again **(I: not tested)**.
-- **No install and no setup call creates a core app's drive** (`Reserved.IsCoreAppDrive`,
+- **No install and no setup call creates a core app's drive**, one its definition names (`Reserved.IsCoreAppDrive`,
   `DriveManager.AssertNotAMissingCoreAppDrive`, asked by `AppRegistrationService.CreateOwnDrivesAsync` and the drives
   list of the initial-setup call, `TenantConfigService`) **(V, tested)**: the server decides for the core apps' drives,
   so a request naming one that isn't there is refused (`invalidDrive`), whatever sharing model it gives; one that is
@@ -739,8 +740,8 @@ Vault, Email and Filesync already read and write their zero-knowledge drives (st
   `ZeroKnowledgeKeyService.CreateZeroKnowledgeDriveAsync`) **(V, tested)**: it is how the browser makes the Private
   Chat drive, and it takes only the browser's keys from the request, so another type, owner, slug or `OwnerOnly` in the
   request doesn't reach the drive. A request asking for another sharing model is refused (`invalidDrive`).
-- **An older identity keeps its Server Share Chat drive** **(V, tested)**: the conversion refuses a core app's drive,
-  with its app's ticket and without ([The sharing model of existing and new drives](#the-sharing-model-of-existing-and-new-drives)).
+- **An older identity keeps its Server Share Chat drive** **(V, tested)**: `ZkDriveConversionService` never converts a drive a core
+  app's definition names, with its app's ticket or without ([The sharing model of existing and new drives](#the-sharing-model-of-existing-and-new-drives)).
   Converting it is **Not decided**.
 - **Between a Private and a Server Share Chat drive, both ways** **(V, tested)**: a Server Share sender's server seals
   the message for the Private drive's owner, or the sending client does; a Private drive's file goes out only sealed by

@@ -426,6 +426,12 @@ public class Provisioner(
                     logger.LogError(e, "Enrolling {odinId} in the {circle} circle ({circleId}) failed: skipped, and the circle is made without them",
                         odinId, circle.Name, circle.Id);
                 }
+                catch (Exception e)
+                {
+                    logger.LogError(e, "Enrolling {odinId} in the {circle} circle ({circleId}) failed, and with it the creation of the drive the circle waited for",
+                        odinId, circle.Name, circle.Id);
+                    throw;
+                }
             }
 
             var waiting = await circleNetworkRequestService.Value.AddConnectCircleToSentRequestsAsync(circle, odinContext);

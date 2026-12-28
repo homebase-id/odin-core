@@ -238,7 +238,7 @@ public class ZkDriveConversionService(
     /// <summary>
     /// A drive that exists, is not yet zero knowledge, and may become so.  Not a system drive: one the server makes at setup
     /// and uses with its own key (the feed, contacts, home, profile, the outgoing sends, Shard Recovery, which
-    /// converts by its own path at login), nor any other drive of a core app.  The pre-installed apps' drives defined
+    /// converts by its own path at login), nor any other drive a core app's definition names.  The pre-installed apps' drives defined
     /// zero knowledge (Vault, Email, Filesync, Photos, Location) convert, as an older identity's catch up.  Nor a drive
     /// whose master-key copy isn't made yet, nor a community channel, whose posts the server re-locks.
     /// </summary>
@@ -265,7 +265,7 @@ public class ZkDriveConversionService(
             throw new OdinClientException($"Drive {driveId} is already zero knowledge", OdinClientErrorCode.DriveCannotBeConverted);
         }
 
-        // A core app's drive whatever its definition says now: Chat's is Private for a new identity, and an older
+        // A drive a core app's definition names, whatever that says now: Chat's is Private for a new identity, and an older
         // identity's stays Server Share, not converted until that is designed
         var serverKeyed = Reserved.SystemDriveSharingModel(driveId) is { } model && !model.IsZeroKnowledgeDrive();
         if (Reserved.IsCoreAppDrive(driveId) || serverKeyed)

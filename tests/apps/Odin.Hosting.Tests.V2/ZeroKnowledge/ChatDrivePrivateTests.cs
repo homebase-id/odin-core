@@ -7,12 +7,16 @@ using System.Threading.Tasks;
 using Autofac;
 using NUnit.Framework;
 using Odin.Core;
+using Odin.Core.Cryptography.Data;
 using Odin.Core.Exceptions;
 using Odin.Core.Identity;
+using Odin.Core.Serialization;
 using Odin.Core.Storage;
 using Odin.Core.Storage.Concurrency;
 using Odin.Core.Storage.Database.Identity.Connection;
+using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Hosting.Tests._Universal.ApiClient.Owner.CircleMembership;
+using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.AppDrives;
 using Odin.Hosting.Tests.V2.Auth;
@@ -23,12 +27,15 @@ using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
+using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
+using Odin.Services.Configuration;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
+using Odin.Services.Membership.Connections.Requests;
 using Odin.Services.Peer;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Outgoing.Drive;
@@ -168,12 +175,35 @@ public class ChatDrivePrivateTests : V2Fixture
         Assert.That(await CirclesGrantedAsync(frodo, sam.Identity), Does.Contain(ChatApp.ChatCircle.Id.Value),
             "the circle was added to the request that waited, so Sam is in it");
 
-        var key = await PeerDrivePublicKeyAsync(sam, frodo.Identity, ChatApp.Definition.AppSlug, ChatDefinition.DriveSlug);
-        Assert.That(key.CallerMayWrite, Is.True, "and may write to the Chat drive");
-        var uniqueId = Guid.NewGuid();
-        await SendDepositAsync(sam, sam, frodo, key.PublicKeyJwk, uniqueId, Content, remoteDrive: Chat);
-        Assert.That(ZkBrowser.OpenDeposit(await HeaderByUniqueIdAsync(frodo, uniqueId, Chat), keys.WriteOnlyPrivateKey).ToStringFromUtf8Bytes(),
-            Is.EqualTo(Content));
+        await AssertMayDepositAsync(sam, frodo, keys);
+    }
+
+    [Test]
+    public async Task WhoAnAppSentARequestBeforeTheChatDriveWasMadeAndAcceptsAfterIsInTheChatCircleAndCanDepositAMessage()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var sam = await LoginAsOwner(Identities.Sam);
+        await sam.Admin.UpdateTenantSettingsFlag(TenantConfigFlagNames.DisableAutoAcceptConnectionRequests, "true");
+
+        // An app of Frodo's sends: without the owner there is no master key, so the request holds no copy of its peer key
+        var app = await AppSession.SetupAsync(frodo,
+            new PermissionSetGrantRequest { Drives = [], PermissionSet = new PermissionSet(TestAppPermissions.AllButSigning) });
+        var sent = await new V2ConnectionRequestsClient(app.Identity, app.Factory).AutoConnectAsync(new ConnectionRequestHeader
+        {
+            Recipient = sam.Identity, Message = "from an app", ContactData = new ContactRequestData { Name = "Frodo" }, CircleIds = []
+        });
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.OK), sent.Error?.Content);
+        Assert.That(sent.Content!.Outcome, Is.EqualTo(AutoConnectOutcome.PendingManualApproval), sent.Content.Detail);
+        var waiting = (await SentRequestAsync(frodo, sam.Identity)).Request;
+        Assert.That(waiting.PendingPeerKeyStore.MasterKeyEncryptedPeerKey, Is.Null, "the request waits with no key of the owner's");
+
+        var keys = (await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey))[Chat.Alias];
+
+        var accepted = await sam.Connections.AcceptConnectionRequest(frodo.Identity);
+        Assert.That(accepted.StatusCode, Is.EqualTo(HttpStatusCode.OK), accepted.Error?.Content);
+        Assert.That(await CirclesGrantedAsync(frodo, sam.Identity), Does.Contain(ChatApp.ChatCircle.Id.Value),
+            "the circle was added to the app's request too, so Sam is in it");
+        await AssertMayDepositAsync(sam, frodo, keys);
     }
 
     [Test]
@@ -189,6 +219,7 @@ public class ChatDrivePrivateTests : V2Fixture
             "CREATE TRIGGER no_connection_writes BEFORE UPDATE ON Connections BEGIN SELECT RAISE(ABORT, 'no writes'); END;");
         const string databaseError = "ExecuteReaderAsync failed";
         ExpectErrorLogEvent($"\"{databaseError}\"");
+        ExpectEnrollingFailed(sam);
 
         var failed = await route.CreateDrive(AppInstalls.OwnDrive(ChatDefinition, zkMasterKey));
 
@@ -218,6 +249,7 @@ public class ChatDrivePrivateTests : V2Fixture
         // the moment, which says nothing about Sam
         _nodeLock.FailFor = $"CircleNetworkService:{frodo.Identity.DomainName}";
         ExpectErrorLogEvent($"\"{NodeLockThatCanFail.Message}\"");
+        ExpectEnrollingFailed(sam);
 
         var failed = await route.CreateDrive(AppInstalls.OwnDrive(ChatDefinition, zkMasterKey));
 
@@ -249,7 +281,7 @@ public class ChatDrivePrivateTests : V2Fixture
         broken!.PeerKeyStore.MasterKeyEncryptedPeerKey = null!;
         broken.TempWeakKeyStoreKey = null;
         await storage.UpsertAsync(broken);
-        ExpectErrorLogEvent($"Enrolling \"{merry.Identity.DomainName}\" in the \"{ChatApp.ChatCircle.Name}\" circle");
+        ExpectEnrollingFailed(merry);
 
         // The drive is made all the same, with Chat and its circle: one person missing from the circle is the lesser harm
         await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
@@ -260,6 +292,41 @@ public class ChatDrivePrivateTests : V2Fixture
             "the healthy connection is enrolled");
         Assert.That(await CirclesGrantedAsync(frodo, merry.Identity), Has.None.EqualTo(ChatApp.ChatCircle.Id.Value),
             "the one that can't be is skipped, and said so in the log");
+    }
+
+    [Test]
+    public async Task ASentRequestThatCannotTakeTheChatCircleIsSkippedAndTheChatDriveIsStillMade()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var sam = await LoginAsOwner(Identities.Sam);
+        var merry = await LoginAsOwner(Identities.Merry);
+        foreach (var recipient in new[] { merry, sam })
+        {
+            var sent = await frodo.Connections.SendConnectionRequest(recipient.Identity);
+            Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.OK), sent.Error?.Content);
+        }
+
+        // The request to Merry is in a bad state: its peer key is locked with another key than Frodo's master key
+        var (record, request) = await SentRequestAsync(frodo, merry.Identity);
+        request.PendingPeerKeyStore.MasterKeyEncryptedPeerKey = new SymmetricKeyEncryptedAes(ByteArrayUtil.GetRndByteArray(16).ToSensitiveByteArray());
+        record.data = OdinSystemSerializer.Serialize(request).ToUtf8ByteArray();
+        await Host.GetTenantScope(frodo.Identity.DomainName).Resolve<TableKeyThreeValueCached>().UpdateAsync(record);
+        ExpectErrorLogEvent($"Adding the \"{ChatApp.ChatCircle.Name}\" circle (");
+
+        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+
+        Assert.That((await frodo.Admin.GetDrive(Chat)).SharingModel, Is.EqualTo(DriveSharingModel.Private), "the Chat drive is made");
+        Assert.That(await frodo.Admin.IsAppRegistered(ChatApp.AppId), Is.True, "and Chat registered");
+        foreach (var recipient in new[] { merry, sam })
+        {
+            var accepted = await recipient.Connections.AcceptConnectionRequest(frodo.Identity);
+            Assert.That(accepted.StatusCode, Is.EqualTo(HttpStatusCode.OK), accepted.Error?.Content);
+        }
+
+        Assert.That(await CirclesGrantedAsync(frodo, sam.Identity), Does.Contain(ChatApp.ChatCircle.Id.Value),
+            "the healthy request got the circle");
+        Assert.That(await CirclesGrantedAsync(frodo, merry.Identity), Has.None.EqualTo(ChatApp.ChatCircle.Id.Value),
+            "the one that refused it is skipped, and said so in the log");
     }
 
     [Test]
@@ -636,6 +703,32 @@ public class ChatDrivePrivateTests : V2Fixture
         var circles = await owner.RefitFor<IRefitOwnerCircleDefinition>().GetCircleDefinitions();
         Assert.That(circles.StatusCode, Is.EqualTo(HttpStatusCode.OK), circles.Error?.Content);
         return circles.Content!.Select(c => c.Id).ToList();
+    }
+
+    /// <summary>The server says in its log that <paramref name="peer"/> could not be enrolled in the Chat circle, whether it skips them or fails.</summary>
+    private void ExpectEnrollingFailed(OwnerSession peer) =>
+        ExpectErrorLogEvent($"Enrolling \"{peer.Identity.DomainName}\" in the \"{ChatApp.ChatCircle.Name}\" circle");
+
+    /// <summary><paramref name="sender"/> may write to <paramref name="recipient"/>'s Chat drive, and a message deposited there opens.</summary>
+    private async Task AssertMayDepositAsync(OwnerSession sender, OwnerSession recipient, ZkBrowser.DriveKeys keys)
+    {
+        var key = await PeerDrivePublicKeyAsync(sender, recipient.Identity, ChatApp.Definition.AppSlug, ChatDefinition.DriveSlug);
+        Assert.That(key.CallerMayWrite, Is.True, "the sender may write to the Chat drive");
+        var uniqueId = Guid.NewGuid();
+        await SendDepositAsync(sender, sender, recipient, key.PublicKeyJwk, uniqueId, Content, remoteDrive: Chat);
+        Assert.That(ZkBrowser.OpenDeposit(await HeaderByUniqueIdAsync(recipient, uniqueId, Chat), keys.WriteOnlyPrivateKey).ToStringFromUtf8Bytes(),
+            Is.EqualTo(Content));
+    }
+
+    /// <summary>The request <paramref name="owner"/> sent <paramref name="recipient"/>, as it is stored while it waits, with its row.</summary>
+    private async Task<(KeyThreeValueRecord Record, ConnectionRequest Request)> SentRequestAsync(OwnerSession owner, OdinId recipient)
+    {
+        // CircleNetworkRequestService's data type for the sent requests
+        var sentRequests = Guid.Parse("32130ad3-d8aa-445a-a932-162cb4d499b4").ToByteArray();
+        var table = Host.GetTenantScope(owner.Identity.DomainName).Resolve<TableKeyThreeValueCached>();
+        return (await table.GetByKeyTwoThreeAsync(GuidId.Empty, sentRequests))
+            .Select(r => (r, OdinSystemSerializer.Deserialize<ConnectionRequest>(r.data.ToStringFromUtf8Bytes())!))
+            .Single(r => r.Item2.Recipient == recipient);
     }
 
     /// <summary>The circles <paramref name="owner"/> has granted <paramref name="peer"/>.</summary>
