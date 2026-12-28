@@ -94,11 +94,9 @@ public class UpdateRemoteFileOutboxWorker(
 
         var instructionSet = outboxFileItem.State.DeserializeData<EncryptedRecipientFileUpdateInstructionSet>();
         var fileSystem = FileSystemResolver.ResolveFileSystem(instructionSet.FileSystemType);
-        var header = await fileSystem.Storage.GetServerFileHeader(outboxFileItem.File, odinContext, confirmAMiss: true);
+        var header = await HeaderToSendAsync(fileSystem, instructionSet.EncryptedKeyHeader, odinContext);
         var versionTag = header.FileMetadata.VersionTag.GetValueOrDefault();
         var globalTransitId = header.FileMetadata.GlobalTransitId;
-
-        AssertMayStillBeSent(instructionSet.EncryptedKeyHeader, header);
 
         // var theDrive = await driveManager.GetDrive(file.DriveId);
         var redactedAcl = header.ServerMetadata.AccessControlList;

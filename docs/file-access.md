@@ -366,14 +366,23 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
   otherwise passed on as it came (`EncryptedKeyHeader.IsPassedOnAsSent`), which shows the file's IV. When they differ
   nothing is sent, the item leaves the outbox, and the file's transfer history says `recipientKeysUnavailable` (94) for
   that recipient, a failed send that is not tried again: the file's key, as it is now, is not sealed for them, so the
-  client sends the stored file to them again (`OutboxWorkerBase.AssertMayStillBeSent`, from
+  client sends the stored file to them again (`OutboxWorkerBase.HeaderToSendAsync`, from
   `SendFileOutboxWorkerAsync` and `UpdateRemoteFileOutboxWorker`) **(V, tested)**. It is found before the file is asked
-  whether it allows distribution, which is tried again **(V, tested)**. An unencrypted file has no key to go stale, and
-  is sent as it is then **(V, tested)**. Where the queued key hides the file's IV the outbox can't tell, and the send
-  goes out as it was queued **(V)**: a key header locked with the connection's shared secret (a community channel, a
-  comment), and a collaborative channel's feed item, which is queued with the file's key and IV encrypted for the
-  follower (`FeedDriveDistributionRouter`) and sent with the file's metadata as it is then
-  (`SendUnencryptedFeedFileOutboxWorkerAsync`).
+  whether it allows distribution, which is tried again **(V, tested)**. It is never decided from a cached header, as a
+  node can still hold the one from before the update it is about to send: when the comparison says the queued key
+  header is stale, the header is read again past the cache, and that one decides and is the one sent **(V, tested)**.
+  - *An unencrypted file has no key to go stale.* A waiting send of one goes out with the file as it is then
+    **(V, tested)**. A waiting update of one does too, with the request it was queued with: its manifest and version
+    tag are the older update's **(V)**.
+  - *Where the queued key header hides the file's IV the outbox can't tell,* and the send or update goes out as it was
+    queued, an update with the request it was queued with **(V)**. That is every key header the sender's server
+    locks with the connection's shared secret, under an IV made for the locking. It seals instead, under the file's
+    IV, only an encrypted standard file sent as a file (`TransferFileType.Normal`) to a drive the recipient's keys file
+    lists that is no community channel (`PeerOutgoingTransferService.ServerSealedDrive`, `KeyHeaderForAsync`). So it
+    can't tell for a file to a community channel, a comment, and a file to a drive the recipient's keys file doesn't
+    list. Nor for a collaborative channel's feed item, which is queued with the file's key and IV encrypted for the
+    follower (`FeedDriveDistributionRouter`) and sent with the file's metadata as it is then
+    (`SendUnencryptedFeedFileOutboxWorkerAsync`).
 - **A stored file is sent again, or to someone it was not sent to,** with `POST …/files/{fileId}/send`
   (`PeerOutgoingTransferService.SendStoredFileAsync`) **(V, tested)**. It asks what the upload that sends is asked:
   Write on the drive, and either way of locking the key above. A recipient whose server refused the file, or whom it

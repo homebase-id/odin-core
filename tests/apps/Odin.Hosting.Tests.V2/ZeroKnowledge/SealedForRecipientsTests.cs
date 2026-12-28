@@ -254,6 +254,54 @@ public partial class SealedForRecipientsTests : V2Fixture
     }
 
     /// <summary>
+    /// Giving up is final, so it is never decided from a cached header: a node can still hold the header from before the
+    /// update whose send it is about to make.  It reads the header again past its cache, and sends that one.
+    /// </summary>
+    [Test]
+    public async Task ASendIsNotGivenUpForAKeyHeaderTheNodesCacheStillHoldsFromBeforeItsUpdate([Values] bool sentAgain)
+    {
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var uniqueId = Guid.NewGuid();
+        var (sent, fileKey) = await SendAsync(a, uniqueId, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo(Content), "precondition: Sam has the first version");
+        var beforeTheUpdate = await HeaderRowAsync(a.Frodo.Owner, a.Drive.Alias, sent.FileId);
+
+        // The update waits in the outbox under its own IV; with sentAgain it goes to no one, and the stored file is then
+        // sent to Sam, which waits under that IV too
+        var newKey = WithNewIv(fileKey);
+        if (!sentAgain)
+        {
+            await SendUpdateAsync(a, sent.FileId, uniqueId, newKey, sent.NewVersionTag, "updated", a.Sam);
+        }
+        else
+        {
+            var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, newKey, a.Frodo.Lock(newKey), sent.NewVersionTag,
+                recipients: [], drive: a.Drive);
+            Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+            var again = await a.Frodo.Owner.Drives.Writer.SendFile(a.Drive.Alias, sent.FileId, new SendFileRequestV2
+            {
+                Recipients = [a.Sam.Name],
+                RecipientKeyHeaders = SealFor(newKey, a.Sam)
+            });
+            Assert.That((again.StatusCode, again.Content?.RecipientStatus[a.Sam.Name]),
+                Is.EqualTo((HttpStatusCode.OK, (TransferStatus?)TransferStatus.Enqueued)), again.Error?.Content);
+        }
+
+        // Frodo's node still reads the header as it was before the update
+        await ServeStaleHeaderRowAsync(a.Frodo.Owner, beforeTheUpdate);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        var sams = await ContentOrWhyItDoesNotOpenAsync(a.Sam, uniqueId, a.Drive);
+        var history = await HistoryAsync(a, sent.FileId);
+        Assert.Multiple(() =>
+        {
+            Assert.That(StatusOf(history, a.Sam), Is.EqualTo(Delivered), "sent, not given up for the header the cache held");
+            Assert.That(sams, Is.EqualTo("updated"), "the file as it is stored, not as the cache held it");
+        });
+    }
+
+    /// <summary>
     /// The same for an update still waiting in the outbox when the file is updated again: it would go out with the file as
     /// it is then, under the key header of the update it was queued for.
     /// </summary>

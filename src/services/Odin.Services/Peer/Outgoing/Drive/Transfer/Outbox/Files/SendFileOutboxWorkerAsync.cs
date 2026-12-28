@@ -89,11 +89,9 @@ public class SendFileOutboxWorkerAsync(
 
         var instructionSet = FileItem.State.TransferInstructionSet;
         var fileSystem = FileSystemResolver.ResolveFileSystem(instructionSet.FileSystemType);
-        var header = await fileSystem.Storage.GetServerFileHeader(outboxFileItem.File, odinContext, confirmAMiss: true);
+        var header = await HeaderToSendAsync(fileSystem, instructionSet.SharedSecretEncryptedKeyHeader, odinContext);
         var versionTag = header.FileMetadata.VersionTag.GetValueOrDefault();
         var globalTransitId = header.FileMetadata.GlobalTransitId;
-
-        AssertMayStillBeSent(instructionSet.SharedSecretEncryptedKeyHeader, header);
 
         if (options.UseAppNotification)
         {
