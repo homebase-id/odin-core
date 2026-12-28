@@ -455,6 +455,57 @@ public class ServerSealedSendsTests : V2Fixture
     }
 
     [Test]
+    public async Task ARecipientWithNoSealAndNoKeysToBeHadIsNotQueuedBesideOneTheClientSealedFor()
+    {
+        // The client sealed the file's key for Pippin alone (#2417).  Frodo's server seals it for Sam itself where it can;
+        // here it holds no keys of his and his server doesn't answer, as in the test above
+        var a = await ArrangeAsync();
+        var frodo = a.Frodo.Owner;
+        var sam = a.Sam.Owner;
+        var deleted = await new V2ContactsClient(frodo.Identity, frodo.Factory).DeleteAsync(ContactService.ToContactUniqueId(sam.Identity));
+        Assert.That(deleted.StatusCode, Is.EqualTo(HttpStatusCode.NoContent), "precondition: Frodo has no keys file of Sam's");
+
+        var uniqueId = Guid.NewGuid();
+        var fileKey = KeyHeader.NewRandom16();
+        var pippinsSeal = EncryptedKeyHeader.SealedTo(fileKey, a.Pippin.PublicKeyJwk);
+        var metadata = Metadata(uniqueId, Content);
+        metadata.AllowDistribution = true;
+        CreateFileResult sent;
+        ContactKeysService.UnreachableForTests = sam.Identity;
+        try
+        {
+            var (upload, _, _, _) = await frodo.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, metadata, new TransitOptions
+            {
+                Recipients = [a.Sam.Name, a.Pippin.Name],
+                RecipientKeyHeaders = new Dictionary<string, EncryptedKeyHeader> { [a.Pippin.Name] = pippinsSeal }
+            }, keyHeader: fileKey);
+            Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+            sent = upload.Content!;
+        }
+        finally
+        {
+            ContactKeysService.UnreachableForTests = null;
+        }
+
+        Assert.That(sent.RecipientStatus, Is.EquivalentTo(new Dictionary<string, TransferStatus>
+        {
+            [a.Sam.Name] = TransferStatus.EnqueuedFailed, [a.Pippin.Name] = TransferStatus.Enqueued
+        }));
+        var (state, _) = await OutboxItemAsync(frodo, a.Drive.Alias, sent.FileId, a.Pippin.Owner.Identity);
+        Assert.That(state.TransferInstructionSet.SharedSecretEncryptedKeyHeader.EncryptedAesKey, Is.EqualTo(pippinsSeal.EncryptedAesKey),
+            "Pippin is sent the one the client sealed for him, as it came");
+
+        await frodo.Sync.DrainOutboxAsync();
+        var history = (await frodo.Drives.Reader.GetTransferHistoryAsync(a.Drive.Alias, sent.FileId)).Content!;
+        var toSam = history.GetHistoryItem(sam.Identity);
+        Assert.That((toSam?.LatestTransferStatus, toSam?.IsInOutbox),
+            Is.EqualTo(((LatestTransferStatus?)LatestTransferStatus.RecipientKeysUnavailable, (bool?)false)), "said on the file, for Sam");
+        Assert.That(history.GetHistoryItem(a.Pippin.Owner.Identity)?.LatestTransferStatus, Is.EqualTo(LatestTransferStatus.Delivered));
+        Assert.That(ZkBrowser.OpenDeposit(await HeaderByUniqueIdAsync(a.Pippin.Owner, uniqueId, a.Drive), a.Pippin.Keys!.WriteOnlyPrivateKey)
+            .ToStringFromUtf8Bytes(), Is.EqualTo(Content));
+    }
+
+    [Test]
     public async Task ACommunityChannelIsListedAsOneAndAFileToItIsNotSealedAsItTakesNoSealedFile()
     {
         var a = await ArrangeAsync(samsIsACommunityChannel: true);

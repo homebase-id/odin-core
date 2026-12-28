@@ -309,7 +309,8 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
   file on a Private Share drive keeps the file's own ACL (`PeerFileUpdateWriter`) **(V)**. On a Private Share drive a
   member's update never creates a file: one with no stored file to update, standard or comment, is refused
   (`PeerFileUpdateWriter`) **(V)**.
-- **A file is sent with its key locked for each recipient**, in one of two ways (`ZkDriveFiles.AssertMayBeSent`) **(V, tested)**:
+- **A file is sent with its key locked for each recipient**, in one of two ways, recipient by recipient
+  (`ZkDriveFiles.AssertMayBeSent`) **(V, tested)**:
   - *By the sender's server:* it opens the file's key with the drive's storage key, which only a Server Share
     drive's server can, and locks it for each recipient (`PeerOutgoingTransferService.KeyHeaderForAsync`):
     - *sealed to the recipient's drive public key*, for every drive their keys file lists but a community channel
@@ -329,17 +330,30 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
     Sending a new or stored file takes the drive's key even when the file is unencrypted; an upload, one that
     overwrites a file included, asks for it before it stores anything (`FileSystemStreamWriterBase`). A change sent
     through the update route doesn't open it (`FileSystemUpdateWriterBase`).
-  - *By the sender's client:* the upload or update carries `RecipientKeyHeaders`, the file's key sealed to each
-    recipient's drive public key. Each recipient is sent theirs as it came, a deposit on their drive, whatever kind
-    the sender's drive is. The recipient's drive refuses it where it takes no deposit: a community channel, and a
-    comment on any drive. A zero-knowledge drive's file is sent only so. The caller holds the drive's key. One for every recipient, each named once by domain name in lower case, and for no one else; each `sealed`,
-    under the IV of the file's own key header. API version 2 only, on an upload, an update and `…/send`; the route
-    that sends a file without storing it (`TransitInstructionSet`) takes none, and sends the file's own key header.
+  - *By the sender's client:* the upload or update carries `RecipientKeyHeaders`, the file's key sealed to a
+    recipient's drive public key, for all of its recipients or for some. Each recipient who has one is sent theirs as
+    it came, a deposit on their drive, whatever kind the sender's drive is. The recipient's drive refuses it where it
+    takes no deposit: a community channel, and a comment on any drive. A zero-knowledge drive's file reaches a
+    recipient only so. The caller holds the drive's key. Only for a recipient, named by domain name in lower case;
+    each `sealed`, under the IV of the file's own key header. API version 2 only, on an upload, an update and
+    `…/send`; the route that sends a file without storing it (`TransitInstructionSet`) takes none, and sends the
+    file's own key header.
+  - *A recipient the client sealed nothing for* has the key locked by the sender's server, as above, where it can:
+    on a Server Share drive. A zero-knowledge drive's server can't, as it holds no key that opens the file's: the
+    file isn't queued for them, the answer says `EnqueuedFailed` for them and the file's transfer history says
+    `recipientKeysUnavailable` (94), as with no keys to be had, and the client sends the stored file to them again
+    with a key header sealed for them. No `RecipientKeyHeaders`, or an empty one, is this for every recipient: from
+    a zero-knowledge drive the file is stored, and says 94 for each of them (`PeerOutgoingTransferService.KeyHeaderForAsync`).
+  - *Refused, before anything is stored:* from a zero-knowledge drive, an unencrypted file, which has no key to seal
+    (`zkDriveFileCannotBeSent`), and a send by a caller that doesn't hold the drive's key, who could seal nothing
+    later (`zkDriveFileCannotBeSent` without key headers, no access with them). On the transient drive (an upload
+    staged there, or an update sent to peers only), key headers for some recipients only: there is one for every
+    recipient or for none, as nothing is stored there to say on who was left out.
 - **A stored file is sent again, or to someone it was not sent to,** with `POST …/files/{fileId}/send`
   (`PeerOutgoingTransferService.SendStoredFileAsync`) **(V, tested)**. It asks what the upload that sends is asked:
-  Write on the drive, and either way of locking the key above. A recipient whose server refused the file shows so in
-  the file's transfer history; sending again puts that recipient's entry back in the outbox, and the outcome
-  replaces it. It goes to the recipient's drive of the file's own target drive, under the file's own global transit
+  Write on the drive, and either way of locking the key above. A recipient whose server refused the file, or whom it
+  was not queued for (94), shows so in the file's transfer history; sending again puts that recipient's entry back in
+  the outbox, and the outcome replaces it. It goes to the recipient's drive of the file's own target drive, under the file's own global transit
   id, at the outbox's lowest priority; not a file that doesn't allow distribution, has no global transit id, or is on the transient drive.
 
 ## Special cases

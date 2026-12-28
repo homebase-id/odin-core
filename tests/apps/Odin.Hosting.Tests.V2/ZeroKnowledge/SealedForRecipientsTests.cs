@@ -31,20 +31,22 @@ using static Odin.Hosting.Tests.V2.ZeroKnowledge.ZkTestFiles;
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
 /// <summary>
-/// A file sent with its key sealed for each recipient by the sender's client (<see cref="TransitOptions.RecipientKeyHeaders"/>):
-/// each recipient gets their own key header as it came, a deposit on their drive, whatever kind the sender's drive and
-/// theirs are.  A zero-knowledge drive's file is sent only so (<see cref="ZkDriveFiles.AssertMayBeSent"/>).
+/// A file sent with its key sealed for its recipients by the sender's client (<see cref="TransitOptions.RecipientKeyHeaders"/>):
+/// each of them gets their own key header as it came, a deposit on their drive, whatever kind the sender's drive and
+/// theirs are.  A zero-knowledge drive's file reaches a recipient only so; one with no key header sealed for them is told
+/// on the file (<see cref="ZkDriveFiles.AssertMayBeSent"/>; SealedForRecipientsTests.SomeRecipients.cs).
 /// </summary>
 /// <remarks>
-/// Frodo sends from his drive of the model under test; Sam's drive is Server Share and Pippin's is Private.  All three
-/// drives are the same target drive, as each identity's Chat drive is.
+/// Frodo sends from his drive of the model under test; Sam's drive is Server Share and Pippin's is Private, and Merry's,
+/// when a test has a third recipient, is Server Share.  All drives are the same target drive, as each identity's Chat
+/// drive is.
 /// </remarks>
 [TestFixture]
-public class SealedForRecipientsTests : V2Fixture
+public partial class SealedForRecipientsTests : V2Fixture
 {
     private const string Content = "Frodo's, sealed for each of them";
 
-    protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam, Identities.Pippin];
+    protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam, Identities.Pippin, Identities.Merry];
 
     [TestCase(DriveSharingModel.Private)]
     [TestCase(DriveSharingModel.SelectiveShare)]
@@ -123,11 +125,11 @@ public class SealedForRecipientsTests : V2Fixture
         Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo("updated"), "over the copy Sam's server made its own");
         Assert.That(await PippinsContentAsync(a, uniqueId), Is.EqualTo("updated"), "over the copy still sealed");
 
-        // An update whose key headers don't fit its recipients is refused before the stored file changes
+        // An update with a key header for someone it isn't sent to is refused before the stored file changes
         var before = (await HeaderByUniqueIdAsync(a.Frodo.Owner, uniqueId, a.Drive)).FileMetadata.VersionTag;
         var again = WithNewIv(newKey);
         var refused = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, again, a.Frodo.Lock(again)!, before,
-            recipients: [a.Sam.Owner.Identity, a.Pippin.Owner.Identity], drive: a.Drive, sealedFor: SealFor(again, a.Sam));
+            recipients: [a.Sam.Owner.Identity], drive: a.Drive, sealedFor: SealFor(again, a.Sam, a.Pippin));
         Assert.That(refused.ErrorCode(), Is.EqualTo(OdinClientErrorCode.InvalidKeyHeader), refused.Error?.Content);
         Assert.That((await HeaderByUniqueIdAsync(a.Frodo.Owner, uniqueId, a.Drive)).FileMetadata.VersionTag, Is.EqualTo(before));
     }
@@ -350,8 +352,10 @@ public class SealedForRecipientsTests : V2Fixture
         var stored = await UploadAsync(a, uniqueId, fileKey, null, null);
         var writer = a.Frodo.Owner.Drives.Writer;
 
+        // With no key header sealed for him it is not refused, and not sent: the file says so (SomeRecipients.cs)
         var notSealed = await writer.SendFile(a.Drive.Alias, stored.FileId, new SendFileRequestV2 { Recipients = [a.Sam.Name] });
-        Assert.That(notSealed.ErrorCode(), Is.EqualTo(OdinClientErrorCode.ZkDriveFileCannotBeSent), notSealed.Error?.Content);
+        Assert.That((notSealed.StatusCode, notSealed.Content?.RecipientStatus[a.Sam.Name]),
+            Is.EqualTo((HttpStatusCode.OK, (TransferStatus?)TransferStatus.EnqueuedFailed)), notSealed.Error?.Content);
 
         var anotherIv = await writer.SendFile(a.Drive.Alias, stored.FileId, new SendFileRequestV2
         {
@@ -415,7 +419,6 @@ public class SealedForRecipientsTests : V2Fixture
 
     public enum Wrong
     {
-        OneRecipientLeftOut,
         SomeoneWhoIsNotARecipient,
         SomeoneElseBesideARecipientNamedTwice,
         ARecipientNamedTwice,
@@ -435,9 +438,6 @@ public class SealedForRecipientsTests : V2Fixture
         Party[] recipients = [a.Sam, a.Pippin];
         switch (wrong)
         {
-            case Wrong.OneRecipientLeftOut:
-                sealedFor.Remove(a.Pippin.Name);
-                break;
             case Wrong.SomeoneWhoIsNotARecipient:
                 sealedFor[Identities.Merry] = sealedFor[a.Pippin.Name];
                 break;
@@ -606,17 +606,18 @@ public class SealedForRecipientsTests : V2Fixture
         public EncryptedKeyHeader? Lock(KeyHeader fileKey) => Keys == null ? null : ZkBrowser.LockFileKey(fileKey, Keys.DriveKey);
     }
 
-    private sealed record Arranged(TargetDrive Drive, Party Frodo, Party Sam, Party Pippin);
+    private sealed record Arranged(TargetDrive Drive, Party Frodo, Party Sam, Party Pippin, Party? Merry = null);
 
     /// <summary>
     /// One target drive on all three: Frodo's of <paramref name="sendersModel"/>, Sam's Server Share and Pippin's Private.
-    /// Frodo may write to theirs, and they to his, which a read receipt needs.
+    /// Frodo may write to theirs, and they to his, which a read receipt needs.  With <paramref name="withMerry"/>, on
+    /// Merry's too, a Server Share drive.
     /// </summary>
     /// <param name="serverSendsUnsealed">
     /// A file Frodo's client didn't seal isn't sealed by his server either (<see cref="PeerFlow.SendUnsealedTo"/>), and
     /// waits in Sam's inbox
     /// </param>
-    private async Task<Arranged> ArrangeAsync(DriveSharingModel sendersModel, bool serverSendsUnsealed = false)
+    private async Task<Arranged> ArrangeAsync(DriveSharingModel sendersModel, bool serverSendsUnsealed = false, bool withMerry = false)
     {
         var drive = TargetDrive.NewTargetDrive();
         var frodo = await PartyAsync(Identities.Frodo, drive, sendersModel);
@@ -627,6 +628,13 @@ public class SealedForRecipientsTests : V2Fixture
         if (serverSendsUnsealed)
         {
             PeerFlow.SendUnsealedTo(drive);
+        }
+
+        if (withMerry)
+        {
+            var merry = await PartyAsync(Identities.Merry, drive, DriveSharingModel.Collaborative);
+            await PeerFlow.ConnectAsync(frodo.Owner, merry.Owner, drive, DrivePermission.Write, DrivePermission.Write);
+            return new Arranged(drive, frodo, sam, pippin, merry);
         }
 
         return new Arranged(drive, frodo, sam, pippin);

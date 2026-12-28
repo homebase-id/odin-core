@@ -42,9 +42,11 @@ The model in short; the reasons, alternatives and work are in
   sender's own converted one** while no one else has changed the file since their last write
   (`ZkDriveFiles.AssertMayReplace`): never one the owner or another member wrote, so a file a key holder took
   over keeps its key. Updates and overwrites go through their usual version-tag and IV checks.
-  Nothing else changes a client-locked key header. A zero-knowledge drive has no feeds or CDN, and its file is sent
-  only with its key sealed for each recipient by a client holding the drive's key (`RecipientKeyHeaders`,
-  `ZkDriveFiles.AssertMayBeSent`; [file-access.md](file-access.md)) **(V, tested)**.
+  Nothing else changes a client-locked key header. A zero-knowledge drive has no feeds or CDN, and its file reaches
+  a recipient only with its key sealed for them by a client holding the drive's key (`RecipientKeyHeaders`): sent to
+  a recipient with none, it is stored but not queued for them, and its transfer history says so
+  (`recipientKeysUnavailable`, 94), to be sent to them again with one (`ZkDriveFiles.AssertMayBeSent`;
+  [file-access.md](file-access.md)) **(V, tested)**.
 - **One "may a peer write directly" check** for new files and updates (`PeerDirectWrites.CanWriteAtOnceAsync`): at once
   unless the file is encrypted, on a Server Share drive, with a key header the server must re-lock, and the caller
   lacks the drive's key. A key header passed on as sent (`sealed`, `share`, `fileKey`) needs no key; on a Server Share
@@ -186,7 +188,8 @@ Naming notes:
 - **Sending:** the sending client seals the file's key to every recipient's drive public key and sends them with
   the file (`RecipientKeyHeaders`). The sender's server passes each recipient theirs, unopened, and each outbox
   item keeps only its own recipient's. The recipient's server stores it as a deposit, as received
-  (`ZkDriveFiles.AssertMayBeSent`) **(V, tested)**. The sender's update and delete reach the recipients the same
+  (`ZkDriveFiles.AssertMayBeSent`) **(V, tested)**. A recipient it sealed none for isn't sent the file, and the
+  file says so (94) **(V, tested)**. The sender's update and delete reach the recipients the same
   way, and a read receipt lands on the sender's file as it arrives **(V, tested)**. A file sent from a Server Share
   drive with no key headers is sealed for a Private drive's owner by the sender's server
   ([file-access.md](file-access.md)) **(V, tested)**.

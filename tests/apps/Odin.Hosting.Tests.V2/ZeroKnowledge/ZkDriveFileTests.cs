@@ -279,7 +279,8 @@ public class ZkDriveFileTests : V2Fixture
     [Test]
     public async Task AnUnencryptedFileWithRecipientsIsRefusedBeforeItIsStored()
     {
-        // A zero-knowledge drive sends nothing without a key sealed for each recipient, which an unencrypted file doesn't have
+        // A zero-knowledge drive's file reaches a recipient only under a key header a client sealed for them, which an
+        // unencrypted file can't have.  An encrypted one sent with none is stored, and says so (SealedForRecipientsTests)
         var (frodo, _) = await ZeroKnowledgeDriveAsync();
         var metadata = SampleMetadataData.Create(fileType: 100, acl: AccessControlList.OwnerOnly, allowDistribution: true);
         metadata.AppData.UniqueId = Guid.NewGuid();
@@ -289,40 +290,6 @@ public class ZkDriveFileTests : V2Fixture
 
         var read = await frodo.Drives.Reader.GetFileHeaderByUniqueIdAsync(metadata.AppData.UniqueId.Value, Drive.Alias);
         Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nothing was stored");
-    }
-
-    [Test]
-    public async Task AMetadataOnlyUploadWithRecipientsIsRefusedBeforeAnythingIsStored()
-    {
-        var (frodo, driveKey) = await ZeroKnowledgeDriveAsync();
-        var uniqueId = Guid.NewGuid();
-        var (upload, fileKey, locked) = await UploadAsync(frodo, driveKey, uniqueId);
-
-        var newKeyHeader = WithNewIv(fileKey);
-        var metadata = Metadata(uniqueId, "updated", upload.NewVersionTag);
-        metadata.AllowDistribution = true;
-        var (update, _) = await frodo.V1.Drive.UpdateExistingEncryptedMetadata(
-            new ExternalFileIdentifier { TargetDrive = Drive, FileId = upload.FileId }, newKeyHeader, metadata,
-            lockedKeyHeader: ZkBrowser.LockFileKey(newKeyHeader, driveKey),
-            transitOptions: new TransitOptions { Recipients = [Identities.Sam] });
-        Assert.That(update.ErrorCode(), Is.EqualTo(OdinClientErrorCode.ZkDriveFileCannotBeSent), update.Error?.Content);
-
-        var read = await frodo.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, Drive.Alias);
-        Assert.That(read.Content!.FileMetadata.VersionTag, Is.EqualTo(upload.NewVersionTag), "nothing was stored");
-        AssertOpens(read.Content!, driveKey, locked, Content);
-    }
-
-    [Test]
-    public async Task AnUpdateWithRecipientsIsRefused()
-    {
-        var (frodo, driveKey) = await ZeroKnowledgeDriveAsync();
-        var uniqueId = Guid.NewGuid();
-        var (upload, fileKey, _) = await UploadAsync(frodo, driveKey, uniqueId);
-
-        var newKeyHeader = WithNewIv(fileKey);
-        var update = await UpdateAsync(frodo, upload.FileId, uniqueId, newKeyHeader, ZkBrowser.LockFileKey(newKeyHeader, driveKey),
-            upload.NewVersionTag, recipients: [(OdinId)Identities.Sam]);
-        Assert.That(update.ErrorCode(), Is.EqualTo(OdinClientErrorCode.ZkDriveFileCannotBeSent), update.Error?.Content);
     }
 
     [Test]
@@ -423,24 +390,6 @@ public class ZkDriveFileTests : V2Fixture
         Assert.That(thumb.StatusCode, Is.EqualTo(HttpStatusCode.OK), thumb.Error?.Content);
         AssertNoKeyHeader(thumb);
         Assert.That(payloadKey.Decrypt(await thumb.Content!.ReadAsByteArrayAsync()), Is.EqualTo(thumbnail.Content));
-    }
-
-    [Test]
-    public async Task AZkDriveFileIsNotSent()
-    {
-        var (frodo, driveKey) = await ZeroKnowledgeDriveAsync();
-        var fileKey = KeyHeader.NewRandom16();
-        var uniqueId = Guid.NewGuid();
-        var metadata = Metadata(uniqueId);
-        metadata.AllowDistribution = true;
-
-        // With no key header sealed for its recipient (SealedForRecipientsTests sends one that has them)
-        var e = Assert.ThrowsAsync<Exception>(() => frodo.Drives.Writer.CreateEncryptedFile(Drive.Alias, metadata,
-            new TransitOptions { Recipients = [Identities.Sam] }, keyHeader: fileKey,
-            lockedKeyHeader: ZkBrowser.LockFileKey(fileKey, driveKey)));
-        Assert.That(e!.Message, Does.EndWith(nameof(OdinClientErrorCode.ZkDriveFileCannotBeSent)));
-        var read = await frodo.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, Drive.Alias);
-        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nothing was stored");
     }
 
     // ---------------------------------------------------------------------------------------------
