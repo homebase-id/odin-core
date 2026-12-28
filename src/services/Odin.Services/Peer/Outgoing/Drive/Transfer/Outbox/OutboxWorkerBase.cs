@@ -52,33 +52,35 @@ public abstract class OutboxWorkerBase(
         }
     }
 
-    /// <summary>
-    /// Gives up on an item queued under a key header the file no longer has (<see cref="IsQueuedUnderAnotherIv"/>), before
-    /// anything is sent: the file as it is now would go out under a key header that doesn't open it, and be recorded as
-    /// delivered (#2420).  The file's key, as it is now, is not sealed for the recipient
-    /// (<see cref="LatestTransferStatus.RecipientKeysUnavailable"/>), and the stored file is to be sent to them again.
-    /// </summary>
-    protected void AssertQueuedUnderTheFilesIv(EncryptedKeyHeader queued, ServerFileHeader header)
+    /// <summary>Gives up a send whose key header is stale, and only then has one whose file allows no distribution tried again.</summary>
+    protected void AssertMayStillBeSent(EncryptedKeyHeader queued, ServerFileHeader header)
     {
         if (IsQueuedUnderAnotherIv(queued, header))
         {
-            throw new OdinOutboxProcessingException("The file's key header changed since this was queued")
-            {
-                TransferStatus = LatestTransferStatus.RecipientKeysUnavailable,
-                VersionTag = header.FileMetadata.VersionTag.GetValueOrDefault(),
-                GlobalTransitId = header.FileMetadata.GlobalTransitId,
-                Recipient = FileItem.Recipient,
-                File = FileItem.File
-            };
+            throw Refused("The file's key header changed since this was queued", LatestTransferStatus.RecipientKeysUnavailable);
         }
+
+        if (header.ServerMetadata.AllowDistribution == false)
+        {
+            throw Refused("File does not allow distribution", LatestTransferStatus.SourceFileDoesNotAllowDistribution);
+        }
+
+        OdinOutboxProcessingException Refused(string message, LatestTransferStatus status) => new(message)
+        {
+            TransferStatus = status,
+            VersionTag = header.FileMetadata.VersionTag.GetValueOrDefault(),
+            Recipient = FileItem.Recipient,
+            File = FileItem.File
+        };
     }
 
     /// <summary>
     /// Whether an item's key header, <paramref name="queued"/>, was made for a version of the file before the one stored
-    /// now, <paramref name="header"/>: an encrypted update changes the IV of the file's key header, so one under another
-    /// IV doesn't open the file as it is now.  Only a key header passed on as sent
-    /// (<see cref="EncryptedKeyHeader.IsPassedOnAsSent"/>) shows the file's IV; one locked with the connection's shared
-    /// secret hides it, and is never told apart here.  An unencrypted file has no key to go stale.
+    /// now, <paramref name="header"/>, which would go out under it and be recorded as delivered (#2420): an encrypted
+    /// update changes the IV of the file's key header, so one under another IV doesn't open the file as it is now.  Only
+    /// a key header passed on as sent (<see cref="EncryptedKeyHeader.IsPassedOnAsSent"/>) shows the file's IV; one locked
+    /// with the connection's shared secret hides it, and is never told apart here.  An unencrypted file has no key to go
+    /// stale.
     /// </summary>
     internal static bool IsQueuedUnderAnotherIv(EncryptedKeyHeader queued, ServerFileHeader header) =>
         header.FileMetadata.IsEncrypted && queued?.IsPassedOnAsSent() == true &&

@@ -366,11 +366,14 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
   otherwise passed on as it came (`EncryptedKeyHeader.IsPassedOnAsSent`), which shows the file's IV. When they differ
   nothing is sent, the item leaves the outbox, and the file's transfer history says `recipientKeysUnavailable` (94) for
   that recipient, a failed send that is not tried again: the file's key, as it is now, is not sealed for them, so the
-  client sends the stored file to them again (`OutboxWorkerBase.AssertQueuedUnderTheFilesIv`, from
-  `SendFileOutboxWorkerAsync` and `UpdateRemoteFileOutboxWorker`) **(V, tested)**. An unencrypted file has no key to go
-  stale, and is sent as it is then **(V, tested)**. A key header locked with the connection's shared secret (a
-  community channel, a comment) hides the file's IV, so the outbox can't tell: that send goes out as it was queued
-  **(V)**.
+  client sends the stored file to them again (`OutboxWorkerBase.AssertMayStillBeSent`, from
+  `SendFileOutboxWorkerAsync` and `UpdateRemoteFileOutboxWorker`) **(V, tested)**. It is found before the file is asked
+  whether it allows distribution, which is tried again **(V, tested)**. An unencrypted file has no key to go stale, and
+  is sent as it is then **(V, tested)**. Where the queued key hides the file's IV the outbox can't tell, and the send
+  goes out as it was queued **(V)**: a key header locked with the connection's shared secret (a community channel, a
+  comment), and a collaborative channel's feed item, which is queued with the file's key and IV encrypted for the
+  follower (`FeedDriveDistributionRouter`) and sent with the file's metadata as it is then
+  (`SendUnencryptedFeedFileOutboxWorkerAsync`).
 - **A stored file is sent again, or to someone it was not sent to,** with `POST …/files/{fileId}/send`
   (`PeerOutgoingTransferService.SendStoredFileAsync`) **(V, tested)**. It asks what the upload that sends is asked:
   Write on the drive, and either way of locking the key above. A recipient whose server refused the file, or whom it

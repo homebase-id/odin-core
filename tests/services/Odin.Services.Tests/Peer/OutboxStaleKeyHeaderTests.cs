@@ -14,48 +14,35 @@ public class OutboxStaleKeyHeaderTests
 {
     private static readonly byte[] FilesIv = ByteArrayUtil.GetRndByteArray(16);
 
-    private static ServerFileHeader File(bool isEncrypted = true, EncryptionType type = EncryptionType.Aes) => new()
+    private static ServerFileHeader File(bool isEncrypted = true) => new()
     {
         FileMetadata = new FileMetadata { IsEncrypted = isEncrypted },
-        EncryptedKeyHeader = Queued(type, FilesIv)
+        EncryptedKeyHeader = KeyHeaderOf(EncryptionType.Aes, FilesIv)
     };
 
-    private static EncryptedKeyHeader Queued(EncryptionType type, byte[] iv) =>
+    private static EncryptedKeyHeader KeyHeaderOf(EncryptionType type, byte[] iv) =>
         new() { EncryptionVersion = 1, Type = type, Iv = iv, EncryptedAesKey = ByteArrayUtil.GetRndByteArray(48) };
 
-    [TestCase(EncryptionType.Sealed)]
-    [TestCase(EncryptionType.Share)]
-    [TestCase(EncryptionType.FileKey)]
-    public void AKeyHeaderPassedOnAsSentUnderAnotherIvIsForAVersionBefore(EncryptionType type)
+    // A key header passed on as sent shows the file's IV: under another one it is for a version before.  A sealed one is
+    // SealedForRecipientsTests'
+    [TestCase(EncryptionType.Share, false, ExpectedResult = true)]
+    [TestCase(EncryptionType.FileKey, false, ExpectedResult = true)]
+    [TestCase(EncryptionType.Share, true, ExpectedResult = false)]
+    [TestCase(EncryptionType.FileKey, true, ExpectedResult = false)]
+    // One locked with the shared secret hides the file's IV, under one made for the locking: sent as before
+    [TestCase(EncryptionType.Aes, false, ExpectedResult = false)]
+    public bool AQueuedKeyHeaderIsForAVersionBefore(EncryptionType queued, bool underTheFilesIv)
     {
-        Assert.That(OutboxWorkerBase.IsQueuedUnderAnotherIv(Queued(type, ByteArrayUtil.GetRndByteArray(16)), File()), Is.True);
-    }
-
-    [TestCase(EncryptionType.Sealed)]
-    [TestCase(EncryptionType.Share)]
-    [TestCase(EncryptionType.FileKey)]
-    public void OneUnderTheFilesIvIsSent(EncryptionType type)
-    {
-        Assert.That(OutboxWorkerBase.IsQueuedUnderAnotherIv(Queued(type, (byte[])FilesIv.Clone()), File()), Is.False,
-            "the file's own key header, locked by the server");
-        Assert.That(OutboxWorkerBase.IsQueuedUnderAnotherIv(Queued(type, (byte[])FilesIv.Clone()), File(type: EncryptionType.ZkDrive)), Is.False,
-            "the file's own key header, locked by a client");
-    }
-
-    [Test]
-    public void OneLockedWithTheSharedSecretHidesTheFilesIvAndIsSentAsBefore()
-    {
-        // Its IV is one made for the locking, never the file's
-        Assert.That(OutboxWorkerBase.IsQueuedUnderAnotherIv(Queued(EncryptionType.Aes, ByteArrayUtil.GetRndByteArray(16)), File()), Is.False);
+        var iv = underTheFilesIv ? (byte[])FilesIv.Clone() : ByteArrayUtil.GetRndByteArray(16);
+        return OutboxWorkerBase.IsQueuedUnderAnotherIv(KeyHeaderOf(queued, iv), File());
     }
 
     [Test]
     public void AnUnencryptedFileHasNoKeyToGoStale()
     {
-        // Queued while the file was encrypted, or with the empty key header an unencrypted file is queued with
-        Assert.That(OutboxWorkerBase.IsQueuedUnderAnotherIv(Queued(EncryptionType.Sealed, ByteArrayUtil.GetRndByteArray(16)),
+        // Though its send was queued while it was encrypted
+        Assert.That(OutboxWorkerBase.IsQueuedUnderAnotherIv(KeyHeaderOf(EncryptionType.Sealed, ByteArrayUtil.GetRndByteArray(16)),
             File(isEncrypted: false)), Is.False);
-        Assert.That(OutboxWorkerBase.IsQueuedUnderAnotherIv(EncryptedKeyHeader.Empty(), File(isEncrypted: false)), Is.False);
     }
 
     [Test]

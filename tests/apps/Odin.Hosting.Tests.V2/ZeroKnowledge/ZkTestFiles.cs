@@ -79,17 +79,20 @@ internal static class ZkTestFiles
 
     /// <summary>
     /// An update whose <paramref name="content"/> is encrypted under <paramref name="keyHeader"/>, with <paramref name="locked"/> as
-    /// its key header.  With <paramref name="sealedFor"/>, sent on to those recipients, each under the key header sealed for
-    /// them; with <paramref name="recipients"/> alone, under one the server locks.
+    /// its key header, or the client's default: locked with its shared secret.  With <paramref name="sealedFor"/>, sent on to
+    /// those recipients, each under the key header sealed for them; with <paramref name="recipients"/> alone, under one the
+    /// server locks.
     /// </summary>
     public static Task<Refit.ApiResponse<UpdateFileResult>> UpdateAsync(OwnerSession owner, Guid fileId, Guid uniqueId,
-        KeyHeader keyHeader, EncryptedKeyHeader locked, Guid versionTag, List<OdinId>? recipients = null, TargetDrive? drive = null,
+        KeyHeader keyHeader, EncryptedKeyHeader? locked, Guid versionTag, List<OdinId>? recipients = null, TargetDrive? drive = null,
         Dictionary<string, EncryptedKeyHeader>? sealedFor = null, string content = "updated")
     {
         var metadata = Metadata(uniqueId, content, versionTag);
         metadata.AppData.Content = keyHeader.EncryptDataAes(metadata.AppData.Content.ToUtf8ByteArray()).ToBase64();
         metadata.IsEncrypted = true;
         metadata.AllowDistribution = sealedFor != null || recipients != null;
+        var sharedSecret = owner.SharedSecret;
+        locked ??= EncryptedKeyHeader.EncryptKeyHeaderAes(keyHeader, keyHeader.Iv, ref sharedSecret);
 
         return owner.Drives.Writer.UpdateFileByFileId((drive ?? Drive).Alias, fileId, new FileUpdateInstructionSetV2
         {

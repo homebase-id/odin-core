@@ -98,18 +98,7 @@ public class UpdateRemoteFileOutboxWorker(
         var versionTag = header.FileMetadata.VersionTag.GetValueOrDefault();
         var globalTransitId = header.FileMetadata.GlobalTransitId;
 
-        if (header.ServerMetadata.AllowDistribution == false)
-        {
-            throw new OdinOutboxProcessingException("File does not allow distribution")
-            {
-                TransferStatus = LatestTransferStatus.SourceFileDoesNotAllowDistribution,
-                VersionTag = versionTag,
-                Recipient = recipient,
-                File = file
-            };
-        }
-
-        AssertQueuedUnderTheFilesIv(instructionSet.EncryptedKeyHeader, header);
+        AssertMayStillBeSent(instructionSet.EncryptedKeyHeader, header);
 
         // var theDrive = await driveManager.GetDrive(file.DriveId);
         var redactedAcl = header.ServerMetadata.AccessControlList;

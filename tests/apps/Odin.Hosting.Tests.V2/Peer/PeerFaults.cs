@@ -27,7 +27,19 @@ public sealed class PeerFaults
     {
         lock (_lock)
         {
-            _rules.Add(new Rule(from, to, pathSuffix));
+            _rules.Add(new Rule(from, to, pathSuffix, Once: true));
+        }
+    }
+
+    /// <summary>
+    /// As <see cref="FailNext"/>, for every such request until <see cref="Clear"/>: what it sends waits in the sender's
+    /// outbox however many times a drain tries it.
+    /// </summary>
+    public void FailUntilCleared(string from, string to, string pathSuffix)
+    {
+        lock (_lock)
+        {
+            _rules.Add(new Rule(from, to, pathSuffix, Once: false));
         }
     }
 
@@ -52,12 +64,16 @@ public sealed class PeerFaults
                 return false;
             }
 
-            _rules.RemoveAt(i);
+            if (_rules[i].Once)
+            {
+                _rules.RemoveAt(i);
+            }
+
             return true;
         }
     }
 
-    private sealed record Rule(string From, string To, string PathSuffix);
+    private sealed record Rule(string From, string To, string PathSuffix, bool Once);
 
     /// <summary>Checks each outbound peer request against <see cref="PeerFaults"/> before it reaches the server.</summary>
     internal sealed class Handler(HttpMessageHandler inner, PeerFaults faults, string from, string to)
