@@ -199,6 +199,51 @@ public partial class SealedForRecipientsTests : V2Fixture
     }
 
     /// <summary>
+    /// The same when the update names the waiting recipient with no key header sealed for them: the update isn't queued
+    /// for them and the file says so at once, and the older send still waiting for them is given up too.
+    /// </summary>
+    [Test]
+    public async Task ARecipientLeftOutOfAnUpdateIsNotSentItByAnOlderSendStillWaitingForThem()
+    {
+        // The first version is sealed for all three, and Merry's server answers none of the tries, so her send waits in
+        // Frodo's outbox with the key header sealed for her, under that version's IV
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var merry = await JoinAsync(a, Identities.Merry);
+        var uniqueId = Guid.NewGuid();
+        AnswersNoneOfOneDrainsTries(a, merry, "/upload");
+        var (sent, fileKey) = await SendAsync(a, uniqueId, a.Sam, a.Pippin, merry);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        Assert.That(await QueuedForAsync(a, sent.FileId), Is.EqualTo(new[] { merry.Name }), "precondition: only Merry's send still waits");
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo(Content), "precondition: Sam has the first version");
+
+        // The update, under a new IV, names all three and is sealed for Sam and Pippin alone
+        var newKey = WithNewIv(fileKey);
+        var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, newKey, a.Frodo.Lock(newKey)!, sent.NewVersionTag,
+            recipients: [a.Sam.Owner.Identity, a.Pippin.Owner.Identity, merry.Owner.Identity], drive: a.Drive,
+            sealedFor: SealFor(newKey, a.Sam, a.Pippin));
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+        Assert.That(update.Content!.RecipientStatus[merry.Name], Is.EqualTo(TransferStatus.EnqueuedFailed));
+        Assert.That(StatusOf(await HistoryAsync(a, sent.FileId), merry), Is.EqualTo(NotQueuedForWantOfAKey), "said on the file at once, for Merry");
+
+        // Merry's server answers again
+        Host.PeerFaults.Clear();
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo("updated"));
+        Assert.That(await PippinsContentAsync(a, uniqueId), Is.EqualTo("updated"));
+        var history = await HistoryAsync(a, sent.FileId);
+        var merrys = await merry.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
+        var stillQueuedFor = await QueuedForAsync(a, sent.FileId);
+        Assert.Multiple(() =>
+        {
+            Assert.That(merrys.StatusCode, Is.EqualTo(HttpStatusCode.NotFound),
+                "the updated file never goes to Merry under the key header sealed for the version before it, which doesn't open it");
+            Assert.That(StatusOf(history, merry), Is.EqualTo(NotQueuedForWantOfAKey), "still said on the file, for Merry");
+            Assert.That(stillQueuedFor, Is.Empty, "her older send has left the outbox");
+        });
+    }
+
+    /// <summary>
     /// The same for an update still waiting in the outbox when the file is updated again: it would go out with the file as
     /// it is then, under the key header of the update it was queued for.
     /// </summary>
