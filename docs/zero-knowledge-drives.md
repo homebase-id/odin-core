@@ -712,10 +712,16 @@ Vault, Email and Filesync already read and write their zero-knowledge drives (st
   `CircleNetworkService.BackfillCircleAsync`). The rule is any app's; Chat's is the only such circle today. The same
   goes for whoever was sent a connection request meanwhile and accepts after: a sent request carries the grants of the
   moment it was sent, so the circle is added to the sent requests still waiting
-  (`CircleNetworkRequestService.AddConnectCircleToSentRequestsAsync`) **(V, tested)**. One identity that can't be
-  enrolled is logged as an error, with the identity and the circle, and skipped, as the v17 to v18 upgrade does: it
-  doesn't stop the drive from being made, and stays out of the circle until someone adds them **(V, tested)**. A
-  database error is not such a case: it fails the drive's creation, which the next login tries again **(V, tested)**.
+  (`CircleNetworkRequestService.AddConnectCircleToSentRequestsAsync`) **(V, tested)**. One identity that refuses to be
+  enrolled (it isn't validly connected, a key of its connection doesn't open, or its key store still awaits its
+  master-key copy: `CircleNetworkService.IsRefusalForOneIdentity`) is logged as an error, with the identity and the
+  circle, and skipped, as the v17 to v18 upgrade does: it doesn't stop the drive from being made, and stays out of the
+  circle until someone adds them **(V, tested)**. Any other failure, a database error or a lock not given in time,
+  fails the drive's creation, which the next login tries again **(V, tested)**.
+  - **Known gaps**, in both of which the owner or the Chat app adds the person to the circle by hand **(I: not
+    tested)**: someone who connects, or is sent a request, at the very moment the drive is being made can miss the
+    circle, as nothing serialises the two; and a contact who was blocked when the circle was made is not enrolled when
+    unblocked later.
 - **A message for an identity whose Chat drive isn't made yet** can't be delivered: the recipient's server refuses
   it, the sender's server gives up on it, as a refusal of that kind is final (`OutboxWorkerBase`), and the file's
   transfer history says so. The sender's app sends it again **(I: not tested)**.
@@ -723,9 +729,11 @@ Vault, Email and Filesync already read and write their zero-knowledge drives (st
   `DriveManager.AssertNotAMissingCoreAppDrive`, asked by `AppRegistrationService.CreateOwnDrivesAsync` and the drives
   list of the initial-setup call, `TenantConfigService`) **(V, tested)**: the server decides for the core apps' drives,
   so a request naming one that isn't there is refused (`invalidDrive`), whatever sharing model it gives; one that is
-  there is left as it is. An older Chat build signing in before the browser made the drive can't create it Server
-  Share; the owner's next password login makes it. A drive of any other app, a pre-installed one included, is made as
-  its request says.
+  there is left as it is. The setup call checks its list before it does anything else, so a refused call uses up no
+  first-run token and sets nothing up. An older Chat build signing in before the browser made the drive can't create it
+  Server Share; the owner's next password login makes it. A drive of any other app, a pre-installed one included, is
+  made as its request says; a zero-knowledge one named in the setup call's list is made without the owner route's
+  checks **(I: not tested; no known client sends one)**.
 - **The owner's create-drive route makes a core app's drive as the server defines it**
   (`DriveManager.AsDefinedIfCoreAppDrive`, asked by `AppDriveService.CreateDriveAsOwnerAsync` and
   `ZeroKnowledgeKeyService.CreateZeroKnowledgeDriveAsync`) **(V, tested)**: it is how the browser makes the Private

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Exceptions;
@@ -26,6 +27,7 @@ using Odin.Services.Configuration;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Circles;
+using Odin.Services.Registry;
 using Odin.Services.Util;
 
 namespace Odin.Hosting.Tests.V2.Ported.Configuration;
@@ -316,28 +318,44 @@ public class SystemInitializeConfigTests : V2Fixture
         var zkMasterKey = (await ZkOwnerSteps.CreateKeysAsync(owner, OwnerLogin.DefaultPassword)).MasterKey;
         var chat = PlatformApps.DriveDefinition(ChatApp.ChatDrive);
 
-        var privateShare = AppInstalls.OwnDrive(chat, zkMasterKey);
-        privateShare.SharingModel = DriveSharingModel.SelectiveShare;
-        foreach (var (drive, how) in new[]
-                 {
-                     (OlderIdentityDrives.ServerShare(chat), "with no sharing model"), (privateShare, "Private Share"),
-                     (AppInstalls.OwnDrive(chat, zkMasterKey), "Private, with keys from the browser")
-                 })
+        // The setup wizard's call carries the identity's first-run token, which a setup uses up.  The registry isn't reset
+        // between tests, so the registration is put back as it was
+        var registration = await Host.Server.Services.GetRequiredService<IIdentityRegistry>().GetAsync(PrimaryIdentity);
+        var original = registration.FirstRunToken;
+        var firstRunToken = Guid.NewGuid();
+        registration.FirstRunToken = firstRunToken;
+        try
         {
-            var refused = await setup.Initialize(new InitialSetupRequest { Drives = [drive] });
+            var privateShare = AppInstalls.OwnDrive(chat, zkMasterKey);
+            privateShare.SharingModel = DriveSharingModel.SelectiveShare;
+            foreach (var (drive, how) in new[]
+                     {
+                         (OlderIdentityDrives.ServerShare(chat), "with no sharing model"), (privateShare, "Private Share"),
+                         (AppInstalls.OwnDrive(chat, zkMasterKey), "Private, with keys from the browser")
+                     })
+            {
+                var refused = await setup.Initialize(new InitialSetupRequest { FirstRunToken = firstRunToken, Drives = [drive] });
 
-            Assert.That((refused.StatusCode, refused.ErrorCode()), Is.EqualTo((HttpStatusCode.BadRequest, OdinClientErrorCode.InvalidDrive)),
-                $"{how}: {refused.Error?.Content}");
-            Assert.That(refused.Error!.Content, Does.Contain("core app"), $"{how}: refused as a core app's drive");
-            Assert.That((await owner.Admin.GetDrives()).Select(d => d.TargetDriveInfo), Has.None.EqualTo(ChatApp.ChatDrive),
-                $"{how}: no Chat drive was made");
+                Assert.That((refused.StatusCode, refused.ErrorCode()), Is.EqualTo((HttpStatusCode.BadRequest, OdinClientErrorCode.InvalidDrive)),
+                    $"{how}: {refused.Error?.Content}");
+                Assert.That(refused.Error!.Content, Does.Contain("core app"), $"{how}: refused as a core app's drive");
+
+                // Refused before anything was done: no drive made, the Chat drive or any other, and the token not used up
+                Assert.That((await owner.Admin.GetDrives()).Select(d => d.TargetDriveInfo), Is.Empty, $"{how}: no drive was made");
+                Assert.That(registration.FirstRunToken, Is.EqualTo((Guid?)firstRunToken), $"{how}: the first-run token is still there");
+            }
+
+            // Without it the same call, with the same token, sets the identity up, and the Chat drive is still the browser's to make
+            var done = await setup.Initialize(new InitialSetupRequest { FirstRunToken = firstRunToken, Drives = [] });
+            Assert.That((done.StatusCode, done.Content), Is.EqualTo((HttpStatusCode.OK, true)), done.Error?.Content);
+            Assert.That(registration.FirstRunToken, Is.Null, "the setup used the token up");
+            Assert.That((await ZkOwnerSteps.Client(owner).GetMissingDrives()).Content!.Select(d => (d.TargetDrive, d.SharingModel)),
+                Does.Contain((ChatApp.ChatDrive, DriveSharingModel.Private)));
         }
-
-        // Without it the same call sets the identity up, and the Chat drive is still the browser's to make
-        var done = await setup.Initialize(new InitialSetupRequest { Drives = [] });
-        Assert.That((done.StatusCode, done.Content), Is.EqualTo((HttpStatusCode.OK, true)), done.Error?.Content);
-        Assert.That((await ZkOwnerSteps.Client(owner).GetMissingDrives()).Content!.Select(d => (d.TargetDrive, d.SharingModel)),
-            Does.Contain((ChatApp.ChatDrive, DriveSharingModel.Private)));
+        finally
+        {
+            registration.FirstRunToken = original;
+        }
     }
 
     /// <summary>

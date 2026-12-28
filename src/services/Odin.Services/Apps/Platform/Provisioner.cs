@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Data.Common;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
@@ -8,7 +7,6 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core;
 using Odin.Core.Exceptions;
-using Odin.Core.Storage.Exceptions;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
@@ -394,11 +392,13 @@ public class Provisioner(
     /// (<c>CircleNetworkRequestService.AddConnectCircleToSentRequestsAsync</c>).
     /// </summary>
     /// <remarks>
-    /// An identity that can't be enrolled is skipped, and stays out of the circle until someone adds them: an identity
-    /// without its Chat drive is worse than one person missing from the circle.  Not a database error: this runs in the
-    /// transaction that makes the drive, which such an error may have ended (on PostgreSQL it has), so it fails the
-    /// creation and the next login tries again.  The cached contexts of those enrolled are dropped with every other
-    /// once the new drive is committed (<c>OwnerAuthenticationService</c>, on <c>DriveDefinitionAddedNotification</c>).
+    /// An identity that refuses to be enrolled (<c>CircleNetworkService.IsRefusalForOneIdentity</c>) is skipped, and
+    /// stays out of the circle until someone adds them: an identity without its Chat drive is worse than one person
+    /// missing from the circle.  Any other failure, a database error or a lock not given in time, fails the creation,
+    /// which the next login tries again: this runs in the transaction that makes the drive, which a database error may
+    /// have ended, and once the circle is made nothing enrols those passed over.  The cached contexts of those enrolled
+    /// are dropped with every other once the new drive is committed (<c>OwnerAuthenticationService</c>, on
+    /// <c>DriveDefinitionAddedNotification</c>).
     /// </remarks>
     private async Task EnrollConnectedAsync(List<CircleDefinition> madeOnConnect, IOdinContext odinContext)
     {
@@ -421,7 +421,7 @@ public class Provisioner(
                         enrolled++;
                     }
                 }
-                catch (Exception e) when (e is not DbException and not OdinDatabaseException)
+                catch (Exception e) when (CircleNetworkService.IsRefusalForOneIdentity(e))
                 {
                     logger.LogError(e, "Enrolling {odinId} in the {circle} circle ({circleId}) failed: skipped, and the circle is made without them",
                         odinId, circle.Name, circle.Id);

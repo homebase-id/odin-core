@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Data.Common;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -16,7 +15,6 @@ using Odin.Core.Fluff;
 using Odin.Core.Identity;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Cache;
-using Odin.Core.Storage.Exceptions;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Storage.Database.Identity.Wrappers;
 using Odin.Core.Time;
@@ -1483,8 +1481,9 @@ namespace Odin.Services.Membership.Connections.Requests
         /// <remarks>
         /// Minted as the request's other grants were (<see cref="CreateTokenAndExchangeGrantAsync"/>): with the request's
         /// own key where the owner sent it, and without one where an app or an introduction did, which a circle granted
-        /// on connect doesn't need, as it grants no key.  A request it can't be minted for is logged as an error and
-        /// skipped, and its recipient stays out of the circle until someone adds them; a database error is thrown on.
+        /// on connect doesn't need, as it grants no key.  A request that refuses it
+        /// (<see cref="CircleNetworkService.IsRefusalForOneIdentity"/>) is logged as an error and skipped, and its recipient
+        /// stays out of the circle until someone adds them; any other failure is thrown on.
         /// </remarks>
         public async Task<int> AddConnectCircleToSentRequestsAsync(CircleDefinition circle, IOdinContext odinContext)
         {
@@ -1517,7 +1516,7 @@ namespace Odin.Services.Membership.Connections.Requests
                     await UpsertSentConnectionRequestAsync(request);
                     added++;
                 }
-                catch (Exception e) when (e is not DbException and not OdinDatabaseException)
+                catch (Exception e) when (CircleNetworkService.IsRefusalForOneIdentity(e))
                 {
                     logger.LogError(e, "Adding the {circle} circle ({circleId}) to the request sent to {recipient} failed: skipped",
                         circle.Name, circleId, request.Recipient);

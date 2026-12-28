@@ -40,8 +40,8 @@ public class ReservedTests
         }
 
         Assert.That(Reserved.IsCoreAppDrive(ChatApp.ChatDrive.Alias.Value), Is.True, "Chat's, the one a browser makes");
-        Assert.That(Reserved.IsSystemDrive(VaultApp.VaultDrive.Alias.Value) && !Reserved.IsCoreAppDrive(VaultApp.VaultDrive.Alias.Value), Is.True,
-            "Vault's is a system drive, and its app's request decides for it");
+        Assert.That((Reserved.IsSystemDrive(VaultApp.VaultDrive.Alias.Value), Reserved.IsCoreAppDrive(VaultApp.VaultDrive.Alias.Value)),
+            Is.EqualTo((true, false)), "Vault's is a system drive, and not a core app's: its app's request decides for it");
         Assert.That(Reserved.IsCoreAppDrive(Guid.NewGuid()), Is.False);
     }
 

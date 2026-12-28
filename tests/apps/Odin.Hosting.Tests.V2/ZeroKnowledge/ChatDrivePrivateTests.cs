@@ -10,6 +10,7 @@ using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Core.Storage;
+using Odin.Core.Storage.Concurrency;
 using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Hosting.Tests._Universal.ApiClient.Owner.CircleMembership;
 using Odin.Hosting.Tests.V2.Api;
@@ -58,6 +59,13 @@ public class ChatDrivePrivateTests : V2Fixture
     private static readonly CreateDriveRequest ChatDefinition = PlatformApps.DriveDefinition(ChatApp.ChatDrive);
 
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam, Identities.Merry];
+
+    private readonly NodeLockThatCanFail _nodeLock = new();
+
+    protected override void ConfigureRootContainer(ContainerBuilder cb) => cb.RegisterInstance(_nodeLock).As<INodeLock>().SingleInstance();
+
+    [SetUp]
+    public void EveryLockCanBeTaken() => _nodeLock.FailFor = null;
 
     [Test]
     public async Task ANewIdentityHasNoChatDriveUntilItsBrowserMakesItPrivateAndThenChatIsRegisteredWithItsCircle()
@@ -193,6 +201,34 @@ public class ChatDrivePrivateTests : V2Fixture
 
         // The next login tries again, and with the database well, Sam is enrolled
         await ExecuteSqlAsync(frodo, "DROP TRIGGER no_connection_writes;");
+        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+        Assert.That((await frodo.Admin.GetDrive(Chat)).SharingModel, Is.EqualTo(DriveSharingModel.Private));
+        Assert.That(await CirclesGrantedAsync(frodo, sam.Identity), Does.Contain(ChatApp.ChatCircle.Id.Value));
+    }
+
+    [Test]
+    public async Task AFaultThatIsNotOneIdentitysRefusalFailsTheDrivesCreationAndTheNextLoginMakesIt()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var sam = await LoginAsOwner(Identities.Sam);
+        await PeerFlow.ConnectAsync(sam, frodo);
+        var route = frodo.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>();
+
+        // The lock a connection is saved under can't be taken, as on a host whose Redis doesn't answer in time: a fault of
+        // the moment, which says nothing about Sam
+        _nodeLock.FailFor = $"CircleNetworkService:{frodo.Identity.DomainName}";
+        ExpectErrorLogEvent($"\"{NodeLockThatCanFail.Message}\"");
+
+        var failed = await route.CreateDrive(AppInstalls.OwnDrive(ChatDefinition, zkMasterKey));
+
+        Assert.That(failed.StatusCode, Is.EqualTo(HttpStatusCode.InternalServerError), "the creation fails, not skipping Sam");
+        Assert.That(failed.Error!.Content, Does.Contain(NodeLockThatCanFail.Message));
+        Assert.That((await frodo.Admin.GetDrives()).Select(d => d.TargetDriveInfo), Has.None.EqualTo(Chat), "no drive is left");
+        Assert.That(await frodo.Admin.IsAppRegistered(ChatApp.AppId), Is.False, "nor Chat registered");
+        Assert.That(await CircleIdsAsync(frodo), Has.None.EqualTo(ChatApp.ChatCircle.Id), "nor its circle made");
+
+        // The next login tries again, and Sam is enrolled
+        _nodeLock.FailFor = null;
         await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
         Assert.That((await frodo.Admin.GetDrive(Chat)).SharingModel, Is.EqualTo(DriveSharingModel.Private));
         Assert.That(await CirclesGrantedAsync(frodo, sam.Identity), Does.Contain(ChatApp.ChatCircle.Id.Value));
@@ -569,6 +605,20 @@ public class ChatDrivePrivateTests : V2Fixture
                 ..ChatApp.Definition.Drives.Where(d => d.TargetDrive != Chat).Select(d => AppInstalls.OwnDrive(d))
             ],
             circles: AppInstalls.CirclesOf(ChatApp.AppId));
+    }
+
+    /// <summary>The host's node lock, which a test can make fail for one key as a Redis lock does when it isn't given in time.</summary>
+    private sealed class NodeLockThatCanFail : INodeLock
+    {
+        public const string Message = "the lock was not given in time";
+
+        private readonly NodeLock _locks = new();
+
+        public string? FailFor { get; set; }
+
+        public Task<IAsyncDisposable> LockAsync(NodeLockKey key, TimeSpan? timeout = null, TimeSpan? forcedRelease = null,
+            System.Threading.CancellationToken cancellationToken = default) =>
+            key == FailFor ? throw new RedisLockException(Message) : _locks.LockAsync(key, timeout, forcedRelease, cancellationToken);
     }
 
     /// <summary>Runs <paramref name="sql"/> on <paramref name="owner"/>'s identity database: for a fault no request can make.</summary>

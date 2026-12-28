@@ -208,6 +208,18 @@ public class TenantConfigService(
     {
         odinContext.Caller.AssertHasMasterKey();
 
+        // Before anything is done, so a refused call uses up no first-run token and leaves no half setup: a core app's
+        // drive the provisioning below doesn't make (one defined zero knowledge, the owner's browser's to make) and that
+        // isn't there.  One it does make is there by the time the list is walked, and left as it is
+        foreach (var rd in request.Drives ?? [])
+        {
+            if (rd.TargetDrive?.Alias?.Value is { } id && Reserved.SystemDriveSharingModel(id)?.IsZeroKnowledgeDrive() == true &&
+                await driveManager.GetDriveAsync(id) == null)
+            {
+                DriveManager.AssertNotAMissingCoreAppDrive(rd);
+            }
+        }
+
         if (request.FirstRunToken.HasValue)
         {
             await registry.MarkRegistrationComplete(request.FirstRunToken.GetValueOrDefault());
