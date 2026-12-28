@@ -58,23 +58,14 @@ public abstract class OutboxWorkerBase(
     /// The item's file as it is to be sent.  Gives up a send whose key header is stale, and only then has one whose file
     /// allows no distribution tried again.
     /// </summary>
+    /// <remarks>Called while the send reads past the cache (<see cref="ReadPastCache"/>); the workers say why.</remarks>
     protected async Task<ServerFileHeader> HeaderToSendAsync(IDriveFileSystem fileSystem, EncryptedKeyHeader queued,
         IOdinContext odinContext)
     {
         var header = await fileSystem.Storage.GetServerFileHeader(FileItem.File, odinContext, confirmAMiss: true);
         if (IsQueuedUnderAnotherIv(queued, header))
         {
-            // Giving up is final, so not decided from a cached read: this node may still hold the header from before the
-            // update the item was queued for.  The stored header decides, and is the one sent
-            using (ReadPastCache.Begin())
-            {
-                header = await fileSystem.Storage.GetServerFileHeader(FileItem.File, odinContext, confirmAMiss: true);
-            }
-
-            if (IsQueuedUnderAnotherIv(queued, header))
-            {
-                throw Refused("The file's key header changed since this was queued", LatestTransferStatus.RecipientKeysUnavailable);
-            }
+            throw Refused("The file's key header changed since this was queued", LatestTransferStatus.RecipientKeysUnavailable);
         }
 
         if (header.ServerMetadata.AllowDistribution == false)

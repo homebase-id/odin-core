@@ -301,6 +301,61 @@ public partial class SealedForRecipientsTests : V2Fixture
         });
     }
 
+    /// <summary>The whole file goes out as it is stored: a payload the update added too, which the cached header doesn't name.</summary>
+    [Test]
+    public async Task AnUpdatesNewPayloadIsSentThoughTheNodesCacheStillHoldsTheHeaderFromBeforeIt()
+    {
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var uniqueId = Guid.NewGuid();
+        var (sent, fileKey) = await SendAsync(a, uniqueId, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        var beforeTheUpdate = await HeaderRowAsync(a.Frodo.Owner, a.Drive.Alias, sent.FileId);
+
+        var newKey = WithNewIv(fileKey);
+        var payload = SamplePayloadDefinitions.GetPayloadDefinitionWithThumbnail1();
+        payload.Iv = ByteArrayUtil.GetRndByteArray(16);
+        var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, newKey, a.Frodo.Lock(newKey), sent.NewVersionTag,
+            [a.Sam.Owner.Identity], a.Drive, SealFor(newKey, a.Sam), addPayload: payload);
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+
+        await ServeStaleHeaderRowAsync(a.Frodo.Owner, beforeTheUpdate);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        Assert.That(StatusOf(await HistoryAsync(a, sent.FileId), a.Sam), Is.EqualTo(Delivered));
+        var sams = await a.Sam.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
+        var read = await a.Sam.Owner.Drives.Reader.GetPayloadAsync(a.Drive.Alias, sams.Content!.FileId, payload.Key);
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(await read.Content!.ReadAsByteArrayAsync(), Is.EqualTo(payload.Content));
+    }
+
+    /// <summary>
+    /// The other way round: the cache holds the very header a stale send was queued under, so by it nothing would look wrong.
+    /// </summary>
+    [Test]
+    public async Task AStaleSendIsGivenUpThoughTheNodesCacheStillHoldsTheHeaderItWasQueuedUnder()
+    {
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var merry = await JoinAsync(a, Identities.Merry);
+        var uniqueId = Guid.NewGuid();
+        Host.PeerFaults.FailUntilCleared(from: a.Frodo.Name, to: merry.Name, "/upload");
+        var (sent, fileKey) = await SendAsync(a, uniqueId, a.Sam, merry);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        Assert.That(await QueuedForAsync(a, sent.FileId), Is.EqualTo(new[] { merry.Name }), "precondition: only Merry's send still waits");
+        var beforeTheUpdate = await HeaderRowAsync(a.Frodo.Owner, a.Drive.Alias, sent.FileId);
+        // To no one: recording another send would drop the drive's cached rows
+        var newKey = WithNewIv(fileKey);
+        var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, newKey, a.Frodo.Lock(newKey), sent.NewVersionTag,
+            recipients: [], drive: a.Drive);
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+
+        Host.PeerFaults.Clear();
+        await ServeStaleHeaderRowAsync(a.Frodo.Owner, beforeTheUpdate);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        var merrys = await merry.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
+        await AssertGivenUpForWantOfAKeyAsync(a, sent.FileId, merry, () => Assert.That(merrys.StatusCode, Is.EqualTo(HttpStatusCode.NotFound)));
+    }
+
     /// <summary>
     /// The same for an update still waiting in the outbox when the file is updated again: it would go out with the file as
     /// it is then, under the key header of the update it was queued for.

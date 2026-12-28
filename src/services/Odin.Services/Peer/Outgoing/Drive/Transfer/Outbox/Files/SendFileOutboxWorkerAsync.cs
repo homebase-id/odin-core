@@ -10,6 +10,7 @@ using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Core.Serialization;
+using Odin.Core.Storage.Cache;
 using Odin.Core.Time;
 using Odin.Core.Util;
 using Odin.Services.Authorization.ExchangeGrants;
@@ -83,6 +84,11 @@ public class SendFileOutboxWorkerAsync(
         IOdinContext odinContext,
         CancellationToken cancellationToken)
     {
+        // The whole send reads the database, not this node's cache: with several nodes the cache can still hold the file from
+        // before an update another node made.  By that copy a valid send would be given up, one with an outdated key sent
+        // and recorded as delivered, or a payload the update added missed (#2420)
+        using var pastCache = ReadPastCache.Begin();
+
         OdinId recipient = outboxFileItem.Recipient;
         var file = outboxFileItem.File;
         var options = outboxFileItem.State.OriginalTransitOptions;

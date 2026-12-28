@@ -20,6 +20,7 @@ using Odin.Services.Drives.Shares;
 using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.FileSystem.Base.Update;
 using Odin.Services.Drives.FileSystem.Base.Upload;
+using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Incoming.Drive.Query;
 using Odin.Services.Peer.Outgoing.Drive;
@@ -85,8 +86,9 @@ internal static class ZkTestFiles
     /// </summary>
     public static Task<Refit.ApiResponse<UpdateFileResult>> UpdateAsync(OwnerSession owner, Guid fileId, Guid uniqueId,
         KeyHeader keyHeader, EncryptedKeyHeader? locked, Guid versionTag, List<OdinId>? recipients = null, TargetDrive? drive = null,
-        Dictionary<string, EncryptedKeyHeader>? sealedFor = null, string content = "updated")
+        Dictionary<string, EncryptedKeyHeader>? sealedFor = null, string content = "updated", TestPayloadDefinition? addPayload = null)
     {
+        List<TestPayloadDefinition> payloads = addPayload == null ? [] : [addPayload];
         var metadata = Metadata(uniqueId, content, versionTag);
         metadata.AppData.Content = keyHeader.EncryptDataAes(metadata.AppData.Content.ToUtf8ByteArray()).ToBase64();
         metadata.IsEncrypted = true;
@@ -98,10 +100,13 @@ internal static class ZkTestFiles
         {
             Locale = UpdateLocale.Local,
             TransferIv = ByteArrayUtil.GetRndByteArray(16),
-            Manifest = new UploadManifest { PayloadDescriptors = [] },
+            Manifest = new UploadManifest
+            {
+                PayloadDescriptors = payloads.Select(p => p.ToPayloadDescriptor(PayloadUpdateOperationType.AppendOrOverwrite)).ToList()
+            },
             Recipients = recipients ?? sealedFor?.Keys.Select(name => (OdinId)name).ToList(),
             RecipientKeyHeaders = sealedFor
-        }, metadata, [], locked);
+        }, metadata, payloads, locked);
     }
 
     /// <summary>
