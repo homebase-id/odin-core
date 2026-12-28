@@ -34,6 +34,11 @@ What holds for every change today.
 - **An app's install request is its whole definition.** The server's own descriptions of the pre-installed apps are
   only for setting up a new identity: on an install, the request wins, and the server neither checks it against them
   nor fills anything in from them.
+- **The server decides only for the system drives; everything else comes from the client** (2026-12-28). The system
+  drives are the core apps' drives: the server defines them and makes them, or has the owner's browser make one
+  that is Private from the server's definition, and no request changes what they are. Every other drive, a
+  pre-installed app's included, is what its app's request says. (`Reserved.IsSystemDrive` in the code is a wider
+  set, the drives the owner may not rename or delete: it also holds the pre-installed apps' drives.)
 - **Which apps are pre-installed can differ per host.** The core apps are mandatory: every identity has them and
   they can't be uninstalled. The pre-installed ones are entirely optional, so nothing in the server relies on one
   being there. (Today the list is in code and the same on every host; it is to move to the host's configuration.)

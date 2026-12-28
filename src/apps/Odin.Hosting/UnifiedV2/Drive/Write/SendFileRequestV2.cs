@@ -16,7 +16,7 @@ public class SendFileRequestV2
 {
     public List<string> Recipients { get; init; }
 
-    /// <summary>The file's key sealed for each recipient, as <see cref="TransitOptions.RecipientKeyHeaders"/>.</summary>
+    /// <summary>The file's key sealed for its recipients, for all of them or for some, as <see cref="TransitOptions.RecipientKeyHeaders"/>.</summary>
     public Dictionary<string, EncryptedKeyHeader> RecipientKeyHeaders { get; init; }
 
     public bool UseAppNotification { get; init; }
