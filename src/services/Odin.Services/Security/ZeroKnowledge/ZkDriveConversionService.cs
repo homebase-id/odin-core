@@ -30,7 +30,9 @@ namespace Odin.Services.Security.ZeroKnowledge;
 /// browser re-locks the drive key with the zero-knowledge master key, and the server drops every copy it could open.
 /// No file is re-encrypted.  An app changes only the drives it owns, never a system drive: it asks with its own token
 /// (<see cref="RequestConversionAsync"/>), and the owner's browser converts with the ticket it got.  Without a ticket,
-/// only the built-in drives defined zero knowledge convert, as older identities catch up (Michael: until the apps ask).
+/// only the pre-installed apps' drives defined zero knowledge convert, as older identities catch up (Michael: until the
+/// apps ask).  A core app's drive never converts here, with a ticket or without: an older identity's Chat drive stays
+/// Server Share though a new identity's is made Private (#2418).
 /// </summary>
 /// <remarks>
 /// The trade, accepted: the server opened the key every time it served the drive before, so a key leaked then still
@@ -236,10 +238,11 @@ public class ZkDriveConversionService(
 
     /// <summary>
     /// A drive that exists, is not yet zero knowledge, and may become so.  Not a system drive: one the server makes at setup
-    /// and uses with its own key (the feed, contacts, chat, home, profile, the outgoing sends, Shard Recovery, which
-    /// converts by its own path at login).  The built-in drives defined zero knowledge (Vault, Email, Filesync, Photos,
-    /// Location) convert, as an older identity's catch up.  Nor a drive whose master-key copy isn't made yet, nor a
-    /// community channel, whose posts the server re-locks.
+    /// and uses with its own key (the feed, contacts, home, profile, the outgoing sends, Shard Recovery, which
+    /// converts by its own path at login), nor any other drive of a core app: an older identity's Chat drive, which the
+    /// server made at setup, stays Server Share (#2418).  The pre-installed apps' drives defined zero knowledge (Vault,
+    /// Email, Filesync, Photos, Location) convert, as an older identity's catch up.  Nor a drive whose master-key copy
+    /// isn't made yet, nor a community channel, whose posts the server re-locks.
     /// </summary>
     private async Task<StorageDrive> GetConvertibleDriveAsync(Guid driveId)
     {
@@ -264,7 +267,9 @@ public class ZkDriveConversionService(
             throw new OdinClientException($"Drive {driveId} is already zero knowledge", OdinClientErrorCode.DriveCannotBeConverted);
         }
 
-        if (Reserved.SystemDriveSharingModel(driveId) is { } model && !model.IsZeroKnowledgeDrive())
+        // A core app's drive whatever its definition says now: Chat's is Private for a new identity, and an older
+        // identity's isn't converted until that is designed (#2418)
+        if (Reserved.IsCoreAppDrive(driveId) || (Reserved.SystemDriveSharingModel(driveId) is { } model && !model.IsZeroKnowledgeDrive()))
         {
             throw new OdinClientException($"Drive {driveId} is a system drive, which the server uses with its own key",
                 OdinClientErrorCode.DriveCannotBeConverted);
@@ -280,7 +285,8 @@ public class ZkDriveConversionService(
     /// <summary>
     /// Whether <paramref name="driveId"/>'s own app asked for it (<see cref="RequestConversionAsync"/>), as the ticket says,
     /// for <paramref name="sharingModel"/> when given.  Without a ticket, or with one expired, only a built-in drive defined
-    /// zero knowledge, and only in the model its definition gives it.
+    /// zero knowledge, and only in the model its definition gives it.  (A core app's drive is refused either way, by
+    /// <see cref="AssertConvertible"/>.)
     /// </summary>
     private async Task AssertAskedForAsync(Guid driveId, Guid? ticket, DriveSharingModel? sharingModel)
     {

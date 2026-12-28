@@ -1663,7 +1663,8 @@ namespace Odin.Services.Membership.Connections
         /// <summary>
         /// Backfills an existing connection into a circle granted on connect or on review, if it qualifies:
         /// connected, reviewed when the circle is a Review one, and not already holding it.  Says whether it
-        /// granted, so a migration can count what it did.  Migration only.
+        /// granted, so its caller can count what it did.  For a migration, and for the circles the server makes
+        /// for an app that waited for its drive (<c>Provisioner.EnrollConnectedAsync</c>, #2418).
         /// </summary>
         /// <remarks>
         /// The same rule <see cref="IsEnrollmentCandidate"/> applies.  A Connect circle is safe for anyone

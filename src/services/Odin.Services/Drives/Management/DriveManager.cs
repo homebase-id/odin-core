@@ -126,7 +126,8 @@ public class DriveManager : IDriveManager
     /// <summary>
     /// Throws unless <paramref name="appId"/> may create the drive <paramref name="request"/> describes: one named for it,
     /// and not one the platform's tree gives another app.  A system drive only when <paramref name="systemDrives"/>: an
-    /// install makes its own (Vault's), an app at work never does.
+    /// install makes its own (Vault's), an app at work never does.  A core app's the install refuses itself
+    /// (<c>AppRegistrationService.CreateOwnDrivesAsync</c>).
     /// </summary>
     internal static void AssertAppMayCreate(CreateDriveRequest request, Guid appId, bool systemDrives)
     {

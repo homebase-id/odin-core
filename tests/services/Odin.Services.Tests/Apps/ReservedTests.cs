@@ -25,6 +25,26 @@ public class ReservedTests
         Assert.That(Reserved.IsSystemApp(Guid.NewGuid()), Is.False);
     }
 
+    /// <summary>The drives the server decides for are the core apps' (#2418): no pre-installed or known app's, though those are system drives too.</summary>
+    [Test]
+    public void ACoreAppsDriveIsEachDriveOfACoreApp_NoOtherAppsDriveIs()
+    {
+        foreach (var drive in CoreApps.Apps.SelectMany(a => a.Drives))
+        {
+            Assert.That(Reserved.IsCoreAppDrive(drive.TargetDrive.Alias.Value), Is.True, drive.Name);
+        }
+
+        foreach (var drive in PlatformApps.AllDrives.Where(d => !CoreApps.Contains(d.AppId!.Value)))
+        {
+            Assert.That(Reserved.IsCoreAppDrive(drive.TargetDrive.Alias.Value), Is.False, drive.Name);
+        }
+
+        Assert.That(Reserved.IsCoreAppDrive(ChatApp.ChatDrive.Alias.Value), Is.True, "Chat's, the one a browser makes");
+        Assert.That(Reserved.IsSystemDrive(VaultApp.VaultDrive.Alias.Value) && !Reserved.IsCoreAppDrive(VaultApp.VaultDrive.Alias.Value), Is.True,
+            "Vault's is a system drive, and its app's request decides for it");
+        Assert.That(Reserved.IsCoreAppDrive(Guid.NewGuid()), Is.False);
+    }
+
     [Test]
     public void APlatformAppsSlugIsReservedAgainstEveryOtherApp()
     {

@@ -14,6 +14,8 @@ using Odin.Hosting.Tests._Universal.ApiClient.Owner.CircleMembership;
 using Odin.Hosting.Tests._Universal.ApiClient.Owner.Configuration;
 using Odin.Hosting.Tests._Universal.ApiClient.Owner.DriveManagement;
 using Odin.Hosting.Tests.V2.Api;
+using Odin.Hosting.Tests.V2.Auth;
+using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.ExchangeGrants;
@@ -147,18 +149,21 @@ public class SystemInitializeConfigTests : V2Fixture
         Assert.That(createdDrives.Results.Count, Is.EqualTo(ProtectedDrivesMadeAtSetup.Count));
 
         // WalletDrive is deliberately absent: it is no longer seeded for new identities, and only
-        // the ones that already had it keep it.
+        // the ones that already had it keep it.  So is the Chat drive, which is Private: the owner's browser
+        // makes it (#2418), below.
         Assert.That(createdDrives.Results.Select(cd => cd.TargetDriveInfo), Is.SupersetOf(new[]
         {
             ContactsApp.ContactDrive,
             ContactsApp.ProfileDrive,
-            ChatApp.ChatDrive,
             MomentsApp.MomentsDrive,
             ChatApp.ListsDrive,
+            ChatApp.StickerDrive,
             FeedApp.FeedDrive,
             HomePageApp.HomePageConfigDrive,
             FeedApp.PublicPostsChannelDrive
         }));
+        Assert.That(createdDrives.Results.Select(cd => cd.TargetDriveInfo), Has.None.EqualTo(ChatApp.ChatDrive),
+            "setup makes no Chat drive");
 
         var getCircleDefinitionsResponse = await owner.RefitFor<IRefitOwnerCircleDefinition>()
             .GetCircleDefinitions();
@@ -171,6 +176,15 @@ public class SystemInitializeConfigTests : V2Fixture
         Assert.That(circleDefs.Count, Is.EqualTo(seededCircles));
         Assert.That(circleDefs.Any(c => (Guid)c.Id == (Guid)GuidId.FromString("we_are_connected")), Is.False,
             "the Confirmed Connections circle is no longer provisioned");
+
+        //
+        // The Chat app waits for its drive, and its circle with it (CirclesMadeAtSetup, above): the owner's browser
+        // makes the drive, and the server then registers Chat (#2418)
+        //
+        Assert.That(await owner.Admin.IsAppRegistered(ChatApp.AppId), Is.False, "Chat isn't registered before its drive is made");
+        Assert.That(circleDefs.Select(c => (Guid)c.Id), Has.None.EqualTo(ChatApp.ChatCircle.Id.Value), "nor is its circle made");
+        var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(owner, OwnerLogin.DefaultPassword);
+        await ZkOwnerSteps.CreateMissingDrivesAsync(owner, zkMasterKey);
 
         //
         // The Chat app should be registered with ReadWrite access to its app-level drives

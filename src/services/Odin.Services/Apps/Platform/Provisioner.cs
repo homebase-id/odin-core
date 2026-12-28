@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core;
 using Odin.Core.Exceptions;
+using Odin.Core.Identity;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
@@ -335,11 +336,13 @@ public class Provisioner(
     /// <summary>
     /// The owner's browser just created <paramref name="driveId"/>: if it is a browser-made built-in drive, its app's
     /// circles and registration, which waited for it, follow once none of that app's browser-made drives is missing.
-    /// Nothing for any other drive.
+    /// Who connected while a circle granted on connect waited is enrolled in it as it is made
+    /// (<see cref="EnrollConnectedAsync"/>).  Nothing for any other drive.
     /// </summary>
     /// <remarks>
     /// For the drives a password login makes for an identity that lacks them.  Not for an install: the install request
-    /// creates its app's drives itself, as that app defines them (<c>AppRegistrationService.RegisterAppAsync</c>).
+    /// creates its app's drives itself, as that app defines them (<c>AppRegistrationService.RegisterAppAsync</c>), but a
+    /// core app's, which only this path makes (<c>Reserved.IsCoreAppDrive</c>).
     /// </remarks>
     public async Task EnsureAppOfBrowserMadeDriveAsync(Guid driveId, IOdinContext odinContext)
     {
@@ -359,19 +362,71 @@ public class Provisioner(
             }
         }
 
+        var circlesMade = new List<CircleDefinition>();
         foreach (var def in app.Circles)
         {
+            if (await circleDefinitionService.GetDeclaredCircleAsync(def) == null)
+            {
+                circlesMade.Add(def);
+            }
+
             await circleDefinitionService.EnsureCircleExistsAsync(def);
         }
 
         await EnsureAppAsync(app, AbsentDrives(uninstalled, await AbsentBrowserMadeDrivesAsync()), odinContext);
         await ReconcileInstalledGrantsAsync(app.AppId, odinContext);
+        await EnrollConnectedAsync(circlesMade, odinContext);
 
         // Registered before its drives were made, by an upgrade that left them out: its own declared grants on them now.  On
         // all of them, not just this one: making an earlier one returned above.  No other app's definition grants a
         // browser-made drive
         var made = app.Drives.Where(d => d.SharingModel.IsZeroKnowledgeDrive()).Select(d => d.TargetDrive).ToList();
         await RestoreDeclaredGrantsAsync(app.AppId, made, odinContext);
+    }
+
+    /// <summary>
+    /// Enrols every connected identity in those of <paramref name="circlesMade"/> that are granted on connect: a new
+    /// connection is enrolled in every such circle that is there, so who connected while one waited for its app's drive
+    /// would otherwise never be in it (Chat's, #2418).  By the rule a new connection follows
+    /// (<c>CircleNetworkService.BackfillCircleAsync</c>): being connected is enough.
+    /// </summary>
+    /// <remarks>
+    /// In the transaction that makes the drive: a failure leaves the drive missing with its circles, and the next login
+    /// makes them again.  The cached contexts of those enrolled are dropped with every other once the new drive is
+    /// committed (<c>OwnerAuthenticationService</c>, on <c>DriveDefinitionAddedNotification</c>).
+    /// </remarks>
+    private async Task EnrollConnectedAsync(List<CircleDefinition> circlesMade, IOdinContext odinContext)
+    {
+        var onConnect = circlesMade.Where(c => c.GrantOn == CircleGrantOn.Connect).ToList();
+        if (onConnect.Count == 0)
+        {
+            return;
+        }
+
+        // Read out in full before anything is written: enrolling rewrites the rows a cursor would be walking
+        var connected = new List<OdinId>();
+        string cursor = null;
+        do
+        {
+            var page = await circleNetworkService.GetConnectedIdentitiesAsync(int.MaxValue, cursor, odinContext);
+            cursor = page.Cursor;
+            connected.AddRange(page.Results.Select(icr => icr.OdinId));
+        } while (!string.IsNullOrEmpty(cursor));
+
+        foreach (var circle in onConnect)
+        {
+            var enrolled = 0;
+            foreach (var odinId in connected)
+            {
+                if (await circleNetworkService.BackfillCircleAsync(circle.Id, odinId, odinContext))
+                {
+                    enrolled++;
+                }
+            }
+
+            logger.LogInformation("Enrolled {count} connected identity(s) in the {circle} circle, made after they connected",
+                enrolled, circle.Name);
+        }
     }
 
     /// <summary>

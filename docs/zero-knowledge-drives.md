@@ -1,8 +1,9 @@
 # Zero-knowledge drives
 
 **Status:** built for Private and Private Share drives: client-locked files, the zero-knowledge app key, and drives
-created or upgraded zero knowledge (Vault, Email and Shard Recovery are Private, Filesync is Private Share). Shares
-are built in the open Private Share PRs ([file-access.md](file-access.md), Status). Chat is **(to build)**. [How a zero-knowledge drive holds files](#how-a-zero-knowledge-drive-holds-files)
+created or upgraded zero knowledge (Vault, Email, Shard Recovery and a new identity's Chat are Private, Filesync is
+Private Share). Shares are built in the open Private Share PRs ([file-access.md](file-access.md), Status). An older
+identity's Chat drive stays Server Share, and the Chat app's part is **(to build)** ([Work for Chat](#work-for-chat)). [How a zero-knowledge drive holds files](#how-a-zero-knowledge-drive-holds-files)
 has the model in short. Words follow [terminology.md](terminology.md): the three sharing models are Server Share
 (`Collaborative` in code), Private and Private Share (`SelectiveShare` in code).
 
@@ -166,9 +167,9 @@ memory. Server Share is zero knowledge at rest, with in-memory blips.
 
 | Sharing model | In one line | Example |
 |---|---|---|
-| **Private** | Zero knowledge, nothing shared. Others can only deposit. | Vault, Email, Shard Recovery **(V)**; Chat **(to build)** |
+| **Private** | Zero knowledge, nothing shared. Others can only deposit. | Vault, Email, Shard Recovery, a new identity's Chat **(V)** |
 | **Private Share** | Zero knowledge, plus a key per circle, and a share per file and circle | Filesync: share one folder **(V)** |
-| **Server Share** (`Collaborative` in code) | Zero knowledge at rest, with in-memory blips. No per-file client work, however many files | every other drive, among them the drives marked as a community channel, and Chat today |
+| **Server Share** (`Collaborative` in code) | Zero knowledge at rest, with in-memory blips. No per-file client work, however many files | every other drive, among them the drives marked as a community channel, and an older identity's Chat |
 
 Naming notes:
 - "Collaborative" is the code's name for Server Share, not a name in the docs ([terminology.md](terminology.md)).
@@ -193,7 +194,8 @@ Naming notes:
 - **A seal to a key the recipient's drive no longer holds** is refused by the recipient's server, for that recipient
   alone, and the sender's file says so in its transfer history. The client fetches the key again, seals the same file
   key to it and sends the stored file to that recipient again (`…/files/{fileId}/send`) **(V, tested)**.
-- **Chat (to build):** chat-kmp sends its messages so.
+- **Chat:** a new identity's Chat drive is Private **(V, tested)**, so its messages are sent so; chat-kmp sealing its
+  sends is **(to build)** ([Work for Chat](#work-for-chat)).
 
 ### Private Share
 
@@ -357,7 +359,9 @@ without a way back. Steps 1 to 4 are built: plan A, keys and database
    (`ZkDriveConversionService`, the app definitions in `Apps/Platform/`, `CreateDriveRequest.SharingModel`) **(V)**.
    - Consent seals the app's zero-knowledge key to the app, which opens the keys of the zero-knowledge
      drives it is granted (see [Getting ZK drive keys to an app](#getting-zk-drive-keys-to-an-app)).
-5. **Chat (to build),** with deposits (see [Work for Chat](#work-for-chat)).
+5. **Chat,** with deposits (see [Work for Chat](#work-for-chat)): a new identity's Chat drive is created Private, by
+   the owner's browser (`ChatApp`) **(V, tested)**. chat-kmp's part is **(to build)**; converting an older identity's
+   Chat drive is **Not decided**, and refused meanwhile.
 
 ## Peers
 
@@ -461,14 +465,16 @@ A drive made before sharing models existed is Server Share. A new
 drive takes the model its app asks for, Server Share when it asks nothing (`CreateDriveRequest.SharingModel`)
 **(V)**. An existing drive becomes zero knowledge only when the browser converts it, so the label never claims
 zero knowledge the drive doesn't have, and `DriveManager` refuses to save a zero-knowledge drive that still has a
-master-key copy **(V)**. An app converts only a drive it owns, never a system drive (`ZkDriveConversionService`)
-**(V, tested)**: it asks with its own token (`app-drive-management/conversion-request`) and gets a ticket, a random id
+master-key copy **(V)**. An app converts only a drive it owns, never a system drive, nor any other drive of a core app
+(`ZkDriveConversionService`, `Reserved.IsCoreAppDrive`) **(V, tested)**: it asks with its own token (`app-drive-management/conversion-request`) and gets a ticket, a random id
 the server keeps for 10 minutes naming the drive and the model; the link that sends the owner to confirm carries it,
 and the owner's browser converts with it. The conversion removes it. The built-in drives the server makes at setup and uses with
-its own key (the feed, contacts, chat, home, profile, the outgoing sends) stay Server Share, as the table below says.
-Without a ticket, or with one expired, only the built-in drives defined zero knowledge (Vault, Email, Filesync, Photos,
-Location) convert, each only to the model its definition gives it, as an older identity's catch up, until their apps
-ask with one. Refused too: a drive already zero knowledge, one
+its own key (the feed, contacts, home, profile, the outgoing sends) stay Server Share, as the table below says. So does
+an older identity's Chat drive, which the server made at setup: a core app's drive is refused with a ticket and without,
+though a new identity's Chat drive is Private (how an older identity's converts is **Not decided**) **(V, tested)**.
+Without a ticket, or with one expired, only the pre-installed apps' drives defined zero knowledge (Vault, Email,
+Filesync, Photos, Location) convert, each only to the model its definition gives it, as an older identity's catch up,
+until their apps ask with one. Refused too: a drive already zero knowledge, one
 whose owner's key copy isn't made yet, and a community channel. The conversion drops every copy the server could open,
 the app's copy of a drive an app created included **(V, tested)**. The Shard Recovery drive converts by its own path,
 with new keys (`ZeroKnowledgeKeyService.ConvertShardRecoveryDriveAsync`) **(V)**: the owner's browser does it at login
@@ -480,7 +486,7 @@ with new keys (`ZeroKnowledgeKeyService.ConvertShardRecoveryDriveAsync`) **(V)**
   |---|---|---|
   | Vault, Email | Private: created so on a new identity; an older one's converts from its app **(V)** | Owner reads; others only deposit |
   | Shard Recovery | Private, converted by the owner's browser (at login, **I**) | Friends deposit shards |
-  | Chat | Server Share; Private **(to build)** | Owner reads; others only deposit |
+  | Chat | Private: created so on a new identity, by the owner's browser **(V, tested)**; an older identity's stays Server Share and is never converted (**Not decided** how it will be) **(V, tested)** | Owner reads; others only deposit |
   | Contacts, Feed, Wallet, Mail | Server Share; whether they become Private is **Not decided**. Contacts and Feed are system drives, never converted; Wallet and Mail convert only if an app that owns them asks, and no app owns Wallet today (the owner console's) **(V)** | Contacts, Feed and Wallet are `OwnerOnly` **(V)** |
   | Location | Private Share: created so on a new identity **(V, tested)**; an older one's is converted by the owner's browser, at its app's request **(V, tested)** | Shared with the Emergency Location Access circle, read through the time-boxed read (see [Anonymous and temporal reads](#anonymous-and-temporal-reads)) |
   | Sticker, Moments | Server Share; Private Share is **Not decided** ([selective-share-plan.md](selective-share-plan.md)) | Private, with chosen shares |
@@ -647,8 +653,9 @@ drive keys in the device key store.
 ### Not in this step
 
 - **Deposits.** Chat, Mail and Feed receive files from peers, and the receiving server
-  re-locks them with the drive key (`PeerInboxProcessor`) **(V)**. They stay Server Share until Chat's deposits
-  are built.
+  re-locks them with the drive key (`PeerInboxProcessor`) **(V)**. Mail and Feed stay Server Share, and so does an
+  older identity's Chat; a new identity's Chat drive is Private and takes deposits
+  ([Work for Chat](#work-for-chat)).
 - Server Share sharing, which doesn't change. A Server Share drive has only the server's copy of its key: the
   console and apps get zero-knowledge copies only of zero-knowledge drives (`AppRegistrationService`) **(V)**.
 
@@ -690,6 +697,38 @@ drive keys in the device key store.
 Vault, Email and Filesync already read and write their zero-knowledge drives (steps 3 and 4 of
 [zero-knowledge-drive-api-plan.md](zero-knowledge-drive-api-plan.md)). Chat is the app still to change
 **(to build)**. Every other app keeps working as today, because its drives stay Server Share.
+
+### The Chat drive on the server
+
+- **A new identity's Chat drive is Private** (`ChatApp`) **(V, tested)**. Setup doesn't make it: the owner's browser
+  does, with its keys, at the end of the setup or at the next password login (`PlatformApps.BrowserMadeDrives`,
+  `GET security/zk/missing-drives`), as it makes Vault's. Until then the identity has no Chat drive, no Chat circle and
+  no Chat registration (`Provisioner.AppsWithoutTheirDrivesAsync`); the server makes the circle and the registration
+  when the drive is made (`Provisioner.EnsureAppOfBrowserMadeDriveAsync`). The Sticker and Lists drives stay Server
+  Share and are made at setup.
+- **Who connected meanwhile is in the Chat circle once it is made** **(V, tested)**: a connection is enrolled in the
+  circles granted on connect that are there, so when the server makes a waiting app's circles it enrols every connected
+  identity in those granted on connect, by the rule a new connection follows (`Provisioner.EnrollConnectedAsync`,
+  `CircleNetworkService.BackfillCircleAsync`). The rule is any app's; Chat's is the only such circle today.
+- **A message for an identity whose Chat drive isn't made yet** can't be delivered: the sender's side records the
+  failure and sends again later **(I: not tested)**.
+- **An install never creates a core app's drive** (`Reserved.IsCoreAppDrive`, `AppRegistrationService.CreateOwnDrivesAsync`)
+  **(V, tested)**: the server decides for the core apps' drives, so an install request naming one that isn't there is
+  refused (`invalidDrive`), whatever sharing model it gives. An older Chat build signing in before the browser made the
+  drive can't create it Server Share; the owner's next password login makes it. A drive of any other app, a
+  pre-installed one included, is made as its request says.
+- **An older identity keeps its Server Share Chat drive** **(V, tested)**: the conversion refuses a core app's drive,
+  with its app's ticket and without ([The sharing model of existing and new drives](#the-sharing-model-of-existing-and-new-drives)).
+  Converting it is **Not decided**.
+- **Between a Private and a Server Share Chat drive, both ways** **(V, tested)**: a Server Share sender's server seals
+  the message for the Private drive's owner, or the sending client does; a Private drive's file goes out only sealed by
+  a client holding its key; the Private drive takes a peer's new file, update, delete and reaction at once; a read
+  receipt for a deposit reaches its sender; and the push notification for a deposit is made
+  ([How a zero-knowledge drive holds files](#how-a-zero-knowledge-drive-holds-files)).
+- **A build that doesn't seal can't send from a Private Chat drive** (`ZkDriveFiles.AssertMayBeSent`): chat-kmp
+  sealing its sends is **(to build)** ([chat-kmp changes](#chat-kmp-changes), item 4).
+- **The push notification's text** still reaches the server in the clear (`unEncryptedMessage`): **Not decided**
+  ([chat-kmp changes](#chat-kmp-changes), item 6).
 
 chat-kmp paths are relative to the chat-kmp repo, read at `13f06b94f`; its Vault parts may differ now (I: not
 re-read). `api/` means

@@ -40,6 +40,14 @@ public static class Reserved
     /// <summary>A drive the platform makes for its system and pre-installed apps, which the owner may not modify.</summary>
     public static bool IsSystemDrive(Guid driveId) => SystemDriveSharingModels.ContainsKey(driveId);
 
+    /// <summary>
+    /// A core app's drive: what it is, the server's definition decides, and no request (#2418).  The server makes it at
+    /// setup, or has the owner's browser make one defined zero knowledge; an install never creates it, and it is never
+    /// converted.  A narrower set than <see cref="IsSystemDrive"/>, which also holds the pre-installed apps' drives:
+    /// those are what their app's request says.
+    /// </summary>
+    public static bool IsCoreAppDrive(Guid driveId) => CoreAppDrives.Contains(driveId);
+
     /// <summary>The platform app <paramref name="slug"/> is reserved for when that isn't <paramref name="appId"/>, else null.</summary>
     public static (Guid AppId, string Name)? AppSlugReservedForAnother(OdinSlug slug, Guid appId) =>
         AppsBySlug.TryGetValue(slug, out var app) && app.AppId != appId ? app : null;
@@ -120,6 +128,9 @@ public static class Reserved
 
     private static readonly Dictionary<Guid, DriveSharingModel> SystemDriveSharingModels =
         PlatformApps.SeededDrives.DistinctBy(d => d.TargetDrive.Alias.Value).ToDictionary(d => d.TargetDrive.Alias.Value, d => d.SharingModel);
+
+    private static readonly HashSet<Guid> CoreAppDrives =
+        CoreApps.Apps.SelectMany(a => a.Drives).Select(d => d.TargetDrive.Alias.Value).ToHashSet();
 
     // Throws while the type is made when the tree names an app twice, or gives one no valid slug: past this, a slug is
     // written to rows other identities resolve against
