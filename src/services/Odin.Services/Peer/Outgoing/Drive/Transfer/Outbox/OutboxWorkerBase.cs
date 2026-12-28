@@ -10,13 +10,16 @@ using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Core.Serialization;
+using Odin.Core.Storage.Cache;
 using Odin.Core.Time;
 using Odin.Core.Util;
 using Odin.Services.Base;
 using Odin.Services.Configuration;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
+using Odin.Services.Drives.FileSystem;
 using Odin.Services.Drives.FileSystem.Base;
+using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Outgoing.Drive.Query;
 using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox.Files;
 using Odin.Services.Util;
@@ -50,6 +53,48 @@ public abstract class OutboxWorkerBase(
             };
         }
     }
+
+    /// <summary>
+    /// The item's file as it is to be sent.  Gives up a send whose key header is stale, and only then has one whose file
+    /// allows no distribution tried again.
+    /// </summary>
+    /// <remarks>Called while the send reads past the cache (<see cref="ReadPastCache"/>); the workers say why.</remarks>
+    protected async Task<ServerFileHeader> HeaderToSendAsync(IDriveFileSystem fileSystem, EncryptedKeyHeader queued,
+        IOdinContext odinContext)
+    {
+        var header = await fileSystem.Storage.GetServerFileHeader(FileItem.File, odinContext, confirmAMiss: true);
+        if (IsQueuedUnderAnotherIv(queued, header))
+        {
+            throw Refused("The file's key header changed since this was queued", LatestTransferStatus.RecipientKeysUnavailable);
+        }
+
+        if (header.ServerMetadata.AllowDistribution == false)
+        {
+            throw Refused("File does not allow distribution", LatestTransferStatus.SourceFileDoesNotAllowDistribution);
+        }
+
+        return header;
+
+        OdinOutboxProcessingException Refused(string message, LatestTransferStatus status) => new(message)
+        {
+            TransferStatus = status,
+            VersionTag = header.FileMetadata.VersionTag.GetValueOrDefault(),
+            Recipient = FileItem.Recipient,
+            File = FileItem.File
+        };
+    }
+
+    /// <summary>
+    /// Whether an item's key header, <paramref name="queued"/>, was made for a version of the file before the one stored
+    /// now, <paramref name="header"/>, which would go out under it and be recorded as delivered (#2420): an encrypted
+    /// update changes the IV of the file's key header, so one under another IV doesn't open the file as it is now.  Only
+    /// a key header passed on as sent (<see cref="EncryptedKeyHeader.IsPassedOnAsSent"/>) shows the file's IV; one locked
+    /// with the connection's shared secret hides it, and is never told apart here.  An unencrypted file has no key to go
+    /// stale.
+    /// </summary>
+    internal static bool IsQueuedUnderAnotherIv(EncryptedKeyHeader queued, ServerFileHeader header) =>
+        header.FileMetadata.IsEncrypted && queued?.IsPassedOnAsSent() == true &&
+        !queued.Iv.AsSpan().SequenceEqual(header.EncryptedKeyHeader?.Iv);
 
     /// <summary>
     /// Runs <paramref name="send"/> and turns an <see cref="OdinOutboxProcessingException"/> into the
@@ -91,6 +136,7 @@ public abstract class OutboxWorkerBase(
             case LatestTransferStatus.RecipientIdentityReturnedInvalidKeyHeader:
             case LatestTransferStatus.RecipientIdentityReturnedSealedToUnknownKey:
             case LatestTransferStatus.RecipientIdentityReturnedFileDeleted:
+            case LatestTransferStatus.RecipientKeysUnavailable:
             case LatestTransferStatus.SendingServerTooManyAttempts:
                 return await GiveUpAsync(odinContext, e);
 

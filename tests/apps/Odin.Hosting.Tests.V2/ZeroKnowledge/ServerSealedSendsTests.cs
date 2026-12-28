@@ -110,9 +110,7 @@ public class ServerSealedSendsTests : V2Fixture
         for (var version = 1; version <= 2; version++)
         {
             fileKey = WithNewIv(fileKey);
-            var sharedSecret = a.Frodo.Owner.SharedSecret;
-            var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, fileKey,
-                EncryptedKeyHeader.EncryptKeyHeaderAes(fileKey, fileKey.Iv, ref sharedSecret), versionTag, [a.Sam.Owner.Identity], a.Drive,
+            var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, fileKey, null, versionTag, [a.Sam.Owner.Identity], a.Drive,
                 content: $"version {version}");
             Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
             Assert.That(update.Content!.RecipientStatus, Is.EqualTo(new Dictionary<string, TransferStatus> { [a.Sam.Name] = TransferStatus.Enqueued }));
@@ -171,9 +169,7 @@ public class ServerSealedSendsTests : V2Fixture
         else
         {
             fileKey = WithNewIv(fileKey);
-            var sharedSecret = a.Frodo.Owner.SharedSecret;
-            var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, fileKey,
-                EncryptedKeyHeader.EncryptKeyHeaderAes(fileKey, fileKey.Iv, ref sharedSecret), sent.NewVersionTag, [a.Sam.Owner.Identity],
+            var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, fileKey, null, sent.NewVersionTag, [a.Sam.Owner.Identity],
                 a.Drive, content: "edited");
             Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
         }

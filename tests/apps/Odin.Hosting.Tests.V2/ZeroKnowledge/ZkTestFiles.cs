@@ -20,6 +20,7 @@ using Odin.Services.Drives.Shares;
 using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.FileSystem.Base.Update;
 using Odin.Services.Drives.FileSystem.Base.Upload;
+using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Incoming.Drive.Query;
 using Odin.Services.Peer.Outgoing.Drive;
@@ -79,26 +80,33 @@ internal static class ZkTestFiles
 
     /// <summary>
     /// An update whose <paramref name="content"/> is encrypted under <paramref name="keyHeader"/>, with <paramref name="locked"/> as
-    /// its key header.  With <paramref name="sealedFor"/>, sent on to those recipients, each under the key header sealed for
-    /// them; with <paramref name="recipients"/> alone, under one the server locks.
+    /// its key header, or the client's default: locked with its shared secret.  With <paramref name="sealedFor"/>, sent on to
+    /// those recipients, each under the key header sealed for them; with <paramref name="recipients"/> alone, under one the
+    /// server locks.
     /// </summary>
     public static Task<Refit.ApiResponse<UpdateFileResult>> UpdateAsync(OwnerSession owner, Guid fileId, Guid uniqueId,
-        KeyHeader keyHeader, EncryptedKeyHeader locked, Guid versionTag, List<OdinId>? recipients = null, TargetDrive? drive = null,
-        Dictionary<string, EncryptedKeyHeader>? sealedFor = null, string content = "updated")
+        KeyHeader keyHeader, EncryptedKeyHeader? locked, Guid versionTag, List<OdinId>? recipients = null, TargetDrive? drive = null,
+        Dictionary<string, EncryptedKeyHeader>? sealedFor = null, string content = "updated", TestPayloadDefinition? addPayload = null)
     {
+        List<TestPayloadDefinition> payloads = addPayload == null ? [] : [addPayload];
         var metadata = Metadata(uniqueId, content, versionTag);
         metadata.AppData.Content = keyHeader.EncryptDataAes(metadata.AppData.Content.ToUtf8ByteArray()).ToBase64();
         metadata.IsEncrypted = true;
         metadata.AllowDistribution = sealedFor != null || recipients != null;
+        var sharedSecret = owner.SharedSecret;
+        locked ??= EncryptedKeyHeader.EncryptKeyHeaderAes(keyHeader, keyHeader.Iv, ref sharedSecret);
 
         return owner.Drives.Writer.UpdateFileByFileId((drive ?? Drive).Alias, fileId, new FileUpdateInstructionSetV2
         {
             Locale = UpdateLocale.Local,
             TransferIv = ByteArrayUtil.GetRndByteArray(16),
-            Manifest = new UploadManifest { PayloadDescriptors = [] },
+            Manifest = new UploadManifest
+            {
+                PayloadDescriptors = payloads.Select(p => p.ToPayloadDescriptor(PayloadUpdateOperationType.AppendOrOverwrite)).ToList()
+            },
             Recipients = recipients ?? sealedFor?.Keys.Select(name => (OdinId)name).ToList(),
             RecipientKeyHeaders = sealedFor
-        }, metadata, [], locked);
+        }, metadata, payloads, locked);
     }
 
     /// <summary>

@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Core;
@@ -135,6 +136,309 @@ public partial class SealedForRecipientsTests : V2Fixture
     }
 
     /// <summary>
+    /// A send still waiting in the outbox when the file gets a new key header would go out with the file as it is then,
+    /// under the key header it was queued with, which doesn't open it (#2420).  On Frodo's Private drive his client seals
+    /// the file's key for each recipient; on his Server Share drive his server does.
+    /// </summary>
+    [TestCase(DriveSharingModel.Private)]
+    [TestCase(DriveSharingModel.Collaborative)]
+    public async Task ASendStillWaitingWhenTheFileGetsANewKeyHeaderIsGivenUpAndNotSentUnderTheOldOne(DriveSharingModel sendersModel)
+    {
+        var a = await ArrangeAsync(sendersModel);
+        var merry = await JoinAsync(a, Identities.Merry);
+        var uniqueId = Guid.NewGuid();
+        var fileKey = KeyHeader.NewRandom16();
+        Party[] all = [a.Sam, a.Pippin, merry];
+
+        // Merry's server answers none of the tries, so her send waits in Frodo's outbox with the key header sealed for her,
+        // under the first version's IV
+        Host.PeerFaults.FailUntilCleared(from: a.Frodo.Name, to: merry.Name, "/upload");
+        var sent = await UploadAsync(a, uniqueId, fileKey, SealedByFrodosClient(a, fileKey, all), null, all);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        var (waiting, _) = await OutboxItemAsync(a.Frodo.Owner, a.Drive.Alias, sent.FileId, merry.Owner.Identity);
+        var hers = waiting.TransferInstructionSet.SharedSecretEncryptedKeyHeader;
+        Assert.That((hers.Type, hers.Iv), Is.EqualTo((EncryptionType.Sealed, fileKey.Iv)), "precondition: Merry's send waits, sealed for her");
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo(Content), "precondition: Sam has the first version");
+
+        // The update, under a new IV, names Sam and Pippin alone
+        var newKey = WithNewIv(fileKey);
+        await SendUpdateAsync(a, sent.FileId, uniqueId, newKey, sent.NewVersionTag, "updated", a.Sam, a.Pippin);
+
+        // Merry's server answers again
+        Host.PeerFaults.Clear();
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo("updated"));
+        Assert.That(await PippinsContentAsync(a, uniqueId), Is.EqualTo("updated"));
+        var merrys = await merry.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
+        await AssertGivenUpForWantOfAKeyAsync(a, sent.FileId, merry, () => Assert.That(merrys.StatusCode, Is.EqualTo(HttpStatusCode.NotFound),
+            "the updated file never goes to Merry under the key header sealed for the version before it, which doesn't open it"));
+
+        // Frodo's client sends the stored file to her again, as after any failed send
+        var again = await a.Frodo.Owner.Drives.Writer.SendFile(a.Drive.Alias, sent.FileId, new SendFileRequestV2
+        {
+            Recipients = [merry.Name],
+            RecipientKeyHeaders = SealedByFrodosClient(a, newKey, merry)
+        });
+        Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.OK), again.Error?.Content);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        Assert.That(StatusOf(await HistoryAsync(a, sent.FileId), merry), Is.EqualTo(Delivered));
+        Assert.That(await ContentOfServerSharesCopyAsync(a, merry, uniqueId), Is.EqualTo("updated"));
+    }
+
+    /// <summary>
+    /// The same when the update names the waiting recipient with no key header sealed for them: the update isn't queued
+    /// for them and the file says so at once, and the older send still waiting for them is given up too.
+    /// </summary>
+    [Test]
+    public async Task ARecipientLeftOutOfAnUpdateIsNotSentItByAnOlderSendStillWaitingForThem()
+    {
+        // The first version is sealed for all three, and Merry's server answers none of the tries, so her send waits in
+        // Frodo's outbox with the key header sealed for her, under that version's IV
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var merry = await JoinAsync(a, Identities.Merry);
+        var uniqueId = Guid.NewGuid();
+        Host.PeerFaults.FailUntilCleared(from: a.Frodo.Name, to: merry.Name, "/upload");
+        var (sent, fileKey) = await SendAsync(a, uniqueId, a.Sam, a.Pippin, merry);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        Assert.That(await QueuedForAsync(a, sent.FileId), Is.EqualTo(new[] { merry.Name }), "precondition: only Merry's send still waits");
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo(Content), "precondition: Sam has the first version");
+
+        // The update, under a new IV, names all three and is sealed for Sam and Pippin alone
+        var newKey = WithNewIv(fileKey);
+        var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, newKey, a.Frodo.Lock(newKey)!, sent.NewVersionTag,
+            recipients: [a.Sam.Owner.Identity, a.Pippin.Owner.Identity, merry.Owner.Identity], drive: a.Drive,
+            sealedFor: SealFor(newKey, a.Sam, a.Pippin));
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+        Assert.That(update.Content!.RecipientStatus[merry.Name], Is.EqualTo(TransferStatus.EnqueuedFailed));
+        Assert.That(StatusOf(await HistoryAsync(a, sent.FileId), merry), Is.EqualTo(NotQueuedForWantOfAKey), "said on the file at once, for Merry");
+
+        // Merry's server answers again
+        Host.PeerFaults.Clear();
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo("updated"));
+        Assert.That(await PippinsContentAsync(a, uniqueId), Is.EqualTo("updated"));
+        var merrys = await merry.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
+        await AssertGivenUpForWantOfAKeyAsync(a, sent.FileId, merry, () => Assert.That(merrys.StatusCode, Is.EqualTo(HttpStatusCode.NotFound),
+            "the updated file never goes to Merry under the key header sealed for the version before it, which doesn't open it"));
+    }
+
+    [Test]
+    public async Task ASendStillWaitingIsGivenUpAtOnceThoughTheNewVersionAlsoAllowsNoDistribution()
+    {
+        // A file that doesn't allow distribution is tried again, in case it allows it later.  A key header from the version
+        // before never opens the file again, so that is found first
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var merry = await JoinAsync(a, Identities.Merry);
+        var uniqueId = Guid.NewGuid();
+        Host.PeerFaults.FailUntilCleared(from: a.Frodo.Name, to: merry.Name, "/upload");
+        var (sent, fileKey) = await SendAsync(a, uniqueId, a.Sam, merry);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        Assert.That(await QueuedForAsync(a, sent.FileId), Is.EqualTo(new[] { merry.Name }), "precondition: only Merry's send still waits");
+
+        // The update, under a new IV, is sent to no one, and turns distribution off
+        var newKey = WithNewIv(fileKey);
+        var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, newKey, a.Frodo.Lock(newKey)!, sent.NewVersionTag, drive: a.Drive);
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+        var stored = await a.Frodo.Owner.Drives.Reader.GetFileHeaderAsync(a.Drive.Alias, sent.FileId);
+        Assert.That(stored.Content?.ServerMetadata.AllowDistribution, Is.False, "precondition: the file allows no distribution now");
+
+        // Merry's server answers again
+        Host.PeerFaults.Clear();
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        // Given up at once, not tried again and again
+        var merrys = await merry.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
+        await AssertGivenUpForWantOfAKeyAsync(a, sent.FileId, merry, () => Assert.That(merrys.StatusCode, Is.EqualTo(HttpStatusCode.NotFound)));
+    }
+
+    /// <summary>
+    /// Giving up is final, so it is never decided from a cached header: a node can still hold the header from before the
+    /// update whose send it is about to make.  The send reads the database, not the node's cache.
+    /// </summary>
+    [Test]
+    public async Task ASendIsNotGivenUpForAKeyHeaderTheNodesCacheStillHoldsFromBeforeItsUpdate([Values] bool sentAgain)
+    {
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var uniqueId = Guid.NewGuid();
+        var (sent, fileKey) = await SendAsync(a, uniqueId, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo(Content), "precondition: Sam has the first version");
+        var beforeTheUpdate = await HeaderRowAsync(a.Frodo.Owner, a.Drive.Alias, sent.FileId);
+
+        // The update waits in the outbox under its own IV; with sentAgain it goes to no one, and the stored file is then
+        // sent to Sam, which waits under that IV too
+        var newKey = WithNewIv(fileKey);
+        if (!sentAgain)
+        {
+            await SendUpdateAsync(a, sent.FileId, uniqueId, newKey, sent.NewVersionTag, "updated", a.Sam);
+        }
+        else
+        {
+            var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, newKey, a.Frodo.Lock(newKey), sent.NewVersionTag,
+                recipients: [], drive: a.Drive);
+            Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+            var again = await a.Frodo.Owner.Drives.Writer.SendFile(a.Drive.Alias, sent.FileId, new SendFileRequestV2
+            {
+                Recipients = [a.Sam.Name],
+                RecipientKeyHeaders = SealFor(newKey, a.Sam)
+            });
+            Assert.That((again.StatusCode, again.Content?.RecipientStatus[a.Sam.Name]),
+                Is.EqualTo((HttpStatusCode.OK, (TransferStatus?)TransferStatus.Enqueued)), again.Error?.Content);
+        }
+
+        // Frodo's node still reads the header as it was before the update
+        await ServeStaleHeaderRowAsync(a.Frodo.Owner, beforeTheUpdate);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        var sams = await ContentOrWhyItDoesNotOpenAsync(a.Sam, uniqueId, a.Drive);
+        var history = await HistoryAsync(a, sent.FileId);
+        Assert.Multiple(() =>
+        {
+            Assert.That(StatusOf(history, a.Sam), Is.EqualTo(Delivered), "sent, not given up for the header the cache held");
+            Assert.That(sams, Is.EqualTo("updated"), "the file as it is stored, not as the cache held it");
+        });
+    }
+
+    /// <summary>The whole file goes out as it is stored: a payload the update added too, which the cached header doesn't name.</summary>
+    [Test]
+    public async Task AnUpdatesNewPayloadIsSentThoughTheNodesCacheStillHoldsTheHeaderFromBeforeIt()
+    {
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var uniqueId = Guid.NewGuid();
+        var (sent, fileKey) = await SendAsync(a, uniqueId, a.Sam);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        var beforeTheUpdate = await HeaderRowAsync(a.Frodo.Owner, a.Drive.Alias, sent.FileId);
+
+        var newKey = WithNewIv(fileKey);
+        var payload = SamplePayloadDefinitions.GetPayloadDefinitionWithThumbnail1();
+        payload.Iv = ByteArrayUtil.GetRndByteArray(16);
+        var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, newKey, a.Frodo.Lock(newKey), sent.NewVersionTag,
+            [a.Sam.Owner.Identity], a.Drive, SealFor(newKey, a.Sam), addPayload: payload);
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+
+        await ServeStaleHeaderRowAsync(a.Frodo.Owner, beforeTheUpdate);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        Assert.That(StatusOf(await HistoryAsync(a, sent.FileId), a.Sam), Is.EqualTo(Delivered));
+        var sams = await a.Sam.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
+        var read = await a.Sam.Owner.Drives.Reader.GetPayloadAsync(a.Drive.Alias, sams.Content!.FileId, payload.Key);
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        Assert.That(await read.Content!.ReadAsByteArrayAsync(), Is.EqualTo(payload.Content));
+    }
+
+    /// <summary>
+    /// The other way round: the cache holds the very header a stale send was queued under, so by it nothing would look wrong.
+    /// </summary>
+    [Test]
+    public async Task AStaleSendIsGivenUpThoughTheNodesCacheStillHoldsTheHeaderItWasQueuedUnder()
+    {
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var merry = await JoinAsync(a, Identities.Merry);
+        var uniqueId = Guid.NewGuid();
+        Host.PeerFaults.FailUntilCleared(from: a.Frodo.Name, to: merry.Name, "/upload");
+        var (sent, fileKey) = await SendAsync(a, uniqueId, a.Sam, merry);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        Assert.That(await QueuedForAsync(a, sent.FileId), Is.EqualTo(new[] { merry.Name }), "precondition: only Merry's send still waits");
+        var beforeTheUpdate = await HeaderRowAsync(a.Frodo.Owner, a.Drive.Alias, sent.FileId);
+        // To no one: recording another send would drop the drive's cached rows
+        var newKey = WithNewIv(fileKey);
+        var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, newKey, a.Frodo.Lock(newKey), sent.NewVersionTag,
+            recipients: [], drive: a.Drive);
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+
+        Host.PeerFaults.Clear();
+        await ServeStaleHeaderRowAsync(a.Frodo.Owner, beforeTheUpdate);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        var merrys = await merry.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
+        await AssertGivenUpForWantOfAKeyAsync(a, sent.FileId, merry, () => Assert.That(merrys.StatusCode, Is.EqualTo(HttpStatusCode.NotFound)));
+    }
+
+    /// <summary>
+    /// The same for an update still waiting in the outbox when the file is updated again: it would go out with the file as
+    /// it is then, under the key header of the update it was queued for.
+    /// </summary>
+    [TestCase(DriveSharingModel.Private)]
+    [TestCase(DriveSharingModel.Collaborative)]
+    public async Task AnUpdateStillWaitingWhenTheFileGetsANewerKeyHeaderIsGivenUpAndNotSentUnderItsOwn(DriveSharingModel sendersModel)
+    {
+        var a = await ArrangeAsync(sendersModel);
+        var merry = await JoinAsync(a, Identities.Merry);
+        var uniqueId = Guid.NewGuid();
+        var fileKey = KeyHeader.NewRandom16();
+        Party[] all = [a.Sam, a.Pippin, merry];
+        var sent = await UploadAsync(a, uniqueId, fileKey, SealedByFrodosClient(a, fileKey, all), null, all);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        Assert.That(await ContentOfServerSharesCopyAsync(a, merry, uniqueId), Is.EqualTo(Content),
+            "precondition: Merry has the first version");
+
+        // Merry's server answers none of the tries of the second version, so her update waits in Frodo's outbox with the
+        // key header sealed for her, under that version's IV
+        Host.PeerFaults.FailUntilCleared(from: a.Frodo.Name, to: merry.Name, "/update");
+        var secondKey = WithNewIv(fileKey);
+        var second = await SendUpdateAsync(a, sent.FileId, uniqueId, secondKey, sent.NewVersionTag, "second", all);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        Assert.That(await QueuedForAsync(a, sent.FileId), Is.EqualTo(new[] { merry.Name }), "precondition: only Merry's update still waits");
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo("second"), "precondition: Sam has the second version");
+
+        // The third version, under another new IV, names Sam and Pippin alone
+        await SendUpdateAsync(a, sent.FileId, uniqueId, WithNewIv(secondKey), second.NewVersionTag, "third", a.Sam, a.Pippin);
+
+        // Merry's server answers again
+        Host.PeerFaults.Clear();
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo("third"));
+        Assert.That(await PippinsContentAsync(a, uniqueId), Is.EqualTo("third"));
+        var merrys = await ContentOrWhyItDoesNotOpenAsync(merry, uniqueId, a.Drive);
+        await AssertGivenUpForWantOfAKeyAsync(a, sent.FileId, merry, () => Assert.That(merrys, Is.EqualTo(Content),
+            "the third version never goes to Merry under the key header sealed for the second, which doesn't open it: her copy is " +
+            "left as it was"));
+    }
+
+    [Test]
+    public async Task AnUnencryptedFileThatWaitedThroughAnUpdateIsSentAsItIsThen()
+    {
+        // It has no key to go stale
+        var a = await ArrangeAsync(DriveSharingModel.Collaborative);
+        var merry = await JoinAsync(a, Identities.Merry);
+        var uniqueId = Guid.NewGuid();
+        var writer = a.Frodo.Owner.Drives.Writer;
+        var noPayloads = new UploadManifest { PayloadDescriptors = [] };
+
+        Host.PeerFaults.FailUntilCleared(from: a.Frodo.Name, to: merry.Name, "/upload");
+        var upload = await writer.CreateNewUnencryptedFile(a.Drive.Alias, SendableMetadata(uniqueId), noPayloads, [],
+            new TransitOptions { Recipients = [a.Sam.Name, merry.Name] });
+        Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+        Assert.That(await QueuedForAsync(a, upload.Content!.FileId), Is.EqualTo(new[] { merry.Name }), "precondition: only Merry's send still waits");
+
+        // The update names Sam alone
+        var metadata = Metadata(uniqueId, "updated", upload.Content.NewVersionTag);
+        metadata.IsEncrypted = false;
+        metadata.AllowDistribution = true;
+        var update = await writer.UpdateFileByFileId(a.Drive.Alias, upload.Content.FileId, new FileUpdateInstructionSetV2
+        {
+            Locale = UpdateLocale.Local,
+            TransferIv = ByteArrayUtil.GetRndByteArray(16),
+            Manifest = noPayloads,
+            Recipients = [a.Sam.Owner.Identity]
+        }, metadata, []);
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+
+        // Merry's server answers again
+        Host.PeerFaults.Clear();
+        await a.Frodo.Owner.Sync.DrainOutboxAsync();
+
+        var merrys = await merry.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
+        Assert.That((merrys.StatusCode, merrys.Content?.FileMetadata.IsEncrypted, merrys.Content?.FileMetadata.AppData.Content),
+            Is.EqualTo((HttpStatusCode.OK, (bool?)false, "updated")), merrys.Error?.Content);
+        Assert.That(StatusOf(await HistoryAsync(a, upload.Content.FileId), merry), Is.EqualTo(Delivered));
+    }
+
+    /// <summary>
     /// Each letter of <paramref name="versions"/> is a version of one file, sent while Sam is offline: S with its key sealed
     /// for him, U with its key locked by the server, which waits in his inbox.
     /// </summary>
@@ -155,9 +459,7 @@ public partial class SealedForRecipientsTests : V2Fixture
         for (var i = 1; i < versions.Length; i++)
         {
             fileKey = WithNewIv(fileKey);
-            var sharedSecret = a.Frodo.Owner.SharedSecret;
-            var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, fileKey,
-                EncryptedKeyHeader.EncryptKeyHeaderAes(fileKey, fileKey.Iv, ref sharedSecret), versionTag, [a.Sam.Owner.Identity], a.Drive,
+            var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, fileKey, null, versionTag, [a.Sam.Owner.Identity], a.Drive,
                 versions[i] == 'S' ? SealFor(fileKey, a.Sam) : null, $"version {i}");
             Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
             versionTag = update.Content!.NewVersionTag;
@@ -630,6 +932,24 @@ public partial class SealedForRecipientsTests : V2Fixture
         return party;
     }
 
+    /// <summary>
+    /// Frodo's outbox gave up what it held of <paramref name="fileId"/> for <paramref name="recipient"/> for want of a key:
+    /// the file says so, a failed send to make again, and nothing of the file is left in his outbox.  With
+    /// <paramref name="theirCopyIsUntouched"/>, the test's own check of what the recipient holds, so that a failure prints all three.
+    /// </summary>
+    private async Task AssertGivenUpForWantOfAKeyAsync(Arranged a, Guid fileId, Party recipient, Action theirCopyIsUntouched)
+    {
+        var history = await HistoryAsync(a, fileId);
+        var stillQueuedFor = await QueuedForAsync(a, fileId);
+        Assert.Multiple(() =>
+        {
+            Assert.That(StatusOf(history, recipient), Is.EqualTo(NotQueuedForWantOfAKey),
+                $"a failed send: the file's key, as it is now, is not sealed for {recipient.Name}, and the stored file is to be sent to them again");
+            theirCopyIsUntouched();
+            Assert.That(stillQueuedFor, Is.Empty, "it has left the outbox");
+        });
+    }
+
     private async Task<Party> PartyAsync(string identity, TargetDrive drive, DriveSharingModel model)
     {
         var owner = await LoginAsOwner(identity);
@@ -647,6 +967,27 @@ public partial class SealedForRecipientsTests : V2Fixture
     /// <summary><paramref name="fileKey"/> sealed to the drive of each of <paramref name="recipients"/>, by their domain name.</summary>
     private static Dictionary<string, EncryptedKeyHeader> SealFor(KeyHeader fileKey, params Party[] recipients) =>
         recipients.ToDictionary(r => r.Name, r => EncryptedKeyHeader.SealedTo(fileKey, r.PublicKeyJwk));
+
+    /// <summary>
+    /// <paramref name="fileKey"/> sealed for each of <paramref name="recipients"/> by Frodo's client, when his drive is zero
+    /// knowledge: its file is sent only so.  Null on his Server Share drive, where his server seals it for them.
+    /// </summary>
+    private static Dictionary<string, EncryptedKeyHeader>? SealedByFrodosClient(Arranged a, KeyHeader fileKey, params Party[] recipients) =>
+        a.Frodo.Keys == null ? null : SealFor(fileKey, recipients);
+
+    /// <summary>
+    /// Frodo's update of his file, with <paramref name="content"/> under <paramref name="fileKey"/>, sent to
+    /// <paramref name="recipients"/> with its key sealed for each (<see cref="SealedByFrodosClient"/>); the outbox isn't drained.
+    /// </summary>
+    private static async Task<UpdateFileResult> SendUpdateAsync(Arranged a, Guid fileId, Guid uniqueId, KeyHeader fileKey, Guid versionTag,
+        string content, params Party[] recipients)
+    {
+        var update = await UpdateAsync(a.Frodo.Owner, fileId, uniqueId, fileKey, a.Frodo.Lock(fileKey), versionTag,
+            recipients.Select(r => r.Owner.Identity).ToList(), a.Drive, SealedByFrodosClient(a, fileKey, recipients), content);
+        Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
+        Assert.That(update.Content!.RecipientStatus, Is.EquivalentTo(recipients.ToDictionary(r => r.Name, _ => TransferStatus.Enqueued)));
+        return update.Content;
+    }
 
     /// <summary>A file's metadata, with <see cref="Content"/>, that may be sent.</summary>
     private static UploadFileMetadata SendableMetadata(Guid uniqueId)
@@ -697,6 +1038,23 @@ public partial class SealedForRecipientsTests : V2Fixture
     /// <summary>The content of <paramref name="reader"/>'s copy on their Server Share drive, which their server makes its own file on this read.</summary>
     private static async Task<string> ContentOfServerSharesCopyAsync(Arranged a, Party reader, Guid uniqueId) =>
         ContentAsOwner(reader.Owner, await HeaderByUniqueIdAsync(reader.Owner, uniqueId, a.Drive));
+
+    /// <summary>
+    /// The content of <paramref name="reader"/>'s copy on their Server Share drive as their client opens it, or that it
+    /// doesn't open, for an assertion to print.
+    /// </summary>
+    private static async Task<string> ContentOrWhyItDoesNotOpenAsync(Party reader, Guid uniqueId, TargetDrive drive)
+    {
+        var header = await HeaderByUniqueIdAsync(reader.Owner, uniqueId, drive);
+        try
+        {
+            return ContentAsOwner(reader.Owner, header);
+        }
+        catch (CryptographicException e)
+        {
+            return $"(doesn't open: {e.Message})";
+        }
+    }
 
     /// <summary>The content of Pippin's copy, still sealed, as his browser opens it with the drive's write-only private key.</summary>
     private static async Task<string> PippinsContentAsync(Arranged a, Guid uniqueId) =>

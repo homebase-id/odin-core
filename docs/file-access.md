@@ -359,10 +359,35 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
     (tested for an upload; an update
     sent to peers only names one recipient) and an upload marked `IsTransient` on any drive, whose file the outbox
     deletes once it is sent; and a comment, which is never sealed.
+- **A send that still waits in the outbox when the file gets a new key header is given up, not sent.** A queued send
+  or update goes out with the file as it is then, under the key header it was queued with, and an encrypted update
+  changes the IV of the file's key header: the queued one no longer opens the file. Before it sends, the outbox compares
+  the IV of the queued key header with the IV of the file's own, when the queued one is sealed for the recipient or
+  otherwise passed on as it came (`EncryptedKeyHeader.IsPassedOnAsSent`), which shows the file's IV. When they differ
+  nothing is sent, the item leaves the outbox, and the file's transfer history says `recipientKeysUnavailable` (94) for
+  that recipient, a failed send that is not tried again: the file's key, as it is now, is not sealed for them, so the
+  client sends the stored file to them again (`OutboxWorkerBase.HeaderToSendAsync`, from
+  `SendFileOutboxWorkerAsync` and `UpdateRemoteFileOutboxWorker`) **(V, tested)**. It is found before the file is asked
+  whether it allows distribution, which is tried again **(V, tested)**. The whole send reads past
+  the node's cache, which can still hold the header from before an update: a valid send is not given up for it, a stale
+  one doesn't get through, and a payload the update added goes along **(V, tested)**.
+  - *An unencrypted file has no key to go stale.* A waiting send of one goes out with the file as it is then
+    **(V, tested)**. A waiting update of one does too, with the request it was queued with: its manifest and version
+    tag are the older update's **(V)**.
+  - *Where the queued key header hides the file's IV the outbox can't tell,* and the send or update goes out as it was
+    queued, an update with the request it was queued with **(V)**. That is every key header the sender's server
+    locks with the connection's shared secret, under an IV made for the locking. It seals instead, under the file's
+    IV, only an encrypted standard file sent as a file (`TransferFileType.Normal`) to a drive the recipient's keys file
+    lists that is no community channel (`PeerOutgoingTransferService.ServerSealedDrive`, `KeyHeaderForAsync`). So it
+    can't tell for a file to a community channel, a comment whose key header the server locks, a file to a drive the recipient's keys file doesn't
+    list, and a file that was unencrypted when it was queued and has been overwritten by an encrypted one. Nor for a file
+    overwritten under a new key with the same IV, which an upload over a file, unlike an update, doesn't refuse **(V)**. Nor for a collaborative channel's feed item, which is queued with the file's key and IV encrypted for the
+    follower (`FeedDriveDistributionRouter`) and sent with the file's metadata as it is then
+    (`SendUnencryptedFeedFileOutboxWorkerAsync`).
 - **A stored file is sent again, or to someone it was not sent to,** with `POST …/files/{fileId}/send`
   (`PeerOutgoingTransferService.SendStoredFileAsync`) **(V, tested)**. It asks what the upload that sends is asked:
-  Write on the drive, and either way of locking the key above. A recipient whose server refused the file, or whom it
-  was not queued for (94), shows so in the file's transfer history; sending again puts that recipient's entry back in
+  Write on the drive, and either way of locking the key above. A recipient whose server refused the file, whom it
+  was not queued for, or whose waiting send was given up (94), shows so in the file's transfer history; sending again puts that recipient's entry back in
   the outbox, and the outcome replaces it. It goes to the recipient's drive of the file's own target drive, under the file's own global transit
   id, at the outbox's lowest priority; not a file that doesn't allow distribution, has no global transit id, or is on the transient drive.
 
