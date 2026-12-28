@@ -379,8 +379,9 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
     locks with the connection's shared secret, under an IV made for the locking. It seals instead, under the file's
     IV, only an encrypted standard file sent as a file (`TransferFileType.Normal`) to a drive the recipient's keys file
     lists that is no community channel (`PeerOutgoingTransferService.ServerSealedDrive`, `KeyHeaderForAsync`). So it
-    can't tell for a file to a community channel, a comment, a file to a drive the recipient's keys file doesn't
-    list, and a file that was unencrypted when it was queued and has been overwritten by an encrypted one. Nor for a collaborative channel's feed item, which is queued with the file's key and IV encrypted for the
+    can't tell for a file to a community channel, a comment whose key header the server locks, a file to a drive the recipient's keys file doesn't
+    list, and a file that was unencrypted when it was queued and has been overwritten by an encrypted one. Nor for a file
+    overwritten under a new key with the same IV, which an upload over a file, unlike an update, doesn't refuse **(V)**. Nor for a collaborative channel's feed item, which is queued with the file's key and IV encrypted for the
     follower (`FeedDriveDistributionRouter`) and sent with the file's metadata as it is then
     (`SendUnencryptedFeedFileOutboxWorkerAsync`).
 - **A stored file is sent again, or to someone it was not sent to,** with `POST …/files/{fileId}/send`

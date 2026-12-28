@@ -255,7 +255,7 @@ public partial class SealedForRecipientsTests : V2Fixture
 
     /// <summary>
     /// Giving up is final, so it is never decided from a cached header: a node can still hold the header from before the
-    /// update whose send it is about to make.  It reads the header again past its cache, and sends that one.
+    /// update whose send it is about to make.  The send reads the database, not the node's cache.
     /// </summary>
     [Test]
     public async Task ASendIsNotGivenUpForAKeyHeaderTheNodesCacheStillHoldsFromBeforeItsUpdate([Values] bool sentAgain)
