@@ -302,9 +302,9 @@ public class CopyMomentsIntoPhotosTests : OlderIdentityFixture
         return source.SharedSecretEncryptedKeyHeader.DecryptAesToKeyHeader(ref sharedSecret);
     }
 
-    private static string TokenOf(AppSession app) => app.Token.ToPortableBytes64();
+    internal static string TokenOf(AppSession app) => app.Token.ToPortableBytes64();
 
-    private static Task<ApiResponse<CreateFileResult>> CopyAsync(IV2Caller caller, Moment moment, byte[] photosKey,
+    internal static Task<ApiResponse<CreateFileResult>> CopyAsync(IV2Caller caller, Moment moment, byte[] photosKey,
         KeyHeader sourceKey, string? sourceToken = null)
     {
         var fileKey = ZkTestFiles.WithNewIv(sourceKey);

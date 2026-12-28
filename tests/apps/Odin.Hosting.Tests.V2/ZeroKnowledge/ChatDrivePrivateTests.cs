@@ -20,6 +20,7 @@ using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.AppDrives;
 using Odin.Hosting.Tests.V2.Auth;
+using Odin.Hosting.Tests.V2.DriveWrite;
 using Odin.Hosting.Tests.V2.OwnerConsole;
 using Odin.Hosting.Tests.V2.Peer;
 using Odin.Hosting.Tests.V2.Ported.Transit;
@@ -41,6 +42,7 @@ using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Outgoing.Drive;
 using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.Util;
+using Odin.Services.Drives.FileSystem.Base.Upload;
 
 using static Odin.Hosting.Tests.V2.ZeroKnowledge.ZkTestFiles;
 
@@ -609,12 +611,53 @@ public class ChatDrivePrivateTests : V2Fixture
             Is.EqualTo(new[] { ((string)a.Sam.Identity, ChatApp.AppId, notification.TypeId) }), "Frodo is told once, of Sam's message");
     }
 
+    /// <summary>
+    /// A photo in a chat is copied into Photos on the server from a Private Chat drive too, one he sent himself (locked with
+    /// the drive's key) and one he received (sealed): the Photos app copies it, with the Chat app's token to read the source.
+    /// </summary>
+    [Test]
+    public async Task APhotoOnAPrivateChatDriveIsCopiedIntoPhotos([Values] bool received)
+    {
+        var a = await ArrangeAsync();
+        var (chat, _) = await ZkAppSteps.SignInAsync(a.Frodo, ChatApp.AppId, a.ZkMasterKey);
+        var (photos, _) = await ZkAppSteps.SignInAsync(a.Frodo, PhotosApp.AppId, a.ZkMasterKey);
+        var uniqueId = Guid.NewGuid();
+        var photo = CopyMomentsIntoPhotosTests.Photo();
+        var fileKey = KeyHeader.NewRandom16();
+        if (received)
+        {
+            await SendDepositAsync(a.Sam, a.Sam, a.Frodo, a.FrodosPublicKeyJwk, uniqueId, Content, photo, Chat, fileKey: fileKey);
+        }
+        else
+        {
+            var (upload, _, _, _) = await chat.Drives.Writer.CreateEncryptedFile(Chat.Alias, Metadata(uniqueId, Content), new TransitOptions(),
+                new UploadManifest { PayloadDescriptors = [photo.ToPayloadDescriptor()] }, [photo], keyHeader: fileKey,
+                lockedKeyHeader: ZkBrowser.LockFileKey(fileKey, a.FrodosKeys.DriveKey));
+            Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
+        }
+
+        // The Chat app reads the photo's file key on the device; the server never has it
+        var read = await chat.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, Chat.Alias);
+        Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.OK), read.Error?.Content);
+        var stored = read.Content!.SharedSecretEncryptedKeyHeader;
+        Assert.That(stored.Type, Is.EqualTo(received ? EncryptionType.Sealed : EncryptionType.ZkDrive));
+        var sourceKey = received
+            ? ZkBrowser.OpenDepositFileKey(read.Content, a.FrodosKeys.WriteOnlyPrivateKey)
+            : ZkBrowser.OpenFileKey(stored, a.FrodosKeys.DriveKey);
+
+        var moment = new CopyMomentsIntoPhotosTests.Moment(read.Content.FileId, fileKey, [photo]);
+        var copy = await CopyMomentsIntoPhotosTests.CopyAsync(photos, moment, a.PhotosKey, sourceKey, CopyMomentsIntoPhotosTests.TokenOf(chat));
+
+        Assert.That(copy.StatusCode, Is.EqualTo(HttpStatusCode.OK), copy.Error?.Content);
+        await CopyMomentsIntoPhotosTests.AssertOpensAsCopyAsync(photos, copy.Content!.FileId, moment, a.PhotosKey);
+    }
+
     // ---------------------------------------------------------------------------------------------
 
     /// <param name="Frodo">An identity made now: his browser made his Chat drive, Private</param>
     /// <param name="Sam">An older identity: his Chat drive is the Server Share one setup made</param>
     private sealed record Arranged(OwnerSession Frodo, OwnerSession Sam, byte[] ZkMasterKey, ZkBrowser.DriveKeys FrodosKeys,
-        string FrodosPublicKeyJwk, string SamsPublicKeyJwk);
+        string FrodosPublicKeyJwk, string SamsPublicKeyJwk, byte[] PhotosKey);
 
     /// <summary>
     /// Frodo with a Private Chat drive and Sam with a Server Share one, connected with no circle of the test's: each is in
@@ -625,7 +668,8 @@ public class ChatDrivePrivateTests : V2Fixture
     {
         var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         var sam = await LoginAsOwner(Identities.Sam);
-        var frodosKeys = (await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey))[Chat.Alias];
+        var made = await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+        var frodosKeys = made[Chat.Alias];
         await GiveTheChatDriveAnOlderIdentityHasAsync(sam);
         await PeerFlow.ConnectAsync(sam, frodo);
 
@@ -635,7 +679,8 @@ public class ChatDrivePrivateTests : V2Fixture
         var sams = await PeerDrivePublicKeyAsync(frodo, sam.Identity, ChatApp.Definition.AppSlug, ChatDefinition.DriveSlug);
         Assert.That((sams.SharingModel, sams.CallerMayWrite), Is.EqualTo((DriveSharingModel.Collaborative, true)),
             "Sam's Chat drive is Server Share, and Frodo may write to it");
-        return new Arranged(frodo, sam, zkMasterKey, frodosKeys, frodos.PublicKeyJwk, sams.PublicKeyJwk);
+        return new Arranged(frodo, sam, zkMasterKey, frodosKeys, frodos.PublicKeyJwk, sams.PublicKeyJwk,
+            made[PhotosApp.PhotosDrive.Alias].DriveKey);
     }
 
     /// <summary>A send to <paramref name="recipient"/> with <paramref name="fileKey"/> sealed to their Chat drive's public key by the sending client.</summary>
