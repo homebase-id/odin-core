@@ -109,6 +109,8 @@ public class UpdateRemoteFileOutboxWorker(
             };
         }
 
+        AssertQueuedUnderTheFilesIv(instructionSet.EncryptedKeyHeader, header);
+
         // var theDrive = await driveManager.GetDrive(file.DriveId);
         var redactedAcl = header.ServerMetadata.AccessControlList;
         redactedAcl?.OdinIdList?.Clear();

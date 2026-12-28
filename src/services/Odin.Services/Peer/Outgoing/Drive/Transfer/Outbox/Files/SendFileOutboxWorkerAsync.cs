@@ -104,6 +104,8 @@ public class SendFileOutboxWorkerAsync(
             };
         }
 
+        AssertQueuedUnderTheFilesIv(instructionSet.SharedSecretEncryptedKeyHeader, header);
+
         if (options.UseAppNotification)
         {
             instructionSet.AppNotificationOptions = options.AppNotificationOptions;

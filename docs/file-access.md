@@ -335,6 +335,18 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
     comment on any drive. A zero-knowledge drive's file is sent only so. The caller holds the drive's key. One for every recipient, each named once by domain name in lower case, and for no one else; each `sealed`,
     under the IV of the file's own key header. API version 2 only, on an upload, an update and `…/send`; the route
     that sends a file without storing it (`TransitInstructionSet`) takes none, and sends the file's own key header.
+- **A send that still waits in the outbox when the file gets a new key header is given up, not sent.** A queued send
+  or update goes out with the file as it is then, under the key header it was queued with, and an encrypted update
+  changes the IV of the file's key header: the queued one no longer opens the file. Before it sends, the outbox compares
+  the IV of the queued key header with the IV of the file's own, when the queued one is sealed for the recipient or
+  otherwise passed on as it came (`EncryptedKeyHeader.IsPassedOnAsSent`), which shows the file's IV. When they differ
+  nothing is sent, the item leaves the outbox, and the file's transfer history says `recipientKeysUnavailable` (94) for
+  that recipient, a failed send that is not tried again: the file's key, as it is now, is not sealed for them, so the
+  client sends the stored file to them again (`OutboxWorkerBase.AssertQueuedUnderTheFilesIv`, from
+  `SendFileOutboxWorkerAsync` and `UpdateRemoteFileOutboxWorker`) **(V, tested)**. An unencrypted file has no key to go
+  stale, and is sent as it is then **(V, tested)**. A key header locked with the connection's shared secret (a
+  community channel, a comment) hides the file's IV, so the outbox can't tell: that send goes out as it was queued
+  **(V)**.
 - **A stored file is sent again, or to someone it was not sent to,** with `POST …/files/{fileId}/send`
   (`PeerOutgoingTransferService.SendStoredFileAsync`) **(V, tested)**. It asks what the upload that sends is asked:
   Write on the drive, and either way of locking the key above. A recipient whose server refused the file shows so in

@@ -17,6 +17,7 @@ using Odin.Services.Configuration;
 using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base;
+using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Outgoing.Drive.Query;
 using Odin.Services.Peer.Outgoing.Drive.Transfer.Outbox.Files;
 using Odin.Services.Util;
@@ -50,6 +51,38 @@ public abstract class OutboxWorkerBase(
             };
         }
     }
+
+    /// <summary>
+    /// Gives up on an item queued under a key header the file no longer has (<see cref="IsQueuedUnderAnotherIv"/>), before
+    /// anything is sent: the file as it is now would go out under a key header that doesn't open it, and be recorded as
+    /// delivered (#2420).  The file's key, as it is now, is not sealed for the recipient
+    /// (<see cref="LatestTransferStatus.RecipientKeysUnavailable"/>), and the stored file is to be sent to them again.
+    /// </summary>
+    protected void AssertQueuedUnderTheFilesIv(EncryptedKeyHeader queued, ServerFileHeader header)
+    {
+        if (IsQueuedUnderAnotherIv(queued, header))
+        {
+            throw new OdinOutboxProcessingException("The file's key header changed since this was queued")
+            {
+                TransferStatus = LatestTransferStatus.RecipientKeysUnavailable,
+                VersionTag = header.FileMetadata.VersionTag.GetValueOrDefault(),
+                GlobalTransitId = header.FileMetadata.GlobalTransitId,
+                Recipient = FileItem.Recipient,
+                File = FileItem.File
+            };
+        }
+    }
+
+    /// <summary>
+    /// Whether an item's key header, <paramref name="queued"/>, was made for a version of the file before the one stored
+    /// now, <paramref name="header"/>: an encrypted update changes the IV of the file's key header, so one under another
+    /// IV doesn't open the file as it is now.  Only a key header passed on as sent
+    /// (<see cref="EncryptedKeyHeader.IsPassedOnAsSent"/>) shows the file's IV; one locked with the connection's shared
+    /// secret hides it, and is never told apart here.  An unencrypted file has no key to go stale.
+    /// </summary>
+    internal static bool IsQueuedUnderAnotherIv(EncryptedKeyHeader queued, ServerFileHeader header) =>
+        header.FileMetadata.IsEncrypted && queued?.IsPassedOnAsSent() == true &&
+        !queued.Iv.AsSpan().SequenceEqual(header.EncryptedKeyHeader?.Iv);
 
     /// <summary>
     /// Runs <paramref name="send"/> and turns an <see cref="OdinOutboxProcessingException"/> into the
@@ -91,6 +124,7 @@ public abstract class OutboxWorkerBase(
             case LatestTransferStatus.RecipientIdentityReturnedInvalidKeyHeader:
             case LatestTransferStatus.RecipientIdentityReturnedSealedToUnknownKey:
             case LatestTransferStatus.RecipientIdentityReturnedFileDeleted:
+            case LatestTransferStatus.RecipientKeysUnavailable:
             case LatestTransferStatus.SendingServerTooManyAttempts:
                 return await GiveUpAsync(odinContext, e);
 
