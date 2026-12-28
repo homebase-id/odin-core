@@ -709,7 +709,9 @@ Vault, Email and Filesync already read and write their zero-knowledge drives (st
 - **Who connected meanwhile is in the Chat circle once it is made** **(V, tested)**: a connection is enrolled in the
   circles granted on connect that are there, so when the server makes a waiting app's circles it enrols every connected
   identity in those granted on connect, by the rule a new connection follows (`Provisioner.EnrollConnectedAsync`,
-  `CircleNetworkService.BackfillCircleAsync`). The rule is any app's; Chat's is the only such circle today.
+  `CircleNetworkService.BackfillCircleAsync`). The rule is any app's; Chat's is the only such circle today. One
+  identity that can't be enrolled is logged as an error, with the identity and the circle, and skipped, as the v17 to
+  v18 upgrade does: it doesn't stop the drive from being made **(V, tested)**.
 - **A message for an identity whose Chat drive isn't made yet** can't be delivered: the sender's side records the
   failure and sends again later **(I: not tested)**.
 - **An install never creates a core app's drive** (`Reserved.IsCoreAppDrive`, `AppRegistrationService.CreateOwnDrivesAsync`)
@@ -717,6 +719,10 @@ Vault, Email and Filesync already read and write their zero-knowledge drives (st
   refused (`invalidDrive`), whatever sharing model it gives. An older Chat build signing in before the browser made the
   drive can't create it Server Share; the owner's next password login makes it. A drive of any other app, a
   pre-installed one included, is made as its request says.
+- **The owner's create-drive route makes a core app's drive only as the server defines it**
+  (`DriveManager.AssertCoreAppDriveAsDefined`, asked by `AppDriveService.CreateDriveAsOwnerAsync` and
+  `ZeroKnowledgeKeyService.CreateZeroKnowledgeDriveAsync`) **(V, tested)**: the Chat drive Private, with the browser's
+  keys, which is how the browser makes it; with no sharing model, or as Private Share, it is refused (`invalidDrive`).
 - **An older identity keeps its Server Share Chat drive** **(V, tested)**: the conversion refuses a core app's drive,
   with its app's ticket and without ([The sharing model of existing and new drives](#the-sharing-model-of-existing-and-new-drives)).
   Converting it is **Not decided**.

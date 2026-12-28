@@ -466,7 +466,9 @@ public class ZeroKnowledgeKeyService(
 
     /// <summary>
     /// Creates a drive Private or SelectiveShare with the keys the owner's browser made (docs/zero-knowledge-drive-api-plan.md,
-    /// 4.2): its key is locked with the zero-knowledge master key, which must exist first.
+    /// 4.2): its key is locked with the zero-knowledge master key, which must exist first.  A core app's drive only with
+    /// the sharing model the server defines for it (<see cref="DriveManager.AssertCoreAppDriveAsDefined"/>): the Chat
+    /// drive Private, as the owner's browser makes it.
     /// </summary>
     /// <param name="completeItsBuiltInApp">Whether a built-in app that waited for this drive is then registered from the
     /// server's definition (<c>Provisioner.EnsureAppOfBrowserMadeDriveAsync</c>).  Not when an install makes the drive:
@@ -474,6 +476,7 @@ public class ZeroKnowledgeKeyService(
     public async Task<StorageDrive> CreateZeroKnowledgeDriveAsync(CreateDriveRequest request, IOdinContext odinContext,
         bool completeItsBuiltInApp = true)
     {
+        DriveManager.AssertCoreAppDriveAsDefined(request);
         await GetRecordOrFailAsync();
 
         // With the app and circles of a browser-made built-in drive (PlatformApps.BrowserMadeDrives), which waited for it, in one

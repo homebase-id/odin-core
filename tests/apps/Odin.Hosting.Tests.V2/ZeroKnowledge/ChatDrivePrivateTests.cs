@@ -14,6 +14,7 @@ using Odin.Hosting.Tests._Universal.ApiClient.Owner.CircleMembership;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.AppDrives;
 using Odin.Hosting.Tests.V2.Auth;
+using Odin.Hosting.Tests.V2.OwnerConsole;
 using Odin.Hosting.Tests.V2.Peer;
 using Odin.Hosting.Tests.V2.Ported.Transit;
 using Odin.Services.Apps;
@@ -25,6 +26,7 @@ using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Circles;
+using Odin.Services.Membership.Connections;
 using Odin.Services.Peer;
 using Odin.Services.Peer.Encryption;
 using Odin.Services.Peer.Outgoing.Drive;
@@ -42,7 +44,7 @@ namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 /// go both ways between a Private and a Server Share Chat drive.
 /// </summary>
 /// <remarks>
-/// Frodo and Sam are identities made now, as the fixture's baseline leaves them.  Where a test needs an older identity,
+/// Frodo, Sam and Merry are identities made now, as the fixture's baseline leaves them.  Where a test needs an older identity,
 /// it is given the Server Share Chat drive such an identity keeps (<see cref="V2Fixture.GiveTheChatDriveAnOlderIdentityHasAsync"/>).
 /// </remarks>
 [TestFixture]
@@ -54,7 +56,7 @@ public class ChatDrivePrivateTests : V2Fixture
     private static readonly TargetDrive Chat = ChatApp.ChatDrive;
     private static readonly CreateDriveRequest ChatDefinition = PlatformApps.DriveDefinition(ChatApp.ChatDrive);
 
-    protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
+    protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam, Identities.Merry];
 
     [Test]
     public async Task ANewIdentityHasNoChatDriveUntilItsBrowserMakesItPrivateAndThenChatIsRegisteredWithItsCircle()
@@ -138,6 +140,67 @@ public class ChatDrivePrivateTests : V2Fixture
         await sam.Sync.DrainOutboxAsync();
         Assert.That(ZkBrowser.OpenDeposit(await HeaderByUniqueIdAsync(frodo, fromSamsDrive, Chat), keys.WriteOnlyPrivateKey).ToStringFromUtf8Bytes(),
             Is.EqualTo("from Sam's Chat drive"));
+    }
+
+    [Test]
+    public async Task AConnectionThatCannotBeEnrolledIsSkippedAndTheChatDriveIsStillMade()
+    {
+        var frodo = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        var merry = await LoginAsOwner(Identities.Merry);
+        await PeerFlow.ConnectAsync(sam, frodo);
+        await PeerFlow.ConnectAsync(merry, frodo);
+
+        // Merry's connection is in a bad state: her Peer Key can't be reached, so minting a grant for her throws
+        var storage = Host.GetTenantScope(frodo.Identity.DomainName).Resolve<CircleNetworkStorage>();
+        var broken = await storage.GetAsync(merry.Identity);
+        broken!.PeerKeyStore.MasterKeyEncryptedPeerKey = null!;
+        broken.TempWeakKeyStoreKey = null;
+        await storage.UpsertAsync(broken);
+        ExpectErrorLogEvent($"Enrolling \"{merry.Identity.DomainName}\" in the \"{ChatApp.ChatCircle.Name}\" circle");
+
+        // The drive is made all the same, with Chat and its circle: one person missing from the circle is the lesser harm
+        var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
+        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+
+        Assert.That((await frodo.Admin.GetDrive(Chat)).SharingModel, Is.EqualTo(DriveSharingModel.Private), "the Chat drive is made");
+        Assert.That(await frodo.Admin.IsAppRegistered(ChatApp.AppId), Is.True, "and Chat registered");
+        Assert.That(await CirclesGrantedAsync(frodo, sam.Identity), Does.Contain(ChatApp.ChatCircle.Id.Value),
+            "the healthy connection is enrolled");
+        Assert.That(await CirclesGrantedAsync(frodo, merry.Identity), Has.None.EqualTo(ChatApp.ChatCircle.Id.Value),
+            "the one that can't be is skipped, and said so in the log");
+    }
+
+    [Test]
+    public async Task TheOwnersCreateDriveRouteMakesTheChatDriveOnlyPrivateWithTheBrowsersKeys()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var route = frodo.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>();
+
+        // Another model than the server defines for it: none named, which is Server Share, and Private Share with keys
+        var privateShare = AppInstalls.OwnDrive(ChatDefinition, zkMasterKey);
+        privateShare.SharingModel = DriveSharingModel.SelectiveShare;
+        foreach (var (request, how) in new[] { (ServerShare(ChatDefinition), "with no sharing model"), (privateShare, "Private Share") })
+        {
+            var refused = await route.CreateDrive(request);
+
+            Assert.That((refused.StatusCode, refused.ErrorCode()), Is.EqualTo((HttpStatusCode.BadRequest, OdinClientErrorCode.InvalidDrive)),
+                $"{how}: {refused.Error?.Content}");
+            Assert.That(refused.Error!.Content, Does.Contain("core app"), $"{how}: refused as a core app's drive");
+            Assert.That((await frodo.Admin.GetDrives()).Select(d => d.TargetDriveInfo), Has.None.EqualTo(Chat), $"{how}: no drive was made");
+            Assert.That(await frodo.Admin.IsAppRegistered(ChatApp.AppId), Is.False, $"{how}: nor Chat registered");
+        }
+
+        // As the server defines it, with the keys the owner's browser made: the drive, then Chat and its circle
+        var asDefined = AppInstalls.OwnDrive(ChatDefinition, zkMasterKey);
+        var made = await route.CreateDrive(asDefined);
+
+        Assert.That(made.StatusCode, Is.EqualTo(HttpStatusCode.OK), made.Error?.Content);
+        var drive = await frodo.Admin.GetDrive(Chat);
+        Assert.That((drive.SharingModel, drive.WriteOnlyPublicKeyJwk), Is.EqualTo((DriveSharingModel.Private, asDefined.ZkKeys.WriteOnlyPublicKeyJwk)),
+            "Private, with the browser's keys");
+        Assert.That(await frodo.Admin.IsAppRegistered(ChatApp.AppId), Is.True, "and the server registered Chat");
+        Assert.That(await CircleIdsAsync(frodo), Does.Contain(ChatApp.ChatCircle.Id), "with its circle");
     }
 
     [Test]

@@ -42,8 +42,8 @@ public static class Reserved
 
     /// <summary>
     /// A core app's drive: what it is, the server's definition decides, and no request (#2418).  The server makes it at
-    /// setup, or has the owner's browser make one defined zero knowledge; an install never creates it, and it is never
-    /// converted.  A narrower set than <see cref="IsSystemDrive"/>, which also holds the pre-installed apps' drives:
+    /// setup, or has the owner's browser make one defined zero knowledge; an install never creates it, the owner's
+    /// create-drive route makes it only with the sharing model it is defined with, and it is never converted.  A narrower set than <see cref="IsSystemDrive"/>, which also holds the pre-installed apps' drives:
     /// those are what their app's request says.
     /// </summary>
     public static bool IsCoreAppDrive(Guid driveId) => CoreAppDrives.Contains(driveId);

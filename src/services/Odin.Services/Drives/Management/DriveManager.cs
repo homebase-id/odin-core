@@ -143,6 +143,28 @@ public class DriveManager : IDriveManager
         }
     }
 
+    /// <summary>
+    /// Throws when <paramref name="request"/> asks for a core app's drive with another sharing model than the server
+    /// defines for it.  The server decides for those drives (#2418), on the owner console's create route too: that route
+    /// makes a new identity's Chat drive, Private and with the browser's keys, and must not make it Server Share or
+    /// Private Share.  Any other drive is the request's to describe.
+    /// </summary>
+    /// <remarks>
+    /// Asked by the route's two service methods (<c>AppDriveService.CreateDriveAsOwnerAsync</c>,
+    /// <c>ZeroKnowledgeKeyService.CreateZeroKnowledgeDriveAsync</c>), not by <see cref="CreateDriveAsync"/>: setup and
+    /// the upgrades make the server-made drives through that, from the definitions themselves.
+    /// </remarks>
+    internal static void AssertCoreAppDriveAsDefined(CreateDriveRequest request)
+    {
+        if (request.TargetDrive?.Alias?.Value is { } alias && Reserved.IsCoreAppDrive(alias) &&
+            Reserved.SystemDriveSharingModel(alias) is { } defined && request.SharingModel != defined)
+        {
+            throw new OdinClientException(
+                $"Drive {alias} is a core app's, which the server defines {defined}: it isn't made {request.SharingModel}",
+                OdinClientErrorCode.InvalidDrive);
+        }
+    }
+
     /// <param name="appKeyStoreKey">Null for the owner console, whose copy is locked with the master key; otherwise the
     /// app's key store key, and the copy it locks is stored on the drive and returned for the app's grant</param>
     private async Task<(StorageDrive Drive, SymmetricKeyEncryptedAes? AppKeyCopy)> CreateDriveInternalAsync(

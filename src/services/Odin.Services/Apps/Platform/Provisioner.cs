@@ -391,9 +391,11 @@ public class Provisioner(
     /// (<c>CircleNetworkService.BackfillCircleAsync</c>): being connected is enough.
     /// </summary>
     /// <remarks>
-    /// In the transaction that makes the drive: a failure leaves the drive missing with its circles, and the next login
-    /// makes them again.  The cached contexts of those enrolled are dropped with every other once the new drive is
-    /// committed (<c>OwnerAuthenticationService</c>, on <c>DriveDefinitionAddedNotification</c>).
+    /// One identity that can't be enrolled is logged as an error and skipped, as the v17 to v18 upgrade does
+    /// (<c>V17ToV18VersionMigrationService</c>): a connection in a bad state must not stop the drive from being made,
+    /// since an identity without its Chat drive is worse than one person missing from the circle, whom the owner can
+    /// still add.  The cached contexts of those enrolled are dropped with every other once the new drive is committed
+    /// (<c>OwnerAuthenticationService</c>, on <c>DriveDefinitionAddedNotification</c>).
     /// </remarks>
     private async Task EnrollConnectedAsync(List<CircleDefinition> circlesMade, IOdinContext odinContext)
     {
@@ -418,9 +420,17 @@ public class Provisioner(
             var enrolled = 0;
             foreach (var odinId in connected)
             {
-                if (await circleNetworkService.BackfillCircleAsync(circle.Id, odinId, odinContext))
+                try
                 {
-                    enrolled++;
+                    if (await circleNetworkService.BackfillCircleAsync(circle.Id, odinId, odinContext))
+                    {
+                        enrolled++;
+                    }
+                }
+                catch (Exception e)
+                {
+                    logger.LogError(e, "Enrolling {odinId} in the {circle} circle ({circleId}) failed: skipped, and the circle is made without them",
+                        odinId, circle.Name, circle.Id);
                 }
             }
 
