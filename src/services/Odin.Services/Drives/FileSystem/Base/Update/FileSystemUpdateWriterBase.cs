@@ -518,8 +518,9 @@ public abstract class FileSystemUpdateWriterBase : IUploadPartWriter
         // The final descriptors: uploaded payloads, or the manifest's when the payloads are remote
         PayloadHash.AssertValid(metadata.Payloads, metadata.IsEncrypted);
 
-        ZkDriveFiles.AssertMayBeSent(drive, metadata.IsEncrypted, keyHeader.Iv, package.InstructionSet.Recipients,
-            package.InstructionSet.RecipientKeyHeaders, odinContext);
+        // An update sent to peers only is staged on the transient drive, which says that nothing of it stays
+        ZkDriveFiles.AssertMayBeSent(drive, FileSystem.Storage.GetFileSystemType(), metadata.IsEncrypted, keyHeader.Iv,
+            package.InstructionSet.Recipients, package.InstructionSet.RecipientKeyHeaders, isTransient: false, odinContext);
 
         if (package.InstructionSet.Locale == UpdateLocale.Local)
         {

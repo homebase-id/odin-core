@@ -819,8 +819,10 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
 
         /// <summary>
         /// The key header <paramref name="recipient"/> is sent: the one the sender's client sealed for them, passed on as it
-        /// came; or the file's own, sealed by this server to their drive's write-only key (<paramref name="sealTo"/>,
-        /// <see cref="ServerSealedDrive"/>), and otherwise as it is, to lock with their shared secret.
+        /// came; or, with none for them, the file's own, sealed by this server to their drive's write-only key
+        /// (<paramref name="sealTo"/>, <see cref="ServerSealedDrive"/>), and otherwise as it is, to lock with their shared
+        /// secret.  With no key header of the file's own here (<paramref name="own"/> is null: a zero-knowledge drive's),
+        /// only the first (<see cref="ZkDriveFiles.AssertMayBeSent"/>).
         /// </summary>
         /// <remarks>
         /// A recipient's keys file lists every drive this identity may write to.  A file to any of them is sealed, and
@@ -833,9 +835,16 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
         private async Task<KeyHeader> KeyHeaderForAsync(OdinId recipient, IReadOnlyDictionary<string, EncryptedKeyHeader> sealedFor,
             KeyHeader own, Guid? sealTo, IOdinContext odinContext)
         {
-            if (sealedFor is { Count: > 0 })
+            if (sealedFor != null && sealedFor.TryGetValue(recipient.DomainName, out var theirs))
             {
-                return new ClientLockedKeyHeader(sealedFor[recipient.DomainName]);
+                return new ClientLockedKeyHeader(theirs);
+            }
+
+            if (own == null)
+            {
+                // An ordinary outcome, once for each such recipient of each send: not worth a line at Information
+                throw new RecipientKeysUnavailableException(recipient,
+                    "the sender's client sealed no key header for them, and a zero-knowledge drive's server seals none", LogLevel.Debug);
             }
 
             if (sealTo is not { } driveId)
@@ -845,7 +854,8 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
 
             var keys = await contactKeysService.GetConnectedAsync(recipient, odinContext,
                            usable: stored => StoredKey.DriveKey(stored, driveId) != null, sendingToDrive: driveId)
-                       ?? throw new RecipientKeysUnavailableException(recipient);
+                       ?? throw new RecipientKeysUnavailableException(recipient, "none of their public keys could be had",
+                           LogLevel.Information);
             // Not listed even now: they don't let this identity write there, and will say so
             if (StoredKey.DriveKey(keys, driveId) is not { IsCommunityChannel: not true } key || !key.IsWellFormed())
             {
@@ -855,15 +865,19 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
             return new ClientLockedKeyHeader(EncryptedKeyHeader.SealedTo(own, key.PublicKeyJwk()));
         }
 
-        /// <summary>None of <paramref name="recipient"/>'s public keys could be had, to seal a file's key to</summary>
-        private sealed class RecipientKeysUnavailableException(OdinId recipient)
-            : OdinClientException($"No public keys could be had for {recipient}, to seal the file's key to",
-                OdinClientErrorCode.RemoteServerOfflineOrUnavailable);
+        /// <summary>The file's key couldn't be sealed for <paramref name="recipient"/> (<see cref="ZkDriveFiles.AssertMayBeSent"/>)</summary>
+        private sealed class RecipientKeysUnavailableException(OdinId recipient, string why, LogLevel logAt)
+            : OdinClientException($"The file's key couldn't be sealed for {recipient}: {why}",
+                OdinClientErrorCode.RemoteServerOfflineOrUnavailable)
+        {
+            /// <summary>The level its "Not queued" line is logged at</summary>
+            public LogLevel LogAt { get; } = logAt;
+        }
 
         /// <summary>
-        /// Says on <paramref name="file"/>'s transfer history that it wasn't queued for <paramref name="recipient"/>, whose
-        /// keys couldn't be had (<see cref="LatestTransferStatus.RecipientKeysUnavailable"/>): a failed send the sender's
-        /// client sees on the file, and makes again later (<see cref="SendStoredFileAsync"/>).
+        /// Says on <paramref name="file"/>'s transfer history that it wasn't queued for <paramref name="recipient"/>
+        /// (<see cref="LatestTransferStatus.RecipientKeysUnavailable"/>): a failed send the sender's client sees on the file,
+        /// and makes again later (<see cref="SendStoredFileAsync"/>).
         /// </summary>
         private async Task MarkKeysUnavailableAsync(IDriveFileSystem fs, InternalDriveFileId file, OdinId recipient,
             IOdinContext odinContext)
@@ -872,21 +886,27 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
             try
             {
                 await fs.Storage.InitiateTransferHistoryAsync(file, recipient, odinContext);
-                await fs.Storage.UpdateTransferHistory(file, recipient,
+                var recorded = await fs.Storage.UpdateTransferHistory(file, recipient,
                     new UpdateTransferHistoryData { LatestTransferStatus = LatestTransferStatus.RecipientKeysUnavailable, IsInOutbox = false },
                     odinContext, markComplete: null);
+                if (!recorded)
+                {
+                    // The history was just set to "in the outbox" for them, and stays so
+                    logger.LogError("Could not record on file {file} that its key couldn't be sealed for {recipient}: the " +
+                                    "transfer history was not updated", file, recipient);
+                }
             }
             catch (Exception e)
             {
-                logger.LogError(e, "Could not record on file {file} that the keys of {recipient} couldn't be had", file, recipient);
+                logger.LogError(e, "Could not record on file {file} that its key couldn't be sealed for {recipient}", file, recipient);
             }
         }
 
         /// <summary>
         /// The id a recipient's keys file names <paramref name="targetDrive"/> by, when this server seals the file's key for
         /// each recipient (<see cref="KeyHeaderForAsync"/>): for an encrypted standard file whose key it holds
-        /// (<paramref name="own"/>), sent as a file.  Null otherwise: a deposit or a zero-knowledge drive's file goes on as
-        /// it is, and a comment is never sealed.
+        /// (<paramref name="own"/>), sent as a file.  Null otherwise: a deposit goes on as it is, a zero-knowledge drive's
+        /// file has no key header here to seal (<paramref name="own"/> is null), and a comment is never sealed.
         /// </summary>
         private static Guid? ServerSealedDrive(TargetDrive targetDrive, bool isEncrypted, KeyHeader own,
             TransferFileType transferFileType, FileSystemType fileSystemType)
@@ -929,10 +949,11 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                          ?? throw new OdinClientException($"No such file {internalFile.FileId}", OdinClientErrorCode.FileNotFound);
             var sealedFor = options.RecipientKeyHeaders;
             var recipients = options.Recipients!.ToOdinIdList();
-            ZkDriveFiles.AssertMayBeSent(drive, header.FileMetadata.IsEncrypted, header.EncryptedKeyHeader?.Iv, recipients, sealedFor,
-                odinContext);
+            ZkDriveFiles.AssertMayBeSent(drive, fileTransferOptions.FileSystemType, header.FileMetadata.IsEncrypted,
+                header.EncryptedKeyHeader?.Iv, recipients, sealedFor, options.IsTransient, odinContext);
             // Sending needs the drive key, except for a deposit: its key header goes on sealed, as it was
-            // written, and the recipient's browser opens it.  A zero-knowledge drive has none: its file goes with sealedFor
+            // written, and the recipient's browser opens it.  A zero-knowledge drive has none: its file goes with sealedFor,
+            // to those who have one there (KeyHeaderForAsync)
             var keyHeader = drive.IsZeroKnowledge ? null : Deposits.OpenWithDriveKey(header, odinContext);
             var sealTo = ServerSealedDrive(targetDrive, header.FileMetadata.IsEncrypted, keyHeader,
                 fileTransferOptions.TransferFileType, fileTransferOptions.FileSystemType);
@@ -981,7 +1002,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                 }
                 catch (RecipientKeysUnavailableException ex)
                 {
-                    logger.LogInformation("Not queued: {msg}", ex.Message);
+                    logger.Log(ex.LogAt, "Not queued: {msg}", ex.Message);
                     await MarkKeysUnavailableAsync(fs, internalFile, recipient, odinContext);
                     status.Add(recipient, TransferStatus.EnqueuedFailed);
                 }
@@ -1009,7 +1030,10 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
         {
             var status = new Dictionary<string, TransferStatus>();
             var outboxItems = new List<OutboxFileItem>();
-            var sealTo = ServerSealedDrive(request.File.TargetDrive, isEncrypted, keyHeader, TransferFileType.Normal, fileSystemType);
+            // A zero-knowledge drive's update comes with its own key header locked with the drive's key, which goes to no one:
+            // none of the file's here, as for its new file (CreateOutboxItems)
+            var own = (await driveManager.GetDriveAsync(sourceFile.DriveId, failIfInvalid: true)).IsZeroKnowledge ? null : keyHeader;
+            var sealTo = ServerSealedDrive(request.File.TargetDrive, isEncrypted, own, TransferFileType.Normal, fileSystemType);
 
             foreach (var recipient in recipients)
             {
@@ -1025,7 +1049,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                     {
                         FileSystemType = fileSystemType,
                         EncryptedKeyHeader = EncryptedKeyHeader.EncryptKeyHeaderAes(
-                            await KeyHeaderForAsync(recipient, sealedFor, keyHeader, sealTo, odinContext), iv, ref ss),
+                            await KeyHeaderForAsync(recipient, sealedFor, own, sealTo, odinContext), iv, ref ss),
                         Request = request
                     };
 
@@ -1059,7 +1083,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                 }
                 catch (RecipientKeysUnavailableException ex)
                 {
-                    logger.LogInformation("Not queued: {msg}", ex.Message);
+                    logger.Log(ex.LogAt, "Not queued: {msg}", ex.Message);
                     // An update of a file on the recipient's drive alone has no file here to say it on
                     if (updateLocale != UpdateLocale.Peer)
                     {
