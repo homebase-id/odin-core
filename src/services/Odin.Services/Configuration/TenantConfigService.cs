@@ -397,7 +397,7 @@ public class TenantConfigService(
 
         if (null == drive)
         {
-            DriveManager.AssertCoreAppDriveAsDefined(request);
+            DriveManager.AssertNotAMissingCoreAppDrive(request);
             await driveManager.CreateDriveAsync(request, odinContext);
             return true;
         }

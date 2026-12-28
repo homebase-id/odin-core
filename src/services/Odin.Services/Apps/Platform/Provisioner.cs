@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
@@ -7,6 +8,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core;
 using Odin.Core.Exceptions;
+using Odin.Core.Storage.Exceptions;
 using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Authorization.Permissions;
@@ -15,6 +17,7 @@ using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
+using Odin.Services.Membership.Connections.Requests;
 
 namespace Odin.Services.Apps.Platform;
 
@@ -42,6 +45,7 @@ public class Provisioner(
     AppRegistrationService appRegistrationService,
     UninstalledApps uninstalledApps,
     CircleNetworkService circleNetworkService,
+    Lazy<CircleNetworkRequestService> circleNetworkRequestService, // lazy: it needs TenantConfigService, which needs this
     DrivePurgeRegistry drivePurges,
     AppDriveService appDriveService)
 {
@@ -385,12 +389,16 @@ public class Provisioner(
     /// Enrols every connected identity in <paramref name="madeOnConnect"/>, the circles granted on connect that were
     /// just made: a new connection is enrolled in every such circle that is there, so who connected while one waited
     /// for its app's drive would otherwise never be in it (Chat's).  By the rule a new connection follows
-    /// (<c>CircleNetworkService.BackfillCircleAsync</c>): being connected is enough.
+    /// (<c>CircleNetworkService.BackfillCircleAsync</c>): being connected is enough.  The circle is added to the sent
+    /// requests still waiting too, which carry the grants of the moment they were sent
+    /// (<c>CircleNetworkRequestService.AddConnectCircleToSentRequestsAsync</c>).
     /// </summary>
     /// <remarks>
-    /// A failed enrolment is skipped: an identity without its Chat drive is worse than one person missing from the
-    /// circle.  The cached contexts of those enrolled are dropped with every other once the new drive is committed
-    /// (<c>OwnerAuthenticationService</c>, on <c>DriveDefinitionAddedNotification</c>).
+    /// An identity that can't be enrolled is skipped, and stays out of the circle until someone adds them: an identity
+    /// without its Chat drive is worse than one person missing from the circle.  Not a database error: this runs in the
+    /// transaction that makes the drive, which such an error may have ended (on PostgreSQL it has), so it fails the
+    /// creation and the next login tries again.  The cached contexts of those enrolled are dropped with every other
+    /// once the new drive is committed (<c>OwnerAuthenticationService</c>, on <c>DriveDefinitionAddedNotification</c>).
     /// </remarks>
     private async Task EnrollConnectedAsync(List<CircleDefinition> madeOnConnect, IOdinContext odinContext)
     {
@@ -413,15 +421,17 @@ public class Provisioner(
                         enrolled++;
                     }
                 }
-                catch (Exception e)
+                catch (Exception e) when (e is not DbException and not OdinDatabaseException)
                 {
                     logger.LogError(e, "Enrolling {odinId} in the {circle} circle ({circleId}) failed: skipped, and the circle is made without them",
                         odinId, circle.Name, circle.Id);
                 }
             }
 
-            logger.LogInformation("Enrolled {count} connected identity(s) in the {circle} circle, made after they connected",
-                enrolled, circle.Name);
+            var waiting = await circleNetworkRequestService.Value.AddConnectCircleToSentRequestsAsync(circle, odinContext);
+            logger.LogInformation(
+                "Enrolled {count} connected identity(s) in the {circle} circle, made after they connected, and added it to {waiting} sent request(s) still waiting",
+                enrolled, circle.Name, waiting);
         }
     }
 

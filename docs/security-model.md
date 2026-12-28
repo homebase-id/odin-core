@@ -113,10 +113,11 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
   identity has them, and the owner can neither uninstall nor revoke one (`Reserved.IsSystemApp`,
   `AppRegistrationService.RevokeAppAsync`); one revoked before that may still be restored **(V)**. The server decides
   for a core app's drive (`Reserved.IsCoreAppDrive`): it is made at setup, or by the owner's browser from the server's
-  definition when that is zero knowledge (a new identity's Chat drive); an install request never creates one (one that
-  isn't there is refused, `invalidDrive`), the owner's create-drive route and the drives list of the
-  initial-setup call make one only with the sharing model the server defines for it
-  (`DriveManager.AssertCoreAppDriveAsDefined`), and it is never converted, so an older identity's
+  definition when that is zero knowledge (a new identity's Chat drive); neither an install request nor the drives list of the
+  initial-setup call creates one (one that isn't there is refused, `invalidDrive`,
+  `DriveManager.AssertNotAMissingCoreAppDrive`), the owner's create-drive route makes one as the server defines it,
+  taking only the browser's keys from the request, and refuses a request for another sharing model
+  (`DriveManager.AsDefinedIfCoreAppDrive`), and it is never converted, so an older identity's
   Chat drive stays Server Share **(V, tested)**. Every other drive, a pre-installed app's included, is what its app's request says.
 - **Pre-installed apps** (`PreinstalledApps`): Email, Location (Emergency Location Access), Moments, Webdrop, Vault,
   Filesync and Photos. They are only

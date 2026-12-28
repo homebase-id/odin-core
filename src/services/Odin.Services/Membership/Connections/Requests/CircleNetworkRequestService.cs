@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Data.Common;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -15,6 +16,7 @@ using Odin.Core.Fluff;
 using Odin.Core.Identity;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Cache;
+using Odin.Core.Storage.Exceptions;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Storage.Database.Identity.Wrappers;
 using Odin.Core.Time;
@@ -1471,6 +1473,58 @@ namespace Odin.Services.Membership.Connections.Requests
         {
             odinContext.Caller.AssertHasMasterKey();
             return UpdateAllSentRequestsAsync(store => store.RemoveAppAndCircles(appId, ownedCircleIds));
+        }
+
+        /// <summary>
+        /// Adds <paramref name="circle"/>, a circle granted on connect that was made after they were sent, to every sent
+        /// request still waiting: whoever accepts one then is in the circle, as whoever is sent a request now
+        /// (<see cref="WithConnectCirclesAsync"/>).  Returns how many requests it was added to.
+        /// </summary>
+        /// <remarks>
+        /// Minted as the request's other grants were (<see cref="CreateTokenAndExchangeGrantAsync"/>): with the request's
+        /// own key where the owner sent it, and without one where an app or an introduction did, which a circle granted
+        /// on connect doesn't need, as it grants no key.  A request it can't be minted for is logged as an error and
+        /// skipped, and its recipient stays out of the circle until someone adds them; a database error is thrown on.
+        /// </remarks>
+        public async Task<int> AddConnectCircleToSentRequestsAsync(CircleDefinition circle, IOdinContext odinContext)
+        {
+            odinContext.Caller.AssertHasMasterKey();
+            var masterKey = odinContext.Caller.GetMasterKey();
+            var circleId = circle.Id.Value;
+            var added = 0;
+            foreach (var request in await _sentRequestValueStorage.GetByCategoryAsync<ConnectionRequest>(tblKeyThreeValue, SentRequestsDataType))
+            {
+                var store = request.PendingPeerKeyStore;
+                if (store == null || store.CircleGrants.ContainsKey(circleId) ||
+                    (store.PendingEnrollments ?? []).Any(p => p.CircleId == circleId))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    using var keyStoreKey = store.MasterKeyEncryptedPeerKey?.DecryptKeyClone(masterKey);
+                    IStorageKeySource storageKeySource =
+                        keyStoreKey == null ? NoStorageKeySource.Instance : new MasterKeyStorageKeySource(masterKey);
+                    store.CircleGrants[circleId] =
+                        await circleMembershipService.CreateCircleGrantAsync(keyStoreKey, circle, storageKeySource, odinContext);
+                    var appGrants = await _cns.CreateAppCircleGrantList(keyStoreKey, [circle.Id], storageKeySource, odinContext);
+                    foreach (var appGrant in appGrants.Values.SelectMany(byCircle => byCircle.Values))
+                    {
+                        store.AddUpdateAppCircleGrant(appGrant);
+                    }
+
+                    await UpsertSentConnectionRequestAsync(request);
+                    added++;
+                }
+                catch (Exception e) when (e is not DbException and not OdinDatabaseException)
+                {
+                    logger.LogError(e, "Adding the {circle} circle ({circleId}) to the request sent to {recipient} failed: skipped",
+                        circle.Name, circleId, request.Recipient);
+                }
+            }
+
+            return added;
         }
 
         /// <remarks>

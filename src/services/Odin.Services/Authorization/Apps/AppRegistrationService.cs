@@ -375,14 +375,7 @@ namespace Odin.Services.Authorization.Apps
                     continue;
                 }
 
-                if (Reserved.IsCoreAppDrive(drive.TargetDrive.Alias.Value))
-                {
-                    throw new OdinClientException(
-                        $"Drive {drive.TargetDrive.Alias} is a core app's and isn't there yet: an install doesn't create it, " +
-                        "the server or the owner's browser at a password login does",
-                        OdinClientErrorCode.InvalidDrive);
-                }
-
+                DriveManager.AssertNotAMissingCoreAppDrive(drive);
                 drive.AppId = request.AppId;
                 _ = drive.SharingModel.IsZeroKnowledgeDrive()
                     ? await zeroKnowledgeKeys.Value.CreateZeroKnowledgeDriveAsync(drive, odinContext, completeItsBuiltInApp: false)

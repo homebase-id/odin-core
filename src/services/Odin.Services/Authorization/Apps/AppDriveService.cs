@@ -76,12 +76,12 @@ public class AppDriveService(
     /// owner's: the owner console's own, one for an app not registered yet (its registration's request grants it) or
     /// revoked (which couldn't make it itself), and one the platform's tree gives an app, which an install makes and grants
     /// as the app's definition says.  A zero-knowledge drive has its own route (<c>ZeroKnowledgeKeyService</c>).  A core
-    /// app's drive only as <see cref="DriveManager.AssertCoreAppDriveAsDefined"/> allows.
+    /// app's drive as <see cref="DriveManager.AsDefinedIfCoreAppDrive"/> gives it.
     /// </summary>
     public async Task<StorageDrive> CreateDriveAsOwnerAsync(CreateDriveRequest request, IOdinContext odinContext)
     {
         OdinValidationUtils.AssertNotNull(request, nameof(request));
-        DriveManager.AssertCoreAppDriveAsDefined(request);
+        request = DriveManager.AsDefinedIfCoreAppDrive(request);
         if (request.AppId is { } appId && request.TargetDrive?.Alias?.Value is { } driveId &&
             OwnerActsAsApp(appId, driveId, request.SharingModel))
         {

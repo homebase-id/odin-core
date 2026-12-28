@@ -10,6 +10,7 @@ using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Core.Identity;
 using Odin.Core.Storage;
+using Odin.Core.Storage.Database.Identity.Connection;
 using Odin.Hosting.Tests._Universal.ApiClient.Owner.CircleMembership;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.AppDrives;
@@ -142,6 +143,62 @@ public class ChatDrivePrivateTests : V2Fixture
     }
 
     [Test]
+    public async Task WhoWasSentARequestBeforeTheChatDriveWasMadeAndAcceptsAfterIsInTheChatCircleAndCanDepositAMessage()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var sam = await LoginAsOwner(Identities.Sam);
+
+        // Frodo sends first: his request carries the grants of that moment, when there was no Chat circle to grant
+        var sent = await frodo.Connections.SendConnectionRequest(sam.Identity);
+        Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.OK), sent.Error?.Content);
+
+        var keys = (await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey))[Chat.Alias];
+
+        // Sam accepts after the drive, and its circle, were made
+        var accepted = await sam.Connections.AcceptConnectionRequest(frodo.Identity);
+        Assert.That(accepted.StatusCode, Is.EqualTo(HttpStatusCode.OK), accepted.Error?.Content);
+        Assert.That(await CirclesGrantedAsync(frodo, sam.Identity), Does.Contain(ChatApp.ChatCircle.Id.Value),
+            "the circle was added to the request that waited, so Sam is in it");
+
+        var key = await PeerDrivePublicKeyAsync(sam, frodo.Identity, ChatApp.Definition.AppSlug, ChatDefinition.DriveSlug);
+        Assert.That(key.CallerMayWrite, Is.True, "and may write to the Chat drive");
+        var uniqueId = Guid.NewGuid();
+        await SendDepositAsync(sam, sam, frodo, key.PublicKeyJwk, uniqueId, Content, remoteDrive: Chat);
+        Assert.That(ZkBrowser.OpenDeposit(await HeaderByUniqueIdAsync(frodo, uniqueId, Chat), keys.WriteOnlyPrivateKey).ToStringFromUtf8Bytes(),
+            Is.EqualTo(Content));
+    }
+
+    [Test]
+    public async Task ADatabaseErrorWhileEnrollingFailsTheDrivesCreationAndTheNextLoginMakesIt()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var sam = await LoginAsOwner(Identities.Sam);
+        await PeerFlow.ConnectAsync(sam, frodo);
+        var route = frodo.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>();
+
+        // A connection's row can't be written: a database error, which isn't a refusal for that one identity
+        await ExecuteSqlAsync(frodo,
+            "CREATE TRIGGER no_connection_writes BEFORE UPDATE ON Connections BEGIN SELECT RAISE(ABORT, 'no writes'); END;");
+        const string databaseError = "ExecuteReaderAsync failed";
+        ExpectErrorLogEvent($"\"{databaseError}\"");
+
+        var failed = await route.CreateDrive(AppInstalls.OwnDrive(ChatDefinition, zkMasterKey));
+
+        // The write's own error: skipped, it left a transaction that fails at its commit with "No transaction available"
+        Assert.That(failed.StatusCode, Is.EqualTo(HttpStatusCode.InternalServerError), "the creation fails, not skipping Sam");
+        Assert.That(failed.Error!.Content, Does.Contain(databaseError));
+        Assert.That((await frodo.Admin.GetDrives()).Select(d => d.TargetDriveInfo), Has.None.EqualTo(Chat), "no drive is left");
+        Assert.That(await frodo.Admin.IsAppRegistered(ChatApp.AppId), Is.False, "nor Chat registered");
+        Assert.That(await CircleIdsAsync(frodo), Has.None.EqualTo(ChatApp.ChatCircle.Id), "nor its circle made");
+
+        // The next login tries again, and with the database well, Sam is enrolled
+        await ExecuteSqlAsync(frodo, "DROP TRIGGER no_connection_writes;");
+        await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
+        Assert.That((await frodo.Admin.GetDrive(Chat)).SharingModel, Is.EqualTo(DriveSharingModel.Private));
+        Assert.That(await CirclesGrantedAsync(frodo, sam.Identity), Does.Contain(ChatApp.ChatCircle.Id.Value));
+    }
+
+    [Test]
     public async Task AConnectionThatCannotBeEnrolledIsSkippedAndTheChatDriveIsStillMade()
     {
         var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
@@ -193,6 +250,32 @@ public class ChatDrivePrivateTests : V2Fixture
             "Private, with the browser's keys");
         Assert.That(await frodo.Admin.IsAppRegistered(ChatApp.AppId), Is.True, "and the server registered Chat");
         Assert.That(await CircleIdsAsync(frodo), Does.Contain(ChatApp.ChatCircle.Id), "with its circle");
+    }
+
+    [Test]
+    public async Task TheOwnersCreateDriveRouteMakesTheChatDriveAsTheServerDefinesItWhateverElseTheRequestGives()
+    {
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        var keys = ZkBrowser.MakeDriveKeys(Chat.Alias, zkMasterKey);
+
+        // Private, with the browser's keys; the rest is the request's own: another type, owner, slugs, name and OwnerOnly
+        var made = await frodo.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>().CreateDrive(new CreateDriveRequest
+        {
+            TargetDrive = new TargetDrive { Alias = Chat.Alias, Type = Guid.NewGuid() },
+            Name = "Not the Chat drive", Metadata = "", AppId = Guid.NewGuid(),
+            DriveSlug = (OdinSlug)"not-chat", DriveTypeSlug = (OdinSlug)"other-type",
+            OwnerOnly = true, SharingModel = DriveSharingModel.Private, ZkKeys = keys.Request
+        });
+
+        Assert.That(made.StatusCode, Is.EqualTo(HttpStatusCode.OK), made.Error?.Content);
+        var drive = (await frodo.Admin.GetDrives()).Single(d => d.TargetDriveInfo.Alias == Chat.Alias);
+        Assert.That((drive.TargetDriveInfo, drive.Name, drive.AppId, drive.DriveSlug, drive.DriveTypeSlug, drive.OwnerOnly),
+            Is.EqualTo((Chat, ChatDefinition.Name, (Guid?)ChatApp.AppId, ChatDefinition.DriveSlug, ChatDefinition.DriveTypeSlug, ChatDefinition.OwnerOnly)),
+            "the drive is the server's definition, whatever the request said");
+        Assert.That((drive.SharingModel, drive.WriteOnlyPublicKeyJwk), Is.EqualTo((DriveSharingModel.Private, keys.WriteOnlyPublicKeyJwk)),
+            "with only the keys taken from the request");
+        Assert.That(await frodo.Admin.IsAppRegistered(ChatApp.AppId), Is.True, "and Chat follows, with its circle");
+        Assert.That(await CircleIdsAsync(frodo), Does.Contain(ChatApp.ChatCircle.Id));
     }
 
     [Test]
@@ -486,6 +569,16 @@ public class ChatDrivePrivateTests : V2Fixture
                 ..ChatApp.Definition.Drives.Where(d => d.TargetDrive != Chat).Select(d => AppInstalls.OwnDrive(d))
             ],
             circles: AppInstalls.CirclesOf(ChatApp.AppId));
+    }
+
+    /// <summary>Runs <paramref name="sql"/> on <paramref name="owner"/>'s identity database: for a fault no request can make.</summary>
+    private async Task ExecuteSqlAsync(OwnerSession owner, string sql)
+    {
+        await using var scope = Host.GetTenantScope(owner.Identity.DomainName).BeginLifetimeScope();
+        await using var connection = await scope.Resolve<ScopedIdentityConnectionFactory>().CreateScopedConnectionAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync();
     }
 
     private static async Task<List<GuidId>> CircleIdsAsync(OwnerSession owner)

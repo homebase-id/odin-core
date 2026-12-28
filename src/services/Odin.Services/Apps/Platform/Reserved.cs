@@ -4,7 +4,9 @@ using System.Linq;
 using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Services.Drives;
+using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Circles;
+using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.Configuration.VersionUpgrade.Version19tov20;
 using Odin.Services.Configuration.VersionUpgrade.Version20tov21;
 
@@ -42,14 +44,22 @@ public static class Reserved
 
     /// <summary>
     /// A core app's drive: what it is, the server's definition decides, and no request (#2418).  The server makes it at
-    /// setup, or has the owner's browser make one defined zero knowledge (Chat's, Private).  So an install never creates
-    /// one, and an older Chat build signing in before the browser made the Chat drive can't create it Server Share
-    /// (<c>AppRegistrationService.CreateOwnDrivesAsync</c>); the owner's create-drive route and the setup call's drives
-    /// list make one only with the sharing model it is defined with (<c>DriveManager.AssertCoreAppDriveAsDefined</c>);
-    /// and it is never converted by <c>ZkDriveConversionService</c>.  A narrower set than <see cref="IsSystemDrive"/>,
-    /// which also holds the pre-installed apps' drives: those are what their app's request says.
+    /// setup, or has the owner's browser make one defined zero knowledge (Chat's, Private).  So neither an install nor
+    /// the setup call's drives list creates one (<c>DriveManager.AssertNotAMissingCoreAppDrive</c>), and an older Chat
+    /// build signing in before the browser made the Chat drive can't create it Server Share; the owner's create-drive
+    /// route, which the browser makes it with, makes it as defined and takes only the keys from the request
+    /// (<c>DriveManager.AsDefinedIfCoreAppDrive</c>); and it is never converted by <c>ZkDriveConversionService</c>.  A
+    /// narrower set than <see cref="IsSystemDrive"/>, which also holds the pre-installed apps' drives: those are what
+    /// their app's request says.
     /// </summary>
     public static bool IsCoreAppDrive(Guid driveId) => DriveOwners.TryGetValue(driveId, out var owner) && CoreApps.Contains(owner);
+
+    /// <summary>
+    /// A core app's drive as the server defines it, with <paramref name="zkKeys"/> for its keys: the owner's browser's,
+    /// for one defined zero knowledge.  Only for a drive <see cref="IsCoreAppDrive"/> names.
+    /// </summary>
+    public static CreateDriveRequest CoreAppDriveAsDefined(Guid driveId, ZkConvertDriveRequest? zkKeys) =>
+        PlatformApps.SeededDrives.First(d => d.TargetDrive.Alias.Value == driveId).WithZkKeys(zkKeys!);
 
     /// <summary>The platform app <paramref name="slug"/> is reserved for when that isn't <paramref name="appId"/>, else null.</summary>
     public static (Guid AppId, string Name)? AppSlugReservedForAnother(OdinSlug slug, Guid appId) =>

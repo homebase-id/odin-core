@@ -304,12 +304,12 @@ public class SystemInitializeConfigTests : V2Fixture
     }
 
     /// <summary>
-    /// The setup call's drives list makes a core app's drive only with the sharing model the server defines for it.  The
-    /// Chat drive is Private and the owner's browser's to make: named in the list with no sharing model, or as Private
-    /// Share, it is refused.  Over the V2 route.
+    /// The setup call's drives list never creates a core app's drive.  The Chat drive is the owner's browser's to make,
+    /// on the route that registers Chat with it: named in the list it is refused, whatever sharing model it is given.
+    /// Over the V2 route.
     /// </summary>
     [Test]
-    public async Task TheSetupCallRefusesADrivesListNamingTheChatDriveWithAnotherSharingModel()
+    public async Task TheSetupCallRefusesADrivesListNamingTheMissingChatDriveWhateverSharingModelItGives()
     {
         var owner = await LoginAsOwner();
         var setup = owner.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>();
@@ -318,7 +318,11 @@ public class SystemInitializeConfigTests : V2Fixture
 
         var privateShare = AppInstalls.OwnDrive(chat, zkMasterKey);
         privateShare.SharingModel = DriveSharingModel.SelectiveShare;
-        foreach (var (drive, how) in new[] { (OlderIdentityDrives.ServerShare(chat), "with no sharing model"), (privateShare, "Private Share") })
+        foreach (var (drive, how) in new[]
+                 {
+                     (OlderIdentityDrives.ServerShare(chat), "with no sharing model"), (privateShare, "Private Share"),
+                     (AppInstalls.OwnDrive(chat, zkMasterKey), "Private, with keys from the browser")
+                 })
         {
             var refused = await setup.Initialize(new InitialSetupRequest { Drives = [drive] });
 

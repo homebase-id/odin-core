@@ -709,22 +709,28 @@ Vault, Email and Filesync already read and write their zero-knowledge drives (st
 - **Who connected meanwhile is in the Chat circle once it is made** **(V, tested)**: a connection is enrolled in the
   circles granted on connect that are there, so when the server makes a waiting app's circles it enrols every connected
   identity in those granted on connect, by the rule a new connection follows (`Provisioner.EnrollConnectedAsync`,
-  `CircleNetworkService.BackfillCircleAsync`). The rule is any app's; Chat's is the only such circle today. One
-  identity that can't be enrolled is logged as an error, with the identity and the circle, and skipped, as the v17 to
-  v18 upgrade does: it doesn't stop the drive from being made **(V, tested)**.
-- **A message for an identity whose Chat drive isn't made yet** can't be delivered: the sender's side records the
-  failure and sends again later **(I: not tested)**.
-- **An install never creates a core app's drive** (`Reserved.IsCoreAppDrive`, `AppRegistrationService.CreateOwnDrivesAsync`)
-  **(V, tested)**: the server decides for the core apps' drives, so an install request naming one that isn't there is
-  refused (`invalidDrive`), whatever sharing model it gives. An older Chat build signing in before the browser made the
-  drive can't create it Server Share; the owner's next password login makes it. A drive of any other app, a
-  pre-installed one included, is made as its request says.
-- **Every other request that can create a drive makes a core app's drive only as the server defines it**
-  (`DriveManager.AssertCoreAppDriveAsDefined`) **(V, tested)**: the owner's create-drive route
-  (`AppDriveService.CreateDriveAsOwnerAsync`, `ZeroKnowledgeKeyService.CreateZeroKnowledgeDriveAsync`) makes the Chat
-  drive Private, with the browser's keys, which is how the browser makes it; with no sharing model, or as Private
-  Share, it is refused (`invalidDrive`). So is the drives list of the initial-setup call
-  (`TenantConfigService.EnsureInitialOwnerSetupAsync`) when it names the Chat drive with another model.
+  `CircleNetworkService.BackfillCircleAsync`). The rule is any app's; Chat's is the only such circle today. The same
+  goes for whoever was sent a connection request meanwhile and accepts after: a sent request carries the grants of the
+  moment it was sent, so the circle is added to the sent requests still waiting
+  (`CircleNetworkRequestService.AddConnectCircleToSentRequestsAsync`) **(V, tested)**. One identity that can't be
+  enrolled is logged as an error, with the identity and the circle, and skipped, as the v17 to v18 upgrade does: it
+  doesn't stop the drive from being made, and stays out of the circle until someone adds them **(V, tested)**. A
+  database error is not such a case: it fails the drive's creation, which the next login tries again **(V, tested)**.
+- **A message for an identity whose Chat drive isn't made yet** can't be delivered: the recipient's server refuses
+  it, the sender's server gives up on it, as a refusal of that kind is final (`OutboxWorkerBase`), and the file's
+  transfer history says so. The sender's app sends it again **(I: not tested)**.
+- **No install and no setup call creates a core app's drive** (`Reserved.IsCoreAppDrive`,
+  `DriveManager.AssertNotAMissingCoreAppDrive`, asked by `AppRegistrationService.CreateOwnDrivesAsync` and the drives
+  list of the initial-setup call, `TenantConfigService`) **(V, tested)**: the server decides for the core apps' drives,
+  so a request naming one that isn't there is refused (`invalidDrive`), whatever sharing model it gives; one that is
+  there is left as it is. An older Chat build signing in before the browser made the drive can't create it Server
+  Share; the owner's next password login makes it. A drive of any other app, a pre-installed one included, is made as
+  its request says.
+- **The owner's create-drive route makes a core app's drive as the server defines it**
+  (`DriveManager.AsDefinedIfCoreAppDrive`, asked by `AppDriveService.CreateDriveAsOwnerAsync` and
+  `ZeroKnowledgeKeyService.CreateZeroKnowledgeDriveAsync`) **(V, tested)**: it is how the browser makes the Private
+  Chat drive, and it takes only the browser's keys from the request, so another type, owner, slug or `OwnerOnly` in the
+  request doesn't reach the drive. A request asking for another sharing model is refused (`invalidDrive`).
 - **An older identity keeps its Server Share Chat drive** **(V, tested)**: the conversion refuses a core app's drive,
   with its app's ticket and without ([The sharing model of existing and new drives](#the-sharing-model-of-existing-and-new-drives)).
   Converting it is **Not decided**.
