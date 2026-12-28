@@ -6,6 +6,7 @@ using System.Net;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Core;
+using Odin.Core.Exceptions;
 using Odin.Hosting.Controllers.OwnerToken.AppManagement;
 using Odin.Hosting.Controllers.OwnerToken.Drive;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Apps;
@@ -15,6 +16,7 @@ using Odin.Hosting.Tests._Universal.ApiClient.Owner.Configuration;
 using Odin.Hosting.Tests._Universal.ApiClient.Owner.DriveManagement;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Auth;
+using Odin.Hosting.Tests.V2.OwnerConsole;
 using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
@@ -24,6 +26,7 @@ using Odin.Services.Configuration;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Circles;
+using Odin.Services.Util;
 
 namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 
@@ -298,6 +301,45 @@ public class SystemInitializeConfigTests : V2Fixture
             additionalCircle.DriveGrants.Count(dg => dg.PermissionedDrive == additionalCircle.DriveGrants.Single().PermissionedDrive),
             Is.EqualTo(1),
             "The contact drive should be in the additional circle");
+    }
+
+    /// <summary>
+    /// The setup call's drives list makes a core app's drive only with the sharing model the server defines for it.  The
+    /// Chat drive is Private and the owner's browser's to make: named in the list with no sharing model, or as Private
+    /// Share, it is refused.  Over the V2 route.
+    /// </summary>
+    [Test]
+    public async Task TheSetupCallRefusesADrivesListNamingTheChatDriveWithAnotherSharingModel()
+    {
+        var owner = await LoginAsOwner();
+        var setup = owner.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>();
+        var zkMasterKey = (await ZkOwnerSteps.CreateKeysAsync(owner, OwnerLogin.DefaultPassword)).MasterKey;
+        var chat = PlatformApps.DriveDefinition(ChatApp.ChatDrive);
+
+        var withNoModel = new CreateDriveRequest
+        {
+            Name = chat.Name, TargetDrive = chat.TargetDrive, Metadata = chat.Metadata, AppId = chat.AppId,
+            DriveSlug = chat.DriveSlug, DriveTypeSlug = chat.DriveTypeSlug, AllowAnonymousReads = chat.AllowAnonymousReads,
+            OwnerOnly = chat.OwnerOnly
+        };
+        var privateShare = AppInstalls.OwnDrive(chat, zkMasterKey);
+        privateShare.SharingModel = DriveSharingModel.SelectiveShare;
+        foreach (var (drive, how) in new[] { (withNoModel, "with no sharing model"), (privateShare, "Private Share") })
+        {
+            var refused = await setup.Initialize(new InitialSetupRequest { Drives = [drive] });
+
+            Assert.That((refused.StatusCode, refused.ErrorCode()), Is.EqualTo((HttpStatusCode.BadRequest, OdinClientErrorCode.InvalidDrive)),
+                $"{how}: {refused.Error?.Content}");
+            Assert.That(refused.Error!.Content, Does.Contain("core app"), $"{how}: refused as a core app's drive");
+            Assert.That((await owner.Admin.GetDrives()).Select(d => d.TargetDriveInfo), Has.None.EqualTo(ChatApp.ChatDrive),
+                $"{how}: no Chat drive was made");
+        }
+
+        // Without it the same call sets the identity up, and the Chat drive is still the browser's to make
+        var done = await setup.Initialize(new InitialSetupRequest { Drives = [] });
+        Assert.That((done.StatusCode, done.Content), Is.EqualTo((HttpStatusCode.OK, true)), done.Error?.Content);
+        Assert.That((await ZkOwnerSteps.Client(owner).GetMissingDrives()).Content!.Select(d => (d.TargetDrive, d.SharingModel)),
+            Does.Contain((ChatApp.ChatDrive, DriveSharingModel.Private)));
     }
 
     /// <summary>

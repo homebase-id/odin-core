@@ -397,6 +397,8 @@ public class TenantConfigService(
 
         if (null == drive)
         {
+            // The setup call's own list: a core app's drive only as the server defines it, as on the owner's create route
+            DriveManager.AssertCoreAppDriveAsDefined(request);
             await driveManager.CreateDriveAsync(request, odinContext);
             return true;
         }

@@ -719,10 +719,12 @@ Vault, Email and Filesync already read and write their zero-knowledge drives (st
   refused (`invalidDrive`), whatever sharing model it gives. An older Chat build signing in before the browser made the
   drive can't create it Server Share; the owner's next password login makes it. A drive of any other app, a
   pre-installed one included, is made as its request says.
-- **The owner's create-drive route makes a core app's drive only as the server defines it**
-  (`DriveManager.AssertCoreAppDriveAsDefined`, asked by `AppDriveService.CreateDriveAsOwnerAsync` and
-  `ZeroKnowledgeKeyService.CreateZeroKnowledgeDriveAsync`) **(V, tested)**: the Chat drive Private, with the browser's
-  keys, which is how the browser makes it; with no sharing model, or as Private Share, it is refused (`invalidDrive`).
+- **Every other request that can create a drive makes a core app's drive only as the server defines it**
+  (`DriveManager.AssertCoreAppDriveAsDefined`) **(V, tested)**: the owner's create-drive route
+  (`AppDriveService.CreateDriveAsOwnerAsync`, `ZeroKnowledgeKeyService.CreateZeroKnowledgeDriveAsync`) makes the Chat
+  drive Private, with the browser's keys, which is how the browser makes it; with no sharing model, or as Private
+  Share, it is refused (`invalidDrive`). So is the drives list of the initial-setup call
+  (`TenantConfigService.EnsureInitialOwnerSetupAsync`) when it names the Chat drive with another model.
 - **An older identity keeps its Server Share Chat drive** **(V, tested)**: the conversion refuses a core app's drive,
   with its app's ticket and without ([The sharing model of existing and new drives](#the-sharing-model-of-existing-and-new-drives)).
   Converting it is **Not decided**.

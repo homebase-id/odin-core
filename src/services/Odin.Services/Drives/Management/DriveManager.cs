@@ -150,9 +150,11 @@ public class DriveManager : IDriveManager
     /// Private Share.  Any other drive is the request's to describe.
     /// </summary>
     /// <remarks>
-    /// Asked by the route's two service methods (<c>AppDriveService.CreateDriveAsOwnerAsync</c>,
-    /// <c>ZeroKnowledgeKeyService.CreateZeroKnowledgeDriveAsync</c>), not by <see cref="CreateDriveAsync"/>: setup and
-    /// the upgrades make the server-made drives through that, from the definitions themselves.
+    /// Asked where a request can create a drive: the owner's create route's two service methods
+    /// (<c>AppDriveService.CreateDriveAsOwnerAsync</c>, <c>ZeroKnowledgeKeyService.CreateZeroKnowledgeDriveAsync</c>) and
+    /// the setup call's drives list (<c>TenantConfigService</c>).  Not by <see cref="CreateDriveAsync"/>: the server's own
+    /// definitions come through it, and so does the test helper that stands for an older identity, whose Chat drive is
+    /// Server Share.
     /// </remarks>
     internal static void AssertCoreAppDriveAsDefined(CreateDriveRequest request)
     {
