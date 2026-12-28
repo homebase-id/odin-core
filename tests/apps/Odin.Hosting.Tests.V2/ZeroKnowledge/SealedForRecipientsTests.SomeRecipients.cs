@@ -213,9 +213,7 @@ public partial class SealedForRecipientsTests
 
         var newKey = WithNewIv(fileKey);
         var sealedFor = SealFor(newKey, a.Sam);
-        var sharedSecret = a.Frodo.Owner.SharedSecret;
-        var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, newKey,
-            EncryptedKeyHeader.EncryptKeyHeaderAes(newKey, newKey.Iv, ref sharedSecret), sent.NewVersionTag,
+        var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, newKey, null, sent.NewVersionTag,
             recipients: [a.Sam.Owner.Identity, a.Pippin.Owner.Identity], drive: a.Drive, sealedFor: sealedFor);
 
         Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);

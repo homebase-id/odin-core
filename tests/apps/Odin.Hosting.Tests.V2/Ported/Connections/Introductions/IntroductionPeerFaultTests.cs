@@ -34,10 +34,6 @@ public class IntroductionPeerFaultTests : V2Fixture
 
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Merry, Identities.Sam];
 
-    /// <summary>A fault a test armed but never triggered must not fire in the next test.</summary>
-    [TearDown]
-    public void ClearPeerFaults() => Host.PeerFaults.Clear();
-
     /// <summary>
     /// Sam's introductory request reaches Merry, who accepts it on arrival; her callback to Sam fails.
     /// </summary>

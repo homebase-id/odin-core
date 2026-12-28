@@ -285,6 +285,9 @@ public abstract class V2Fixture
     [TearDown]
     public void V2FixturePerTestTearDown()
     {
+        // A fault a test armed but never triggered, or never got to clear, must not fire in the next test
+        Host?.PeerFaults.Clear();
+
         if (LogStore == null)
         {
             return;
