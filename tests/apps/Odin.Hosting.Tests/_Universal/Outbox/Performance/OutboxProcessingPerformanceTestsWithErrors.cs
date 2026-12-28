@@ -47,7 +47,7 @@ namespace Odin.Hosting.Tests._Universal.Outbox.Performance
         {
             var folder = GetType().Name;
             _scaffold = new WebScaffold(folder);
-            _scaffold.RunBeforeAnyTests();
+            _scaffold.RunBeforeAnyTests(testIdentities: [TestIdentities.Frodo, TestIdentities.Samwise]);
 
             // The test chats on Server Share Chat drives, as identities made before the Chat drive was Private have
             _scaffold.GiveTheChatDriveAnOlderIdentityHasAsync(TestIdentities.Frodo, TestIdentities.Samwise).GetAwaiter().GetResult();
