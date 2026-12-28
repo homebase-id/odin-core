@@ -6,12 +6,11 @@ using System.Net;
 using System.Threading.Tasks;
 using Autofac;
 using NUnit.Framework;
-using Odin.Core;
 using Odin.Core.Exceptions;
-using Odin.Core.Serialization;
 using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Auth;
+using Odin.Hosting.UnifiedV2.Drive.Read;
 using Odin.Hosting.UnifiedV2.Drive.Write;
 using Odin.Services.Base;
 using Odin.Services.Drives;
@@ -36,13 +35,14 @@ namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 /// </summary>
 public partial class SealedForRecipientsTests
 {
+    private static readonly (LatestTransferStatus?, bool?) Delivered = (LatestTransferStatus.Delivered, false);
     private static readonly (LatestTransferStatus?, bool?) NotQueuedForWantOfAKey = (LatestTransferStatus.RecipientKeysUnavailable, false);
 
     [Test]
     public async Task FromAPrivateDriveAFileReachesThoseItIsSealedForAndIsSentLaterToTheOneItWasNot()
     {
-        var a = await ArrangeAsync(DriveSharingModel.Private, withMerry: true);
-        var merry = a.Merry!;
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var merry = await JoinAsync(a, Identities.Merry);
         var uniqueId = Guid.NewGuid();
         var fileKey = KeyHeader.NewRandom16();
 
@@ -62,7 +62,7 @@ public partial class SealedForRecipientsTests
         Assert.That((await HeaderByUniqueIdAsync(a.Frodo.Owner, uniqueId, a.Drive)).FileId, Is.EqualTo(sent.FileId), "the file is stored");
 
         var history = await HistoryAsync(a, sent.FileId);
-        Assert.That(new[] { a.Sam, a.Pippin }.Select(r => StatusOf(history, r)), Is.All.EqualTo((LatestTransferStatus.Delivered, false)));
+        Assert.That(StatusesOf(history, a.Sam, a.Pippin), Is.All.EqualTo(Delivered));
         Assert.That(StatusOf(history, merry), Is.EqualTo(NotQueuedForWantOfAKey), "said on the file, for Merry");
 
         // Later Frodo's client has Merry's key, seals the same file key to it and sends the stored file to her alone
@@ -76,8 +76,7 @@ public partial class SealedForRecipientsTests
         Assert.That(StatusOf(await HistoryAsync(a, sent.FileId), merry).InOutbox, Is.True, "pending again, on the same row");
 
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
-        history = await HistoryAsync(a, sent.FileId);
-        Assert.That(new[] { a.Sam, a.Pippin, merry }.Select(r => StatusOf(history, r)), Is.All.EqualTo((LatestTransferStatus.Delivered, false)),
+        Assert.That(StatusesOf(await HistoryAsync(a, sent.FileId), a.Sam, a.Pippin, merry), Is.All.EqualTo(Delivered),
             "the outcome replaces what the file said for Merry");
         Assert.That(await ContentOfServerSharesCopyAsync(a, merry, uniqueId), Is.EqualTo(Content));
     }
@@ -98,8 +97,7 @@ public partial class SealedForRecipientsTests
         }));
         Assert.That(await QueuedForAsync(a, sent.FileId), Is.Empty, "nothing is queued");
         Assert.That((await HeaderByUniqueIdAsync(a.Frodo.Owner, uniqueId, a.Drive)).FileId, Is.EqualTo(sent.FileId), "the file is stored");
-        var history = await HistoryAsync(a, sent.FileId);
-        Assert.That(new[] { a.Sam, a.Pippin }.Select(r => StatusOf(history, r)), Is.All.EqualTo(NotQueuedForWantOfAKey));
+        Assert.That(StatusesOf(await HistoryAsync(a, sent.FileId), a.Sam, a.Pippin), Is.All.EqualTo(NotQueuedForWantOfAKey));
 
         // Sent again with none, it says the same again
         var again = await a.Frodo.Owner.Drives.Writer.SendFile(a.Drive.Alias, sent.FileId, new SendFileRequestV2 { Recipients = [a.Sam.Name] });
@@ -123,32 +121,27 @@ public partial class SealedForRecipientsTests
         var sent = await UploadAsync(a, uniqueId, fileKey, sealedFor, null, a.Sam, a.Pippin);
 
         Assert.That(sent.RecipientStatus.Values, Is.All.EqualTo(TransferStatus.Enqueued));
-        var sams = (await OutboxItemAsync(a.Frodo.Owner, a.Drive.Alias, sent.FileId, a.Sam.Owner.Identity)).State.TransferInstructionSet
-            .SharedSecretEncryptedKeyHeader;
-        Assert.That((sams.Type, sams.EncryptedAesKey), Is.EqualTo((EncryptionType.Sealed, sealedFor[a.Sam.Name].EncryptedAesKey)),
-            "Sam is sent the one the client sealed for him, as it came");
-        var pippins = (await OutboxItemAsync(a.Frodo.Owner, a.Drive.Alias, sent.FileId, a.Pippin.Owner.Identity)).State.TransferInstructionSet
-            .SharedSecretEncryptedKeyHeader;
-        Assert.That((pippins.Type, ZkSeal.IsSealedTo(pippins.EncryptedAesKey, ZkSeal.KeyId(a.Pippin.PublicKeyJwk)), pippins.Iv),
-            Is.EqualTo((EncryptionType.Sealed, true, fileKey.Iv)), "Pippin's is sealed by Frodo's server, to his drive's key");
+        AssertSamsIsTheClientsAndPippinsTheServers(a, sealedFor, fileKey,
+            (await OutboxItemAsync(a.Frodo.Owner, a.Drive.Alias, sent.FileId, a.Sam.Owner.Identity)).State.TransferInstructionSet
+            .SharedSecretEncryptedKeyHeader,
+            (await OutboxItemAsync(a.Frodo.Owner, a.Drive.Alias, sent.FileId, a.Pippin.Owner.Identity)).State.TransferInstructionSet
+            .SharedSecretEncryptedKeyHeader);
 
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
         Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo(Content));
         Assert.That(await PippinsContentAsync(a, uniqueId), Is.EqualTo(Content));
-        var history = await HistoryAsync(a, sent.FileId);
-        Assert.That(new[] { a.Sam, a.Pippin }.Select(r => StatusOf(history, r)), Is.All.EqualTo((LatestTransferStatus.Delivered, false)));
+        Assert.That(StatusesOf(await HistoryAsync(a, sent.FileId), a.Sam, a.Pippin), Is.All.EqualTo(Delivered));
     }
 
     [Test]
     public async Task AnUpdateFromAPrivateDriveReachesThoseItIsSealedForAndIsSentLaterToTheOneItWasNot()
     {
-        var a = await ArrangeAsync(DriveSharingModel.Private, withMerry: true);
-        var merry = a.Merry!;
+        var a = await ArrangeAsync(DriveSharingModel.Private);
+        var merry = await JoinAsync(a, Identities.Merry);
         var uniqueId = Guid.NewGuid();
         var (sent, fileKey) = await SendAsync(a, uniqueId, a.Sam, a.Pippin, merry);
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
-        Assert.That(StatusOf(await HistoryAsync(a, sent.FileId), merry), Is.EqualTo((LatestTransferStatus.Delivered, false)),
-            "precondition: all three have the file");
+        Assert.That(StatusOf(await HistoryAsync(a, sent.FileId), merry), Is.EqualTo(Delivered), "precondition: all three have the file");
 
         var newKey = WithNewIv(fileKey);
         var update = await UpdateAsync(a.Frodo.Owner, sent.FileId, uniqueId, newKey, a.Frodo.Lock(newKey)!, sent.NewVersionTag,
@@ -166,7 +159,7 @@ public partial class SealedForRecipientsTests
         Assert.That(await PippinsContentAsync(a, uniqueId), Is.EqualTo("updated"));
         Assert.That(await ContentOfServerSharesCopyAsync(a, merry, uniqueId), Is.EqualTo(Content), "Merry keeps the version she has");
         var history = await HistoryAsync(a, sent.FileId);
-        Assert.That(new[] { a.Sam, a.Pippin }.Select(r => StatusOf(history, r)), Is.All.EqualTo((LatestTransferStatus.Delivered, false)));
+        Assert.That(StatusesOf(history, a.Sam, a.Pippin), Is.All.EqualTo(Delivered));
         Assert.That(StatusOf(history, merry), Is.EqualTo(NotQueuedForWantOfAKey), "said on the file, for Merry");
 
         // The stored file, as updated, sent to Merry with its key sealed for her
@@ -179,7 +172,7 @@ public partial class SealedForRecipientsTests
             Is.EqualTo((HttpStatusCode.OK, (TransferStatus?)TransferStatus.Enqueued)), again.Error?.Content);
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
 
-        Assert.That(StatusOf(await HistoryAsync(a, sent.FileId), merry), Is.EqualTo((LatestTransferStatus.Delivered, false)));
+        Assert.That(StatusOf(await HistoryAsync(a, sent.FileId), merry), Is.EqualTo(Delivered));
         Assert.That(await ContentOfServerSharesCopyAsync(a, merry, uniqueId), Is.EqualTo("updated"));
     }
 
@@ -200,8 +193,7 @@ public partial class SealedForRecipientsTests
         Assert.That(await QueuedForAsync(a, sent.FileId), Is.Empty, "nothing is queued");
         var mine = await HeaderByUniqueIdAsync(a.Frodo.Owner, uniqueId, a.Drive);
         Assert.That(mine.FileMetadata.VersionTag, Is.EqualTo(update.Content.NewVersionTag), "the update is stored");
-        var history = await HistoryAsync(a, sent.FileId);
-        Assert.That(new[] { a.Sam, a.Pippin }.Select(r => StatusOf(history, r)), Is.All.EqualTo(NotQueuedForWantOfAKey));
+        Assert.That(StatusesOf(await HistoryAsync(a, sent.FileId), a.Sam, a.Pippin), Is.All.EqualTo(NotQueuedForWantOfAKey));
 
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
         Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo(Content), "Sam keeps the version he has");
@@ -225,12 +217,8 @@ public partial class SealedForRecipientsTests
 
         Assert.That(update.StatusCode, Is.EqualTo(HttpStatusCode.OK), update.Error?.Content);
         Assert.That(update.Content!.RecipientStatus.Values, Is.All.EqualTo(TransferStatus.Enqueued));
-        var sams = await UpdatesKeyHeaderForAsync(a, sent.FileId, a.Sam);
-        Assert.That((sams.Type, sams.EncryptedAesKey), Is.EqualTo((EncryptionType.Sealed, sealedFor[a.Sam.Name].EncryptedAesKey)),
-            "Sam is sent the one the client sealed for him, as it came");
-        var pippins = await UpdatesKeyHeaderForAsync(a, sent.FileId, a.Pippin);
-        Assert.That((pippins.Type, ZkSeal.IsSealedTo(pippins.EncryptedAesKey, ZkSeal.KeyId(a.Pippin.PublicKeyJwk)), pippins.Iv),
-            Is.EqualTo((EncryptionType.Sealed, true, newKey.Iv)), "Pippin's is sealed by Frodo's server, to his drive's key");
+        AssertSamsIsTheClientsAndPippinsTheServers(a, sealedFor, newKey,
+            await UpdatesKeyHeaderForAsync(a, sent.FileId, a.Sam), await UpdatesKeyHeaderForAsync(a, sent.FileId, a.Pippin));
 
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
         Assert.That(await SamsContentAsync(a, uniqueId), Is.EqualTo("updated"));
@@ -245,7 +233,7 @@ public partial class SealedForRecipientsTests
         var fileKey = KeyHeader.NewRandom16();
         var uniqueId = Guid.NewGuid();
 
-        var e = Assert.ThrowsAsync<Exception>(() => StageAndSendAsync(a, uniqueId, fileKey, SealFor(fileKey, a.Sam), a.Sam, a.Pippin));
+        var e = Assert.ThrowsAsync<Exception>(() => StageAndSendAsync(a, uniqueId, fileKey, SealFor(fileKey, a.Sam), null, a.Sam, a.Pippin));
 
         Assert.That(e?.Message, Does.EndWith(nameof(OdinClientErrorCode.InvalidKeyHeader)));
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
@@ -253,7 +241,7 @@ public partial class SealedForRecipientsTests
             Is.EqualTo(HttpStatusCode.NotFound), "nothing was sent, not to the one it was sealed for either");
 
         // The control: the same file and key header, to the one it is sealed for alone, is sent as before
-        var upload = await StageAndSendAsync(a, uniqueId, fileKey, SealFor(fileKey, a.Sam), a.Sam);
+        var upload = await StageAndSendAsync(a, uniqueId, fileKey, SealFor(fileKey, a.Sam), null, a.Sam);
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
         Assert.That(upload.Content!.RecipientStatus.Values, Is.All.EqualTo(TransferStatus.Enqueued));
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
@@ -261,35 +249,27 @@ public partial class SealedForRecipientsTests
     }
 
     [Test]
-    public async Task ACallerWithoutThePrivateDrivesKeyIsRefusedWithSealsAndWithoutAndNothingIsStored([Values] bool withSeals)
+    public async Task ACallerWithoutThePrivateDrivesKeyIsRefusedWithNoSealsToo()
     {
         // An app device that was not handed the app's zero-knowledge key: it may deposit, and could never seal the file's
-        // key for anyone later, so its send is refused before the deposit is stored, each way with the answer it always got
+        // key for anyone later, so its send is refused before the deposit is stored, with the answer it always got.  With
+        // key headers sealed for the recipients it is refused too, as having no access
+        // (OnlyAnAppDeviceHoldingThePrivateDrivesKeySendsFromIt)
         var a = await ArrangeAsync(DriveSharingModel.Private);
         var app = await AppSession.SetupAsync(a.Frodo.Owner, a.Drive, DrivePermission.ReadWrite,
             permissionKeys: [Odin.Services.Authorization.Permissions.PermissionKeys.UseTransitWrite]);
         var fileKey = KeyHeader.NewRandom16();
         var uniqueId = Guid.NewGuid();
 
-        Task<Refit.ApiResponse<CreateFileResult>> Deposit(TransitOptions options) => UploadAsAsync(app, a, uniqueId, fileKey, options);
+        // The upload client throws on any 400 rather than returning it
+        var e = Assert.ThrowsAsync<Exception>(() => UploadAsAsync(app, a, uniqueId, fileKey, new TransitOptions { Recipients = [a.Sam.Name] }));
 
-        if (withSeals)
-        {
-            var upload = await Deposit(new TransitOptions { Recipients = [a.Sam.Name], RecipientKeyHeaders = SealFor(fileKey, a.Sam) });
-            Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), upload.Error?.Content);
-        }
-        else
-        {
-            // The upload client throws on any 400 rather than returning it
-            var e = Assert.ThrowsAsync<Exception>(() => Deposit(new TransitOptions { Recipients = [a.Sam.Name] }));
-            Assert.That(e?.Message, Does.EndWith(nameof(OdinClientErrorCode.ZkDriveFileCannotBeSent)));
-        }
-
+        Assert.That(e?.Message, Does.EndWith(nameof(OdinClientErrorCode.ZkDriveFileCannotBeSent)));
         var read = await a.Frodo.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
         Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nothing was stored");
 
         // The control: the same deposit, sent to no one, lands, so the refusal was the send's
-        var deposit = await Deposit(new TransitOptions());
+        var deposit = await UploadAsAsync(app, a, uniqueId, fileKey, new TransitOptions());
         Assert.That(deposit.StatusCode, Is.EqualTo(HttpStatusCode.OK), deposit.Error?.Content);
     }
 
@@ -334,6 +314,24 @@ public partial class SealedForRecipientsTests
 
     // ---------------------------------------------------------------------------------------------
 
+    /// <summary>How Frodo's send to each of <paramref name="recipients"/> stands in <paramref name="history"/>.</summary>
+    private static IEnumerable<(LatestTransferStatus? Status, bool? InOutbox)> StatusesOf(FileTransferHistoryResponseV2 history,
+        params Party[] recipients) => recipients.Select(r => StatusOf(history, r));
+
+    /// <summary>
+    /// Of the key headers Frodo's outbox holds for a send with <paramref name="sealedFor"/>, which has one for Sam alone:
+    /// <paramref name="sams"/> is the client's, as it came, and <paramref name="pippins"/> one his server sealed to
+    /// Pippin's drive's key, under the IV of <paramref name="fileKey"/>.
+    /// </summary>
+    private static void AssertSamsIsTheClientsAndPippinsTheServers(Arranged a, Dictionary<string, EncryptedKeyHeader> sealedFor,
+        KeyHeader fileKey, EncryptedKeyHeader sams, EncryptedKeyHeader pippins)
+    {
+        Assert.That((sams.Type, sams.EncryptedAesKey), Is.EqualTo((EncryptionType.Sealed, sealedFor[a.Sam.Name].EncryptedAesKey)),
+            "Sam is sent the one the client sealed for him, as it came");
+        Assert.That((pippins.Type, ZkSeal.IsSealedTo(pippins.EncryptedAesKey, ZkSeal.KeyId(a.Pippin.PublicKeyJwk)), pippins.Iv),
+            Is.EqualTo((EncryptionType.Sealed, true, fileKey.Iv)), "Pippin's is sealed by Frodo's server, to his drive's key");
+    }
+
     /// <summary>Whom Frodo's outbox holds an item of <paramref name="fileId"/> for.</summary>
     private async Task<List<string>> QueuedForAsync(Arranged a, Guid fileId)
     {
@@ -345,20 +343,16 @@ public partial class SealedForRecipientsTests
     private async Task<EncryptedKeyHeader> UpdatesKeyHeaderForAsync(Arranged a, Guid fileId, Party recipient)
     {
         var (state, _) = await OutboxItemAsync(a.Frodo.Owner, a.Drive.Alias, fileId, recipient.Owner.Identity);
-        return OdinSystemSerializer.Deserialize<EncryptedRecipientFileUpdateInstructionSet>(state.Data.ToStringFromUtf8Bytes())!
-            .EncryptedKeyHeader;
+        return state.DeserializeData<EncryptedRecipientFileUpdateInstructionSet>().EncryptedKeyHeader;
     }
-
-    /// <summary>The content of <paramref name="reader"/>'s copy on their Server Share drive, as Sam's is read.</summary>
-    private static async Task<string> ContentOfServerSharesCopyAsync(Arranged a, Party reader, Guid uniqueId) =>
-        ContentAsOwner(reader.Owner, await HeaderByUniqueIdAsync(reader.Owner, uniqueId, a.Drive));
 
     /// <summary>
     /// Frodo's file staged on his transient drive and sent to the drives of <paramref name="recipients"/>, with
-    /// <paramref name="sealedFor"/>; its own key header is the client's default, locked with its shared secret.
+    /// <paramref name="sealedFor"/>; its own key header is <paramref name="lockedKeyHeader"/>, or the client's default,
+    /// locked with its shared secret.
     /// </summary>
     private static async Task<Refit.ApiResponse<CreateFileResult>> StageAndSendAsync(Arranged a, Guid uniqueId, KeyHeader fileKey,
-        Dictionary<string, EncryptedKeyHeader> sealedFor, params Party[] recipients)
+        Dictionary<string, EncryptedKeyHeader> sealedFor, EncryptedKeyHeader? lockedKeyHeader, params Party[] recipients)
     {
         var (upload, _, _, _) = await a.Frodo.Owner.Drives.Writer.CreateEncryptedFile(SystemDriveConstants.TransientTempDrive.Alias,
             SendableMetadata(uniqueId), new TransitOptions
@@ -367,7 +361,7 @@ public partial class SealedForRecipientsTests
                 Recipients = recipients.Select(r => r.Name).ToList(),
                 RemoteTargetDrive = a.Drive,
                 RecipientKeyHeaders = sealedFor
-            }, keyHeader: fileKey);
+            }, keyHeader: fileKey, lockedKeyHeader: lockedKeyHeader);
         return upload;
     }
 

@@ -54,9 +54,8 @@ namespace Odin.Services.Peer.Outgoing.Drive
         /// The file's key sealed for its recipients by the sender's client, for all of them or for some: the recipient's
         /// domain name, in lower case, and the key header sealed to the public key of their drive the file goes to
         /// (<see cref="EncryptionType.Sealed"/>), under the IV of the file's own key header.  Each recipient named here is
-        /// sent theirs as it came, in place of the file's key locked for them by this server, which locks it for the others
-        /// where it can; where it can't, the file isn't queued for them, and its transfer history says so
-        /// (<see cref="ZkDriveFiles.AssertMayBeSent"/>).
+        /// sent theirs as it came, in place of the file's key locked for them by this server; what the others get is
+        /// <see cref="ZkDriveFiles.AssertMayBeSent"/>'s.
         /// </summary>
         public Dictionary<string, EncryptedKeyHeader> RecipientKeyHeaders { get; set; }
 

@@ -37,9 +37,9 @@ namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 /// on the file (<see cref="ZkDriveFiles.AssertMayBeSent"/>; SealedForRecipientsTests.SomeRecipients.cs).
 /// </summary>
 /// <remarks>
-/// Frodo sends from his drive of the model under test; Sam's drive is Server Share and Pippin's is Private, and Merry's,
-/// when a test has a third recipient, is Server Share.  All drives are the same target drive, as each identity's Chat
-/// drive is.
+/// Frodo sends from his drive of the model under test; Sam's drive is Server Share and Pippin's is Private.  All three
+/// drives are the same target drive, as each identity's Chat drive is.  A test with a third recipient has Merry join
+/// (<see cref="JoinAsync"/>).
 /// </remarks>
 [TestFixture]
 public partial class SealedForRecipientsTests : V2Fixture
@@ -483,15 +483,7 @@ public partial class SealedForRecipientsTests : V2Fixture
         var own = EncryptedKeyHeader.SealedTo(fileKey, a.Sam.PublicKeyJwk);
         own.Iv = null;
 
-        var e = Assert.ThrowsAsync<Exception>(() => a.Frodo.Owner.Drives.Writer.CreateEncryptedFile(
-            SystemDriveConstants.TransientTempDrive.Alias, SendableMetadata(Guid.NewGuid()),
-            new TransitOptions
-            {
-                IsTransient = true,
-                Recipients = [a.Sam.Name],
-                RemoteTargetDrive = a.Drive,
-                RecipientKeyHeaders = SealFor(fileKey, a.Sam)
-            }, keyHeader: fileKey, lockedKeyHeader: own));
+        var e = Assert.ThrowsAsync<Exception>(() => StageAndSendAsync(a, Guid.NewGuid(), fileKey, SealFor(fileKey, a.Sam), own, a.Sam));
 
         Assert.That(e?.Message, Does.EndWith(nameof(OdinClientErrorCode.InvalidKeyHeader)));
     }
@@ -521,17 +513,15 @@ public partial class SealedForRecipientsTests : V2Fixture
         var fileKey = KeyHeader.NewRandom16();
         var uniqueId = Guid.NewGuid();
 
-        var (upload, _, _, _) = await app.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, SendableMetadata(uniqueId),
-            new TransitOptions { Recipients = [a.Sam.Name], RecipientKeyHeaders = SealFor(fileKey, a.Sam) },
-            keyHeader: fileKey, lockedKeyHeader: EncryptedKeyHeader.SealedTo(fileKey, a.Frodo.PublicKeyJwk));
+        var upload = await UploadAsAsync(app, a, uniqueId, fileKey,
+            new TransitOptions { Recipients = [a.Sam.Name], RecipientKeyHeaders = SealFor(fileKey, a.Sam) });
 
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), upload.Error?.Content);
         var read = await a.Frodo.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
         Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nothing was stored");
 
         // The control: the same deposit, sent to no one, lands
-        var (deposit, _, _, _) = await app.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, SendableMetadata(uniqueId), new TransitOptions(),
-            keyHeader: fileKey, lockedKeyHeader: EncryptedKeyHeader.SealedTo(fileKey, a.Frodo.PublicKeyJwk));
+        var deposit = await UploadAsAsync(app, a, uniqueId, fileKey, new TransitOptions());
         Assert.That(deposit.StatusCode, Is.EqualTo(HttpStatusCode.OK), deposit.Error?.Content);
     }
 
@@ -545,19 +535,16 @@ public partial class SealedForRecipientsTests : V2Fixture
             permissionKeys: [Odin.Services.Authorization.Permissions.PermissionKeys.UseTransitWrite]);
         var fileKey = KeyHeader.NewRandom16();
         var uniqueId = Guid.NewGuid();
-        var metadata = SendableMetadata(uniqueId);
 
-        var (upload, _, _, _) = await app.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, metadata,
-            new TransitOptions { Recipients = [a.Sam.Name], RecipientKeyHeaders = SealFor(fileKey, a.Sam) },
-            keyHeader: fileKey, lockedKeyHeader: EncryptedKeyHeader.SealedTo(fileKey, a.Frodo.PublicKeyJwk));
+        var upload = await UploadAsAsync(app, a, uniqueId, fileKey,
+            new TransitOptions { Recipients = [a.Sam.Name], RecipientKeyHeaders = SealFor(fileKey, a.Sam) });
 
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), upload.Error?.Content);
         var read = await a.Frodo.Owner.Drives.Reader.GetFileHeaderByUniqueIdAsync(uniqueId, a.Drive.Alias);
         Assert.That(read.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), "nothing was stored");
 
         // The control: the same deposit, sent to no one, lands, so the refusal was the send's
-        var (deposit, _, _, _) = await app.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, metadata, new TransitOptions(),
-            keyHeader: fileKey, lockedKeyHeader: EncryptedKeyHeader.SealedTo(fileKey, a.Frodo.PublicKeyJwk));
+        var deposit = await UploadAsAsync(app, a, uniqueId, fileKey, new TransitOptions());
         Assert.That(deposit.StatusCode, Is.EqualTo(HttpStatusCode.OK), deposit.Error?.Content);
 
         // A device handed the app's zero-knowledge key at sign-in, as chat-kmp's is, locks the file with the drive's key and sends
@@ -606,18 +593,17 @@ public partial class SealedForRecipientsTests : V2Fixture
         public EncryptedKeyHeader? Lock(KeyHeader fileKey) => Keys == null ? null : ZkBrowser.LockFileKey(fileKey, Keys.DriveKey);
     }
 
-    private sealed record Arranged(TargetDrive Drive, Party Frodo, Party Sam, Party Pippin, Party? Merry = null);
+    private sealed record Arranged(TargetDrive Drive, Party Frodo, Party Sam, Party Pippin);
 
     /// <summary>
     /// One target drive on all three: Frodo's of <paramref name="sendersModel"/>, Sam's Server Share and Pippin's Private.
-    /// Frodo may write to theirs, and they to his, which a read receipt needs.  With <paramref name="withMerry"/>, on
-    /// Merry's too, a Server Share drive.
+    /// Frodo may write to theirs, and they to his, which a read receipt needs.
     /// </summary>
     /// <param name="serverSendsUnsealed">
     /// A file Frodo's client didn't seal isn't sealed by his server either (<see cref="PeerFlow.SendUnsealedTo"/>), and
     /// waits in Sam's inbox
     /// </param>
-    private async Task<Arranged> ArrangeAsync(DriveSharingModel sendersModel, bool serverSendsUnsealed = false, bool withMerry = false)
+    private async Task<Arranged> ArrangeAsync(DriveSharingModel sendersModel, bool serverSendsUnsealed = false)
     {
         var drive = TargetDrive.NewTargetDrive();
         var frodo = await PartyAsync(Identities.Frodo, drive, sendersModel);
@@ -630,14 +616,18 @@ public partial class SealedForRecipientsTests : V2Fixture
             PeerFlow.SendUnsealedTo(drive);
         }
 
-        if (withMerry)
-        {
-            var merry = await PartyAsync(Identities.Merry, drive, DriveSharingModel.Collaborative);
-            await PeerFlow.ConnectAsync(frodo.Owner, merry.Owner, drive, DrivePermission.Write, DrivePermission.Write);
-            return new Arranged(drive, frodo, sam, pippin, merry);
-        }
-
         return new Arranged(drive, frodo, sam, pippin);
+    }
+
+    /// <summary>
+    /// <paramref name="identity"/> with the same target drive, a Server Share one, connected with Frodo as Sam is: a
+    /// recipient more.
+    /// </summary>
+    private async Task<Party> JoinAsync(Arranged a, string identity)
+    {
+        var party = await PartyAsync(identity, a.Drive, DriveSharingModel.Collaborative);
+        await PeerFlow.ConnectAsync(a.Frodo.Owner, party.Owner, a.Drive, DrivePermission.Write, DrivePermission.Write);
+        return party;
     }
 
     private async Task<Party> PartyAsync(string identity, TargetDrive drive, DriveSharingModel model)
@@ -702,8 +692,11 @@ public partial class SealedForRecipientsTests : V2Fixture
     }
 
     /// <summary>The content of Sam's copy, which his server makes its own file on this read.</summary>
-    private static async Task<string> SamsContentAsync(Arranged a, Guid uniqueId) =>
-        ContentAsOwner(a.Sam.Owner, await HeaderByUniqueIdAsync(a.Sam.Owner, uniqueId, a.Drive));
+    private static Task<string> SamsContentAsync(Arranged a, Guid uniqueId) => ContentOfServerSharesCopyAsync(a, a.Sam, uniqueId);
+
+    /// <summary>The content of <paramref name="reader"/>'s copy on their Server Share drive, which their server makes its own file on this read.</summary>
+    private static async Task<string> ContentOfServerSharesCopyAsync(Arranged a, Party reader, Guid uniqueId) =>
+        ContentAsOwner(reader.Owner, await HeaderByUniqueIdAsync(reader.Owner, uniqueId, a.Drive));
 
     /// <summary>The content of Pippin's copy, still sealed, as his browser opens it with the drive's write-only private key.</summary>
     private static async Task<string> PippinsContentAsync(Arranged a, Guid uniqueId) =>

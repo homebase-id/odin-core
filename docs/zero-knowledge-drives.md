@@ -188,9 +188,10 @@ Naming notes:
 - **Sending:** the sending client seals the file's key to every recipient's drive public key and sends them with
   the file (`RecipientKeyHeaders`). The sender's server passes each recipient theirs, unopened, and each outbox
   item keeps only its own recipient's. The recipient's server stores it as a deposit, as received
-  (`ZkDriveFiles.AssertMayBeSent`) **(V, tested)**. A recipient it sealed none for isn't sent the file, and the
-  file says so (94) **(V, tested)**. The sender's update and delete reach the recipients the same
-  way, and a read receipt lands on the sender's file as it arrives **(V, tested)**. A file sent from a Server Share
+  (`ZkDriveFiles.AssertMayBeSent`) **(V, tested)**. What a recipient it sealed none for gets is in
+  [file-access.md](file-access.md), "A file is sent with its key locked for each recipient". The sender's update and
+  delete reach the recipients the same way, and a read receipt lands on the sender's file as it arrives
+  **(V, tested)**. A file sent from a Server Share
   drive with no key headers is sealed for a Private drive's owner by the sender's server
   ([file-access.md](file-access.md)) **(V, tested)**.
 - **A seal to a key the recipient's drive no longer holds** is refused by the recipient's server, for that recipient

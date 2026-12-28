@@ -126,10 +126,10 @@ public enum LatestTransferStatus
     RecipientIdentityReturnedSealedToUnknownKey = 93,
 
     /// <summary>
-    /// The file's key couldn't be sealed for the recipient, so the file was not queued for them: their server gave none
-    /// of its public keys, which the file's key is sealed to (it didn't answer, and this server holds none from before);
-    /// or the file is on a zero-knowledge drive, whose server can seal nothing, and its client sent no key header sealed
-    /// for them.  Send the stored file to that recipient again later, from a zero-knowledge drive with one sealed for them.
+    /// The recipient's server gave none of its public keys, which the file's key is sealed to (it didn't answer, and this
+    /// server holds none from before), so the file was not queued for the recipient; or the file is on a zero-knowledge
+    /// drive and came with no key header sealed for them (<see cref="ZkDriveFiles.AssertMayBeSent"/>).  Send the stored
+    /// file to that recipient again later.
     /// </summary>
     RecipientKeysUnavailable = 94,
 

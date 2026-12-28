@@ -456,8 +456,9 @@ public static class ZkDriveFiles
     /// transient drive.  Nobody here can open one, so nothing more is checked.</item>
     /// <item>For a recipient without one, the server locks the file's key itself.  A zero-knowledge drive's can't: it holds
     /// no key that opens the file's, so the file isn't queued for them and its transfer history says so
-    /// (<see cref="LatestTransferStatus.RecipientKeysUnavailable"/>), to be sent to them again with one.  That takes an
-    /// encrypted file, which has a key to seal, and a caller holding the drive's key, who could seal it.</item>
+    /// (<see cref="LatestTransferStatus.RecipientKeysUnavailable"/>, as when a Server Share drive's server can get none of
+    /// the recipient's keys), to be sent to them again with one.  That takes an encrypted file, which has a key to seal,
+    /// and a caller holding the drive's key, who could seal it.</item>
     /// <item>On the transient drive there is one for every recipient or for none: nothing is stored there to say on who
     /// was left out.</item>
     /// </list>
@@ -467,12 +468,20 @@ public static class ZkDriveFiles
     {
         if (sealedFor is not { Count: > 0 })
         {
-            // Stored, and each recipient is told on the file, only when one could be sealed for them later
-            if (drive.IsZeroKnowledge && recipients?.Count > 0 && !(isEncrypted && CallerHoldsDriveKey(drive.Id, odinContext)))
+            // Stored, and each recipient told on the file, only when a key header could be sealed for them later
+            if (drive.IsZeroKnowledge && recipients?.Count > 0)
             {
-                throw new OdinClientException(isEncrypted
-                    ? "A zero-knowledge drive's file is sent only with its key sealed for each recipient"
-                    : "An unencrypted file on a zero-knowledge drive can't be sent", OdinClientErrorCode.ZkDriveFileCannotBeSent);
+                if (!isEncrypted)
+                {
+                    throw new OdinClientException("An unencrypted file on a zero-knowledge drive can't be sent",
+                        OdinClientErrorCode.ZkDriveFileCannotBeSent);
+                }
+
+                if (!CallerHoldsDriveKey(drive.Id, odinContext))
+                {
+                    throw new OdinClientException("Only a caller holding a zero-knowledge drive's key sends its file",
+                        OdinClientErrorCode.ZkDriveFileCannotBeSent);
+                }
             }
 
             return;

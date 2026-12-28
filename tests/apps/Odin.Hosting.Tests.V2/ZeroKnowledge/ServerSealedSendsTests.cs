@@ -341,16 +341,8 @@ public class ServerSealedSendsTests : V2Fixture
             "precondition: Frodo's keys file of Sam is from before the grant");
 
         var uniqueId = Guid.NewGuid();
-        ContactKeysService.UnreachableForTests = samsServerAnswers ? null : sam.Identity;
-        CreateFileResult upload;
-        try
-        {
-            upload = await UploadEncryptedForAsync(frodo, sam, drive, uniqueId, Content);
-        }
-        finally
-        {
-            ContactKeysService.UnreachableForTests = null;
-        }
+        Task<CreateFileResult> Upload() => UploadEncryptedForAsync(frodo, sam, drive, uniqueId, Content);
+        var upload = samsServerAnswers ? await Upload() : await WithNoKeysGivenByAsync(sam, Upload);
 
         await frodo.Sync.DrainOutboxAsync();
         Assert.That(await InboxCountAsync(sam, drive), Is.EqualTo(0), "never sent unsealed, to wait in Sam's inbox");
@@ -386,17 +378,9 @@ public class ServerSealedSendsTests : V2Fixture
         Assert.That(first.RecipientStatus[sam.Identity.DomainName], Is.EqualTo(TransferStatus.Enqueued),
             "asked, not listed: sent as it is, for Sam's server to refuse");
 
-        ContactKeysService.UnreachableForTests = sam.Identity;
-        try
-        {
-            var second = await UploadEncryptedForAsync(frodo, sam, drive, Guid.NewGuid(), Content);
-            Assert.That(second.RecipientStatus[sam.Identity.DomainName], Is.EqualTo(TransferStatus.Enqueued),
-                "not asked again: had it asked, Sam's silence would have left the file not queued");
-        }
-        finally
-        {
-            ContactKeysService.UnreachableForTests = null;
-        }
+        var second = await WithNoKeysGivenByAsync(sam, () => UploadEncryptedForAsync(frodo, sam, drive, Guid.NewGuid(), Content));
+        Assert.That(second.RecipientStatus[sam.Identity.DomainName], Is.EqualTo(TransferStatus.Enqueued),
+            "not asked again: had it asked, Sam's silence would have left the file not queued");
     }
 
     [Test]
@@ -407,20 +391,9 @@ public class ServerSealedSendsTests : V2Fixture
         var a = await ArrangeAsync();
         var frodo = a.Frodo.Owner;
         var sam = a.Sam.Owner;
-        var deleted = await new V2ContactsClient(frodo.Identity, frodo.Factory).DeleteAsync(ContactService.ToContactUniqueId(sam.Identity));
-        Assert.That(deleted.StatusCode, Is.EqualTo(HttpStatusCode.NoContent), "precondition: Frodo has no keys file of Sam's");
-
         var uniqueId = Guid.NewGuid();
-        CreateFileResult sent;
-        ContactKeysService.UnreachableForTests = sam.Identity;
-        try
-        {
-            sent = await UploadAsync(a, uniqueId, KeyHeader.NewRandom16(), null, a.Sam, a.Pippin);
-        }
-        finally
-        {
-            ContactKeysService.UnreachableForTests = null;
-        }
+        var sent = await WithNoKeysGivenByAsync(sam, () => UploadAsync(a, uniqueId, KeyHeader.NewRandom16(), null, a.Sam, a.Pippin),
+            norHeldBy: frodo);
 
         Assert.That(sent.RecipientStatus, Is.EquivalentTo(new Dictionary<string, TransferStatus>
         {
@@ -462,30 +435,11 @@ public class ServerSealedSendsTests : V2Fixture
         var a = await ArrangeAsync();
         var frodo = a.Frodo.Owner;
         var sam = a.Sam.Owner;
-        var deleted = await new V2ContactsClient(frodo.Identity, frodo.Factory).DeleteAsync(ContactService.ToContactUniqueId(sam.Identity));
-        Assert.That(deleted.StatusCode, Is.EqualTo(HttpStatusCode.NoContent), "precondition: Frodo has no keys file of Sam's");
-
         var uniqueId = Guid.NewGuid();
         var fileKey = KeyHeader.NewRandom16();
         var pippinsSeal = EncryptedKeyHeader.SealedTo(fileKey, a.Pippin.PublicKeyJwk);
-        var metadata = Metadata(uniqueId, Content);
-        metadata.AllowDistribution = true;
-        CreateFileResult sent;
-        ContactKeysService.UnreachableForTests = sam.Identity;
-        try
-        {
-            var (upload, _, _, _) = await frodo.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, metadata, new TransitOptions
-            {
-                Recipients = [a.Sam.Name, a.Pippin.Name],
-                RecipientKeyHeaders = new Dictionary<string, EncryptedKeyHeader> { [a.Pippin.Name] = pippinsSeal }
-            }, keyHeader: fileKey);
-            Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
-            sent = upload.Content!;
-        }
-        finally
-        {
-            ContactKeysService.UnreachableForTests = null;
-        }
+        var sent = await WithNoKeysGivenByAsync(sam, () => UploadAsync(a, uniqueId, fileKey, null,
+            new Dictionary<string, EncryptedKeyHeader> { [a.Pippin.Name] = pippinsSeal }, a.Sam, a.Pippin), norHeldBy: frodo);
 
         Assert.That(sent.RecipientStatus, Is.EquivalentTo(new Dictionary<string, TransferStatus>
         {
@@ -560,8 +514,15 @@ public class ServerSealedSendsTests : V2Fixture
     }
 
     /// <summary>Frodo's new encrypted file on his drive, sent to <paramref name="recipients"/> with no key header sealed for them.</summary>
+    private static Task<CreateFileResult> UploadAsync(Arranged a, Guid uniqueId, KeyHeader fileKey, TestPayloadDefinition? payload,
+        params Party[] recipients) => UploadAsync(a, uniqueId, fileKey, payload, null, recipients);
+
+    /// <summary>
+    /// Frodo's new encrypted file on his drive, sent to <paramref name="recipients"/>: those in <paramref name="sealedFor"/>
+    /// with the key header his client sealed for them.
+    /// </summary>
     private static async Task<CreateFileResult> UploadAsync(Arranged a, Guid uniqueId, KeyHeader fileKey, TestPayloadDefinition? payload,
-        params Party[] recipients)
+        Dictionary<string, EncryptedKeyHeader>? sealedFor, params Party[] recipients)
     {
         UploadManifest? manifest = null;
         if (payload != null)
@@ -573,10 +534,36 @@ public class ServerSealedSendsTests : V2Fixture
         var metadata = Metadata(uniqueId, Content);
         metadata.AllowDistribution = true;
         var (upload, _, _, _) = await a.Frodo.Owner.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, metadata,
-            new TransitOptions { Recipients = recipients.Select(r => r.Name).ToList() },
+            new TransitOptions { Recipients = recipients.Select(r => r.Name).ToList(), RecipientKeyHeaders = sealedFor },
             manifest, payload == null ? null : [payload], keyHeader: fileKey);
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
         return upload.Content!;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="send"/> while <paramref name="silent"/>'s server gives none of its keys
+    /// (<see cref="ContactKeysService.UnreachableForTests"/>).  With <paramref name="norHeldBy"/>, that sender's server
+    /// holds none from before either: its contact of them is deleted first, and their keys file with it.
+    /// </summary>
+    private static async Task<T> WithNoKeysGivenByAsync<T>(OwnerSession silent, Func<Task<T>> send, OwnerSession? norHeldBy = null)
+    {
+        if (norHeldBy != null)
+        {
+            var deleted = await new V2ContactsClient(norHeldBy.Identity, norHeldBy.Factory)
+                .DeleteAsync(ContactService.ToContactUniqueId(silent.Identity));
+            Assert.That(deleted.StatusCode, Is.EqualTo(HttpStatusCode.NoContent),
+                $"precondition: {norHeldBy.Identity} has no keys file of {silent.Identity}'s");
+        }
+
+        ContactKeysService.UnreachableForTests = silent.Identity;
+        try
+        {
+            return await send();
+        }
+        finally
+        {
+            ContactKeysService.UnreachableForTests = null;
+        }
     }
 
     /// <summary>

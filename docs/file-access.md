@@ -309,8 +309,16 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
   file on a Private Share drive keeps the file's own ACL (`PeerFileUpdateWriter`) **(V)**. On a Private Share drive a
   member's update never creates a file: one with no stored file to update, standard or comment, is refused
   (`PeerFileUpdateWriter`) **(V)**.
-- **A file is sent with its key locked for each recipient**, in one of two ways, recipient by recipient
-  (`ZkDriveFiles.AssertMayBeSent`) **(V, tested)**:
+- **A file is sent with its key locked for each recipient**, by one rule for each of them
+  (`ZkDriveFiles.AssertMayBeSent`, `PeerOutgoingTransferService.KeyHeaderForAsync`) **(V, tested)**: the key header
+  the sender's client sealed for them, if it sent one; else the file's key locked by the sender's server, if it can;
+  else the file isn't queued for them. The server can't on a zero-knowledge drive, where it holds no key that opens
+  the file's, and when none of the recipient's keys are to be had (no keys file or not this drive in it, and they
+  don't answer). Not queued means: the upload answers `EnqueuedFailed` for them, and the file's transfer history says
+  `recipientKeysUnavailable` (94), a failed send, so the client sends the stored file to them again later
+  (`POST …/files/{fileId}/send`), from a zero-knowledge drive with a key header sealed for them. No
+  `RecipientKeyHeaders`, or an empty one, is the same rule for every recipient: from a zero-knowledge drive the file
+  is stored, and says 94 for each of them. The two ways of locking the key:
   - *By the sender's server:* it opens the file's key with the drive's storage key, which only a Server Share
     drive's server can, and locks it for each recipient (`PeerOutgoingTransferService.KeyHeaderForAsync`):
     - *sealed to the recipient's drive public key*, for every drive their keys file lists but a community channel
@@ -319,10 +327,8 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
       sent again; the drive is found by its id. When the keys file doesn't list the drive (it was granted since, or
       the file is from before drives were listed by id), the keys are fetched again first, inside the upload, which
       waits for each such recipient in turn (10 seconds at most); one who gave no keys, or whose answer still
-      doesn't list the drive, isn't asked again for five minutes (`ContactKeysService.GetConnectedAsync`). With no keys to be had for a recipient (no keys file or not
-      this drive in it, and they don't answer), the file isn't queued for them rather than go unsealed: the upload answers
-      `EnqueuedFailed` for them, and the file's transfer history says `recipientKeysUnavailable` (94), a failed send, so
-      the client sends the stored file to them again later (`POST …/files/{fileId}/send`). A file sent from the
+      doesn't list the drive, isn't asked again for five minutes (`ContactKeysService.GetConnectedAsync`). With no keys
+      to be had for a recipient, the file isn't queued for them rather than go unsealed. A file sent from the
       transient drive (a write to another identity's drive) has no stored file: its upload answers `EnqueuedFailed`
       and its client uploads it again;
     - *with the connection's shared secret* otherwise: a community channel, which takes no sealed file, and a
@@ -338,12 +344,6 @@ node clears its own (`OdinContextCache.ResetAsync`) **(V)**. A peer notification
     each `sealed`, under the IV of the file's own key header. API version 2 only, on an upload, an update and
     `…/send`; the route that sends a file without storing it (`TransitInstructionSet`) takes none, and sends the
     file's own key header.
-  - *A recipient the client sealed nothing for* has the key locked by the sender's server, as above, where it can:
-    on a Server Share drive. A zero-knowledge drive's server can't, as it holds no key that opens the file's: the
-    file isn't queued for them, the answer says `EnqueuedFailed` for them and the file's transfer history says
-    `recipientKeysUnavailable` (94), as with no keys to be had, and the client sends the stored file to them again
-    with a key header sealed for them. No `RecipientKeyHeaders`, or an empty one, is this for every recipient: from
-    a zero-knowledge drive the file is stored, and says 94 for each of them (`PeerOutgoingTransferService.KeyHeaderForAsync`).
   - *Refused, before anything is stored:* from a zero-knowledge drive, an unencrypted file, which has no key to seal
     (`zkDriveFileCannotBeSent`), and a send by a caller that doesn't hold the drive's key, who could seal nothing
     later (`zkDriveFileCannotBeSent` without key headers, no access with them). On the transient drive (an upload
