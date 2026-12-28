@@ -126,8 +126,7 @@ public class DriveManager : IDriveManager
     /// <summary>
     /// Throws unless <paramref name="appId"/> may create the drive <paramref name="request"/> describes: one named for it,
     /// and not one the platform's tree gives another app.  A system drive only when <paramref name="systemDrives"/>: an
-    /// install makes its own (Vault's), an app at work never does.  A core app's the install refuses itself
-    /// (<c>AppRegistrationService.CreateOwnDrivesAsync</c>).
+    /// install makes its own (Vault's), an app at work never does.
     /// </summary>
     internal static void AssertAppMayCreate(CreateDriveRequest request, Guid appId, bool systemDrives)
     {
@@ -144,25 +143,20 @@ public class DriveManager : IDriveManager
     }
 
     /// <summary>
-    /// Throws when <paramref name="request"/> asks for a core app's drive with another sharing model than the server
-    /// defines for it.  The server decides for those drives (#2418), on the owner console's create route too: that route
-    /// makes a new identity's Chat drive, Private and with the browser's keys, and must not make it Server Share or
-    /// Private Share.  Any other drive is the request's to describe.
+    /// Throws when <paramref name="request"/> asks for a core app's drive (<see cref="Reserved.IsCoreAppDrive"/>) with
+    /// another sharing model than the server defines for it.
     /// </summary>
     /// <remarks>
-    /// Asked where a request can create a drive: the owner's create route's two service methods
-    /// (<c>AppDriveService.CreateDriveAsOwnerAsync</c>, <c>ZeroKnowledgeKeyService.CreateZeroKnowledgeDriveAsync</c>) and
-    /// the setup call's drives list (<c>TenantConfigService</c>).  Not by <see cref="CreateDriveAsync"/>: the server's own
-    /// definitions come through it, and so does the test helper that stands for an older identity, whose Chat drive is
-    /// Server Share.
+    /// Not asked by <see cref="CreateDriveAsync"/>: the server's own definitions come through it, and so does the test
+    /// helper that stands for an older identity, whose Chat drive is Server Share.
     /// </remarks>
     internal static void AssertCoreAppDriveAsDefined(CreateDriveRequest request)
     {
-        if (request.TargetDrive?.Alias?.Value is { } alias && Reserved.IsCoreAppDrive(alias) &&
-            Reserved.SystemDriveSharingModel(alias) is { } defined && request.SharingModel != defined)
+        var alias = request.TargetDrive?.Alias?.Value;
+        if (alias is { } id && Reserved.IsCoreAppDrive(id) && request.SharingModel != Reserved.SystemDriveSharingModel(id))
         {
             throw new OdinClientException(
-                $"Drive {alias} is a core app's, which the server defines {defined}: it isn't made {request.SharingModel}",
+                $"Drive {id} is a core app's, which the server defines {Reserved.SystemDriveSharingModel(id)}: it isn't made {request.SharingModel}",
                 OdinClientErrorCode.InvalidDrive);
         }
     }

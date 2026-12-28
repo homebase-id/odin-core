@@ -27,14 +27,8 @@ namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 /// keeps everything else it holds.
 /// </summary>
 [TestFixture]
-public class DefinitionUpgradeTests : V2Fixture
+public class DefinitionUpgradeTests : OlderIdentityFixture
 {
-    /// <summary>
-    /// The identities stand for ones made before the Chat drive was created Private (#2418): each keeps the Server Share
-    /// Chat drive setup made, with the Chat circle and the Chat app's registration.
-    /// </summary>
-    protected override bool IdentitiesHaveAnOlderIdentitysChatDrive => true;
-
     // Two keys Chat's definition lists, which an identity registered before they were added lacks
     private static readonly int[] Gained = [PermissionKeys.ManageContacts, PermissionKeys.SendIntroductions];
 

@@ -42,11 +42,14 @@ public static class Reserved
 
     /// <summary>
     /// A core app's drive: what it is, the server's definition decides, and no request (#2418).  The server makes it at
-    /// setup, or has the owner's browser make one defined zero knowledge; an install never creates it, the owner's
-    /// create-drive route makes it only with the sharing model it is defined with, and it is never converted.  A narrower set than <see cref="IsSystemDrive"/>, which also holds the pre-installed apps' drives:
-    /// those are what their app's request says.
+    /// setup, or has the owner's browser make one defined zero knowledge (Chat's, Private).  So an install never creates
+    /// one, and an older Chat build signing in before the browser made the Chat drive can't create it Server Share
+    /// (<c>AppRegistrationService.CreateOwnDrivesAsync</c>); the owner's create-drive route and the setup call's drives
+    /// list make one only with the sharing model it is defined with (<c>DriveManager.AssertCoreAppDriveAsDefined</c>);
+    /// and it is never converted by <c>ZkDriveConversionService</c>.  A narrower set than <see cref="IsSystemDrive"/>,
+    /// which also holds the pre-installed apps' drives: those are what their app's request says.
     /// </summary>
-    public static bool IsCoreAppDrive(Guid driveId) => CoreAppDrives.Contains(driveId);
+    public static bool IsCoreAppDrive(Guid driveId) => DriveOwners.TryGetValue(driveId, out var owner) && CoreApps.Contains(owner);
 
     /// <summary>The platform app <paramref name="slug"/> is reserved for when that isn't <paramref name="appId"/>, else null.</summary>
     public static (Guid AppId, string Name)? AppSlugReservedForAnother(OdinSlug slug, Guid appId) =>
@@ -128,9 +131,6 @@ public static class Reserved
 
     private static readonly Dictionary<Guid, DriveSharingModel> SystemDriveSharingModels =
         PlatformApps.SeededDrives.DistinctBy(d => d.TargetDrive.Alias.Value).ToDictionary(d => d.TargetDrive.Alias.Value, d => d.SharingModel);
-
-    private static readonly HashSet<Guid> CoreAppDrives =
-        CoreApps.Apps.SelectMany(a => a.Drives).Select(d => d.TargetDrive.Alias.Value).ToHashSet();
 
     // Throws while the type is made when the tree names an app twice, or gives one no valid slug: past this, a slug is
     // written to rows other identities resolve against

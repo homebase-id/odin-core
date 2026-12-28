@@ -26,14 +26,8 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections;
 /// <c>VersionUpgradeService</c> drives it in production.
 /// </summary>
 [TestFixture]
-public class V8ToV9ContactMigrationTests : V2Fixture
+public class V8ToV9ContactMigrationTests : OlderIdentityFixture
 {
-    /// <summary>
-    /// The identities stand for ones made before the Chat drive was created Private (#2418): each keeps the Server Share
-    /// Chat drive setup made, with the Chat circle and the Chat app's registration.
-    /// </summary>
-    protected override bool IdentitiesHaveAnOlderIdentitysChatDrive => true;
-
     [Test]
     public async Task V9_GrantsManageContacts_ToAppWithContactDriveWriteAccess()
     {

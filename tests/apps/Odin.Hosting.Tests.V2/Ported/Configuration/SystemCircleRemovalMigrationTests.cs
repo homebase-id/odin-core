@@ -34,14 +34,8 @@ namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 /// them: the definitions, Chat authorizing both, and a connection holding both as circle and app grants.
 /// </remarks>
 [TestFixture]
-public class SystemCircleRemovalMigrationTests : V2Fixture
+public class SystemCircleRemovalMigrationTests : OlderIdentityFixture
 {
-    /// <summary>
-    /// The identities stand for ones made before the Chat drive was created Private (#2418): each keeps the Server Share
-    /// Chat drive setup made, with the Chat circle and the Chat app's registration.
-    /// </summary>
-    protected override bool IdentitiesHaveAnOlderIdentitysChatDrive => true;
-
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 
     [Test]

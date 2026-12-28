@@ -18,14 +18,8 @@ namespace Odin.Hosting.Tests.V2.Addressing;
 /// it never reaches a service.  The typed clients can't send one (an <see cref="OdinSlug"/> can't hold
 /// it), so these send raw values.
 /// </summary>
-public class OdinSlugHttpTests : V2Fixture
+public class OdinSlugHttpTests : OlderIdentityFixture
 {
-    /// <summary>
-    /// The identities stand for ones made before the Chat drive was created Private (#2418): each keeps the Server Share
-    /// Chat drive setup made, with the Chat circle and the Chat app's registration.
-    /// </summary>
-    protected override bool IdentitiesHaveAnOlderIdentitysChatDrive => true;
-
     [TestCase("my chat")]
     [TestCase("my_chat")]
     [TestCase("chat'")]

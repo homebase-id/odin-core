@@ -34,7 +34,7 @@ public class PlatformAppsTests
     }
 
     /// <summary>
-    /// A new identity's Chat drive is Private (#2418), so the owner's browser makes it; Chat's other two drives stay
+    /// A new identity's Chat drive is Private, so the owner's browser makes it; Chat's other two drives stay
     /// Server Share, made at setup.
     /// </summary>
     [Test]

@@ -31,14 +31,8 @@ namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 /// contact who also held another circle was skipped.  An auto-connect lands the contact, unreviewed, in Chat.
 /// </remarks>
 [TestFixture]
-public class V0ToV1CircleRegrantTests : V2Fixture
+public class V0ToV1CircleRegrantTests : OlderIdentityFixture
 {
-    /// <summary>
-    /// The identities stand for ones made before the Chat drive was created Private (#2418): each keeps the Server Share
-    /// Chat drive setup made, with the Chat circle and the Chat app's registration.
-    /// </summary>
-    protected override bool IdentitiesHaveAnOlderIdentitysChatDrive => true;
-
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 
     [Test]

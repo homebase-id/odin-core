@@ -38,7 +38,7 @@ using static Odin.Hosting.Tests.V2.ZeroKnowledge.ZkTestFiles;
 namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 
 /// <summary>
-/// A new identity's Chat drive is Private (#2418).  Setup makes no Chat drive: the owner's browser makes it with its
+/// A new identity's Chat drive is Private.  Setup makes no Chat drive: the owner's browser makes it with its
 /// keys, and the server then makes the Chat circle and registers the Chat app, with whoever connected meanwhile in the
 /// circle.  An install never creates it, and an older identity's Server Share Chat drive is never converted.  Messages
 /// go both ways between a Private and a Server Share Chat drive.
@@ -106,7 +106,7 @@ public class ChatDrivePrivateTests : V2Fixture
     [Test]
     public async Task WhoConnectedBeforeTheChatDriveWasMadeIsInTheChatCircleOnceItIsMadeAndCanDepositAMessage()
     {
-        var frodo = await LoginAsOwner(Identities.Frodo);
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         var sam = await LoginAsOwner(Identities.Sam);
         await GiveTheChatDriveAnOlderIdentityHasAsync(sam); // an older identity, with a Chat drive of his own to send from
 
@@ -115,7 +115,6 @@ public class ChatDrivePrivateTests : V2Fixture
         Assert.That(await CirclesGrantedAsync(frodo, sam.Identity), Has.None.EqualTo(ChatApp.ChatCircle.Id.Value),
             "precondition: there is no Chat circle to be in yet");
 
-        var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
         var keys = (await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey))[Chat.Alias];
 
         Assert.That(await CirclesGrantedAsync(frodo, sam.Identity), Does.Contain(ChatApp.ChatCircle.Id.Value),
@@ -145,7 +144,7 @@ public class ChatDrivePrivateTests : V2Fixture
     [Test]
     public async Task AConnectionThatCannotBeEnrolledIsSkippedAndTheChatDriveIsStillMade()
     {
-        var frodo = await LoginAsOwner(Identities.Frodo);
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         var sam = await LoginAsOwner(Identities.Sam);
         var merry = await LoginAsOwner(Identities.Merry);
         await PeerFlow.ConnectAsync(sam, frodo);
@@ -160,7 +159,6 @@ public class ChatDrivePrivateTests : V2Fixture
         ExpectErrorLogEvent($"Enrolling \"{merry.Identity.DomainName}\" in the \"{ChatApp.ChatCircle.Name}\" circle");
 
         // The drive is made all the same, with Chat and its circle: one person missing from the circle is the lesser harm
-        var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
         await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
 
         Assert.That((await frodo.Admin.GetDrive(Chat)).SharingModel, Is.EqualTo(DriveSharingModel.Private), "the Chat drive is made");
@@ -180,15 +178,9 @@ public class ChatDrivePrivateTests : V2Fixture
         // Another model than the server defines for it: none named, which is Server Share, and Private Share with keys
         var privateShare = AppInstalls.OwnDrive(ChatDefinition, zkMasterKey);
         privateShare.SharingModel = DriveSharingModel.SelectiveShare;
-        foreach (var (request, how) in new[] { (ServerShare(ChatDefinition), "with no sharing model"), (privateShare, "Private Share") })
+        foreach (var (request, how) in new[] { (OlderIdentityDrives.ServerShare(ChatDefinition), "with no sharing model"), (privateShare, "Private Share") })
         {
-            var refused = await route.CreateDrive(request);
-
-            Assert.That((refused.StatusCode, refused.ErrorCode()), Is.EqualTo((HttpStatusCode.BadRequest, OdinClientErrorCode.InvalidDrive)),
-                $"{how}: {refused.Error?.Content}");
-            Assert.That(refused.Error!.Content, Does.Contain("core app"), $"{how}: refused as a core app's drive");
-            Assert.That((await frodo.Admin.GetDrives()).Select(d => d.TargetDriveInfo), Has.None.EqualTo(Chat), $"{how}: no drive was made");
-            Assert.That(await frodo.Admin.IsAppRegistered(ChatApp.AppId), Is.False, $"{how}: nor Chat registered");
+            await AssertRefusedAndNothingMadeAsync(frodo, await route.CreateDrive(request), how);
         }
 
         // As the server defines it, with the keys the owner's browser made: the drive, then Chat and its circle
@@ -211,24 +203,18 @@ public class ChatDrivePrivateTests : V2Fixture
         // As a Chat build in the stores sends it, with no sharing model; and as one that knows the drive is Private would
         foreach (var (chatDrive, how) in new[]
                  {
-                     (ServerShare(ChatDefinition), "with no sharing model"),
+                     (OlderIdentityDrives.ServerShare(ChatDefinition), "with no sharing model"),
                      (AppInstalls.OwnDrive(ChatDefinition, zkMasterKey), "Private, with keys from the browser")
                  })
         {
-            var install = await InstallChatAsync(frodo, chatDrive);
-
-            Assert.That((install.StatusCode, install.ErrorCode()), Is.EqualTo((HttpStatusCode.BadRequest, OdinClientErrorCode.InvalidDrive)),
-                $"{how}: {install.Error?.Content}");
-            Assert.That(install.Error!.Content, Does.Contain("core app"), $"{how}: refused as a core app's drive");
-            Assert.That((await frodo.Admin.GetDrives()).Select(d => d.TargetDriveInfo), Has.None.EqualTo(Chat), $"{how}: no drive was made");
-            Assert.That(await frodo.Admin.IsAppRegistered(ChatApp.AppId), Is.False, $"{how}: nor Chat registered");
+            await AssertRefusedAndNothingMadeAsync(frodo, await InstallChatAsync(frodo, chatDrive), how);
         }
 
         // The owner's browser makes it, at this login; the server registers Chat with it, so the same request is
         // answered as for any app already there
         await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
         Assert.That((await frodo.Admin.GetDrive(Chat)).SharingModel, Is.EqualTo(DriveSharingModel.Private));
-        var again = await InstallChatAsync(frodo, ServerShare(ChatDefinition));
+        var again = await InstallChatAsync(frodo, OlderIdentityDrives.ServerShare(ChatDefinition));
         Assert.That(again.ErrorCode(), Is.EqualTo(OdinClientErrorCode.AppAlreadyRegistered), again.Error?.Content);
         Assert.That((await frodo.Admin.GetDrive(Chat)).SharingModel, Is.EqualTo(DriveSharingModel.Private), "and the drive stays as it is");
     }
@@ -239,10 +225,10 @@ public class ChatDrivePrivateTests : V2Fixture
         // The drive as the server made it at an older identity's setup, before its app was registered
         var frodo = await LoginAsOwner(Identities.Frodo);
         var (scope, odinContext) = await MigrationContextAsync(frodo);
-        await scope.Resolve<IDriveManager>().CreateDriveAsync(ServerShare(ChatDefinition), odinContext);
+        await scope.Resolve<IDriveManager>().CreateDriveAsync(OlderIdentityDrives.ServerShare(ChatDefinition), odinContext);
         var before = await frodo.Admin.GetDrive(Chat);
 
-        var install = await InstallChatAsync(frodo, ServerShare(ChatDefinition));
+        var install = await InstallChatAsync(frodo, OlderIdentityDrives.ServerShare(ChatDefinition));
 
         Assert.That(install.StatusCode, Is.EqualTo(HttpStatusCode.OK), install.Error?.Content);
         var chat = await frodo.Admin.GetRegisteredApp(ChatApp.AppId);
@@ -325,11 +311,8 @@ public class ChatDrivePrivateTests : V2Fixture
         var fileKey = KeyHeader.NewRandom16();
 
         // Sam's client fetched the key of Frodo's Chat drive and seals the message's key to it
-        var (upload, _, _, _) = await a.Sam.Drives.Writer.CreateEncryptedFile(Chat.Alias, Sendable(uniqueId), new TransitOptions
-        {
-            Recipients = [a.Frodo.Identity.DomainName],
-            RecipientKeyHeaders = new() { [a.Frodo.Identity.DomainName] = EncryptedKeyHeader.SealedTo(fileKey, a.FrodosPublicKeyJwk) }
-        }, keyHeader: fileKey);
+        var (upload, _, _, _) = await a.Sam.Drives.Writer.CreateEncryptedFile(Chat.Alias, SendableMetadata(uniqueId, Content),
+            SealedFor(a.Frodo, fileKey, a.FrodosPublicKeyJwk), keyHeader: fileKey);
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
         await a.Sam.Sync.DrainOutboxAsync();
 
@@ -348,11 +331,8 @@ public class ChatDrivePrivateTests : V2Fixture
 
         // Frodo's Chat device holds his drive's key: it locks the message with it, and seals its key to Sam's Chat drive
         var (device, _) = await ZkAppSteps.SignInAsync(a.Frodo, ChatApp.AppId, a.ZkMasterKey);
-        var (upload, _, _, _) = await device.Drives.Writer.CreateEncryptedFile(Chat.Alias, Sendable(uniqueId), new TransitOptions
-        {
-            Recipients = [a.Sam.Identity.DomainName],
-            RecipientKeyHeaders = new() { [a.Sam.Identity.DomainName] = EncryptedKeyHeader.SealedTo(fileKey, a.SamsPublicKeyJwk) }
-        }, keyHeader: fileKey, lockedKeyHeader: ZkBrowser.LockFileKey(fileKey, a.FrodosKeys.DriveKey));
+        var (upload, _, _, _) = await device.Drives.Writer.CreateEncryptedFile(Chat.Alias, SendableMetadata(uniqueId, Content),
+            SealedFor(a.Sam, fileKey, a.SamsPublicKeyJwk), keyHeader: fileKey, lockedKeyHeader: ZkBrowser.LockFileKey(fileKey, a.FrodosKeys.DriveKey));
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
         await a.Frodo.Sync.DrainOutboxAsync();
 
@@ -457,9 +437,8 @@ public class ChatDrivePrivateTests : V2Fixture
     /// </summary>
     private async Task<Arranged> ArrangeAsync()
     {
-        var frodo = await LoginAsOwner(Identities.Frodo);
+        var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
         var sam = await LoginAsOwner(Identities.Sam);
-        var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(frodo, OwnerLogin.DefaultPassword);
         var frodosKeys = (await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey))[Chat.Alias];
         await GiveTheChatDriveAnOlderIdentityHasAsync(sam);
         await PeerFlow.ConnectAsync(sam, frodo);
@@ -473,13 +452,22 @@ public class ChatDrivePrivateTests : V2Fixture
         return new Arranged(frodo, sam, zkMasterKey, frodosKeys, frodos.PublicKeyJwk, sams.PublicKeyJwk);
     }
 
-    /// <summary><paramref name="definition"/> as a request that names no sharing model, which is Server Share.</summary>
-    private static CreateDriveRequest ServerShare(CreateDriveRequest definition) => new()
+    /// <summary>A send to <paramref name="recipient"/> with <paramref name="fileKey"/> sealed to their Chat drive's public key by the sending client.</summary>
+    private static TransitOptions SealedFor(OwnerSession recipient, KeyHeader fileKey, string publicKeyJwk) => new()
     {
-        Name = definition.Name, TargetDrive = definition.TargetDrive, Metadata = definition.Metadata, AppId = definition.AppId,
-        DriveSlug = definition.DriveSlug, DriveTypeSlug = definition.DriveTypeSlug, AllowAnonymousReads = definition.AllowAnonymousReads,
-        OwnerOnly = definition.OwnerOnly
+        Recipients = [recipient.Identity.DomainName],
+        RecipientKeyHeaders = new() { [recipient.Identity.DomainName] = EncryptedKeyHeader.SealedTo(fileKey, publicKeyJwk) }
     };
+
+    /// <summary><paramref name="refused"/> was refused as a core app's drive, and left no Chat drive and no Chat registration behind.</summary>
+    private static async Task AssertRefusedAndNothingMadeAsync(OwnerSession owner, Refit.IApiResponse refused, string how)
+    {
+        Assert.That((refused.StatusCode, refused.ErrorCode()), Is.EqualTo((HttpStatusCode.BadRequest, OdinClientErrorCode.InvalidDrive)),
+            $"{how}: {refused.Error?.Content}");
+        Assert.That(refused.Error!.Content, Does.Contain("core app"), $"{how}: refused as a core app's drive");
+        Assert.That((await owner.Admin.GetDrives()).Select(d => d.TargetDriveInfo), Has.None.EqualTo(Chat), $"{how}: no drive was made");
+        Assert.That(await owner.Admin.IsAppRegistered(ChatApp.AppId), Is.False, $"{how}: nor Chat registered");
+    }
 
     /// <summary>
     /// Chat's install, as the owner console sends an app's sign-in request on: the grants and keys Chat asks for, its
@@ -498,14 +486,6 @@ public class ChatDrivePrivateTests : V2Fixture
                 ..ChatApp.Definition.Drives.Where(d => d.TargetDrive != Chat).Select(d => AppInstalls.OwnDrive(d))
             ],
             circles: AppInstalls.CirclesOf(ChatApp.AppId));
-    }
-
-    /// <summary>A message's metadata, with <see cref="Content"/>, that may be sent.</summary>
-    private static Odin.Services.Drives.FileSystem.Base.Upload.UploadFileMetadata Sendable(Guid uniqueId)
-    {
-        var metadata = Metadata(uniqueId, Content);
-        metadata.AllowDistribution = true;
-        return metadata;
     }
 
     private static async Task<List<GuidId>> CircleIdsAsync(OwnerSession owner)

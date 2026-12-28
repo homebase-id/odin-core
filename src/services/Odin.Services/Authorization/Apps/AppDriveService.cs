@@ -76,8 +76,7 @@ public class AppDriveService(
     /// owner's: the owner console's own, one for an app not registered yet (its registration's request grants it) or
     /// revoked (which couldn't make it itself), and one the platform's tree gives an app, which an install makes and grants
     /// as the app's definition says.  A zero-knowledge drive has its own route (<c>ZeroKnowledgeKeyService</c>).  A core
-    /// app's drive is made only with the sharing model the server defines for it
-    /// (<see cref="DriveManager.AssertCoreAppDriveAsDefined"/>): not the Chat drive, which is Private.
+    /// app's drive only as <see cref="DriveManager.AssertCoreAppDriveAsDefined"/> allows.
     /// </summary>
     public async Task<StorageDrive> CreateDriveAsOwnerAsync(CreateDriveRequest request, IOdinContext odinContext)
     {

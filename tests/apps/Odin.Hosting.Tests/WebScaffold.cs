@@ -333,12 +333,7 @@ namespace Odin.Hosting.Tests
         public ILifetimeScope TenantScope(TestIdentity identity, string tag) =>
             Services.GetRequiredService<IMultiTenantContainer>().GetTenantScope(identity.OdinId.DomainName).BeginLifetimeScope(tag);
 
-        /// <summary>
-        /// Gives each of <paramref name="identities"/> the Chat drive an identity made before it was created Private (#2418)
-        /// has, and keeps: Server Share, with the Chat circle and the Chat app's registration
-        /// (<see cref="OlderIdentityDrives"/>).  For a fixture that uses the Chat drive as a Server Share drive; an identity
-        /// made now has no Chat drive until its owner's browser makes it.
-        /// </summary>
+        /// <summary>Gives each of <paramref name="identities"/> the Chat drive an older identity keeps (<see cref="OlderIdentityDrives"/>).</summary>
         public async Task GiveTheChatDriveAnOlderIdentityHasAsync(params TestIdentity[] identities)
         {
             foreach (var identity in identities)

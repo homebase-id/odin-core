@@ -57,14 +57,8 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections;
 /// </para>
 /// </remarks>
 [TestFixture]
-public class ConnectionReviewTests : V2Fixture
+public class ConnectionReviewTests : OlderIdentityFixture
 {
-    /// <summary>
-    /// The identities stand for ones made before the Chat drive was created Private (#2418): each keeps the Server Share
-    /// Chat drive setup made, with the Chat circle and the Chat app's registration.
-    /// </summary>
-    protected override bool IdentitiesHaveAnOlderIdentitysChatDrive => true;
-
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Merry, Identities.Sam];
 
     [Test]

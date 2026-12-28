@@ -35,14 +35,8 @@ namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 /// still change it with a sealed key header, or delete it, while no one else has (step 1b).
 /// </summary>
 [TestFixture]
-public class ServerShareDepositTests : V2Fixture
+public class ServerShareDepositTests : OlderIdentityFixture
 {
-    /// <summary>
-    /// The identities stand for ones made before the Chat drive was created Private (#2418): each keeps the Server Share
-    /// Chat drive setup made, with the Chat circle and the Chat app's registration.
-    /// </summary>
-    protected override bool IdentitiesHaveAnOlderIdentitysChatDrive => true;
-
     private const string Content = "Sam's, for Frodo's shared drive";
 
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];

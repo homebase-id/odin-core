@@ -257,9 +257,7 @@ public class ServerSealedSendsTests : V2Fixture
     {
         var a = await ArrangeAsync();
         var uniqueId = Guid.NewGuid();
-        var metadata = Metadata(uniqueId, Content);
-        metadata.AllowDistribution = true;
-        var upload = await a.Frodo.Owner.Drives.Writer.CreateNewUnencryptedFile(a.Drive.Alias, metadata,
+        var upload = await a.Frodo.Owner.Drives.Writer.CreateNewUnencryptedFile(a.Drive.Alias, SendableMetadata(uniqueId, Content),
             new UploadManifest { PayloadDescriptors = [] }, [], new TransitOptions { Recipients = [a.Sam.Name] });
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
@@ -519,9 +517,7 @@ public class ServerSealedSendsTests : V2Fixture
             manifest = new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] };
         }
 
-        var metadata = Metadata(uniqueId, Content);
-        metadata.AllowDistribution = true;
-        var (upload, _, _, _) = await a.Frodo.Owner.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, metadata,
+        var (upload, _, _, _) = await a.Frodo.Owner.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, SendableMetadata(uniqueId, Content),
             new TransitOptions { Recipients = recipients.Select(r => r.Name).ToList() },
             manifest, payload == null ? null : [payload], keyHeader: fileKey);
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);

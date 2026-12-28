@@ -27,14 +27,8 @@ namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 /// them, and its feed keys; the Photos circle's members react and comment.  Added to what is held, never taken away.
 /// </summary>
 [TestFixture]
-public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
+public class ChatAndPhotosCircleGrantsMigrationTests : OlderIdentityFixture
 {
-    /// <summary>
-    /// The identities stand for ones made before the Chat drive was created Private (#2418): each keeps the Server Share
-    /// Chat drive setup made, with the Chat circle and the Chat app's registration.
-    /// </summary>
-    protected override bool IdentitiesHaveAnOlderIdentitysChatDrive => true;
-
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 
     private const DrivePermission ReadAndWrite = DrivePermission.Read | DrivePermission.Write;

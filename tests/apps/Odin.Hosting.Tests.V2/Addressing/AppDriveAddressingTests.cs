@@ -23,14 +23,8 @@ namespace Odin.Hosting.Tests.V2.Addressing;
 /// the test invented.
 /// </remarks>
 [TestFixture]
-public class AppDriveAddressingTests : V2Fixture
+public class AppDriveAddressingTests : OlderIdentityFixture
 {
-    /// <summary>
-    /// The identities stand for ones made before the Chat drive was created Private (#2418): each keeps the Server Share
-    /// Chat drive setup made, with the Chat circle and the Chat app's registration.
-    /// </summary>
-    protected override bool IdentitiesHaveAnOlderIdentitysChatDrive => true;
-
     // Chat is a core app: PlatformApps registers it with slug "chat" and ChatApp declares the
     // "chat" and "stickers" drives.  Provisioned before any test runs.
     private const string ChatAppSlug = "chat";

@@ -281,12 +281,15 @@ namespace Odin.Services.Membership.Circles
             await GetCircleAsync(def.Id) ??
             (def.AppId is { } appId && def.Slug.HasValue ? await GetCircleByAppSlugAsync(appId, def.Slug) : null);
 
-        /// <summary>Creates a declared circle unless it exists (<see cref="GetDeclaredCircleAsync"/>), which is left as it is.</summary>
-        public async Task EnsureCircleExistsAsync(CircleDefinition def)
+        /// <summary>
+        /// Creates a declared circle unless it exists (<see cref="GetDeclaredCircleAsync"/>), which is left as it is.  Says
+        /// whether it created it.
+        /// </summary>
+        public async Task<bool> EnsureCircleExistsAsync(CircleDefinition def)
         {
             if (await GetDeclaredCircleAsync(def) != null)
             {
-                return;
+                return false;
             }
 
             await CreateCircleInternalAsync(new CreateCircleRequest
@@ -309,6 +312,8 @@ namespace Odin.Services.Membership.Circles
                 await scopedConnectionFactory.AfterCommitAsync(() =>
                     mediator.Publish(new AppGrantsMayHaveChangedNotification { AppId = appId }), logFailure: true);
             }
+
+            return true;
         }
 
         public async Task UpdateAsync(CircleDefinition newCircleDefinition, bool skipValidation = false)

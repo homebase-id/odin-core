@@ -25,7 +25,7 @@ public class ReservedTests
         Assert.That(Reserved.IsSystemApp(Guid.NewGuid()), Is.False);
     }
 
-    /// <summary>The drives the server decides for are the core apps' (#2418): no pre-installed or known app's, though those are system drives too.</summary>
+    /// <summary>The drives the server decides for are the core apps': no pre-installed or known app's, though those are system drives too.</summary>
     [Test]
     public void ACoreAppsDriveIsEachDriveOfACoreApp_NoOtherAppsDriveIs()
     {

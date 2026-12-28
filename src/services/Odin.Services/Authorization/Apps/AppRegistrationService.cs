@@ -344,13 +344,7 @@ namespace Odin.Services.Authorization.Apps
         /// as when an app creates a drive itself (<c>DriveManager.CreateDriveLockedByAppAsync</c>).  Made as the
         /// request says, a pre-installed app's included, and with none of what creating a browser-made drive by itself
         /// sets off (<c>Provisioner.EnsureAppOfBrowserMadeDriveAsync</c>): that would register the app from the server's
-        /// own definition before this request could.
-        /// <para>
-        /// But a core app's drive (<c>Reserved.IsCoreAppDrive</c>), which the server decides for (#2418): one that isn't
-        /// there is refused, never created, whatever sharing model the request gives it.  So an older Chat build
-        /// signing in before the owner's browser made the Chat drive can't create it Server Share; the owner's next
-        /// password login makes it, and registers Chat with it.
-        /// </para>
+        /// own definition before this request could.  But a core app's drive (<see cref="Reserved.IsCoreAppDrive"/>).
         /// </remarks>
         private async Task CreateOwnDrivesAsync(AppRegistrationRequest request, IOdinContext odinContext)
         {

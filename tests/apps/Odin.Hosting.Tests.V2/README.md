@@ -70,10 +70,8 @@ Each test method asks the fixture for a caller:
 
 - **`V2Fixture`** is the base class. Override `HostIdentities` to add Sam, Pippin, etc.
   Override `ResetBetweenTests = false` for read-only smoke fixtures.
-- **A fixture's identities are new ones**, as setup leaves them: no Chat drive, Chat circle or Chat registration until
-  the owner's browser makes the drive Private (`ZkOwnerSteps.CreateMissingDrivesAsync`), as for Vault's. A fixture that
-  uses Chat as an older identity has it (a Server Share Chat drive made at setup, with its circle and app) overrides
-  `IdentitiesHaveAnOlderIdentitysChatDrive => true`; one test gets it with `GiveTheChatDriveAnOlderIdentityHasAsync`.
+- **`OlderIdentityFixture`** is the base class for a fixture that uses Chat as an older identity has it; why is on
+  `OlderIdentityDrives`.
 - **`SetupCaller(CallerSpec)`** does login + drive create + caller build. One line.
   Use `SetupCallerWithOwner` if you also need the owner for cross-actor assertions.
 - **`OwnerSession.Sync.DrainOutboxAsync()` / `ProcessInboxAsync(drive)`** replace the

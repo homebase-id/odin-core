@@ -57,11 +57,7 @@ public static class ChatApp
         AppId, "Chat", (OdinSlug)"chat",
         Drives:
         [
-            // Private (#2418): the owner reads, others only deposit.  A new identity's is made by the owner's browser with
-            // its keys at setup or a password login (PlatformApps.BrowserMadeDrives), never the server; the Chat circle and
-            // registration wait for it (Provisioner.EnsureAppOfBrowserMadeDriveAsync).  An identity that already has a
-            // Chat drive keeps it Server Share: it isn't converted (ZkDriveConversionService).  The Sticker and Lists
-            // drives stay Server Share, made at setup.
+            // Private: made by the owner's browser (PlatformApps.BrowserMadeDrives)
             new CreateDriveRequest
             {
                 Name = "Chat Drive", TargetDrive = ChatDrive, Metadata = "",

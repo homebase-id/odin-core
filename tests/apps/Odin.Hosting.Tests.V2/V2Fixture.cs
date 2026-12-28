@@ -124,18 +124,6 @@ public abstract class V2Fixture
     /// </remarks>
     protected virtual bool InitializeIdentities => true;
 
-    /// <summary>
-    /// When true, every identity of the fixture stands for one made before the Chat drive was created Private (#2418): its
-    /// baseline has the Server Share Chat drive such an identity keeps, with the Chat circle and the Chat app's
-    /// registration (<see cref="GiveTheChatDriveAnOlderIdentityHasAsync"/>).  For a fixture that uses the Chat drive as a
-    /// Server Share drive, or the Chat circle or app as every identity had them from setup.
-    /// </summary>
-    /// <remarks>
-    /// False by default: an identity made now has no Chat drive, circle or registration until its owner's browser makes
-    /// the drive Private (<c>ZkOwnerSteps.CreateMissingDrivesAsync</c>).
-    /// </remarks>
-    protected virtual bool IdentitiesHaveAnOlderIdentitysChatDrive => false;
-
     protected virtual async Task WarmTenantBaselineAsync()
     {
         foreach (var identity in HostIdentities)
@@ -153,11 +141,6 @@ public abstract class V2Fixture
             {
                 throw new System.InvalidOperationException(
                     $"InitializeIdentity failed for {identity}: {resp.StatusCode}");
-            }
-
-            if (IdentitiesHaveAnOlderIdentitysChatDrive)
-            {
-                await GiveTheChatDriveAnOlderIdentityHasAsync(owner);
             }
         }
     }
@@ -744,7 +727,7 @@ public abstract class V2Fixture
 
     /// <summary>
     /// The Chat, Vault and Email drives an identity made before they were created private (docs/zero-knowledge-drive-api-plan.md,
-    /// 4.7, 4.8; Chat's, #2418) has: Collaborative, created by the server at setup, with their provisioned apps and circles.  What the
+    /// 4.7, 4.8) has: Collaborative, created by the server at setup, with their provisioned apps and circles.  What the
     /// upgrade tests start from; an identity made now has none of them until the owner's browser creates them.  Of the other
     /// browser-made drives (Filesync's, Photobase's, Location's), only that of the app <paramref name="installedApp"/>
     /// names, as an older identity with that app has it.
@@ -757,12 +740,7 @@ public abstract class V2Fixture
             d.AppId == installedApp);
     }
 
-    /// <summary>
-    /// The Chat drive an identity made before it was created Private (#2418) has, and keeps: Server Share, created by the
-    /// server at setup, with the Chat circle and the Chat app's registration.  What a test that uses the Chat drive as a
-    /// Server Share drive starts from; an identity made now has none of the three until the owner's browser creates the
-    /// drive.
-    /// </summary>
+    /// <summary>Gives <paramref name="owner"/> the Chat drive an older identity keeps (<see cref="OlderIdentityDrives"/>).</summary>
     protected async Task GiveTheChatDriveAnOlderIdentityHasAsync(OwnerSession owner)
     {
         var (scope, odinContext) = await MigrationContextAsync(owner);

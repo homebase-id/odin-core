@@ -26,14 +26,8 @@ namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 /// and gives Chat back any grant on it it declares and lost.
 /// </summary>
 [TestFixture]
-public class ListsDriveToChatMigrationTests : V2Fixture
+public class ListsDriveToChatMigrationTests : OlderIdentityFixture
 {
-    /// <summary>
-    /// The identities stand for ones made before the Chat drive was created Private (#2418): each keeps the Server Share
-    /// Chat drive setup made, with the Chat circle and the Chat app's registration.
-    /// </summary>
-    protected override bool IdentitiesHaveAnOlderIdentitysChatDrive => true;
-
     protected override string[] HostIdentities => [Identities.Frodo];
 
     private static readonly TargetDrive Lists = ChatApp.ListsDrive;

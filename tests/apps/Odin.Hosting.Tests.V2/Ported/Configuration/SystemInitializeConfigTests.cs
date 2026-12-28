@@ -153,7 +153,7 @@ public class SystemInitializeConfigTests : V2Fixture
 
         // WalletDrive is deliberately absent: it is no longer seeded for new identities, and only
         // the ones that already had it keep it.  So is the Chat drive, which is Private: the owner's browser
-        // makes it (#2418), below.
+        // makes it, below.
         Assert.That(createdDrives.Results.Select(cd => cd.TargetDriveInfo), Is.SupersetOf(new[]
         {
             ContactsApp.ContactDrive,
@@ -182,7 +182,7 @@ public class SystemInitializeConfigTests : V2Fixture
 
         //
         // The Chat app waits for its drive, and its circle with it (CirclesMadeAtSetup, above): the owner's browser
-        // makes the drive, and the server then registers Chat (#2418)
+        // makes the drive, and the server then registers Chat
         //
         Assert.That(await owner.Admin.IsAppRegistered(ChatApp.AppId), Is.False, "Chat isn't registered before its drive is made");
         Assert.That(circleDefs.Select(c => (Guid)c.Id), Has.None.EqualTo(ChatApp.ChatCircle.Id.Value), "nor is its circle made");
@@ -316,15 +316,9 @@ public class SystemInitializeConfigTests : V2Fixture
         var zkMasterKey = (await ZkOwnerSteps.CreateKeysAsync(owner, OwnerLogin.DefaultPassword)).MasterKey;
         var chat = PlatformApps.DriveDefinition(ChatApp.ChatDrive);
 
-        var withNoModel = new CreateDriveRequest
-        {
-            Name = chat.Name, TargetDrive = chat.TargetDrive, Metadata = chat.Metadata, AppId = chat.AppId,
-            DriveSlug = chat.DriveSlug, DriveTypeSlug = chat.DriveTypeSlug, AllowAnonymousReads = chat.AllowAnonymousReads,
-            OwnerOnly = chat.OwnerOnly
-        };
         var privateShare = AppInstalls.OwnDrive(chat, zkMasterKey);
         privateShare.SharingModel = DriveSharingModel.SelectiveShare;
-        foreach (var (drive, how) in new[] { (withNoModel, "with no sharing model"), (privateShare, "Private Share") })
+        foreach (var (drive, how) in new[] { (OlderIdentityDrives.ServerShare(chat), "with no sharing model"), (privateShare, "Private Share") })
         {
             var refused = await setup.Initialize(new InitialSetupRequest { Drives = [drive] });
 

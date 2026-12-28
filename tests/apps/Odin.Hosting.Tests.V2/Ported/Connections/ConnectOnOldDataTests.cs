@@ -50,14 +50,8 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections;
 /// </para>
 /// </remarks>
 [TestFixture]
-public class ConnectOnOldDataTests : V2Fixture
+public class ConnectOnOldDataTests : OlderIdentityFixture
 {
-    /// <summary>
-    /// The identities stand for ones made before the Chat drive was created Private (#2418): each keeps the Server Share
-    /// Chat drive setup made, with the Chat circle and the Chat app's registration.
-    /// </summary>
-    protected override bool IdentitiesHaveAnOlderIdentitysChatDrive => true;
-
     private const int OldDataVersion = 12;
 
     /// <summary>The introduction test drives requests that are expected to fail delivery.</summary>

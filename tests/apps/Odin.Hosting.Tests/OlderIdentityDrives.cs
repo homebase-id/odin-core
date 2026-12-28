@@ -21,9 +21,17 @@ namespace Odin.Hosting.Tests;
 /// </remarks>
 public static class OlderIdentityDrives
 {
-    /// <summary>The Chat drive alone (#2418).</summary>
+    /// <summary>The Chat drive alone.</summary>
     public static Task GiveChatAsync(ILifetimeScope tenantScope, IOdinContext ownerContext) =>
         GiveAsync(tenantScope, ownerContext, d => d.TargetDrive == ChatApp.ChatDrive);
+
+    /// <summary><paramref name="definition"/> as a request that names no sharing model, which is Server Share.</summary>
+    public static CreateDriveRequest ServerShare(CreateDriveRequest definition) => new()
+    {
+        Name = definition.Name, TargetDrive = definition.TargetDrive, Metadata = definition.Metadata, AppId = definition.AppId,
+        DriveSlug = definition.DriveSlug, DriveTypeSlug = definition.DriveTypeSlug, AllowAnonymousReads = definition.AllowAnonymousReads,
+        OwnerOnly = definition.OwnerOnly
+    };
 
     /// <summary>
     /// Creates each browser-made drive <paramref name="which"/> picks that isn't there, Server Share, then the circles
@@ -40,12 +48,7 @@ public static class OlderIdentityDrives
                 continue;
             }
 
-            await driveManager.CreateDriveAsync(new CreateDriveRequest
-            {
-                Name = drive.Name, TargetDrive = drive.TargetDrive, Metadata = drive.Metadata, AppId = drive.AppId,
-                DriveSlug = drive.DriveSlug, DriveTypeSlug = drive.DriveTypeSlug, AllowAnonymousReads = drive.AllowAnonymousReads,
-                OwnerOnly = drive.OwnerOnly
-            }, ownerContext);
+            await driveManager.CreateDriveAsync(ServerShare(drive), ownerContext);
         }
 
         var provisioner = tenantScope.Resolve<Provisioner>();
