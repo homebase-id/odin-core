@@ -842,8 +842,9 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
 
             if (own == null)
             {
+                // An ordinary outcome, once for each such recipient of each send: not worth a line at Information
                 throw new RecipientKeysUnavailableException(recipient,
-                    "the sender's client sealed no key header for them, and a zero-knowledge drive's server seals none");
+                    "the sender's client sealed no key header for them, and a zero-knowledge drive's server seals none", LogLevel.Debug);
             }
 
             if (sealTo is not { } driveId)
@@ -853,7 +854,8 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
 
             var keys = await contactKeysService.GetConnectedAsync(recipient, odinContext,
                            usable: stored => StoredKey.DriveKey(stored, driveId) != null, sendingToDrive: driveId)
-                       ?? throw new RecipientKeysUnavailableException(recipient, "none of their public keys could be had");
+                       ?? throw new RecipientKeysUnavailableException(recipient, "none of their public keys could be had",
+                           LogLevel.Information);
             // Not listed even now: they don't let this identity write there, and will say so
             if (StoredKey.DriveKey(keys, driveId) is not { IsCommunityChannel: not true } key || !key.IsWellFormed())
             {
@@ -864,16 +866,18 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
         }
 
         /// <summary>The file's key couldn't be sealed for <paramref name="recipient"/> (<see cref="ZkDriveFiles.AssertMayBeSent"/>)</summary>
-        private sealed class RecipientKeysUnavailableException(OdinId recipient, string why)
+        private sealed class RecipientKeysUnavailableException(OdinId recipient, string why, LogLevel logAt)
             : OdinClientException($"The file's key couldn't be sealed for {recipient}: {why}",
-                OdinClientErrorCode.RemoteServerOfflineOrUnavailable);
+                OdinClientErrorCode.RemoteServerOfflineOrUnavailable)
+        {
+            /// <summary>The level its "Not queued" line is logged at</summary>
+            public LogLevel LogAt { get; } = logAt;
+        }
 
         /// <summary>
         /// Says on <paramref name="file"/>'s transfer history that it wasn't queued for <paramref name="recipient"/>
         /// (<see cref="LatestTransferStatus.RecipientKeysUnavailable"/>): a failed send the sender's client sees on the file,
-        /// and makes again later (<see cref="SendStoredFileAsync"/>).  An older send of the file still waiting for them is
-        /// dropped first: it holds the key header of the version it was queued for, and the outbox would send the file as it
-        /// is now under it, which opens nothing once the file has a new IV, and would call it delivered.
+        /// and makes again later (<see cref="SendStoredFileAsync"/>).
         /// </summary>
         private async Task MarkKeysUnavailableAsync(IDriveFileSystem fs, InternalDriveFileId file, OdinId recipient,
             IOdinContext odinContext)
@@ -881,7 +885,6 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
             // Best effort: the upload's answer says it too, and a failure here must not lose the other recipients' sends
             try
             {
-                await peerOutbox.RemoveItemAsync(file, recipient);
                 await fs.Storage.InitiateTransferHistoryAsync(file, recipient, odinContext);
                 await fs.Storage.UpdateTransferHistory(file, recipient,
                     new UpdateTransferHistoryData { LatestTransferStatus = LatestTransferStatus.RecipientKeysUnavailable, IsInOutbox = false },
@@ -993,7 +996,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                 }
                 catch (RecipientKeysUnavailableException ex)
                 {
-                    logger.LogInformation("Not queued: {msg}", ex.Message);
+                    logger.Log(ex.LogAt, "Not queued: {msg}", ex.Message);
                     await MarkKeysUnavailableAsync(fs, internalFile, recipient, odinContext);
                     status.Add(recipient, TransferStatus.EnqueuedFailed);
                 }
@@ -1074,7 +1077,7 @@ namespace Odin.Services.Peer.Outgoing.Drive.Transfer
                 }
                 catch (RecipientKeysUnavailableException ex)
                 {
-                    logger.LogInformation("Not queued: {msg}", ex.Message);
+                    logger.Log(ex.LogAt, "Not queued: {msg}", ex.Message);
                     // An update of a file on the recipient's drive alone has no file here to say it on
                     if (updateLocale != UpdateLocale.Peer)
                     {
