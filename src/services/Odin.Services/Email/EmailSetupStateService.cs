@@ -41,6 +41,15 @@ public class EmailSetupStateService(IdentityDatabase identityDatabase)
     }
 
     /// <summary>
+    /// Whether a mailbox exists, ready for use or not. The owner console's activation leaves no record, only a
+    /// published key.
+    /// </summary>
+    public static bool HasMailbox(EmailSetupRecord? setup, PublishedEmailPublicKey? publishedKey)
+    {
+        return setup?.MailboxProvisioned == true || publishedKey != null;
+    }
+
+    /// <summary>
     /// Idempotent: a re-run keeps the original provisioning timestamp, so a retry does not look
     /// like a fresh provision, and the original mode, which only changes through a mode switch.
     /// </summary>

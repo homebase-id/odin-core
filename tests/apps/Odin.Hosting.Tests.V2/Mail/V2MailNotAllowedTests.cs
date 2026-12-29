@@ -52,6 +52,12 @@ public class V2MailNotAllowedTests : V2Fixture
         Host.Server.Services.GetRequiredService<IIdentityRegistry>()
             .SetPlanAsync(Identities.Sam, "test", null, null, enabled, null);
 
+    private static ActivateMailRequest ActivationFor(string address) => new()
+    {
+        PublicCertificateArmored = OpenPgpKeyManagement.GenerateP384KeyMaterial(address).PublicCertificateArmored,
+        PrimaryEmailAddress = address,
+    };
+
     [Test]
     public async Task TheAppCannotSetEmailUp()
     {
@@ -80,11 +86,7 @@ public class V2MailNotAllowedTests : V2Fixture
     {
         var client = (await LoginAsOwner()).RefitFor<IMailTestHttpClientForOwner>();
 
-        var activation = await client.Activate(new ActivateMailRequest
-        {
-            PublicCertificateArmored = OpenPgpKeyManagement.GenerateP384KeyMaterial(Address).PublicCertificateArmored,
-            PrimaryEmailAddress = Address,
-        });
+        var activation = await client.Activate(ActivationFor(Address));
         Assert.That(activation.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
 
         var records = await client.PublishDnsRecords();
@@ -114,11 +116,7 @@ public class V2MailNotAllowedTests : V2Fixture
     public async Task AMailboxFromTheOwnerConsoleIsKeptToo()
     {
         var client = (await LoginAsOwner(Identities.Sam)).RefitFor<IMailTestHttpClientForOwner>();
-        var request = new ActivateMailRequest
-        {
-            PublicCertificateArmored = OpenPgpKeyManagement.GenerateP384KeyMaterial(KeptAddress).PublicCertificateArmored,
-            PrimaryEmailAddress = KeptAddress,
-        };
+        var request = ActivationFor(KeptAddress);
         await SetEmailAsync(true);
         Assert.That((await client.Activate(request)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
 

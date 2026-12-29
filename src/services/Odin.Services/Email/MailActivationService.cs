@@ -52,7 +52,6 @@ public class MailActivationService(
     public async Task<MailActivationResult> ActivateAsync(string publicCertificateArmored, string primaryEmailAddress)
     {
         ThrowIfTenantMailDisabled();
-        await AssertMayHaveEmailAsync();
 
         // Validate the certificate BEFORE any side effect (DKIM generation, DNS writes)
         AssertPublishableCertificate(publicCertificateArmored);
@@ -324,10 +323,9 @@ public class MailActivationService(
             return;
         }
 
-        // The owner console's activation leaves no setup record, only a published key
-        var hasMailbox = (await setupStateService.GetAsync())?.MailboxProvisioned == true ||
-                         await emailPublicKeyService.GetPublishedKeyAsync() != null;
-        if (!hasMailbox)
+        if (!EmailSetupStateService.HasMailbox(
+                await setupStateService.GetAsync(),
+                await emailPublicKeyService.GetPublishedKeyAsync()))
         {
             throw new OdinClientException("Your plan doesn't include email");
         }
