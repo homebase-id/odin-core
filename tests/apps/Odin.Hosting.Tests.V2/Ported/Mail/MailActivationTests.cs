@@ -60,6 +60,7 @@ public class MailActivationTests : V2Fixture
         new Dictionary<string, string?>
         {
             ["Email:TenantMail:Enabled"] = "true",
+            ["HostingProvider:DefaultEmailEnabled"] = "true",
             ["Email:TenantMail:MxNodes:0"] = "mx1.dotyou.cloud",
             ["Email:TenantMail:MxNodes:1"] = "mx2.dotyou.cloud",
             ["Email:TenantMail:SpfIncludeTarget"] = "_spf.dotyou.cloud",

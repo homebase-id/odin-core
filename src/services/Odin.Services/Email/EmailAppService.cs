@@ -145,6 +145,7 @@ public class EmailAppService(
         await AssertEmailDriveAccessAsync(odinContext);
         AssertTenantMailEnabled();
         // Before the keyring is written, not just at publish, so a refusal leaves no orphan on the drive
+        await mailActivationService.AssertMayHaveEmailAsync();
         await mailActivationService.AssertNotStandardAsync();
 
         return await GenerateAndPublishKeyAsync(primaryEmailAddress, clientEntropy, odinContext);

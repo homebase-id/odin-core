@@ -14,6 +14,7 @@ using Odin.Services.Email.Dkim;
 using Odin.Services.Email.Mailbox;
 using Odin.Services.Email.Relay;
 using Odin.Services.JobManagement;
+using Odin.Services.Registry;
 using Odin.Services.Registry.Registration;
 
 namespace Odin.Services.Email;
@@ -32,6 +33,7 @@ public class MailActivationService(
     ILogger<MailActivationService> logger,
     OdinConfiguration configuration,
     TenantContext tenantContext,
+    IIdentityRegistry identityRegistry,
     IDkimStore dkimStore,
     IIdentityRegistrationService identityRegistrationService,
     IDnsLookupService dnsLookupService,
@@ -50,6 +52,7 @@ public class MailActivationService(
     public async Task<MailActivationResult> ActivateAsync(string publicCertificateArmored, string primaryEmailAddress)
     {
         ThrowIfTenantMailDisabled();
+        await AssertMayHaveEmailAsync();
 
         // Validate the certificate BEFORE any side effect (DKIM generation, DNS writes)
         AssertPublishableCertificate(publicCertificateArmored);
@@ -71,6 +74,7 @@ public class MailActivationService(
     public async Task<MailActivationResult> EnsureMailboxAsync(string primaryEmailAddress)
     {
         ThrowIfTenantMailDisabled();
+        await AssertMayHaveEmailAsync();
 
         var domain = tenantContext.HostOdinId.DomainName;
 
@@ -212,6 +216,7 @@ public class MailActivationService(
     public async Task<MailDnsPublishResult> PublishMailDnsRecordsAsync()
     {
         ThrowIfTenantMailDisabled();
+        await AssertMayHaveEmailAsync();
 
         var domain = new AsciiDomainName(tenantContext.HostOdinId.DomainName);
 
@@ -282,6 +287,7 @@ public class MailActivationService(
     public async Task PublishKeyAsync(string publicCertificateArmored)
     {
         ThrowIfTenantMailDisabled();
+        await AssertMayHaveEmailAsync();
         AssertPublishableCertificate(publicCertificateArmored);
         await AssertNotStandardAsync();
 
@@ -305,6 +311,26 @@ public class MailActivationService(
         await emailPublicKeyService.UnpublishAsync();
 
         logger.LogInformation("Stopped encrypting mail at rest for {domain}", domain);
+    }
+
+    /// <summary>
+    /// Refuses to set up email for an identity that may not have it. One that already has a mailbox keeps it.
+    /// </summary>
+    public async Task AssertMayHaveEmailAsync()
+    {
+        var registration = identityRegistry.ResolveIdentityRegistration(tenantContext.HostOdinId.DomainName, out _);
+        if (configuration.HostingProvider.EmailEnabledFor(registration?.EmailEnabled))
+        {
+            return;
+        }
+
+        // The owner console's activation leaves no setup record, only a published key
+        var hasMailbox = (await setupStateService.GetAsync())?.MailboxProvisioned == true ||
+                         await emailPublicKeyService.GetPublishedKeyAsync() != null;
+        if (!hasMailbox)
+        {
+            throw new OdinClientException("Your plan doesn't include email");
+        }
     }
 
     // A key published on a standard mailbox would turn encryption on while the identity reports standard
