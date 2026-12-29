@@ -89,9 +89,6 @@ public class V2MailNotAllowedTests : V2Fixture
         var activation = await client.Activate(ActivationFor(Address));
         Assert.That(activation.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
 
-        var records = await client.PublishDnsRecords();
-        Assert.That(records.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
-
         var status = (await client.GetStatus()).Content!;
         Assert.That(status.Activated, Is.False);
         Assert.That(status.DkimRecords, Is.Empty, "refused before anything was made");
@@ -123,6 +120,5 @@ public class V2MailNotAllowedTests : V2Fixture
         await SetEmailAsync(false);
 
         Assert.That((await client.Activate(request)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
-        Assert.That((await client.PublishDnsRecords()).StatusCode, Is.EqualTo(HttpStatusCode.OK));
     }
 }

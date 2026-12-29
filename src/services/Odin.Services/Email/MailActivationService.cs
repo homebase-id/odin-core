@@ -215,7 +215,6 @@ public class MailActivationService(
     public async Task<MailDnsPublishResult> PublishMailDnsRecordsAsync()
     {
         ThrowIfTenantMailDisabled();
-        await AssertMayHaveEmailAsync();
 
         var domain = new AsciiDomainName(tenantContext.HostOdinId.DomainName);
 

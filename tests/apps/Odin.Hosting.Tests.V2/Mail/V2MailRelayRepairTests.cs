@@ -41,7 +41,6 @@ public class V2MailRelayRepairTests : V2Fixture
         new Dictionary<string, string?>
         {
             ["Email:TenantMail:Enabled"] = "true",
-            ["HostingProvider:DefaultEmailEnabled"] = "true",
             ["Email:TenantMail:MxNodes:0"] = "mx1.dotyou.cloud",
             ["Email:TenantMail:SpfIncludeTarget"] = "_spf.dotyou.cloud",
             ["Email:TenantMail:DmarcReportEmail"] = "dmarc-reports@dotyou.cloud",

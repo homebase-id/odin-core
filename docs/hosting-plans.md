@@ -56,9 +56,10 @@ the host's default.
   read from the registration each time, so a change shows at once, on every node once it is announced. The app reads
   them as `emailAllowed` and `maxAliases` on `GET /api/v2/mail/status`; `tenantMailEnabled` there is still whether the
   host runs email. An identity that may not have email and has no mailbox is refused with 400 when it sets email up:
-  creating the mailbox, publishing a key or publishing the mail DNS records, from the app or the owner console
-  (`MailActivationService.AssertMayHaveEmailAsync`). One that already has a mailbox keeps it. **The alias limit is only
-  stored and reported for now** ([#2427](https://github.com/homebase-id/odin-core/issues/2427)).
+  creating the mailbox or publishing a key, from the app or the owner console
+  (`MailActivationService.AssertMayHaveEmailAsync`). Publishing the mail DNS records is not refused: it gives no
+  mailbox. One that already has a mailbox keeps it. **The alias limit is only stored and reported for now**
+  ([#2427](https://github.com/homebase-id/odin-core/issues/2427)).
 
 ## 3. Enforcement in the guard
 
@@ -203,7 +204,7 @@ next to `totalBytes`.
   the page down and back; values left out stay; a quota of 0 or less and an empty plan are 400; an unknown tenant
   is 404. The email values show in the mail status at once, stay when left out, survive every other change to the
   registration, and follow a change made on another node; a negative alias limit is 400.
-- Email setup (`V2MailNotAllowedTests`): without email every way to set it up is 400 and leaves nothing behind, from the
+- Email setup (`V2MailNotAllowedTests`): without email, creating a mailbox or a key is 400 and leaves nothing behind, from the
   app and the owner console; allowed, it works; taken away again, the mailbox and its app passwords stay.
 - Every path that adds payload bytes (`PlanQuotaPathTests`), including peers waiting in the outbox, refuses once
   the identity is over its quota and lets the bytes in once set-plan gives it room.
