@@ -31,7 +31,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 /// contact who also held another circle was skipped.  An auto-connect lands the contact, unreviewed, in Chat.
 /// </remarks>
 [TestFixture]
-public class V0ToV1CircleRegrantTests : V2Fixture
+public class V0ToV1CircleRegrantTests : OlderIdentityFixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 

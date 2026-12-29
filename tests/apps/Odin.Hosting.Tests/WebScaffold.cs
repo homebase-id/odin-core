@@ -25,6 +25,7 @@ using Odin.Hosting.Tests.AppAPI.ApiClient;
 using Odin.Hosting.Tests.AppAPI.Utils;
 using Odin.Hosting.Tests.OwnerApi.ApiClient;
 using Odin.Hosting.Tests.OwnerApi.Utils;
+using Odin.Services.Authentication.Owner;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
 using Odin.Services.Registry;
@@ -331,6 +332,20 @@ namespace Odin.Hosting.Tests
         /// <summary>A scope in the identity's own container, for resolving its tenant services in a test</summary>
         public ILifetimeScope TenantScope(TestIdentity identity, string tag) =>
             Services.GetRequiredService<IMultiTenantContainer>().GetTenantScope(identity.OdinId.DomainName).BeginLifetimeScope(tag);
+
+        /// <summary>Gives each of <paramref name="identities"/> the Chat drive an older identity keeps (<see cref="OlderIdentityDrives"/>).</summary>
+        public async Task GiveTheChatDriveAnOlderIdentityHasAsync(params TestIdentity[] identities)
+        {
+            foreach (var identity in identities)
+            {
+                await using var scope = TenantScope(identity, "older-identitys-chat-drive");
+                var ownerContext = new OdinContext();
+                await scope.Resolve<OwnerAuthenticationService>().UpdateOdinContextAsync(
+                    OldOwnerApi.GetOwnerAuthContext(identity.OdinId).AuthenticationResult, new OdinClientContext(), ownerContext);
+                ownerContext.Caller.AssertHasMasterKey();
+                await OlderIdentityDrives.GiveChatAsync(scope, ownerContext);
+            }
+        }
 
         public OwnerApiTestUtils OldOwnerApi =>
             this._oldOwnerApi ?? throw new NullReferenceException("Check if the owner app was initialized in method RunBeforeAnyTests");

@@ -32,7 +32,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections.CircleMembership;
 /// had to learn about Connect circles separately.
 /// </remarks>
 [TestFixture]
-public class GrantOnConnectEnrollmentTests : V2Fixture
+public class GrantOnConnectEnrollmentTests : OlderIdentityFixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam, Identities.Merry];
 

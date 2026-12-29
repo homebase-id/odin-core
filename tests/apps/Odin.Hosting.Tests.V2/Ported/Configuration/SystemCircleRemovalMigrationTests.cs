@@ -34,7 +34,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 /// them: the definitions, Chat authorizing both, and a connection holding both as circle and app grants.
 /// </remarks>
 [TestFixture]
-public class SystemCircleRemovalMigrationTests : V2Fixture
+public class SystemCircleRemovalMigrationTests : OlderIdentityFixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 

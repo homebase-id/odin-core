@@ -33,6 +33,22 @@ public class PlatformAppsTests
         Assert.That(PlatformApps.SeededDrives.Select(d => d.TargetDrive), Is.Unique);
     }
 
+    /// <summary>
+    /// A new identity's Chat drive is Private, so the owner's browser makes it; Chat's other two drives stay
+    /// Server Share, made at setup.
+    /// </summary>
+    [Test]
+    public void TheChatDriveIsBrowserMadeAndPrivate_TheStickerAndListsDrivesAreMadeAtSetup()
+    {
+        Assert.That(PlatformApps.BrowserMadeDrives.Where(d => d.AppId == ChatApp.AppId).Select(d => (d.TargetDrive, d.SharingModel)),
+            Is.EqualTo(new[] { (ChatApp.ChatDrive, DriveSharingModel.Private) }));
+        Assert.That(PlatformApps.DrivesMadeAtSetup.Where(d => d.AppId == ChatApp.AppId).Select(d => (d.TargetDrive, d.SharingModel)),
+            Is.EquivalentTo(new[]
+            {
+                (ChatApp.StickerDrive, DriveSharingModel.Collaborative), (ChatApp.ListsDrive, DriveSharingModel.Collaborative)
+            }));
+    }
+
     /// <summary>Mail is retired like the old Photo app: its drive is the owner's to delete.</summary>
     [Test]
     public void TheRetiredMailAppAndItsDriveAreNotPlatformOnes()

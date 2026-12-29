@@ -320,11 +320,7 @@ public class VaultConversionTests : V2Fixture
         // A built-in drive without a ticket converts only to the model its definition gives it: Filesync is Private Share
         var (scope, context) = await MigrationContextAsync(frodo);
         var filesync = PlatformApps.DriveDefinition(FilesyncApp.FilesyncDrive);
-        await scope.Resolve<IDriveManager>().CreateDriveAsync(new CreateDriveRequest
-        {
-            Name = filesync.Name, TargetDrive = filesync.TargetDrive, Metadata = filesync.Metadata, AppId = filesync.AppId,
-            DriveSlug = filesync.DriveSlug, DriveTypeSlug = filesync.DriveTypeSlug
-        }, context); // Server Share, as an older identity's
+        await scope.Resolve<IDriveManager>().CreateDriveAsync(OlderIdentityDrives.ServerShare(filesync), context);
         var (filesyncAsPrivate, _) = await MakeConversionAsync(frodo, zkMasterKey, driveId: FilesyncApp.FilesyncDrive.Alias.Value,
             sharingModel: DriveSharingModel.Private);
         Assert.That((await client.ConvertDrive(filesyncAsPrivate)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest),

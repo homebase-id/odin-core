@@ -84,7 +84,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections;
 /// </para>
 /// </remarks>
 [TestFixture]
-public class CircleNetworkServiceTests : V2Fixture
+public class CircleNetworkServiceTests : OlderIdentityFixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 

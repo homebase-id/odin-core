@@ -15,6 +15,7 @@ using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
+using Odin.Services.Membership.Connections.Requests;
 
 namespace Odin.Services.Apps.Platform;
 
@@ -42,6 +43,7 @@ public class Provisioner(
     AppRegistrationService appRegistrationService,
     UninstalledApps uninstalledApps,
     CircleNetworkService circleNetworkService,
+    Lazy<CircleNetworkRequestService> circleNetworkRequestService, // lazy: it needs TenantConfigService, which needs this
     DrivePurgeRegistry drivePurges,
     AppDriveService appDriveService)
 {
@@ -335,11 +337,13 @@ public class Provisioner(
     /// <summary>
     /// The owner's browser just created <paramref name="driveId"/>: if it is a browser-made built-in drive, its app's
     /// circles and registration, which waited for it, follow once none of that app's browser-made drives is missing.
-    /// Nothing for any other drive.
+    /// Who connected while a circle granted on connect waited is enrolled in it as it is made
+    /// (<see cref="EnrollConnectedAsync"/>).  Nothing for any other drive.
     /// </summary>
     /// <remarks>
     /// For the drives a password login makes for an identity that lacks them.  Not for an install: the install request
-    /// creates its app's drives itself, as that app defines them (<c>AppRegistrationService.RegisterAppAsync</c>).
+    /// creates its app's drives itself, as that app defines them (<c>AppRegistrationService.RegisterAppAsync</c>), but a
+    /// core app's (<see cref="Reserved.IsCoreAppDrive"/>).
     /// </remarks>
     public async Task EnsureAppOfBrowserMadeDriveAsync(Guid driveId, IOdinContext odinContext)
     {
@@ -359,19 +363,82 @@ public class Provisioner(
             }
         }
 
+        var madeOnConnect = new List<CircleDefinition>();
         foreach (var def in app.Circles)
         {
-            await circleDefinitionService.EnsureCircleExistsAsync(def);
+            if (await circleDefinitionService.EnsureCircleExistsAsync(def) && def.GrantOn == CircleGrantOn.Connect)
+            {
+                madeOnConnect.Add(def);
+            }
         }
 
         await EnsureAppAsync(app, AbsentDrives(uninstalled, await AbsentBrowserMadeDrivesAsync()), odinContext);
         await ReconcileInstalledGrantsAsync(app.AppId, odinContext);
+        await EnrollConnectedAsync(madeOnConnect, odinContext);
 
         // Registered before its drives were made, by an upgrade that left them out: its own declared grants on them now.  On
         // all of them, not just this one: making an earlier one returned above.  No other app's definition grants a
         // browser-made drive
         var made = app.Drives.Where(d => d.SharingModel.IsZeroKnowledgeDrive()).Select(d => d.TargetDrive).ToList();
         await RestoreDeclaredGrantsAsync(app.AppId, made, odinContext);
+    }
+
+    /// <summary>
+    /// Enrols every connected identity in <paramref name="madeOnConnect"/>, the circles granted on connect that were
+    /// just made: a new connection is enrolled in every such circle that is there, so who connected while one waited
+    /// for its app's drive would otherwise never be in it (Chat's).  By the rule a new connection follows
+    /// (<c>CircleNetworkService.BackfillCircleAsync</c>): being connected is enough.  The circle is added to the sent
+    /// requests still waiting too, which carry the grants of the moment they were sent
+    /// (<c>CircleNetworkRequestService.AddConnectCircleToSentRequestsAsync</c>).
+    /// </summary>
+    /// <remarks>
+    /// An identity that refuses to be enrolled (<c>CircleNetworkService.IsRefusalForOneIdentity</c>) is skipped, and
+    /// stays out of the circle until someone adds them: an identity without its Chat drive is worse than one person
+    /// missing from the circle.  Any other failure, a database error or a lock not given in time, fails the creation,
+    /// which the next login tries again: this runs in the transaction that makes the drive, which a database error may
+    /// have ended, and once the circle is made nothing enrols those passed over.  The cached contexts of those enrolled
+    /// are dropped with every other once the new drive is committed (<c>OwnerAuthenticationService</c>, on
+    /// <c>DriveDefinitionAddedNotification</c>).
+    /// </remarks>
+    private async Task EnrollConnectedAsync(List<CircleDefinition> madeOnConnect, IOdinContext odinContext)
+    {
+        if (madeOnConnect.Count == 0)
+        {
+            return;
+        }
+
+        // All of them, read before any is written
+        var connected = await circleNetworkService.GetConnectedIdentitiesAsync(int.MaxValue, null, odinContext);
+        foreach (var circle in madeOnConnect)
+        {
+            var enrolled = 0;
+            foreach (var odinId in connected.Results.Select(icr => icr.OdinId))
+            {
+                try
+                {
+                    if (await circleNetworkService.BackfillCircleAsync(circle.Id, odinId, odinContext))
+                    {
+                        enrolled++;
+                    }
+                }
+                catch (Exception e) when (CircleNetworkService.IsRefusalForOneIdentity(e))
+                {
+                    logger.LogError(e, "Enrolling {odinId} in the {circle} circle ({circleId}) failed: skipped, and the circle is made without them",
+                        odinId, circle.Name, circle.Id);
+                }
+                catch (Exception e)
+                {
+                    logger.LogError(e, "Enrolling {odinId} in the {circle} circle ({circleId}) failed, and with it the creation of the drive the circle waited for",
+                        odinId, circle.Name, circle.Id);
+                    throw;
+                }
+            }
+
+            var waiting = await circleNetworkRequestService.Value.AddConnectCircleToSentRequestsAsync(circle, odinContext);
+            logger.LogInformation(
+                "Enrolled {count} connected identity(s) in the {circle} circle, made after they connected, and added it to {waiting} sent request(s) still waiting",
+                enrolled, circle.Name, waiting);
+        }
     }
 
     /// <summary>

@@ -51,7 +51,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Circles;
 /// </para>
 /// </remarks>
 [TestFixture]
-public class CircleDefinitionTests : V2Fixture
+public class CircleDefinitionTests : OlderIdentityFixture
 {
     [Test, Explicit("TODO")]
     public void SystemCircleUpdatedWhenAnonymousDriveAdded()
@@ -329,8 +329,9 @@ public class CircleDefinitionTests : V2Fixture
 
             // The owner's list is the two circles made here plus every circle the app tree
             // provisions. Counted from the tree rather than written down, so adding an app's
-            // circle does not silently break an unrelated assertion.
-            var seeded = CirclesMadeAtSetup.Select(c => (Guid)c.Id).Distinct().Count();
+            // circle does not silently break an unrelated assertion.  With the Chat circle, which
+            // setup made for the older identities this fixture stands for.
+            var seeded = CirclesMadeAtSetup.Select(c => (Guid)c.Id).Append(ChatApp.ChatCircle.Id.Value).Distinct().Count();
             Assert.That(definitionList.Count, Is.EqualTo(2 + seeded));
 
             var circle1 = definitionList.Single(x => x.Name == request1.Name);

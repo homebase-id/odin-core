@@ -24,7 +24,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 /// when Contacts holds what they grant.  The circles the platform declares stay where they are.
 /// </summary>
 [TestFixture]
-public class ChatsCirclesToContactsTests : V2Fixture
+public class ChatsCirclesToContactsTests : OlderIdentityFixture
 {
     [Test]
     public async Task AProfileCircleChatMade_MovesToContacts_AndChatsOwnCircleStays()

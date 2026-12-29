@@ -27,7 +27,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Profile;
 /// pre-v11 shape (Read-only ProfileDrive, no ManageProfile) before running the migration.
 /// </summary>
 [TestFixture]
-public class V10ToV11ChatAppMigrationTests : V2Fixture
+public class V10ToV11ChatAppMigrationTests : OlderIdentityFixture
 {
     [Test]
     public async Task V11_GrantsProfileDriveWriteAndManageProfile_ToChatApp_PreservingExistingGrants()

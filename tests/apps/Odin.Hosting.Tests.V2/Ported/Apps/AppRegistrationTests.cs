@@ -45,7 +45,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Apps;
 /// </para>
 /// </remarks>
 [TestFixture]
-public class AppRegistrationTests : V2Fixture
+public class AppRegistrationTests : OlderIdentityFixture
 {
     /// <summary>
     /// An install makes the drives the app owns, as its request defines them, and grants them in the same call: the app

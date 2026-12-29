@@ -35,7 +35,7 @@ namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 /// still change it with a sealed key header, or delete it, while no one else has (step 1b).
 /// </summary>
 [TestFixture]
-public class ServerShareDepositTests : V2Fixture
+public class ServerShareDepositTests : OlderIdentityFixture
 {
     private const string Content = "Sam's, for Frodo's shared drive";
 

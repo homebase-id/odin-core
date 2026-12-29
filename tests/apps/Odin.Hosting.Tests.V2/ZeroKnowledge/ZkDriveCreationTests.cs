@@ -183,12 +183,13 @@ public class ZkDriveCreationTests : V2Fixture
         Assert.That((await frodo.Admin.GetDrives()).Any(d => d.TargetDriveInfo == Vault), Is.False);
         Assert.That(await BuiltinAppAsync(frodo, VaultApp.AppId), Is.Null, "the Vault app waits for its drive");
 
-        // At setup or a password login the browser creates each missing zero-knowledge drive with its keys: Vault and Email
-        // private, and Filesync, Photobase (#2136) and Location SelectiveShare
+        // At setup or a password login the browser creates each missing zero-knowledge drive with its keys: Chat,
+        // Vault and Email private, and Filesync, Photobase (#2136) and Location SelectiveShare
         var client = ZkOwnerSteps.Client(frodo);
         var missing = (await client.GetMissingDrives()).Content!;
         Assert.That(missing.Select(d => (d.TargetDrive, d.SharingModel)), Is.EquivalentTo(new[]
         {
+            (ChatApp.ChatDrive, DriveSharingModel.Private),
             (Vault, DriveSharingModel.Private),
             (EmailApp.EmailDrive, DriveSharingModel.Private),
             (FilesyncApp.FilesyncDrive, DriveSharingModel.SelectiveShare),

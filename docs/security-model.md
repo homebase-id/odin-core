@@ -26,9 +26,9 @@ Deeper docs: [app-circle-membership-plan.md](app-circle-membership-plan.md) (key
 - **Server Share drives are zero knowledge at rest:** the server stores the drive key locked, and opens it only in
   memory while the owner, one of the owner's apps or a member is online and calling the API **(not traced for every
   key path, inferred)**.
-- **Zero-knowledge drives** (sharing model Private or Private Share: a new identity's Vault and Email, and the Filesync, Photos and Location drives the owner's browser makes for any identity that lacks them, from the start
+- **Zero-knowledge drives** (sharing model Private or Private Share: a new identity's Chat, Vault and Email, and the Filesync, Photos and Location drives the owner's browser makes for any identity that lacks them, from the start
   (the app definitions in `Apps/Platform/`), an older identity's Vault, Email, Filesync and Location, and every identity's Shard Recovery once the
-  browser converts them at an app's request (`ZkDriveConversionService`: an app's own drive, with the ticket it asked for with its token), and apps' own, such as Filesync's Private Share
+  browser converts them at an app's request (`ZkDriveConversionService`: an app's own drive, with the ticket it asked for with its token; never a drive a core app's definition names, so an older identity's Chat drive stays Server Share; Shard Recovery, which is one, by its own path at login), and apps' own, such as Filesync's Private Share
   drive) are zero knowledge: the server never holds a key that opens them, not even in memory. They have no master-key
   copy of their key: the only copy is locked by the owner's zero-knowledge master key, which only the browser opens
   (`StorageDrive.IsZeroKnowledge`). The server never encrypts for one, and no grant on one carries its key
@@ -111,7 +111,14 @@ drives belong to the owner console (`StorageDriveData.AppId`) **(V)**.
 - **System drives** belong to the System app, which is the owner console (`SystemAppId`, e.g. the transient drive) **(V)**.
 - **Core apps** (`CoreApps`): Chat, Contacts, Feed, HomePage, Recovery and System, with the owner console. Every
   identity has them, and the owner can neither uninstall nor revoke one (`Reserved.IsSystemApp`,
-  `AppRegistrationService.RevokeAppAsync`); one revoked before that may still be restored **(V)**.
+  `AppRegistrationService.RevokeAppAsync`); one revoked before that may still be restored **(V)**. The server decides
+  for a drive a core app's definition names (`Reserved.IsCoreAppDrive`): it is made at setup, or by the owner's browser from the server's
+  definition when that is zero knowledge (a new identity's Chat drive); neither an install request nor the drives list of the
+  initial-setup call creates one (one that isn't there is refused, `invalidDrive`,
+  `DriveManager.AssertNotAMissingCoreAppDrive`), the owner's create-drive route makes one as the server defines it,
+  taking only the browser's keys from the request, and refuses a request for another sharing model
+  (`DriveManager.AsDefinedIfCoreAppDrive`), and it is never converted by `ZkDriveConversionService`, so an older
+  identity's Chat drive stays Server Share **(V, tested)**; the Shard Recovery drive converts by its own path at login. Every other drive, a pre-installed app's included, is what its app's request says.
 - **Pre-installed apps** (`PreinstalledApps`): Email, Location (Emergency Location Access), Moments, Webdrop, Vault,
   Filesync and Photos. They are only
   there so the user doesn't have to install them one by one: the owner may uninstall each, with its system drives and
@@ -210,7 +217,7 @@ Later:
 - **Drives an app creates** (#2248, `POST /api/v2/app-drive-management/create`, `AppDriveService`) **(V, tested)**:
   without the owner console. The drive is the calling app's, with a slug unique within the app; its settings follow
   the owner console's rules; a zero-knowledge model (its only copy is the owner's browser's), a system drive's alias
-  (`PlatformApps.ProtectedDrives`, which covers Vault and Email before the browser makes them) and another well-known
+  (`PlatformApps.ProtectedDrives`, which covers Chat, Vault and Email before the browser makes them) and another well-known
   app's drive (`PlatformApps.All`) are refused. The server makes the drive key and locks it with the app's key store
   key, which the app's own request opens (`PermissionContext.GetKeyStoreKey`). That copy is kept on the drive
   (`StorageDrive.AppKeyEncryptedStorageKey`, in its details), so no change to the app's grant can lose it, and on the

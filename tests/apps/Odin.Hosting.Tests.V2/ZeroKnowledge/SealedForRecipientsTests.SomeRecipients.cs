@@ -333,7 +333,7 @@ public partial class SealedForRecipientsTests
 
         UploadFileMetadata Comment()
         {
-            var metadata = SendableMetadata(uniqueId);
+            var metadata = SendableMetadata(uniqueId, Content);
             metadata.ReferencedFile = new GlobalTransitIdFileIdentifier { GlobalTransitId = commentedOn.GlobalTransitId!.Value, TargetDrive = a.Drive };
             return metadata;
         }
@@ -364,7 +364,7 @@ public partial class SealedForRecipientsTests
 
         async Task<Refit.ApiResponse<CreateFileResult>> Upload(Dictionary<string, EncryptedKeyHeader>? sealedFor, params Party[] recipients)
         {
-            var (response, _, _, _) = await a.Frodo.Owner.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, SendableMetadata(uniqueId),
+            var (response, _, _, _) = await a.Frodo.Owner.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, SendableMetadata(uniqueId, Content),
                 new TransitOptions { IsTransient = true, Recipients = recipients.Select(r => r.Name).ToList(), RecipientKeyHeaders = sealedFor },
                 keyHeader: fileKey, lockedKeyHeader: a.Frodo.Lock(fileKey));
             return response;
@@ -391,7 +391,7 @@ public partial class SealedForRecipientsTests
     {
         // It has no key a client could seal for anyone, now or later
         var a = await ArrangeAsync(DriveSharingModel.Private);
-        var metadata = SendableMetadata(Guid.NewGuid());
+        var metadata = SendableMetadata(Guid.NewGuid(), Content);
 
         var upload = await a.Frodo.Owner.Drives.Writer.CreateNewUnencryptedFile(a.Drive.Alias, metadata, null, [],
             new TransitOptions { Recipients = [a.Sam.Name] });
@@ -468,7 +468,7 @@ public partial class SealedForRecipientsTests
         Dictionary<string, EncryptedKeyHeader> sealedFor, EncryptedKeyHeader? lockedKeyHeader, params Party[] recipients)
     {
         var (upload, _, _, _) = await a.Frodo.Owner.Drives.Writer.CreateEncryptedFile(SystemDriveConstants.TransientTempDrive.Alias,
-            SendableMetadata(uniqueId), new TransitOptions
+            SendableMetadata(uniqueId, Content), new TransitOptions
             {
                 IsTransient = true,
                 Recipients = recipients.Select(r => r.Name).ToList(),
@@ -482,7 +482,7 @@ public partial class SealedForRecipientsTests
     private static async Task<Refit.ApiResponse<CreateFileResult>> UploadAsAsync(AppSession app, Arranged a, Guid uniqueId, KeyHeader fileKey,
         TransitOptions options)
     {
-        var (upload, _, _, _) = await app.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, SendableMetadata(uniqueId), options,
+        var (upload, _, _, _) = await app.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, SendableMetadata(uniqueId, Content), options,
             keyHeader: fileKey, lockedKeyHeader: EncryptedKeyHeader.SealedTo(fileKey, a.Frodo.PublicKeyJwk));
         return upload;
     }

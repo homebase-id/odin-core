@@ -36,7 +36,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections.CircleMembership;
 /// identity's Chat still reads the ProfileDrive and the LocationDrive (<c>V2Fixture.SetAppDriveGrantsAsync</c>).
 /// </remarks>
 [TestFixture]
-public class ChatAddsToBuiltinCirclesTests : V2Fixture
+public class ChatAddsToBuiltinCirclesTests : OlderIdentityFixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 

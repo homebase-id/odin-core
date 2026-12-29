@@ -70,6 +70,8 @@ Each test method asks the fixture for a caller:
 
 - **`V2Fixture`** is the base class. Override `HostIdentities` to add Sam, Pippin, etc.
   Override `ResetBetweenTests = false` for read-only smoke fixtures.
+- **`OlderIdentityFixture`** is the base class for a fixture that uses Chat as an older identity has it; why is on
+  `OlderIdentityDrives`.
 - **`SetupCaller(CallerSpec)`** does login + drive create + caller build. One line.
   Use `SetupCallerWithOwner` if you also need the owner for cross-actor assertions.
 - **`OwnerSession.Sync.DrainOutboxAsync()` / `ProcessInboxAsync(drive)`** replace the

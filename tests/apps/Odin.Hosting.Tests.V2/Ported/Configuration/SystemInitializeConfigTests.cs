@@ -4,8 +4,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using Odin.Core;
+using Odin.Core.Exceptions;
 using Odin.Hosting.Controllers.OwnerToken.AppManagement;
 using Odin.Hosting.Controllers.OwnerToken.Drive;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Apps;
@@ -14,6 +16,9 @@ using Odin.Hosting.Tests._Universal.ApiClient.Owner.CircleMembership;
 using Odin.Hosting.Tests._Universal.ApiClient.Owner.Configuration;
 using Odin.Hosting.Tests._Universal.ApiClient.Owner.DriveManagement;
 using Odin.Hosting.Tests.V2.Api;
+using Odin.Hosting.Tests.V2.Auth;
+using Odin.Hosting.Tests.V2.OwnerConsole;
+using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Services.Apps;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.ExchangeGrants;
@@ -22,6 +27,8 @@ using Odin.Services.Configuration;
 using Odin.Services.Drives;
 using Odin.Services.Drives.Management;
 using Odin.Services.Membership.Circles;
+using Odin.Services.Registry;
+using Odin.Services.Util;
 
 namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 
@@ -147,18 +154,21 @@ public class SystemInitializeConfigTests : V2Fixture
         Assert.That(createdDrives.Results.Count, Is.EqualTo(ProtectedDrivesMadeAtSetup.Count));
 
         // WalletDrive is deliberately absent: it is no longer seeded for new identities, and only
-        // the ones that already had it keep it.
+        // the ones that already had it keep it.  So is the Chat drive, which is Private: the owner's browser
+        // makes it, below.
         Assert.That(createdDrives.Results.Select(cd => cd.TargetDriveInfo), Is.SupersetOf(new[]
         {
             ContactsApp.ContactDrive,
             ContactsApp.ProfileDrive,
-            ChatApp.ChatDrive,
             MomentsApp.MomentsDrive,
             ChatApp.ListsDrive,
+            ChatApp.StickerDrive,
             FeedApp.FeedDrive,
             HomePageApp.HomePageConfigDrive,
             FeedApp.PublicPostsChannelDrive
         }));
+        Assert.That(createdDrives.Results.Select(cd => cd.TargetDriveInfo), Has.None.EqualTo(ChatApp.ChatDrive),
+            "setup makes no Chat drive");
 
         var getCircleDefinitionsResponse = await owner.RefitFor<IRefitOwnerCircleDefinition>()
             .GetCircleDefinitions();
@@ -171,6 +181,15 @@ public class SystemInitializeConfigTests : V2Fixture
         Assert.That(circleDefs.Count, Is.EqualTo(seededCircles));
         Assert.That(circleDefs.Any(c => (Guid)c.Id == (Guid)GuidId.FromString("we_are_connected")), Is.False,
             "the Confirmed Connections circle is no longer provisioned");
+
+        //
+        // The Chat app waits for its drive, and its circle with it (CirclesMadeAtSetup, above): the owner's browser
+        // makes the drive, and the server then registers Chat
+        //
+        Assert.That(await owner.Admin.IsAppRegistered(ChatApp.AppId), Is.False, "Chat isn't registered before its drive is made");
+        Assert.That(circleDefs.Select(c => (Guid)c.Id), Has.None.EqualTo(ChatApp.ChatCircle.Id.Value), "nor is its circle made");
+        var (zkMasterKey, _, _) = await ZkOwnerSteps.MakeZeroKnowledgeAsync(owner, OwnerLogin.DefaultPassword);
+        await ZkOwnerSteps.CreateMissingDrivesAsync(owner, zkMasterKey);
 
         //
         // The Chat app should be registered with ReadWrite access to its app-level drives
@@ -284,6 +303,59 @@ public class SystemInitializeConfigTests : V2Fixture
             additionalCircle.DriveGrants.Count(dg => dg.PermissionedDrive == additionalCircle.DriveGrants.Single().PermissionedDrive),
             Is.EqualTo(1),
             "The contact drive should be in the additional circle");
+    }
+
+    /// <summary>
+    /// The setup call's drives list never creates a core app's drive.  The Chat drive is the owner's browser's to make,
+    /// on the route that registers Chat with it: named in the list it is refused, whatever sharing model it is given.
+    /// Over the V2 route.
+    /// </summary>
+    [Test]
+    public async Task TheSetupCallRefusesADrivesListNamingTheMissingChatDriveWhateverSharingModelItGives()
+    {
+        var owner = await LoginAsOwner();
+        var setup = owner.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>();
+        var zkMasterKey = (await ZkOwnerSteps.CreateKeysAsync(owner, OwnerLogin.DefaultPassword)).MasterKey;
+        var chat = PlatformApps.DriveDefinition(ChatApp.ChatDrive);
+
+        // The setup wizard's call carries the identity's first-run token, which a setup uses up.  The registry isn't reset
+        // between tests, so the registration is put back as it was
+        var registration = await Host.Server.Services.GetRequiredService<IIdentityRegistry>().GetAsync(PrimaryIdentity);
+        var original = registration.FirstRunToken;
+        var firstRunToken = Guid.NewGuid();
+        registration.FirstRunToken = firstRunToken;
+        try
+        {
+            var privateShare = AppInstalls.OwnDrive(chat, zkMasterKey);
+            privateShare.SharingModel = DriveSharingModel.SelectiveShare;
+            foreach (var (drive, how) in new[]
+                     {
+                         (OlderIdentityDrives.ServerShare(chat), "with no sharing model"), (privateShare, "Private Share"),
+                         (AppInstalls.OwnDrive(chat, zkMasterKey), "Private, with keys from the browser")
+                     })
+            {
+                var refused = await setup.Initialize(new InitialSetupRequest { FirstRunToken = firstRunToken, Drives = [drive] });
+
+                Assert.That((refused.StatusCode, refused.ErrorCode()), Is.EqualTo((HttpStatusCode.BadRequest, OdinClientErrorCode.InvalidDrive)),
+                    $"{how}: {refused.Error?.Content}");
+                Assert.That(refused.Error!.Content, Does.Contain("core app"), $"{how}: refused as a core app's drive");
+
+                // Refused before anything was done: no drive made, the Chat drive or any other, and the token not used up
+                Assert.That((await owner.Admin.GetDrives()).Select(d => d.TargetDriveInfo), Is.Empty, $"{how}: no drive was made");
+                Assert.That(registration.FirstRunToken, Is.EqualTo((Guid?)firstRunToken), $"{how}: the first-run token is still there");
+            }
+
+            // Without it the same call, with the same token, sets the identity up, and the Chat drive is still the browser's to make
+            var done = await setup.Initialize(new InitialSetupRequest { FirstRunToken = firstRunToken, Drives = [] });
+            Assert.That((done.StatusCode, done.Content), Is.EqualTo((HttpStatusCode.OK, true)), done.Error?.Content);
+            Assert.That(registration.FirstRunToken, Is.Null, "the setup used the token up");
+            Assert.That((await ZkOwnerSteps.Client(owner).GetMissingDrives()).Content!.Select(d => (d.TargetDrive, d.SharingModel)),
+                Does.Contain((ChatApp.ChatDrive, DriveSharingModel.Private)));
+        }
+        finally
+        {
+            registration.FirstRunToken = original;
+        }
     }
 
     /// <summary>

@@ -409,7 +409,7 @@ public partial class SealedForRecipientsTests : V2Fixture
         var noPayloads = new UploadManifest { PayloadDescriptors = [] };
 
         Host.PeerFaults.FailUntilCleared(from: a.Frodo.Name, to: merry.Name, "/upload");
-        var upload = await writer.CreateNewUnencryptedFile(a.Drive.Alias, SendableMetadata(uniqueId), noPayloads, [],
+        var upload = await writer.CreateNewUnencryptedFile(a.Drive.Alias, SendableMetadata(uniqueId, Content), noPayloads, [],
             new TransitOptions { Recipients = [a.Sam.Name, merry.Name] });
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
@@ -547,7 +547,7 @@ public partial class SealedForRecipientsTests : V2Fixture
         await a.Frodo.Owner.Sync.DrainOutboxAsync();
 
         var newKey = WithNewIv(fileKey);
-        var metadata = SendableMetadata(uniqueId);
+        var metadata = SendableMetadata(uniqueId, Content);
         metadata.AppData.Content = newKey.EncryptDataAes("updated".ToUtf8ByteArray()).ToBase64();
         metadata.IsEncrypted = true;
         var update = await a.Frodo.Owner.Drives.Writer.UpdatePeerFileByGlobalTransitId(a.Pippin.Owner.Identity, a.Drive.Alias,
@@ -794,7 +794,7 @@ public partial class SealedForRecipientsTests : V2Fixture
     public async Task AnUnencryptedFileHasNoKeyToSealForItsRecipients()
     {
         var a = await ArrangeAsync(DriveSharingModel.Collaborative);
-        var metadata = SendableMetadata(Guid.NewGuid());
+        var metadata = SendableMetadata(Guid.NewGuid(), Content);
 
         var upload = await a.Frodo.Owner.Drives.Writer.CreateNewUnencryptedFile(a.Drive.Alias, metadata, null, [],
             new TransitOptions { Recipients = [a.Sam.Name], RecipientKeyHeaders = SealFor(KeyHeader.NewRandom16(), a.Sam) });
@@ -852,7 +852,7 @@ public partial class SealedForRecipientsTests : V2Fixture
         // A device handed the app's zero-knowledge key at sign-in, as chat-kmp's is, locks the file with the drive's key and sends
         var (device, _) = await ZkAppSteps.SignInAsync(a.Frodo.Owner, app.AppId, a.Frodo.ZkMasterKey!);
         var sentId = Guid.NewGuid();
-        var (sent, _, _, _) = await device.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, SendableMetadata(sentId),
+        var (sent, _, _, _) = await device.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, SendableMetadata(sentId, Content),
             new TransitOptions { Recipients = [a.Sam.Name], RecipientKeyHeaders = SealFor(fileKey, a.Sam) },
             keyHeader: fileKey, lockedKeyHeader: a.Frodo.Lock(fileKey));
         Assert.That(sent.StatusCode, Is.EqualTo(HttpStatusCode.OK), sent.Error?.Content);
@@ -864,7 +864,7 @@ public partial class SealedForRecipientsTests : V2Fixture
     public async Task VersionOneOfTheApiTakesNoKeyHeadersSealedForRecipients()
     {
         var a = await ArrangeAsync(DriveSharingModel.Collaborative);
-        var upload = await a.Frodo.Owner.V1.Drive.UploadNewMetadata(a.Drive, SendableMetadata(Guid.NewGuid()),
+        var upload = await a.Frodo.Owner.V1.Drive.UploadNewMetadata(a.Drive, SendableMetadata(Guid.NewGuid(), Content),
             new TransitOptions { Recipients = [a.Sam.Name], RecipientKeyHeaders = SealFor(KeyHeader.NewRandom16(), a.Sam) });
 
         Assert.That(upload.ErrorCode(), Is.EqualTo(OdinClientErrorCode.InvalidKeyHeader), upload.Error?.Content);
@@ -879,7 +879,7 @@ public partial class SealedForRecipientsTests : V2Fixture
             Recipients = [a.Sam.Owner.Identity],
             Manifest = new UploadManifest { PayloadDescriptors = [] },
             RecipientKeyHeaders = SealFor(KeyHeader.NewRandom16(), a.Sam)
-        }, SendableMetadata(Guid.NewGuid()), []);
+        }, SendableMetadata(Guid.NewGuid(), Content), []);
         Assert.That(update.ErrorCode(), Is.EqualTo(OdinClientErrorCode.InvalidKeyHeader), update.Error?.Content);
     }
 
@@ -989,14 +989,6 @@ public partial class SealedForRecipientsTests : V2Fixture
         return update.Content;
     }
 
-    /// <summary>A file's metadata, with <see cref="Content"/>, that may be sent.</summary>
-    private static UploadFileMetadata SendableMetadata(Guid uniqueId)
-    {
-        var metadata = Metadata(uniqueId, Content);
-        metadata.AllowDistribution = true;
-        return metadata;
-    }
-
     /// <summary>
     /// Frodo's new file on his drive, sent to <paramref name="recipients"/> with its key sealed for each; the outbox isn't
     /// drained.
@@ -1017,7 +1009,7 @@ public partial class SealedForRecipientsTests : V2Fixture
             manifest = new UploadManifest { PayloadDescriptors = [payload.ToPayloadDescriptor()] };
         }
 
-        var (upload, _, _, _) = await a.Frodo.Owner.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, SendableMetadata(uniqueId),
+        var (upload, _, _, _) = await a.Frodo.Owner.Drives.Writer.CreateEncryptedFile(a.Drive.Alias, SendableMetadata(uniqueId, Content),
             new TransitOptions { Recipients = recipients.Select(r => r.Name).ToList(), RecipientKeyHeaders = sealedFor },
             manifest, payload == null ? null : [payload], keyHeader: fileKey, lockedKeyHeader: a.Frodo.Lock(fileKey));
         Assert.That(upload.StatusCode, Is.EqualTo(HttpStatusCode.OK), upload.Error?.Content);

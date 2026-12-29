@@ -57,7 +57,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections;
 /// </para>
 /// </remarks>
 [TestFixture]
-public class ConnectionReviewTests : V2Fixture
+public class ConnectionReviewTests : OlderIdentityFixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Merry, Identities.Sam];
 

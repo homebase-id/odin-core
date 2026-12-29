@@ -27,7 +27,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 /// them, and its feed keys; the Photos circle's members react and comment.  Added to what is held, never taken away.
 /// </summary>
 [TestFixture]
-public class ChatAndPhotosCircleGrantsMigrationTests : V2Fixture
+public class ChatAndPhotosCircleGrantsMigrationTests : OlderIdentityFixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 

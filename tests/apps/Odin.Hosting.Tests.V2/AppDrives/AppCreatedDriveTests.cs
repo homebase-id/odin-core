@@ -94,7 +94,7 @@ public interface IRefitAppDriveManagement
 /// locked with the app's key until the owner's next session makes the master-key copy from the app's grant.
 /// </summary>
 [TestFixture]
-public class AppCreatedDriveTests : V2Fixture
+public class AppCreatedDriveTests : OlderIdentityFixture
 {
     private const int FileType = 3301;
 

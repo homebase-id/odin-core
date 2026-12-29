@@ -1,9 +1,11 @@
 #nullable enable
 using System.Linq;
+using System.Net;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Hosting.Controllers.OwnerToken.AppManagement;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Apps;
+using Odin.Hosting.Tests._Universal.ApiClient.Owner.DriveManagement;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Apps;
@@ -20,10 +22,14 @@ namespace Odin.Hosting.Tests.V2.ZeroKnowledge;
 [TestFixture]
 public class ChatHasNoOtherAppsDrivesTests : V2Fixture
 {
+    // Chat's own drive is browser-made too, and its own to be granted
+    private static readonly TargetDrive[] OtherAppsBrowserMadeDrives =
+        PlatformApps.BrowserMadeDrives.Where(d => d.AppId != ChatApp.AppId).Select(d => d.TargetDrive).ToArray();
+
     private static readonly TargetDrive[] OtherAppsDrives =
     [
         FeedApp.FeedDrive, FeedApp.PublicPostsChannelDrive, ContactsApp.ContactDrive, ContactsApp.ProfileDrive, WebDropApp.WebDropDrive,
-        ..PlatformApps.BrowserMadeDrives.Select(d => d.TargetDrive)
+        ..OtherAppsBrowserMadeDrives
     ];
 
     [Test]
@@ -31,8 +37,16 @@ public class ChatHasNoOtherAppsDrivesTests : V2Fixture
     {
         var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
 
+        // A new identity's Chat is registered when the owner's browser makes the Chat drive: first, here, while
+        // the other apps' browser-made drives are still to come
+        Assert.That(await frodo.Admin.IsAppRegistered(ChatApp.AppId), Is.False, "Chat waits for its drive");
+        var chatDrive = (await ZkOwnerSteps.Client(frodo).GetMissingDrives()).Content!.Single(d => d.TargetDrive == ChatApp.ChatDrive);
+        chatDrive.ZkKeys = ZkBrowser.MakeDriveKeys(chatDrive.TargetDrive.Alias, zkMasterKey).Request;
+        var created = await frodo.RefitFor<IRefitDriveManagement>().CreateDrive(chatDrive);
+        Assert.That(created.StatusCode, Is.EqualTo(HttpStatusCode.OK), created.Error?.Content);
+
         var before = await frodo.Admin.GetRegisteredApp(ChatApp.AppId);
-        Assert.That(Grants(before).Select(g => g.Drive), Has.None.AnyOf(OtherAppsDrives), "none at setup");
+        Assert.That(Grants(before).Select(g => g.Drive), Has.None.AnyOf(OtherAppsDrives), "none when it is registered");
         Assert.That(before.Grant.PermissionSet.Keys, Is.SupersetOf(new[]
         {
             PermissionKeys.ManageFeed, PermissionKeys.PublishStaticContent, PermissionKeys.ReadWhoIFollow,
@@ -41,6 +55,8 @@ public class ChatHasNoOtherAppsDrivesTests : V2Fixture
 
         await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
 
+        Assert.That((await frodo.Admin.GetDrives()).Select(d => d.TargetDriveInfo), Is.SupersetOf(OtherAppsBrowserMadeDrives),
+            "arrange: the browser made the other apps' drives");
         Assert.That(Grants(await frodo.Admin.GetRegisteredApp(ChatApp.AppId)).Select(g => g.Drive), Has.None.AnyOf(OtherAppsDrives),
             "nor once the browser has made its drives");
     }
@@ -67,9 +83,11 @@ public class ChatHasNoOtherAppsDrivesTests : V2Fixture
     [Test]
     public async Task AnOlderIdentitysChat_GetsItsCopyOfEachBrowserMadeDrivesKey_FromTheBackfill()
     {
+        // The older identity keeps its Server Share Chat drive; the browser makes the other apps' drives it lacks
         var (frodo, zkMasterKey) = await ZeroKnowledgeFrodoAsync();
+        await GiveTheChatDriveAnOlderIdentityHasAsync(frodo);
         await ZkOwnerSteps.CreateMissingDrivesAsync(frodo, zkMasterKey);
-        var browserMade = PlatformApps.BrowserMadeDrives.Select(d => d.TargetDrive).ToList();
+        var browserMade = OtherAppsBrowserMadeDrives.ToList();
         await SetAppDriveGrantsAsync(frodo, ChatApp.AppId, browserMade.Select(d => (d, DrivePermission.ReadWrite)).ToArray());
 
         var aliases = browserMade.Select(d => d.Alias.Value).ToHashSet();

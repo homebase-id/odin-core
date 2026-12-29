@@ -35,7 +35,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Circles;
 /// Frodo's, before Sam's permissions are built; the peer query is that call.
 /// </remarks>
 [TestFixture]
-public class ChatProfileCircleTests : V2Fixture
+public class ChatProfileCircleTests : OlderIdentityFixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 

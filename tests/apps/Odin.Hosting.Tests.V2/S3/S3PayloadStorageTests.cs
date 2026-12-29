@@ -36,7 +36,7 @@ namespace Odin.Hosting.Tests.V2.S3;
 /// setup, before this class's own, so the container is started on that first read.
 /// </remarks>
 [TestFixture]
-public class S3PayloadStorageTests : V2Fixture
+public class S3PayloadStorageTests : OlderIdentityFixture
 {
     private const string BucketName = "odin-payloads";
     private const int CopyPartSizeBytes = (int)S3AwsStorage.MinPartSizeBytes;

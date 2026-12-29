@@ -26,7 +26,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections;
 /// <c>VersionUpgradeService</c> drives it in production.
 /// </summary>
 [TestFixture]
-public class V8ToV9ContactMigrationTests : V2Fixture
+public class V8ToV9ContactMigrationTests : OlderIdentityFixture
 {
     [Test]
     public async Task V9_GrantsManageContacts_ToAppWithContactDriveWriteAccess()

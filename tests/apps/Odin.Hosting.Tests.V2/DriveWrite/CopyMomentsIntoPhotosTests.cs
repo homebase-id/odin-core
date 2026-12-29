@@ -34,7 +34,7 @@ namespace Odin.Hosting.Tests.V2.DriveWrite;
 /// the Chat app's token for reading the source (<see cref="CopyFileRequestV2.SourceToken"/>), as neither app may do both.
 /// </summary>
 [TestFixture]
-public class CopyMomentsIntoPhotosTests : V2Fixture
+public class CopyMomentsIntoPhotosTests : OlderIdentityFixture
 {
     protected override string[] HostIdentities => [Identities.Frodo];
 
@@ -302,9 +302,9 @@ public class CopyMomentsIntoPhotosTests : V2Fixture
         return source.SharedSecretEncryptedKeyHeader.DecryptAesToKeyHeader(ref sharedSecret);
     }
 
-    private static string TokenOf(AppSession app) => app.Token.ToPortableBytes64();
+    internal static string TokenOf(AppSession app) => app.Token.ToPortableBytes64();
 
-    private static Task<ApiResponse<CreateFileResult>> CopyAsync(IV2Caller caller, Moment moment, byte[] photosKey,
+    internal static Task<ApiResponse<CreateFileResult>> CopyAsync(IV2Caller caller, Moment moment, byte[] photosKey,
         KeyHeader sourceKey, string? sourceToken = null)
     {
         var fileKey = ZkTestFiles.WithNewIv(sourceKey);

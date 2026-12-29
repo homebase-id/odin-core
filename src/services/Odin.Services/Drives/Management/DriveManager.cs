@@ -142,6 +142,47 @@ public class DriveManager : IDriveManager
         }
     }
 
+    /// <summary>
+    /// The request the owner's create-drive route makes a drive from: <paramref name="request"/> itself, but for a core
+    /// app's drive (<see cref="Reserved.IsCoreAppDrive"/>) the server's definition with only the request's keys.  Throws
+    /// when the request asks for a core app's drive with another sharing model than the server defines for it.
+    /// </summary>
+    /// <remarks>
+    /// Not asked by <see cref="CreateDriveAsync"/>: the server's own definitions come through it, and so does the test
+    /// helper that stands for an older identity, whose Chat drive is Server Share.
+    /// </remarks>
+    internal static CreateDriveRequest AsDefinedIfCoreAppDrive(CreateDriveRequest request)
+    {
+        if (request.TargetDrive?.Alias?.Value is not { } id || !Reserved.IsCoreAppDrive(id))
+        {
+            return request;
+        }
+
+        if (request.SharingModel != Reserved.SystemDriveSharingModel(id))
+        {
+            throw new OdinClientException(
+                $"Drive {id} is a core app's, which the server defines {Reserved.SystemDriveSharingModel(id)}: it isn't made {request.SharingModel}",
+                OdinClientErrorCode.InvalidDrive);
+        }
+
+        return Reserved.CoreAppDriveAsDefined(id, request.ZkKeys);
+    }
+
+    /// <summary>
+    /// Throws for a core app's drive (<see cref="Reserved.IsCoreAppDrive"/>) that isn't there: for an install and the
+    /// setup call's drives list, neither of which creates one.
+    /// </summary>
+    internal static void AssertNotAMissingCoreAppDrive(CreateDriveRequest request)
+    {
+        if (request.TargetDrive?.Alias?.Value is { } id && Reserved.IsCoreAppDrive(id))
+        {
+            throw new OdinClientException(
+                $"Drive {id} is a core app's and isn't there yet: this request doesn't create it, " +
+                "the server or the owner's browser at a password login does",
+                OdinClientErrorCode.InvalidDrive);
+        }
+    }
+
     /// <param name="appKeyStoreKey">Null for the owner console, whose copy is locked with the master key; otherwise the
     /// app's key store key, and the copy it locks is stored on the drive and returned for the app's grant</param>
     private async Task<(StorageDrive Drive, SymmetricKeyEncryptedAes? AppKeyCopy)> CreateDriveInternalAsync(

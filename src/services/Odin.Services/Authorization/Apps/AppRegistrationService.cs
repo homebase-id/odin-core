@@ -344,7 +344,7 @@ namespace Odin.Services.Authorization.Apps
         /// as when an app creates a drive itself (<c>DriveManager.CreateDriveLockedByAppAsync</c>).  Made as the
         /// request says, a pre-installed app's included, and with none of what creating a browser-made drive by itself
         /// sets off (<c>Provisioner.EnsureAppOfBrowserMadeDriveAsync</c>): that would register the app from the server's
-        /// own definition before this request could.
+        /// own definition before this request could.  But a core app's drive (<see cref="Reserved.IsCoreAppDrive"/>).
         /// </remarks>
         private async Task CreateOwnDrivesAsync(AppRegistrationRequest request, IOdinContext odinContext)
         {
@@ -375,6 +375,7 @@ namespace Odin.Services.Authorization.Apps
                     continue;
                 }
 
+                DriveManager.AssertNotAMissingCoreAppDrive(drive);
                 drive.AppId = request.AppId;
                 _ = drive.SharingModel.IsZeroKnowledgeDrive()
                     ? await zeroKnowledgeKeys.Value.CreateZeroKnowledgeDriveAsync(drive, odinContext, completeItsBuiltInApp: false)

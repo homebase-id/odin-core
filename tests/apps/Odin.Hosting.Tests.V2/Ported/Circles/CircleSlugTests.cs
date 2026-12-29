@@ -22,7 +22,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Circles;
 /// <c>circles/create</c> with a slug returns the circle the app already holds under it.
 /// </summary>
 [TestFixture]
-public class CircleSlugTests : V2Fixture
+public class CircleSlugTests : OlderIdentityFixture
 {
     [Test]
     public async Task CreatingWithTheSameSlugTwiceReturnsTheSameCircle()

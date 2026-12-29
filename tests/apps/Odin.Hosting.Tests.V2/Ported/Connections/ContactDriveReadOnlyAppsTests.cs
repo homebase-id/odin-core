@@ -31,7 +31,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections;
 /// is, adding what it lacks.  Feed is given no ManageContacts here: that key also manages connections, so it is a decision of its own.
 /// </summary>
 [TestFixture]
-public class ContactDriveReadOnlyAppsTests : V2Fixture
+public class ContactDriveReadOnlyAppsTests : OlderIdentityFixture
 {
     private static readonly TargetDrive ContactDrive = ContactsApp.ContactDrive;
 

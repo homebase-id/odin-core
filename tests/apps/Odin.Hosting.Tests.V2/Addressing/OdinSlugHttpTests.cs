@@ -18,7 +18,7 @@ namespace Odin.Hosting.Tests.V2.Addressing;
 /// it never reaches a service.  The typed clients can't send one (an <see cref="OdinSlug"/> can't hold
 /// it), so these send raw values.
 /// </summary>
-public class OdinSlugHttpTests : V2Fixture
+public class OdinSlugHttpTests : OlderIdentityFixture
 {
     [TestCase("my chat")]
     [TestCase("my_chat")]

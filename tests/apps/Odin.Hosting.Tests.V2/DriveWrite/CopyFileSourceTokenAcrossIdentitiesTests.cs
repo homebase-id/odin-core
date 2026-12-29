@@ -16,7 +16,7 @@ namespace Odin.Hosting.Tests.V2.DriveWrite;
 
 /// <summary>A copy's <see cref="CopyFileRequestV2.SourceToken"/> is found only among this identity's apps</summary>
 [TestFixture]
-public class CopyFileSourceTokenAcrossIdentitiesTests : V2Fixture
+public class CopyFileSourceTokenAcrossIdentitiesTests : OlderIdentityFixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 

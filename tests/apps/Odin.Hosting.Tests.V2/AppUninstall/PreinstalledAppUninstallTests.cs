@@ -39,7 +39,7 @@ namespace Odin.Hosting.Tests.V2.AppUninstall;
 /// does.  The core apps are still refused, and so is deleting a system drive or a built-in circle any other way.
 /// </summary>
 [TestFixture]
-public class PreinstalledAppUninstallTests : V2Fixture
+public class PreinstalledAppUninstallTests : OlderIdentityFixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 

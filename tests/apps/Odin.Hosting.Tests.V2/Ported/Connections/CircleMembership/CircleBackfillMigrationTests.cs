@@ -32,7 +32,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections.CircleMembership;
 /// wrong either strands a contact without capability they had, or hands out capability nobody granted.
 /// </remarks>
 [TestFixture]
-public class CircleBackfillMigrationTests : V2Fixture
+public class CircleBackfillMigrationTests : OlderIdentityFixture
 {
     /// <remarks>
     /// This fixture's subject is the v17->v18 backfill, whose error paths it drives deliberately: an

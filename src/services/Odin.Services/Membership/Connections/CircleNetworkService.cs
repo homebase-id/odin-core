@@ -1661,9 +1661,21 @@ namespace Odin.Services.Membership.Connections
         }
 
         /// <summary>
+        /// Whether <paramref name="e"/> is a refusal to give one identity a circle, which says something of that identity
+        /// and nothing of the next: it isn't validly connected (<see cref="OdinSecurityException"/>), a key of its
+        /// connection doesn't open (<see cref="CryptographicException"/>), or its key store still awaits its master-key
+        /// copy (a plain <see cref="OdinSystemException"/>).  Anything else is a fault of the moment, such as a database
+        /// error or a lock not given in time, both of which are kinds of <see cref="OdinSystemException"/>: skipping
+        /// over one would skip everyone after it too.
+        /// </summary>
+        internal static bool IsRefusalForOneIdentity(Exception e) =>
+            e is OdinSecurityException or CryptographicException || e.GetType() == typeof(OdinSystemException);
+
+        /// <summary>
         /// Backfills an existing connection into a circle granted on connect or on review, if it qualifies:
         /// connected, reviewed when the circle is a Review one, and not already holding it.  Says whether it
-        /// granted, so a migration can count what it did.  Migration only.
+        /// granted, so its caller can count what it did.  For a migration, and for the circles the server makes
+        /// for an app that waited for its drive (<c>Provisioner.EnrollConnectedAsync</c>).
         /// </summary>
         /// <remarks>
         /// The same rule <see cref="IsEnrollmentCandidate"/> applies.  A Connect circle is safe for anyone

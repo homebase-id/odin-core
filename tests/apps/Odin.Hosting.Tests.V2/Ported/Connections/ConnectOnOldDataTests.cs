@@ -50,7 +50,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections;
 /// </para>
 /// </remarks>
 [TestFixture]
-public class ConnectOnOldDataTests : V2Fixture
+public class ConnectOnOldDataTests : OlderIdentityFixture
 {
     private const int OldDataVersion = 12;
 

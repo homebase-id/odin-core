@@ -40,7 +40,7 @@ namespace Odin.Hosting.Tests.V2.Notifications;
 /// and dispatch.
 /// </summary>
 [TestFixture]
-public class SharedAppSocketTests : V2Fixture
+public class SharedAppSocketTests : OlderIdentityFixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
 

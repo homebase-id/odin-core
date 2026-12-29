@@ -27,7 +27,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Profile;
 /// ManageCircleMembership) before running the migration.
 /// </summary>
 [TestFixture]
-public class V11ToV12ChatAppMigrationTests : V2Fixture
+public class V11ToV12ChatAppMigrationTests : OlderIdentityFixture
 {
     [Test]
     public async Task V12_GrantsManageCircleMembership_ToChatApp_PreservingExistingGrants()

@@ -57,6 +57,7 @@ public static class ChatApp
         AppId, "Chat", (OdinSlug)"chat",
         Drives:
         [
+            // Private: made by the owner's browser (PlatformApps.BrowserMadeDrives)
             new CreateDriveRequest
             {
                 Name = "Chat Drive", TargetDrive = ChatDrive, Metadata = "",
@@ -64,7 +65,7 @@ public static class ChatApp
                 AllowAnonymousReads = false,
                 // TODO: should be owner-only, pending a decision on auto-provisioning; false so the Chat circle
                 // can grant it.
-                OwnerOnly = false
+                OwnerOnly = false, SharingModel = DriveSharingModel.Private
             },
             new CreateDriveRequest
             {

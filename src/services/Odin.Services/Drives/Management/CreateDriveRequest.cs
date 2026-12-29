@@ -75,6 +75,14 @@ public class CreateDriveRequest
     /// <summary>With a zero-knowledge <see cref="SharingModel"/>: the drive's keys, made in the owner's browser.</summary>
     public ZkConvertDriveRequest ZkKeys { get; set; }
 
+    /// <summary>A copy of this request with <paramref name="zkKeys"/> for its keys: for a definition, which is shared and never changed.</summary>
+    internal CreateDriveRequest WithZkKeys(ZkConvertDriveRequest zkKeys)
+    {
+        var copy = (CreateDriveRequest)MemberwiseClone();
+        copy.ZkKeys = zkKeys;
+        return copy;
+    }
+
     /// <summary>Whether the drive is created zero knowledge; refuses a request whose model and keys disagree.</summary>
     public bool AssertSharingModel()
     {

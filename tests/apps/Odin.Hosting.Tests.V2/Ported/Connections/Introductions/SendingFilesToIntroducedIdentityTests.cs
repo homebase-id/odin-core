@@ -45,7 +45,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Connections.Introductions;
 /// </para>
 /// </remarks>
 [TestFixture]
-public class SendingFilesToIntroducedIdentityTests : V2Fixture
+public class SendingFilesToIntroducedIdentityTests : OlderIdentityFixture
 {
     /// <summary>These tests drive introductions that are expected to fail delivery.</summary>
     protected override IReadOnlyCollection<string> ToleratedErrorLogSubstrings =>

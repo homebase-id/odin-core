@@ -23,7 +23,7 @@ namespace Odin.Hosting.Tests.V2.Addressing;
 /// the test invented.
 /// </remarks>
 [TestFixture]
-public class AppDriveAddressingTests : V2Fixture
+public class AppDriveAddressingTests : OlderIdentityFixture
 {
     // Chat is a core app: PlatformApps registers it with slug "chat" and ChatApp declares the
     // "chat" and "stickers" drives.  Provisioned before any test runs.

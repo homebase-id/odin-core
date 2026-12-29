@@ -1473,6 +1473,65 @@ namespace Odin.Services.Membership.Connections.Requests
             return UpdateAllSentRequestsAsync(store => store.RemoveAppAndCircles(appId, ownedCircleIds));
         }
 
+        /// <summary>
+        /// Adds <paramref name="circle"/>, a circle granted on connect that was made after they were sent, to every sent
+        /// request still waiting: whoever accepts one then is in the circle, as whoever is sent a request now
+        /// (<see cref="WithConnectCirclesAsync"/>).  Returns how many requests it was added to.
+        /// </summary>
+        /// <remarks>
+        /// Minted as the request's other grants were (<see cref="CreateTokenAndExchangeGrantAsync"/>): with the request's
+        /// own key where the owner sent it, and without one where an app or an introduction did, which a circle granted
+        /// on connect doesn't need, as it grants no key.  A request that refuses it
+        /// (<see cref="CircleNetworkService.IsRefusalForOneIdentity"/>) is logged as an error and skipped, and its recipient
+        /// stays out of the circle until someone adds them; any other failure is thrown on.
+        /// </remarks>
+        public async Task<int> AddConnectCircleToSentRequestsAsync(CircleDefinition circle, IOdinContext odinContext)
+        {
+            odinContext.Caller.AssertHasMasterKey();
+            var masterKey = odinContext.Caller.GetMasterKey();
+            var circleId = circle.Id.Value;
+            var added = 0;
+            foreach (var request in await _sentRequestValueStorage.GetByCategoryAsync<ConnectionRequest>(tblKeyThreeValue, SentRequestsDataType))
+            {
+                var store = request.PendingPeerKeyStore;
+                if (store == null || store.CircleGrants.ContainsKey(circleId) ||
+                    (store.PendingEnrollments ?? []).Any(p => p.CircleId == circleId))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    using var keyStoreKey = store.MasterKeyEncryptedPeerKey?.DecryptKeyClone(masterKey);
+                    IStorageKeySource storageKeySource =
+                        keyStoreKey == null ? NoStorageKeySource.Instance : new MasterKeyStorageKeySource(masterKey);
+                    store.CircleGrants[circleId] =
+                        await circleMembershipService.CreateCircleGrantAsync(keyStoreKey, circle, storageKeySource, odinContext);
+                    var appGrants = await _cns.CreateAppCircleGrantList(keyStoreKey, [circle.Id], storageKeySource, odinContext);
+                    foreach (var appGrant in appGrants.Values.SelectMany(byCircle => byCircle.Values))
+                    {
+                        store.AddUpdateAppCircleGrant(appGrant);
+                    }
+
+                    await UpsertSentConnectionRequestAsync(request);
+                    added++;
+                }
+                catch (Exception e) when (CircleNetworkService.IsRefusalForOneIdentity(e))
+                {
+                    logger.LogError(e, "Adding the {circle} circle ({circleId}) to the request sent to {recipient} failed: skipped",
+                        circle.Name, circleId, request.Recipient);
+                }
+                catch (Exception e)
+                {
+                    logger.LogError(e, "Adding the {circle} circle ({circleId}) to the request sent to {recipient} failed: thrown on",
+                        circle.Name, circleId, request.Recipient);
+                    throw;
+                }
+            }
+
+            return added;
+        }
+
         /// <remarks>
         /// A sent request carries its own copy of the grants it offers, and accepting it turns that copy into the
         /// connection unchanged -- so a removal that reaches only connections would come back with the acceptance.

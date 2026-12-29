@@ -27,7 +27,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Configuration;
 /// keeps everything else it holds.
 /// </summary>
 [TestFixture]
-public class DefinitionUpgradeTests : V2Fixture
+public class DefinitionUpgradeTests : OlderIdentityFixture
 {
     // Two keys Chat's definition lists, which an identity registered before they were added lacks
     private static readonly int[] Gained = [PermissionKeys.ManageContacts, PermissionKeys.SendIntroductions];

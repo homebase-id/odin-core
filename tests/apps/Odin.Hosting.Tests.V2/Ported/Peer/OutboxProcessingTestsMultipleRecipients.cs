@@ -53,7 +53,7 @@ namespace Odin.Hosting.Tests.V2.Ported.Peer;
 /// </list>
 /// </remarks>
 [TestFixture]
-public class OutboxProcessingTestsMultipleRecipients : V2Fixture
+public class OutboxProcessingTestsMultipleRecipients : OlderIdentityFixture
 {
     protected override string[] HostIdentities => [Identities.Frodo, Identities.Pippin, Identities.Sam];
 
