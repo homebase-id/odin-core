@@ -44,6 +44,30 @@ public class HostingProviderSectionTests
         Assert.Throws<OdinSystemException>(() => Section(new() { ["DefaultQuotaBytes"] = "0" }));
     }
 
+    [TestCase(null, false)]
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public void AnIdentityMayHaveEmailOnlyWhenItSaysSo_UnlessTheHostDefaultsToIt(bool? stored, bool expected)
+    {
+        Assert.That(Section([]).EmailEnabledFor(stored), Is.EqualTo(expected));
+        Assert.That(Section(new() { ["DefaultEmailEnabled"] = "true" }).EmailEnabledFor(stored), Is.EqualTo(stored ?? true));
+    }
+
+    [TestCase(null, 0)]
+    [TestCase(0, 0)]
+    [TestCase(7, 7)]
+    public void AnIdentitysOwnAliasLimitWins_ElseTheDefaultOfNone(int? stored, int expected)
+    {
+        Assert.That(Section([]).EmailAliasLimitFor(stored), Is.EqualTo(expected));
+        Assert.That(Section(new() { ["DefaultEmailAliasLimit"] = "3" }).EmailAliasLimitFor(stored), Is.EqualTo(stored ?? 3));
+    }
+
+    [Test]
+    public void TheDefaultAliasLimitCannotBeNegative()
+    {
+        Assert.Throws<OdinSystemException>(() => Section(new() { ["DefaultEmailAliasLimit"] = "-1" }));
+    }
+
     [TestCase("https://billing.example.com/upgrade",
         "https://billing.example.com/upgrade?id=frodo.dotyou.cloud&host=provisioning.example.com")]
     [TestCase(" https://billing.example.com/upgrade?src=app ",

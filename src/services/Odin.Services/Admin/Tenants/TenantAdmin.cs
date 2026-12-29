@@ -407,7 +407,8 @@ public class TenantAdmin(
 
     //
 
-    public async Task<PlanSetting?> SetTenantPlanAsync(string domain, string planId, long? quotaBytes, bool? publicWebPresence)
+    public async Task<PlanSetting?> SetTenantPlanAsync(string domain, string planId, long? quotaBytes, bool? publicWebPresence,
+        bool? emailEnabled, int? emailAliasLimit)
     {
         planId = planId.Trim();
         if (planId == "")
@@ -418,8 +419,12 @@ public class TenantAdmin(
         {
             throw new OdinClientException($"quotaBytes must be more than 0: {quotaBytes}");
         }
+        if (emailAliasLimit < 0)
+        {
+            throw new OdinClientException($"emailAliasLimit must not be negative: {emailAliasLimit}");
+        }
 
-        return await identityRegistry.SetPlanAsync(domain, planId, quotaBytes, publicWebPresence);
+        return await identityRegistry.SetPlanAsync(domain, planId, quotaBytes, publicWebPresence, emailEnabled, emailAliasLimit);
     }
 
     //

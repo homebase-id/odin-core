@@ -27,10 +27,14 @@ public class PlanServiceApiTests : V2Fixture
     // The test identities' own plan label (DevEnvironmentSetup), and what they get back after each test
     private const string DevPlan = "dev-domain";
     private const long DefaultQuota = OdinConfiguration.HostingProviderSection.SixtyGigabytes;
+    private const int DefaultAliasLimit = 3;
 
     protected override IReadOnlyDictionary<string, string?> ConfigOverrides => new Dictionary<string, string?>
     {
         ["Registry:AccountService:ApiKey"] = Key,
+        // Not what a host defaults to unless configured, so a stored "no email" shows
+        ["HostingProvider:DefaultEmailEnabled"] = "true",
+        ["HostingProvider:DefaultEmailAliasLimit"] = DefaultAliasLimit.ToString(),
     };
 
     /// <summary>
@@ -39,7 +43,7 @@ public class PlanServiceApiTests : V2Fixture
     [TearDown]
     public async Task RestorePlan()
     {
-        await SetPlanAsync(Identities.Frodo.ToString(), DevPlan, DefaultQuota, true);
+        await SetPlanAsync(Identities.Frodo.ToString(), DevPlan, DefaultQuota, true, emailEnabled: true, emailAliasLimit: DefaultAliasLimit);
     }
 
     [Test]
@@ -53,6 +57,8 @@ public class PlanServiceApiTests : V2Fixture
         Assert.That(identity.PlanId, Is.EqualTo(DevPlan));
         Assert.That(identity.QuotaBytes, Is.EqualTo(DefaultQuota), "none of its own: the default");
         Assert.That(identity.PublicWebPresence, Is.True);
+        Assert.That(identity.EmailEnabled, Is.True, "none of its own: the default");
+        Assert.That(identity.EmailAliasLimit, Is.EqualTo(DefaultAliasLimit), "none of its own: the default");
         Assert.That(identity.UsedBytes, Is.GreaterThanOrEqualTo(0), "what the owner's own plan page says");
         Assert.That(identity.IsOverQuota, Is.False);
     }
@@ -71,6 +77,48 @@ public class PlanServiceApiTests : V2Fixture
         Assert.That(read.PublicWebPresence, Is.False);
         Assert.That(await ReadAsync(again), Is.EqualTo(read).Using<PlanServiceIdentity>((a, b) =>
             a.PlanId == b.PlanId && a.QuotaBytes == b.QuotaBytes && a.PublicWebPresence == b.PublicWebPresence));
+    }
+
+    [Test]
+    public async Task TheServiceSetsTheEmailAllowance_AndLeftOutItStays()
+    {
+        var set = await SetPlanAsync(Identities.Frodo.ToString(), "no-email", emailEnabled: false, emailAliasLimit: 0);
+        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        var answer = await ReadAsync(set);
+        Assert.That(answer.EmailEnabled, Is.False, "its own value wins over the host's default");
+        Assert.That(answer.EmailAliasLimit, Is.EqualTo(0));
+
+        await SetPlanAsync(Identities.Frodo.ToString(), "veterans", emailAliasLimit: 12);
+        await SetPlanAsync(Identities.Frodo.ToString(), "another");
+
+        var read = await ReadAsync(await SendAsync(HttpMethod.Get, $"identities/{Identities.Frodo}"));
+        Assert.That(read.PlanId, Is.EqualTo("another"));
+        Assert.That(read.EmailEnabled, Is.False);
+        Assert.That(read.EmailAliasLimit, Is.EqualTo(12));
+    }
+
+    /// <summary>
+    /// The names raven-hosting sends and reads, as they are on the wire
+    /// </summary>
+    [Test]
+    public async Task TheEmailAllowanceIsNamedAsTheServiceNamesIt()
+    {
+        var response = await SendAsync(HttpMethod.Put, $"identities/{Identities.Frodo}/plan",
+            "{\"planId\":\"veterans\",\"emailEnabled\":false,\"emailAliasLimit\":12}");
+
+        Assert.That(await response.Content.ReadAsStringAsync(),
+            Does.Contain("\"emailEnabled\":false").And.Contain("\"emailAliasLimit\":12"));
+    }
+
+    [Test]
+    public async Task ANegativeAliasLimitIsRefused_AndChangesNothing()
+    {
+        var response = await SetPlanAsync(Identities.Frodo.ToString(), "nothing", emailAliasLimit: -1);
+
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        var read = await ReadAsync(await SendAsync(HttpMethod.Get, $"identities/{Identities.Frodo}"));
+        Assert.That(read.PlanId, Is.EqualTo(DevPlan));
+        Assert.That(read.EmailAliasLimit, Is.EqualTo(DefaultAliasLimit));
     }
 
     [Test]
@@ -118,10 +166,13 @@ public class PlanServiceApiTests : V2Fixture
     //
 
     private Task<HttpResponseMessage> SetPlanAsync(string domain, string planId, long? quotaBytes = null,
-        bool? publicWebPresence = null, string? reference = null) =>
+        bool? publicWebPresence = null, string? reference = null, bool? emailEnabled = null, int? emailAliasLimit = null) =>
         SendAsync(HttpMethod.Put, $"identities/{domain}/plan",
             OdinSystemSerializer.Serialize(new SetPlanServicePlanRequest
-                { PlanId = planId, QuotaBytes = quotaBytes, PublicWebPresence = publicWebPresence, Reference = reference }));
+            {
+                PlanId = planId, QuotaBytes = quotaBytes, PublicWebPresence = publicWebPresence,
+                EmailEnabled = emailEnabled, EmailAliasLimit = emailAliasLimit, Reference = reference,
+            }));
 
     private Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string? json = null,
         string? key = Key, string origin = ProvisioningDomain) => SendAsync(Host, method, path, json, key, origin);

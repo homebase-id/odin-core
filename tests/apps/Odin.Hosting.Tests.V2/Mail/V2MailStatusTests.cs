@@ -33,6 +33,8 @@ public class V2MailStatusTests : V2Fixture
 
         // The flag is off on every host today; this is exactly the "no email here" screen.
         Assert.That(status!.TenantMailEnabled, Is.False);
+        Assert.That(status.EmailAllowed, Is.False, "nothing stored and nothing configured: no email");
+        Assert.That(status.MaxAliases, Is.EqualTo(0));
         Assert.That(status.DriveProvisioned, Is.False);
         Assert.That(status.MailboxProvisioned, Is.False);
         Assert.That(status.Activated, Is.False);

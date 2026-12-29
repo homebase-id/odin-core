@@ -6,15 +6,19 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using Autofac;
 using Odin.Core;
 using Odin.Core.Identity;
 using Odin.Core.Storage.Cache;
+using Odin.Core.Storage.Database.System;
+using Odin.Core.Storage.Database.System.Table;
 using Odin.Core.Time;
 using Odin.Core.Serialization;
 using Odin.Hosting.Tests;
 using Odin.Hosting.Tests._Universal.DriveTests;
+using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Hosting;
@@ -24,7 +28,9 @@ using Odin.Services.Base;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Drives;
 using Odin.Services.Drives.FileSystem.Base.Upload;
+using Odin.Services.Email;
 using Odin.Services.Registry;
+using Odin.Services.Tenant.Container;
 using Refit;
 using Odin.Hosting.Tests.V2.PublicPage;
 
@@ -255,7 +261,7 @@ public class SetTenantPlanTests : V2Fixture
     [TearDown]
     public async Task RestorePlan()
     {
-        await SetPlanAsync(Identities.Frodo.ToString(), DevPlan, 1, true);
+        await SetPlanAsync(Identities.Frodo.ToString(), DevPlan, 1, true, emailEnabled: false, emailAliasLimit: 0);
     }
 
     [Test]
@@ -318,6 +324,74 @@ public class SetTenantPlanTests : V2Fixture
         Assert.That(plan.PublicWebPresence, Is.False);
     }
 
+    [Test]
+    public async Task TheEmailAllowanceShowsInTheMailStatusAtOnce_AndLeftOutItStays()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var before = await MailStatusAsync(owner);
+        Assert.That((before.EmailAllowed, before.MaxAliases), Is.EqualTo((false, 0)), "the host's default");
+
+        await SetPlanOkAsync("email", emailEnabled: true, emailAliasLimit: 12);
+        var status = await MailStatusAsync(owner);
+        Assert.That((status.EmailAllowed, status.MaxAliases), Is.EqualTo((true, 12)));
+        Assert.That(status.TenantMailEnabled, Is.False, "still whether the host runs email");
+
+        await SetPlanOkAsync("other");
+        status = await MailStatusAsync(owner);
+        Assert.That((status.EmailAllowed, status.MaxAliases), Is.EqualTo((true, 12)), "left out: unchanged");
+
+        await SetPlanOkAsync("other", emailEnabled: false);
+        status = await MailStatusAsync(owner);
+        Assert.That((status.EmailAllowed, status.MaxAliases), Is.EqualTo((false, 12)), "each on its own");
+    }
+
+    [Test]
+    public async Task ANegativeAliasLimitIsRefused_AndZeroIsNot()
+    {
+        var refused = await SetPlanAsync(Identities.Frodo.ToString(), "nothing", emailAliasLimit: -1);
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+
+        await SetPlanOkAsync("none", emailAliasLimit: 0);
+    }
+
+    [Test]
+    public async Task TheEmailAllowanceSurvivesOtherChangesToTheRegistration()
+    {
+        await SetPlanOkAsync("email", emailEnabled: true, emailAliasLimit: 12);
+
+        // Each rewrites the whole row
+        await Registry.SetPublicWebPresenceAsync(Identities.Frodo, false);
+        await Registry.SetStatusAsync(Identities.Frodo, TenantStatus.Paused);
+        await Registry.ResumeAsync(Identities.Frodo);
+        await Registry.MarkForDeletionAsync(Identities.Frodo);
+        await Registry.UnmarkForDeletionAsync(Identities.Frodo);
+
+        // From the row, as another node or a restart reads it
+        var stored = new IdentityRegistration();
+        await ChangeRowAsync(record => RegistrationJsonMapper.Apply(stored, record.disabled, record.json));
+        Assert.That((stored.EmailEnabled, stored.EmailAliasLimit), Is.EqualTo(((bool?)true, (int?)12)));
+    }
+
+    [Test]
+    public async Task TheEmailAllowanceSetOnAnotherNodeShowsHere()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await SetPlanOkAsync("email", emailEnabled: false, emailAliasLimit: 0);
+
+        await ChangeRowAsync(record =>
+        {
+            var registration = new IdentityRegistration();
+            RegistrationJsonMapper.Apply(registration, record.disabled, record.json);
+            registration.EmailEnabled = true;
+            registration.EmailAliasLimit = 7;
+            record.json = RegistrationJsonMapper.ToJson(registration);
+        });
+        await Registry.CatchUpAsync();
+
+        var status = await MailStatusAsync(owner);
+        Assert.That((status.EmailAllowed, status.MaxAliases), Is.EqualTo((true, 7)));
+    }
+
     [TestCase(0L)]
     [TestCase(-5L)]
     public async Task AQuotaOfNothingIsRefused(long quotaBytes)
@@ -344,6 +418,32 @@ public class SetTenantPlanTests : V2Fixture
     }
 
     private Task<HttpResponseMessage> SetPlanAsync(string domain, string planId, long? quotaBytes = null,
-        bool? publicWebPresence = null) =>
-        TestAdminApi.SetPlanAsync(Host, domain, planId, quotaBytes, publicWebPresence);
+        bool? publicWebPresence = null, bool? emailEnabled = null, int? emailAliasLimit = null) =>
+        TestAdminApi.SetPlanAsync(Host, domain, planId, quotaBytes, publicWebPresence, emailEnabled, emailAliasLimit);
+
+    private async Task SetPlanOkAsync(string planId, bool? emailEnabled = null, int? emailAliasLimit = null)
+    {
+        var response = await SetPlanAsync(Identities.Frodo.ToString(), planId, emailEnabled: emailEnabled, emailAliasLimit: emailAliasLimit);
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), await response.Content.ReadAsStringAsync());
+    }
+
+    private static async Task<MailAppStatusResult> MailStatusAsync(OwnerSession owner) =>
+        (await new V2MailClient(owner.Identity, owner.Factory).GetStatusAsync()).Content!;
+
+    private FileSystemIdentityRegistry Registry =>
+        (FileSystemIdentityRegistry)Host.Server.Services.GetRequiredService<IIdentityRegistry>();
+
+    // Saves the row and raises the registry version as another node does, without this node's registry knowing
+    private async Task ChangeRowAsync(Action<RegistrationsRecord> change)
+    {
+        var id = Registry.ResolveId(Identities.Frodo)!.Value;
+        await using var scope = Host.Server.Services.GetRequiredService<IMultiTenantContainer>().BeginLifetimeScope("SetTenantPlanTests");
+        var systemDatabase = scope.Resolve<SystemDatabase>();
+        await using var tx = await systemDatabase.BeginStackedTransactionAsync();
+        var record = (await systemDatabase.Registrations.GetAsync(id))!;
+        change(record);
+        await systemDatabase.Registrations.UpdateAsync(record);
+        await systemDatabase.Settings.BumpMonotonicAsync("registry-version");
+        tx.Commit();
+    }
 }

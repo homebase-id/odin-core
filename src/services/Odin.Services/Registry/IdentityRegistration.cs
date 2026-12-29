@@ -15,9 +15,11 @@ namespace Odin.Services.Registry
     public record RegistrationInvitation(string Code, string InvitedBy, string Source);
 
     /// <summary>
-    /// An identity's plan and what it gives: its quota (null for the host's default) and public web presence
+    /// An identity's plan and what it gives: its quota, public web presence, whether it may have email and how many
+    /// aliases. Null is the host's default.
     /// </summary>
-    public record PlanSetting(string PlanId, long? QuotaBytes, bool EnablePublicWebPresence);
+    public record PlanSetting(string PlanId, long? QuotaBytes, bool EnablePublicWebPresence, bool? EmailEnabled,
+        int? EmailAliasLimit);
 
     public class IdentityRegistrationRequest
     {
@@ -35,6 +37,16 @@ namespace Odin.Services.Registry
         /// The plan's quota; null for the host's default (HostingProvider:DefaultQuotaBytes)
         /// </summary>
         public long? QuotaBytes { get; set; }
+
+        /// <summary>
+        /// Whether the plan includes email; null for the host's default (HostingProvider:DefaultEmailEnabled)
+        /// </summary>
+        public bool? EmailEnabled { get; set; }
+
+        /// <summary>
+        /// The plan's number of email aliases; null for the host's default (HostingProvider:DefaultEmailAliasLimit)
+        /// </summary>
+        public int? EmailAliasLimit { get; set; }
 
         public bool IsCertificateManaged { get; set; }
 
@@ -83,8 +95,8 @@ namespace Odin.Services.Registry
         public Guid? FirstRunToken { get; set; }
 
         /// <summary>
-        /// The hosting provider's plan, a label (docs/hosting-plans.md). What it gives is <see cref="QuotaBytes"/>
-        /// and <see cref="EnablePublicWebPresence"/>, set with it.
+        /// The hosting provider's plan, a label (docs/hosting-plans.md). What it gives is <see cref="QuotaBytes"/>,
+        /// <see cref="EnablePublicWebPresence"/>, <see cref="EmailEnabled"/> and <see cref="EmailAliasLimit"/>, set with it.
         /// </summary>
         public string PlanId { get; set; }
 
@@ -92,7 +104,17 @@ namespace Odin.Services.Registry
         /// Bytes of payloads the identity may store; null for the host's HostingProvider:DefaultQuotaBytes
         /// </summary>
         public long? QuotaBytes { get; set; }
-        
+
+        /// <summary>
+        /// Whether the identity may have email; null for the host's HostingProvider:DefaultEmailEnabled
+        /// </summary>
+        public bool? EmailEnabled { get; set; }
+
+        /// <summary>
+        /// Email aliases the identity may have; null for the host's HostingProvider:DefaultEmailAliasLimit
+        /// </summary>
+        public int? EmailAliasLimit { get; set; }
+
         /// <summary>
         /// Operational state of the identity, shared by every node
         /// </summary>

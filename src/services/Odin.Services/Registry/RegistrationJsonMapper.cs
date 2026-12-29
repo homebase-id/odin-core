@@ -8,8 +8,8 @@ namespace Odin.Services.Registry;
 
 /// <summary>
 /// Reads and writes the Registrations json column, which holds the <see cref="TenantStatusState"/>, the
-/// <see cref="RegistrationInvitation"/> the identity signed up with, and its quota. Kept out of dedicated columns so it can
-/// grow without a schema change.
+/// <see cref="RegistrationInvitation"/> the identity signed up with, its quota and its email allowance. Kept out of dedicated
+/// columns so it can grow without a schema change.
 /// </summary>
 public static class RegistrationJsonMapper
 {
@@ -19,13 +19,15 @@ public static class RegistrationJsonMapper
         DisabledReason? DisabledReason,
         UnixTimeUtc? StatusChangedAt,
         RegistrationInvitation? Invitation,
-        long? QuotaBytes = null);
+        long? QuotaBytes = null,
+        bool? EmailEnabled = null,
+        int? EmailAliasLimit = null);
 
     public static string ToJson(IdentityRegistration registration)
     {
         var state = registration.StatusState;
         return OdinSystemSerializer.Serialize(new RegistrationJson(state.Status, state.DisabledReason, state.StatusChangedAt,
-            registration.Invitation, registration.QuotaBytes));
+            registration.Invitation, registration.QuotaBytes, registration.EmailEnabled, registration.EmailAliasLimit));
     }
 
     /// <summary>
@@ -55,6 +57,8 @@ public static class RegistrationJsonMapper
         var parsed = TryParse(json, out var valid);
         target.Invitation = parsed?.Invitation;
         target.QuotaBytes = parsed?.QuotaBytes;
+        target.EmailEnabled = parsed?.EmailEnabled;
+        target.EmailAliasLimit = parsed?.EmailAliasLimit;
 
         if (disabledColumn)
         {

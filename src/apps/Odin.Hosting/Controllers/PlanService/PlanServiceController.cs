@@ -3,6 +3,7 @@ using Autofac;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Odin.Services.Admin.Tenants;
+using Odin.Services.Configuration;
 using Odin.Services.Registry;
 using Odin.Services.Tenant.Container;
 
@@ -26,6 +27,7 @@ public class PlanServiceController(
     ITenantAdmin tenantAdmin,
     IIdentityRegistry identityRegistry,
     IMultiTenantContainer tenantContainer,
+    OdinConfiguration configuration,
     ILogger<PlanServiceController> logger) : ControllerBase
 {
     [HttpGet]
@@ -36,24 +38,26 @@ public class PlanServiceController(
     }
 
     /// <summary>
-    /// Sets the identity's plan and, when given, its quota and public web presence; left out, they keep their current
-    /// values. 400 for an empty plan Id or a quota that is not more than 0. Setting what it already has changes
+    /// Sets the identity's plan and, when given, what it gives; left out, a value stays as it is. 400 for an
+    /// empty plan Id, a quota that is not more than 0 or a negative alias limit. Setting what it already has changes
     /// nothing, so the service can retry until it hears back.
     /// </summary>
     [HttpPut("plan")]
     public async Task<ActionResult<PlanServiceIdentity>> SetPlan(string domain, [FromBody] SetPlanServicePlanRequest request)
     {
-        var previous = await tenantAdmin.SetTenantPlanAsync(domain, request.PlanId!, request.QuotaBytes, request.PublicWebPresence);
+        var previous = await tenantAdmin.SetTenantPlanAsync(domain, request.PlanId!, request.QuotaBytes, request.PublicWebPresence,
+            request.EmailEnabled, request.EmailAliasLimit);
         if (previous == null)
         {
             return NotFound();
         }
 
-        // A request value left out (null) is unchanged; a previous quota of null was the host's default
+        // A request value left out (null) is unchanged; a previous value of null was the host's default
         logger.LogInformation(
-            "Account service set {domain} to plan {planId}, quota {quota}, public web presence {publicWebPresence} " +
-            "(was {previous}), reference {reference}",
-            domain, request.PlanId!.Trim(), request.QuotaBytes, request.PublicWebPresence, previous, request.Reference);
+            "Account service set {domain} to plan {planId}, quota {quota}, public web presence {publicWebPresence}, " +
+            "email {emailEnabled}, email aliases {emailAliasLimit} (was {previous}), reference {reference}",
+            domain, request.PlanId!.Trim(), request.QuotaBytes, request.PublicWebPresence,
+            request.EmailEnabled, request.EmailAliasLimit, previous, request.Reference);
 
         var registration = await identityRegistry.GetAsync(domain);
         return registration == null ? NotFound() : await IdentityFromAsync(registration);
@@ -72,6 +76,8 @@ public class PlanServiceController(
             PlanId = plan.Id,
             QuotaBytes = plan.Storage.QuotaBytes,
             PublicWebPresence = plan.PublicWebPresence,
+            EmailEnabled = configuration.HostingProvider.EmailEnabledFor(registration.EmailEnabled),
+            EmailAliasLimit = configuration.HostingProvider.EmailAliasLimitFor(registration.EmailAliasLimit),
             UsedBytes = plan.Storage.UsedBytes,
             IsOverQuota = plan.Storage.IsOverQuota,
         };
@@ -89,6 +95,12 @@ public class PlanServiceIdentity
     public long QuotaBytes { get; init; }
 
     public bool PublicWebPresence { get; init; }
+
+    /// <summary>Whether it may have email: the identity's own value, or the host's default</summary>
+    public bool EmailEnabled { get; init; }
+
+    /// <summary>The email aliases it may have: the identity's own limit, or the host's default</summary>
+    public int EmailAliasLimit { get; init; }
 
     /// <summary>What it stores now, against the quota; up to a minute old</summary>
     public long UsedBytes { get; init; }

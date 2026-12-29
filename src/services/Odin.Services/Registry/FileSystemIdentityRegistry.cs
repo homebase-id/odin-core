@@ -183,6 +183,8 @@ public class FileSystemIdentityRegistry : IIdentityRegistry
             Email = request.Email,
             PlanId = request.PlanId,
             QuotaBytes = request.QuotaBytes,
+            EmailEnabled = request.EmailEnabled,
+            EmailAliasLimit = request.EmailAliasLimit,
             PrimaryDomainName = request.OdinId,
             IsCertificateManaged = request.IsCertificateManaged,
             EnablePublicWebPresence = request.EnablePublicWebPresence,
@@ -525,7 +527,7 @@ public class FileSystemIdentityRegistry : IIdentityRegistry
             // Superseded by the status in json; written as a mirror for nodes on older versions
             disabled = registration.Status == TenantStatus.Disabled,
             markedForDeletionDate = registration.MarkedForDeletionDate,
-            // Null for no plan. What a plan gives is QuotaBytes (in json) and EnablePublicWebPresence.
+            // Null for no plan. What a plan gives is EnablePublicWebPresence, and the rest in json.
             planId = registration.PlanId,
             enablePublicWebPresence = registration.EnablePublicWebPresence,
             json = RegistrationJsonMapper.ToJson(registration)
@@ -670,19 +672,23 @@ public class FileSystemIdentityRegistry : IIdentityRegistry
         return found ? previous : null;
     }
 
-    public async Task<PlanSetting> SetPlanAsync(string domain, string planId, long? quotaBytes, bool? publicWebPresence)
+    public async Task<PlanSetting> SetPlanAsync(string domain, string planId, long? quotaBytes, bool? publicWebPresence,
+        bool? emailEnabled, int? emailAliasLimit)
     {
-        // The quota guard and the public web presence read the in-memory registration, so other nodes apply the
-        // new plan as soon as they have applied the announcement
+        // The quota guard, the public web presence and the mail status read the in-memory registration, so other nodes
+        // apply the new plan as soon as they have applied the announcement
         var (found, previous) = await SetRegistrationFieldAsync(domain,
-            reg => new PlanSetting(reg.PlanId, reg.QuotaBytes, reg.EnablePublicWebPresence),
+            reg => new PlanSetting(reg.PlanId, reg.QuotaBytes, reg.EnablePublicWebPresence, reg.EmailEnabled, reg.EmailAliasLimit),
             (reg, value) =>
             {
                 reg.PlanId = value.PlanId;
                 reg.QuotaBytes = value.QuotaBytes;
                 reg.EnablePublicWebPresence = value.EnablePublicWebPresence;
+                reg.EmailEnabled = value.EmailEnabled;
+                reg.EmailAliasLimit = value.EmailAliasLimit;
             },
-            reg => new PlanSetting(planId, quotaBytes ?? reg.QuotaBytes, publicWebPresence ?? reg.EnablePublicWebPresence));
+            reg => new PlanSetting(planId, quotaBytes ?? reg.QuotaBytes, publicWebPresence ?? reg.EnablePublicWebPresence,
+                emailEnabled ?? reg.EmailEnabled, emailAliasLimit ?? reg.EmailAliasLimit));
         return found ? previous : null;
     }
 

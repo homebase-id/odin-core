@@ -44,12 +44,15 @@ public static class TestAdminApi
 
     /// <summary>PATCH tenants/{domain}/plan: the raw response, for tests that expect a refusal.</summary>
     public static async Task<HttpResponseMessage> SetPlanAsync(OdinHost host, string domain, string planId,
-        long? quotaBytes = null, bool? publicWebPresence = null)
+        long? quotaBytes = null, bool? publicWebPresence = null, bool? emailEnabled = null, int? emailAliasLimit = null)
     {
         using var client = CreateClient(host);
         var request = Request(HttpMethod.Patch, $"tenants/{domain}/plan");
         request.Content = new StringContent(OdinSystemSerializer.Serialize(new SetTenantPlanRequest
-                { PlanId = planId, QuotaBytes = quotaBytes, PublicWebPresence = publicWebPresence }),
+            {
+                PlanId = planId, QuotaBytes = quotaBytes, PublicWebPresence = publicWebPresence,
+                EmailEnabled = emailEnabled, EmailAliasLimit = emailAliasLimit,
+            }),
             Encoding.UTF8, "application/json");
         return await client.SendAsync(request);
     }
