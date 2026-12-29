@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using Odin.Cli.Commands.Base;
 using Odin.Cli.Factories;
+using Odin.Services.Admin.Tenants;
 using Spectre.Console;
 using Spectre.Console.Cli;
 
@@ -54,8 +55,14 @@ public sealed class SetTenantPlanCommand : AsyncCommand<SetTenantPlanCommand.Set
     public override async Task<int> ExecuteAsync([NotNull] CommandContext context, [NotNull] Settings settings)
     {
         var httpClient = CliHttpClientFactory.Create(settings.IdentityHost, settings.ApiKeyHeader, settings.ApiKey);
-        var result = await TenantStatusApi.SetPlanAsync(httpClient, settings.TenantDomain, settings.PlanId,
-            settings.QuotaBytes, settings.PublicWebPresence, settings.EmailEnabled, settings.EmailAliasLimit);
+        var result = await TenantStatusApi.SetPlanAsync(httpClient, settings.TenantDomain, new SetTenantPlanRequest
+        {
+            PlanId = settings.PlanId,
+            QuotaBytes = settings.QuotaBytes,
+            PublicWebPresence = settings.PublicWebPresence,
+            EmailEnabled = settings.EmailEnabled,
+            EmailAliasLimit = settings.EmailAliasLimit,
+        });
         AnsiConsole.MarkupLineInterpolated(
             $"{settings.TenantDomain}: plan {settings.PlanId.Trim()}, quota {settings.QuotaBytes?.ToString() ?? "unchanged"}, public web presence {settings.PublicWebPresence?.ToString() ?? "unchanged"}, email {settings.EmailEnabled?.ToString() ?? "unchanged"}, email aliases {settings.EmailAliasLimit?.ToString() ?? "unchanged"} (was {result.PreviousPlanId ?? "none"}, {result.PreviousQuotaBytes?.ToString() ?? "default"}, {result.PreviousPublicWebPresence?.ToString() ?? "?"})");
         return 0;

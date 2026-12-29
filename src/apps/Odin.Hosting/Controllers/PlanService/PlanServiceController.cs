@@ -45,8 +45,7 @@ public class PlanServiceController(
     [HttpPut("plan")]
     public async Task<ActionResult<PlanServiceIdentity>> SetPlan(string domain, [FromBody] SetPlanServicePlanRequest request)
     {
-        var previous = await tenantAdmin.SetTenantPlanAsync(domain, request.PlanId!, request.QuotaBytes, request.PublicWebPresence,
-            request.EmailEnabled, request.EmailAliasLimit);
+        var previous = await tenantAdmin.SetTenantPlanAsync(domain, request);
         if (previous == null)
         {
             return NotFound();

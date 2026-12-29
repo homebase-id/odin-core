@@ -33,8 +33,7 @@ public interface ITenantAdmin
     /// or null if the tenant does not exist. Throws <see cref="Odin.Core.Exceptions.OdinClientException"/>
     /// for an empty plan Id, a quota that is not more than 0 or a negative alias limit.
     /// </summary>
-    Task<PlanSetting?> SetTenantPlanAsync(string domain, string planId, long? quotaBytes, bool? publicWebPresence,
-        bool? emailEnabled, int? emailAliasLimit);
+    Task<PlanSetting?> SetTenantPlanAsync(string domain, SetTenantPlanRequest request);
 
     Task EnablePublicWebPresence(string domain);
     Task DisablePublicWebPresence(string domain);

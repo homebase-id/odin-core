@@ -20,14 +20,10 @@ internal static class TenantStatusApi
 
     //
 
-    public static async Task<SetTenantPlanResponse> SetPlanAsync(HttpClient httpClient, string domain, string planId,
-        long? quotaBytes = null, bool? publicWebPresence = null, bool? emailEnabled = null, int? emailAliasLimit = null)
+    public static async Task<SetTenantPlanResponse> SetPlanAsync(HttpClient httpClient, string domain,
+        SetTenantPlanRequest request)
     {
-        var body = OdinSystemSerializer.Serialize(new SetTenantPlanRequest
-        {
-            PlanId = planId, QuotaBytes = quotaBytes, PublicWebPresence = publicWebPresence,
-            EmailEnabled = emailEnabled, EmailAliasLimit = emailAliasLimit,
-        });
+        var body = OdinSystemSerializer.Serialize(request);
         using var content = new StringContent(body, Encoding.UTF8, "application/json");
         var response = await httpClient.PatchAsync($"tenants/{domain}/plan", content);
         await EnsureSuccessAsync(response, domain);

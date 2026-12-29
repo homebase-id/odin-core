@@ -372,32 +372,20 @@ public class IdentityRegistrationServiceTest
         Assert.That(capturedRequest()!.EmailAliasLimit, Is.EqualTo(5));
     }
 
-    [Test]
-    public async Task ItShouldStoreThatTheCodesPlanHasNoEmail()
+    [TestCase(false, 0, 0, Description = "Stored, so it wins over the host's default")]
+    [TestCase(null, -1, null, Description = "A negative limit is not stored")]
+    public async Task ItShouldStoreNoEmail_ButNotANegativeAliasLimit(bool? emailEnabled, int sentLimit, int? storedLimit)
     {
         var service = UseInvitationCodeService();
-        service.EmailEnabled = false;
-        service.EmailAliasLimit = 0;
+        service.EmailEnabled = emailEnabled;
+        service.EmailAliasLimit = sentLimit;
         var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService());
         var capturedRequest = CaptureRegistration();
 
         await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", ServiceCode, null);
 
-        Assert.That(capturedRequest()!.EmailEnabled, Is.False, "stored, so it wins over the host's default");
-        Assert.That(capturedRequest()!.EmailAliasLimit, Is.EqualTo(0));
-    }
-
-    [Test]
-    public async Task ItShouldNotStoreANegativeAliasLimit()
-    {
-        var service = UseInvitationCodeService();
-        service.EmailAliasLimit = -1;
-        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService());
-        var capturedRequest = CaptureRegistration();
-
-        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", ServiceCode, null);
-
-        Assert.That(capturedRequest()!.EmailAliasLimit, Is.Null);
+        Assert.That(capturedRequest()!.EmailEnabled, Is.EqualTo(emailEnabled));
+        Assert.That(capturedRequest()!.EmailAliasLimit, Is.EqualTo(storedLimit));
     }
 
     [Test]

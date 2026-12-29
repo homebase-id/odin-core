@@ -200,8 +200,7 @@ public class AdminController : ControllerBase
     public async Task<ActionResult<SetTenantPlanResponse>> SetTenantPlan(string domain, [FromBody] SetTenantPlanRequest request)
     {
         // A missing plan is a 400 before we get here: [Required] on the property, [ApiController] on the class
-        var previous = await _tenantAdmin.SetTenantPlanAsync(domain, request.PlanId!, request.QuotaBytes, request.PublicWebPresence,
-            request.EmailEnabled, request.EmailAliasLimit);
+        var previous = await _tenantAdmin.SetTenantPlanAsync(domain, request);
         if (previous == null)
         {
             return NotFound();

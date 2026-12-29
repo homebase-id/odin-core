@@ -44,21 +44,21 @@ public class HostingProviderSectionTests
         Assert.Throws<OdinSystemException>(() => Section(new() { ["DefaultQuotaBytes"] = "0" }));
     }
 
-    [TestCase(null, false)]
-    [TestCase(false, false)]
-    [TestCase(true, true)]
-    public void AnIdentityMayHaveEmailOnlyWhenItSaysSo_UnlessTheHostDefaultsToIt(bool? stored, bool expected)
+    [TestCase(null)]
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AnIdentityMayHaveEmailOnlyWhenItSaysSo_UnlessTheHostDefaultsToIt(bool? stored)
     {
-        Assert.That(Section([]).EmailEnabledFor(stored), Is.EqualTo(expected));
+        Assert.That(Section([]).EmailEnabledFor(stored), Is.EqualTo(stored ?? false));
         Assert.That(Section(new() { ["DefaultEmailEnabled"] = "true" }).EmailEnabledFor(stored), Is.EqualTo(stored ?? true));
     }
 
-    [TestCase(null, 0)]
-    [TestCase(0, 0)]
-    [TestCase(7, 7)]
-    public void AnIdentitysOwnAliasLimitWins_ElseTheDefaultOfNone(int? stored, int expected)
+    [TestCase(null)]
+    [TestCase(0)]
+    [TestCase(7)]
+    public void AnIdentitysOwnAliasLimitWins_ElseTheDefaultOfNone(int? stored)
     {
-        Assert.That(Section([]).EmailAliasLimitFor(stored), Is.EqualTo(expected));
+        Assert.That(Section([]).EmailAliasLimitFor(stored), Is.EqualTo(stored ?? 0));
         Assert.That(Section(new() { ["DefaultEmailAliasLimit"] = "3" }).EmailAliasLimitFor(stored), Is.EqualTo(stored ?? 3));
     }
 

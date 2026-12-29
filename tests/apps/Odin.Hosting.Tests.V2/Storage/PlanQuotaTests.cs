@@ -368,7 +368,9 @@ public class SetTenantPlanTests : V2Fixture
 
         // From the row, as another node or a restart reads it
         var stored = new IdentityRegistration();
-        await ChangeRowAsync(record => RegistrationJsonMapper.Apply(stored, record.disabled, record.json));
+        await using var scope = BeginScope();
+        var record = (await scope.Resolve<SystemDatabase>().Registrations.GetAsync(Registry.ResolveId(Identities.Frodo)!.Value))!;
+        RegistrationJsonMapper.Apply(stored, record.disabled, record.json);
         Assert.That((stored.EmailEnabled, stored.EmailAliasLimit), Is.EqualTo(((bool?)true, (int?)12)));
     }
 
@@ -376,8 +378,6 @@ public class SetTenantPlanTests : V2Fixture
     public async Task TheEmailAllowanceSetOnAnotherNodeShowsHere()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        await SetPlanOkAsync("email", emailEnabled: false, emailAliasLimit: 0);
-
         await ChangeRowAsync(record =>
         {
             var registration = new IdentityRegistration();
@@ -430,14 +430,16 @@ public class SetTenantPlanTests : V2Fixture
     private static async Task<MailAppStatusResult> MailStatusAsync(OwnerSession owner) =>
         (await new V2MailClient(owner.Identity, owner.Factory).GetStatusAsync()).Content!;
 
-    private FileSystemIdentityRegistry Registry =>
-        (FileSystemIdentityRegistry)Host.Server.Services.GetRequiredService<IIdentityRegistry>();
+    private IIdentityRegistry Registry => Host.Server.Services.GetRequiredService<IIdentityRegistry>();
+
+    private ILifetimeScope BeginScope() =>
+        Host.Server.Services.GetRequiredService<IMultiTenantContainer>().BeginLifetimeScope("SetTenantPlanTests");
 
     // Saves the row and raises the registry version as another node does, without this node's registry knowing
     private async Task ChangeRowAsync(Action<RegistrationsRecord> change)
     {
         var id = Registry.ResolveId(Identities.Frodo)!.Value;
-        await using var scope = Host.Server.Services.GetRequiredService<IMultiTenantContainer>().BeginLifetimeScope("SetTenantPlanTests");
+        await using var scope = BeginScope();
         var systemDatabase = scope.Resolve<SystemDatabase>();
         await using var tx = await systemDatabase.BeginStackedTransactionAsync();
         var record = (await systemDatabase.Registrations.GetAsync(id))!;
