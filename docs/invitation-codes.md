@@ -17,10 +17,10 @@ The host-wide codes in `Registry:InvitationCodes` keep working as before; the tw
 - `CreateIdentityOnDomainAsync` takes a use (`use`) before registering, and gives it back (`undo-use`) if
   registering fails. The registration stores `Invitation` (code, the code's owner as `InvitedBy`, source)
   in its json column. The `use` answer also carries the code's plan values: `planId`,
-  `quotaBytes` and `publicWebPresence`, stored on the registration (docs/hosting-plans.md). Without them the
-  identity has no plan and the host's default quota, and a public home page unless its code is one configured
-  without (`Registry:InvitationCodesWithoutPublicWebPresence`), or it had no code and the service
-  names no plan to start on (`docs/signup-guard.md`).
+  `quotaBytes`, `publicWebPresence`, `emailEnabled` and `emailAliasLimit`, stored on the registration (docs/hosting-plans.md).
+  Without them the identity has no plan, the host's default quota and email allowance, and a public home page unless its
+  code is one configured without (`Registry:InvitationCodesWithoutPublicWebPresence`), or it had no code and the
+  service names no plan to start on (`docs/signup-guard.md`).
 - An identity's hosting plan comes only from its invitation code (`planId`), or from the service when it had none
   (`docs/signup-guard.md`), never from the signup request:
   `create-identity-on-domain` no longer takes a `planId`, and one the client still sends is ignored. A code

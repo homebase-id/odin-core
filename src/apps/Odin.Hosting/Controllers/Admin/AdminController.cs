@@ -193,14 +193,14 @@ public class AdminController : ControllerBase
     //
 
     /// <summary>
-    /// Sets the tenant's plan and, when given, its quota and public web presence (left out, unchanged), and returns
-    /// what it had before. 400 for an empty plan Id or a quota that is not more than 0.
+    /// Sets the tenant's plan and, when given, what it gives (left out, unchanged), and returns what it had before.
+    /// 400 for an empty plan Id, a quota that is not more than 0 or a negative alias limit.
     /// </summary>
     [HttpPatch("tenants/{domain}/plan")]
     public async Task<ActionResult<SetTenantPlanResponse>> SetTenantPlan(string domain, [FromBody] SetTenantPlanRequest request)
     {
         // A missing plan is a 400 before we get here: [Required] on the property, [ApiController] on the class
-        var previous = await _tenantAdmin.SetTenantPlanAsync(domain, request.PlanId!, request.QuotaBytes, request.PublicWebPresence);
+        var previous = await _tenantAdmin.SetTenantPlanAsync(domain, request);
         if (previous == null)
         {
             return NotFound();

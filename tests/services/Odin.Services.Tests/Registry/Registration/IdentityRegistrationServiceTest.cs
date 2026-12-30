@@ -184,9 +184,11 @@ public class IdentityRegistrationServiceTest
         public bool SendPlanId;
         public string? PlanId;
 
-        // What the plan gives, sent only when set: a service from before plans on the registration sends neither
+        // What the plan gives, sent only when set: a service from before plans on the registration sends none
         public long? QuotaBytes;
         public bool? PublicWebPresence;
+        public bool? EmailEnabled;
+        public int? EmailAliasLimit;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -248,6 +250,14 @@ public class IdentityRegistrationServiceTest
             if (PublicWebPresence != null)
             {
                 code["publicWebPresence"] = PublicWebPresence;
+            }
+            if (EmailEnabled != null)
+            {
+                code["emailEnabled"] = EmailEnabled;
+            }
+            if (EmailAliasLimit != null)
+            {
+                code["emailAliasLimit"] = EmailAliasLimit;
             }
             return code;
         }
@@ -347,6 +357,8 @@ public class IdentityRegistrationServiceTest
         service.PlanId = "free-1gb";
         service.QuotaBytes = 1_073_741_824;
         service.PublicWebPresence = false;
+        service.EmailEnabled = true;
+        service.EmailAliasLimit = 5;
         var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService());
 
         var capturedRequest = CaptureRegistration();
@@ -356,6 +368,24 @@ public class IdentityRegistrationServiceTest
         Assert.That(capturedRequest()!.PlanId, Is.EqualTo("free-1gb"));
         Assert.That(capturedRequest()!.QuotaBytes, Is.EqualTo(1_073_741_824));
         Assert.That(capturedRequest()!.EnablePublicWebPresence, Is.False);
+        Assert.That(capturedRequest()!.EmailEnabled, Is.True);
+        Assert.That(capturedRequest()!.EmailAliasLimit, Is.EqualTo(5));
+    }
+
+    [TestCase(false, 0, 0, Description = "Stored, so it wins over the host's default")]
+    [TestCase(null, -1, null, Description = "A negative limit is not stored")]
+    public async Task ItShouldStoreNoEmail_ButNotANegativeAliasLimit(bool? emailEnabled, int sentLimit, int? storedLimit)
+    {
+        var service = UseInvitationCodeService();
+        service.EmailEnabled = emailEnabled;
+        service.EmailAliasLimit = sentLimit;
+        var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService());
+        var capturedRequest = CaptureRegistration();
+
+        await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", ServiceCode, null);
+
+        Assert.That(capturedRequest()!.EmailEnabled, Is.EqualTo(emailEnabled));
+        Assert.That(capturedRequest()!.EmailAliasLimit, Is.EqualTo(storedLimit));
     }
 
     [Test]
@@ -372,6 +402,8 @@ public class IdentityRegistrationServiceTest
 
         Assert.That(capturedRequest()!.QuotaBytes, Is.Null, "the host's default quota");
         Assert.That(capturedRequest()!.EnablePublicWebPresence, Is.True, "as signup without a plan gives");
+        Assert.That(capturedRequest()!.EmailEnabled, Is.Null, "the host's default");
+        Assert.That(capturedRequest()!.EmailAliasLimit, Is.Null, "the host's default");
     }
 
     [TestCase(true, "pro-100gb", "pro-100gb", Description = "the code's plan")]
@@ -745,16 +777,20 @@ public class IdentityRegistrationServiceTest
         var service = UseInvitationCodeService();
         var registration = CreateIdentityRegistrationService(ConfigurationWithInvitationCodeService(["configured"]));
         service.CodeRequired = false;
-        service.StartPlan = new { planId = "free", quotaBytes = 5368709120, publicWebPresence };
+        service.StartPlan = new { planId = "free", quotaBytes = 5368709120, publicWebPresence, emailEnabled = true, emailAliasLimit = 2 };
         var captured = CaptureRegistration();
 
         await registration.CreateIdentityOnDomainAsync(D("frodo.example.com"), "frodo@example.com", " ", "pass-1");
         Assert.That(captured()!.PlanId, Is.EqualTo("free"));
         Assert.That(captured()!.QuotaBytes, Is.EqualTo(5368709120));
         Assert.That(captured()!.EnablePublicWebPresence, Is.EqualTo(publicWebPresence));
+        Assert.That(captured()!.EmailEnabled, Is.True);
+        Assert.That(captured()!.EmailAliasLimit, Is.EqualTo(2));
 
         await registration.CreateIdentityOnDomainAsync(D("sam.example.com"), "sam@example.com", "configured", "pass-1");
         Assert.That(captured()!.PlanId, Is.Null, "a code of this host's own configuration gives none, as before");
+        Assert.That(captured()!.EmailEnabled, Is.Null);
+        Assert.That(captured()!.EmailAliasLimit, Is.Null);
     }
 
     //

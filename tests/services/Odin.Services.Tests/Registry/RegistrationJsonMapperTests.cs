@@ -193,6 +193,38 @@ public class RegistrationJsonMapperTests
         Assert.That(afterPause.QuotaBytes, Is.EqualTo(1_099_511_627_776), "a status change keeps the quota");
     }
 
+    [TestCase(true, 5)]
+    [TestCase(false, 0)]
+    public void TheEmailAllowanceRoundTrips_AndSurvivesAStatusChange(bool emailEnabled, int emailAliasLimit)
+    {
+        var source = Registration(TenantStatus.Active, null, null);
+        source.EmailEnabled = emailEnabled;
+        source.EmailAliasLimit = emailAliasLimit;
+        var json = RegistrationJsonMapper.ToJson(source);
+
+        var target = new IdentityRegistration();
+        RegistrationJsonMapper.Apply(target, disabledColumn: false, json);
+        Assert.That(target.EmailEnabled, Is.EqualTo(emailEnabled));
+        Assert.That(target.EmailAliasLimit, Is.EqualTo(emailAliasLimit));
+
+        var paused = RegistrationJsonMapper.WithStatus(json, new TenantStatusState(TenantStatus.Paused, null, null));
+        var afterPause = new IdentityRegistration();
+        RegistrationJsonMapper.Apply(afterPause, disabledColumn: false, paused);
+        Assert.That(afterPause.EmailEnabled, Is.EqualTo(emailEnabled));
+        Assert.That(afterPause.EmailAliasLimit, Is.EqualTo(emailAliasLimit));
+    }
+
+    [Test]
+    public void ARowFromBeforeTheEmailAllowanceHasNone()
+    {
+        const string json = "{\"status\":\"active\",\"disabledReason\":null,\"statusChangedAt\":null,\"invitation\":null,\"quotaBytes\":5}";
+
+        var target = new IdentityRegistration { EmailEnabled = true, EmailAliasLimit = 5 };
+        Assert.That(RegistrationJsonMapper.Apply(target, disabledColumn: false, json), Is.True);
+        Assert.That(target.EmailEnabled, Is.Null);
+        Assert.That(target.EmailAliasLimit, Is.Null);
+    }
+
     [Test]
     public void ARowFromBeforeQuotasHasNone()
     {

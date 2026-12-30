@@ -1,4 +1,4 @@
-# Hosting plans: a quota and a public web presence on each identity
+# Hosting plans: a quota, a public web presence and an email allowance on each identity
 
 Status: built on branch `upgrade-url` (#1994), replacing the `Registry:Plans` catalog of #1974. The plan behind it
 is [plan-upgrade.md](plan-upgrade.md).
@@ -8,8 +8,9 @@ is [plan-upgrade.md](plan-upgrade.md).
 | | |
 |---|---|
 | Where plans are defined | By the hosting provider, outside odin-core (raven-hosting holds the catalog) |
-| What an identity has | Its own `PlanId` (a label), `QuotaBytes` and `EnablePublicWebPresence`, on its registration |
+| What an identity has | Its own `PlanId` (a label), `QuotaBytes`, `EnablePublicWebPresence`, `EmailEnabled` and `EmailAliasLimit`, on its registration |
 | An identity with no quota stored | `HostingProvider:DefaultQuotaBytes`, 60 GB unless configured |
+| An identity with no email values stored | `HostingProvider:DefaultEmailEnabled` and `:DefaultEmailAliasLimit`: no email and 0 aliases unless configured |
 | Unlimited | There is none: every identity has a number of bytes |
 | What counts as usage | All indexed bytes, tombstones included (`totalBytes`) |
 | Enforcement | A live check in the existing guard, no automatic status changes |
@@ -30,14 +31,18 @@ Who runs this host for its owners.
 | `HostingProvider:UpgradeUrl` | the provider's page for a bigger plan; absolute `https` without a `#fragment`, or the host refuses to start | `""`: none |
 | `HostingProvider:AutoConsentDomains` | domains whose YouAuth domain sign-in skips the consent screen (section 7); exact names, no wildcards | `[]` |
 | `HostingProvider:DefaultQuotaBytes` | the quota of an identity with none stored; more than 0 | `64424509440` (60 GB) |
+| `HostingProvider:DefaultEmailEnabled` | whether an identity with nothing stored may have email | `false` |
+| `HostingProvider:DefaultEmailAliasLimit` | the email aliases of an identity with no limit stored; 0 or more | `0` |
 
-A self-hosted server can leave all of it out: no hosting provider, and 60 GB per identity, or what it sets.
+A self-hosted server can leave all of it out: no hosting provider, 60 GB per identity and no email
+allowance, or what it sets.
 
 ## 2. The registration carries the plan
 
-`IdentityRegistration` has `PlanId`, `QuotaBytes` (`long?`) and `EnablePublicWebPresence`. `PlanId` and
-`EnablePublicWebPresence` are columns of the registrations table; `QuotaBytes` is in its `json` column (no schema
-change), so a row written before it reads as null and the identity gets the default quota.
+`IdentityRegistration` has `PlanId`, `QuotaBytes` (`long?`), `EnablePublicWebPresence`, `EmailEnabled` (`bool?`) and
+`EmailAliasLimit` (`int?`). `PlanId` and `EnablePublicWebPresence` are columns of the registrations table; the others
+are in its `json` column (no schema change), so a row written before one of them reads as null and the identity gets
+the host's default.
 
 - **Existing identities** have no quota stored: they get `DefaultQuotaBytes` (60 GB, what `free` gave before)
   and keep their own public web presence. Nothing changes for them.
@@ -46,6 +51,15 @@ change), so a row written before it reads as null and the identity gets the defa
 - **Public web presence** is the registration's own `EnablePublicWebPresence` (`TenantContext`), set with the plan.
   Changing it re-creates the identity's tenant context, so the public page follows at once, on every node once the
   change is announced.
+- **Email** is whether the identity may have email, and how many aliases it gets (`mail@` does not count). In effect:
+  `EmailEnabled ?? HostingProvider:DefaultEmailEnabled` and `EmailAliasLimit ?? HostingProvider:DefaultEmailAliasLimit`,
+  read from the registration each time, so a change shows at once, on every node once it is announced. The app reads
+  them as `emailAllowed` and `maxAliases` on `GET /api/v2/mail/status`; `tenantMailEnabled` there is still whether the
+  host runs email. An identity that may not have email and has no mailbox is refused with 400 when it sets email up:
+  creating the mailbox or publishing a key, from the app or the owner console
+  (`MailActivationService.AssertMayHaveEmailAsync`). Publishing the mail DNS records is not refused: it gives no
+  mailbox. One that already has a mailbox keeps it. **The alias limit is only stored and reported for now**
+  ([#2427](https://github.com/homebase-id/odin-core/issues/2427)).
 
 ## 3. Enforcement in the guard
 
@@ -107,14 +121,18 @@ ask for more.
 
 ## 5. Changing a plan
 
-One registry change sets the plan Id and, when given, the quota and public web presence, saved and announced
-together. `planId` is required (trimmed, not empty); `quotaBytes` (more than 0) and `publicWebPresence` left out
-keep the identity's current values. Any plan Id is accepted: it is the provider's label.
+One registry change sets the plan Id and, when given, the quota, public web presence and email values, saved and
+announced together. `planId` is required (trimmed, not empty); `quotaBytes` (more than 0), `publicWebPresence`,
+`emailEnabled` and `emailAliasLimit` (0 or more) left out keep the identity's current values. Any plan Id is
+accepted: it is the provider's label.
 
-- **Admin:** `PATCH /api/admin/v1/tenants/{domain}/plan` `{ "planId", "quotaBytes", "publicWebPresence" }`,
+- **Admin:** `PATCH /api/admin/v1/tenants/{domain}/plan`
+  `{ "planId", "quotaBytes", "publicWebPresence", "emailEnabled", "emailAliasLimit" }`,
   returns `{ "previousPlanId", "previousQuotaBytes", "previousPublicWebPresence" }` (`previousQuotaBytes` null for
-  the default). 400 for an empty plan Id or a quota that is not more than 0, 404 for an unknown tenant.
-- **CLI:** `odin-admin tenant set-plan <tenant> <planId> [--quota-bytes N] [--public-web-presence true|false]`.
+  the default). 400 for an empty plan Id, a quota that is not more than 0 or a negative alias limit, 404 for an unknown
+  tenant.
+- **CLI:** `odin-admin tenant set-plan <tenant> <planId> [--quota-bytes N] [--public-web-presence true|false]
+  [--email-enabled true|false] [--email-alias-limit N]`.
 - **The account service:** section 6.
 
 ## 6. The account service API
@@ -125,8 +143,8 @@ domain:
 
 | Call | Answer |
 |---|---|
-| `GET /api/plans/v1/identities/{domain}` | `{ "domain", "planId", "quotaBytes", "publicWebPresence", "usedBytes", "isOverQuota" }`: what the identity has now (the plan Id, the quota in effect, the public web presence) and how much of it is used, exactly as its owner's own plan page says; 404 if the identity is not on this host |
-| `PUT /api/plans/v1/identities/{domain}/plan` `{ "planId", "quotaBytes", "publicWebPresence", "reference" }` | the same, after setting it as in section 5; 400 for an empty plan Id or a quota that is not more than 0, 404 if the identity is not on this host |
+| `GET /api/plans/v1/identities/{domain}` | `{ "domain", "planId", "quotaBytes", "publicWebPresence", "emailEnabled", "emailAliasLimit", "usedBytes", "isOverQuota" }`: what the identity has now (the plan Id, the quota in effect, the public web presence, the email values in effect) and how much of it is used, exactly as its owner's own plan page says; 404 if the identity is not on this host |
+| `PUT /api/plans/v1/identities/{domain}/plan` `{ "planId", "quotaBytes", "publicWebPresence", "emailEnabled", "emailAliasLimit", "reference" }` | the same, after setting it as in section 5; 400 for an empty plan Id, a quota that is not more than 0 or a negative alias limit, 404 if the identity is not on this host |
 
 - The key is sent in the `Odin-Api-Key` header; a wrong or missing key is a 401. One key shared by every host, for
   now.
@@ -152,10 +170,10 @@ then confirms the identity is its own. An unknown `host` is ignored, so an edite
 
 ## 8. Signup with an invitation code
 
-raven-hosting's `use` answer carries the code's `planId` and what the plan gives, `quotaBytes` and
-`publicWebPresence`; the host stores all three on the new registration. A service that sends no `quotaBytes` leaves
-the default quota, and no `publicWebPresence` leaves what signup gives without a plan (on, unless a configured code
-says otherwise). The code's older `enablePublicWebPresence` is ignored. Someone without a code starts on the service's
+raven-hosting's `use` answer carries the code's `planId` and what the plan gives, `quotaBytes`,
+`publicWebPresence`, `emailEnabled` and `emailAliasLimit`; the host stores them on the new registration. A service that
+sends no `quotaBytes`, `emailEnabled` or `emailAliasLimit` (or a negative one) leaves the host's default, and no
+`publicWebPresence` leaves what signup gives without a plan (on, unless a configured code says otherwise). The code's older `enablePublicWebPresence` is ignored. Someone without a code starts on the service's
 free plan, stored the same way (`docs/signup-guard.md`).
 
 ## 9. Admin metrics
@@ -173,17 +191,22 @@ next to `totalBytes`.
 
 - Config (`HostingProviderSectionTests`): defaults (no provider, 60 GB); a stored quota wins over the default; the
   default can be set but not to 0; the upgrade URL gets `id` and `host`, must be https without a fragment;
-  auto-consent domains are lower-cased and must be domains.
+  auto-consent domains are lower-cased and must be domains; no email and 0 aliases by default, a stored value wins, and
+  the default alias limit can't be negative.
 - Registration json (`RegistrationJsonMapperTests`): the quota round-trips and survives a status change; a row from
-  before quotas has none.
-- Signup (`IdentityRegistrationServiceTest`): the code's plan, quota and public web presence are stored; without
+  before quotas has none; the same for the email values.
+- Signup (`IdentityRegistrationServiceTest`): the code's plan and what it gives are stored; without
   them, the defaults.
 - Guard and endpoint (`PlanQuotaTests`): over a small default quota a header uploads, a payload gets 507, and the
   plan endpoint reports the same plan, numbers and hosting provider to the owner and an app; with no provider,
   60 GB and no `hostingProvider`.
 - Set plan (`SetTenantPlanTests`): a bigger quota lets a payload in; a plan without a public web presence takes
   the page down and back; values left out stay; a quota of 0 or less and an empty plan are 400; an unknown tenant
-  is 404.
+  is 404. The email values show in the mail status at once, stay when left out, survive every other change to the
+  registration, and follow a change made on another node; a negative alias limit is 400.
+- Email setup (`V2MailNotAllowedTests`): without email, creating a mailbox or a key is 400 and leaves nothing behind, from the
+  app and the owner console; allowed, it works; taken away again, the mailbox and its app passwords stay.
 - Every path that adds payload bytes (`PlanQuotaPathTests`), including peers waiting in the outbox, refuses once
   the identity is over its quota and lets the bytes in once set-plan gives it room.
-- The account service API (`PlanServiceApiTests`) and auto-consent (`YouAuthAutoConsentTests`).
+- The account service API (`PlanServiceApiTests`), with the host defaulting to email, so a stored "no" is seen to win; and
+  auto-consent (`YouAuthAutoConsentTests`).

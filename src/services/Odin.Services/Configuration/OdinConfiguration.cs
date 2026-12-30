@@ -1274,6 +1274,16 @@ public class OdinConfiguration
         /// </summary>
         public long DefaultQuotaBytes { get; init; } = SixtyGigabytes;
 
+        /// <summary>
+        /// Whether an identity that has nothing about email on its registration may have it
+        /// </summary>
+        public bool DefaultEmailEnabled { get; init; }
+
+        /// <summary>
+        /// The email aliases of an identity that has no limit on its registration
+        /// </summary>
+        public int DefaultEmailAliasLimit { get; init; }
+
         public HostingProviderSection()
         {
             // Mockable support
@@ -1289,11 +1299,17 @@ public class OdinConfiguration
                 .Select(d => new AsciiDomainName(d.Trim()).DomainName)
                 .ToHashSet();
             DefaultQuotaBytes = config.GetOrDefault("HostingProvider:DefaultQuotaBytes", SixtyGigabytes);
+            DefaultEmailEnabled = config.GetOrDefault("HostingProvider:DefaultEmailEnabled", false);
+            DefaultEmailAliasLimit = config.GetOrDefault("HostingProvider:DefaultEmailAliasLimit", 0);
 
             AssertValidUpgradeUrl(UpgradeUrl);
             if (DefaultQuotaBytes <= 0)
             {
                 throw new OdinSystemException($"HostingProvider:DefaultQuotaBytes must be more than 0: {DefaultQuotaBytes}");
+            }
+            if (DefaultEmailAliasLimit < 0)
+            {
+                throw new OdinSystemException($"HostingProvider:DefaultEmailAliasLimit must not be negative: {DefaultEmailAliasLimit}");
             }
         }
 
@@ -1301,6 +1317,16 @@ public class OdinConfiguration
         /// The quota of an identity: its own, or the default when it has none
         /// </summary>
         public long QuotaFor(long? quotaBytes) => quotaBytes ?? DefaultQuotaBytes;
+
+        /// <summary>
+        /// Whether an identity may have email: its own value, or the default when it has none
+        /// </summary>
+        public bool EmailEnabledFor(bool? emailEnabled) => emailEnabled ?? DefaultEmailEnabled;
+
+        /// <summary>
+        /// The email aliases an identity may have: its own limit, or the default when it has none
+        /// </summary>
+        public int EmailAliasLimitFor(int? emailAliasLimit) => emailAliasLimit ?? DefaultEmailAliasLimit;
 
         /// <summary>
         /// The upgrade page for this identity: <see cref="UpgradeUrl"/> with ?id=&lt;identity&gt;&amp;host=&lt;this

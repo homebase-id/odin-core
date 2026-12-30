@@ -40,7 +40,7 @@ public record SignupCheck(SignupAnswer Answer, bool InvitationCodeNeeded, bool T
 /// The plan a new identity starts on, its invitation code's or the one for having none, with what it gives now
 /// (docs/hosting-plans.md)
 /// </summary>
-public record SignupPlan(string? PlanId, long? QuotaBytes, bool? PublicWebPresence);
+public record SignupPlan(string? PlanId, long? QuotaBytes, bool? PublicWebPresence, bool? EmailEnabled, int? EmailAliasLimit);
 
 internal record SignupGuardCheckRequest(string Ip, string Server, string? PassId);
 internal record SignupGuardPassRequest(string Domain, string Ip, string Server, bool OwnDomain, string? PassId, string? InvitationCode);

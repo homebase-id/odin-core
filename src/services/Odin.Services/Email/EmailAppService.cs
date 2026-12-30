@@ -16,6 +16,7 @@ using Odin.Services.Drives.Management;
 using Odin.Core.Time;
 using Odin.Services.Email.Dkim;
 using Odin.Services.Email.Mailbox;
+using Odin.Services.Registry;
 using Odin.Services.Registry.Registration;
 using Odin.Services.Apps.Platform;
 
@@ -36,6 +37,7 @@ namespace Odin.Services.Email;
 public class EmailAppService(
     OdinConfiguration configuration,
     TenantContext tenantContext,
+    IIdentityRegistry identityRegistry,
     IDriveManager driveManager,
     IDkimStore dkimStore,
     EmailPublicKeyService emailPublicKeyService,
@@ -57,10 +59,13 @@ public class EmailAppService(
         var publishedKey = await emailPublicKeyService.GetPublishedKeyAsync();
         var dkimKeys = dkimStore.IsConfigured ? await dkimStore.GetKeysAsync(domain) : [];
         var setup = await setupStateService.GetAsync();
+        var registration = identityRegistry.ResolveIdentityRegistration(domain, out _);
 
         return new MailAppStatusResult
         {
             TenantMailEnabled = configuration.Email.TenantMail.Enabled,
+            EmailAllowed = configuration.HostingProvider.EmailEnabledFor(registration?.EmailEnabled),
+            MaxAliases = configuration.HostingProvider.EmailAliasLimitFor(registration?.EmailAliasLimit),
             DriveProvisioned = await HasEmailDriveAccessAsync(odinContext),
             MailboxProvisioned = setup?.MailboxProvisioned ?? false,
             PrimaryEmailAddress = setup?.PrimaryEmailAddress,
@@ -140,6 +145,7 @@ public class EmailAppService(
         await AssertEmailDriveAccessAsync(odinContext);
         AssertTenantMailEnabled();
         // Before the keyring is written, not just at publish, so a refusal leaves no orphan on the drive
+        await mailActivationService.AssertMayHaveEmailAsync();
         await mailActivationService.AssertNotStandardAsync();
 
         return await GenerateAndPublishKeyAsync(primaryEmailAddress, clientEntropy, odinContext);
@@ -550,6 +556,15 @@ public class MailAppStatusResult
 
     /// <summary>Whether this host runs tenant mail at all. False everywhere today.</summary>
     public bool TenantMailEnabled { get; init; }
+
+    /// <summary>
+    /// Whether this identity may have email, set with its hosting plan (docs/hosting-plans.md). Apart from
+    /// <see cref="TenantMailEnabled"/>: on a host that runs no email it can still be true.
+    /// </summary>
+    public bool EmailAllowed { get; init; }
+
+    /// <summary>How many aliases this identity may have; the primary address does not count.</summary>
+    public int MaxAliases { get; init; }
 
     /// <summary>The email drive exists and the caller holds Read+Write on it.</summary>
     public bool DriveProvisioned { get; init; }

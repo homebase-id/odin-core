@@ -20,12 +20,14 @@ namespace Odin.Services.Registry.Registration;
 /// null leaves it the host's default</param>
 /// <param name="PublicWebPresence">What the plan gives: a public home page or not; null leaves it as signup
 /// would without a plan</param>
+/// <param name="EmailEnabled">What the plan gives: email or not; null leaves it the host's default</param>
+/// <param name="EmailAliasLimit">What the plan gives: how many email aliases; null leaves it the host's default</param>
 /// <remarks>The service may still send the code's older enablePublicWebPresence; it is ignored.</remarks>
 public record InvitationCodeUse(string Code, string? Owner, string Source, string? PlanId = null, long? QuotaBytes = null,
-    bool? PublicWebPresence = null)
+    bool? PublicWebPresence = null, bool? EmailEnabled = null, int? EmailAliasLimit = null)
 {
     public RegistrationInvitation ToRegistrationInvitation() => new(Code, Owner, Source);
-    public SignupPlan ToSignupPlan() => new(PlanId, QuotaBytes, PublicWebPresence);
+    public SignupPlan ToSignupPlan() => new(PlanId, QuotaBytes, PublicWebPresence, EmailEnabled, EmailAliasLimit);
 }
 
 /// <param name="Identity">Who is signing up, sent with a use only: the service keeps it on the use, for its channel

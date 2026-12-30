@@ -29,11 +29,11 @@ public interface ITenantAdmin
     Task<TenantStatusState?> ResumeTenantAsync(string domain);
 
     /// <summary>
-    /// Sets the tenant's plan and, when given, its quota and public web presence (docs/hosting-plans.md). Returns what
-    /// it had before, or null if the tenant does not exist. Throws <see cref="Odin.Core.Exceptions.OdinClientException"/>
-    /// for an empty plan Id or a quota that is not more than 0.
+    /// Sets the tenant's plan and, when given, what it gives (docs/hosting-plans.md). Returns what it had before,
+    /// or null if the tenant does not exist. Throws <see cref="Odin.Core.Exceptions.OdinClientException"/>
+    /// for an empty plan Id, a quota that is not more than 0 or a negative alias limit.
     /// </summary>
-    Task<PlanSetting?> SetTenantPlanAsync(string domain, string planId, long? quotaBytes, bool? publicWebPresence);
+    Task<PlanSetting?> SetTenantPlanAsync(string domain, SetTenantPlanRequest request);
 
     Task EnablePublicWebPresence(string domain);
     Task DisablePublicWebPresence(string domain);

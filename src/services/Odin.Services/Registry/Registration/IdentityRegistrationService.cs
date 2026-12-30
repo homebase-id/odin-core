@@ -753,9 +753,11 @@ public class IdentityRegistrationService : IIdentityRegistrationService
             OdinId = new OdinId(domain),
             Email = email,
             // The service gives the plan, by the code or for having none, never the signup request. What the plan gives
-            // comes with it; without it, the host's default quota and the public web presence a configured code (or none) gives.
+            // comes with it; without it, the host's defaults and the public web presence a configured code (or none) gives.
             PlanId = plan?.PlanId,
             QuotaBytes = plan?.QuotaBytes > 0 ? plan.QuotaBytes : null,
+            EmailEnabled = plan?.EmailEnabled,
+            EmailAliasLimit = plan?.EmailAliasLimit >= 0 ? plan.EmailAliasLimit : null,
             IsCertificateManaged = false, //TODO
             EnablePublicWebPresence = plan?.PublicWebPresence ?? await CodeGrantsPublicWebPresence(code ?? ""),
             Invitation = used?.ToRegistrationInvitation() ?? (code != null ? new RegistrationInvitation(code, null, null) : null),
