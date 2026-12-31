@@ -18,6 +18,7 @@ using Odin.Services.Drives.FileSystem.Standard;
 using Odin.Services.Drives.Management;
 using Odin.Services.PublicPage.PersonMetadata;
 using Odin.Services.PublicPage.PersonMetadata.SchemaDotOrg;
+using Odin.Services.PublicPage.Posts;
 using Odin.Services.Optimization.Cdn;
 using Odin.Services.Profile;
 using Odin.Services.Apps.Platform;
@@ -60,15 +61,19 @@ public class HomebaseProfileContentService(
         var context = httpContextAccessor.HttpContext;
         string odinId = context.Request.Host.Host;
 
+        // a file published before the publisher made these plain text still holds rich text
+        var bio = PlateRichTextParser.ToPlainText(profile?.Bio);
+        var bioSummary = PlateRichTextParser.ToPlainText(profile?.BioSummary);
+
         var person = new PersonSchema
         {
             Name = profile?.Name,
             GivenName = profile?.GiveName,
             FamilyName = profile?.FamilyName,
             Email = null,
-            Description = profile?.BioSummary ?? profile?.Bio,
-            Bio = profile?.Bio,
-            BioSummary = profile?.BioSummary,
+            Description = bioSummary ?? bio,
+            Bio = bio,
+            BioSummary = bioSummary,
             BirthDate = null,
             JobTitle = null,
             Image = AppendJpgIfNoExtension(profile?.Image ?? ""),

@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
+using Autofac;
 using NUnit.Framework;
 using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Core.Serialization;
@@ -17,6 +18,7 @@ using Odin.Services.Drives;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Optimization.Cdn;
 using Odin.Services.Profile;
+using Odin.Services.PublicPage.PersonMetadata;
 using Odin.Services.Apps.Platform;
 using Odin.Hosting.Tests.V2.PublicPage;
 
@@ -175,6 +177,47 @@ public class ProfileAttributePublishingTests : V2Fixture
         Assert.That(imageAfterResp.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"actual {imageAfterResp.StatusCode}");
         var imageAfterBytes = await imageAfterResp.Content.ReadAsByteArrayAsync();
         Assert.That(imageAfterBytes, Is.Not.EqualTo(imageBeforeBytes));
+    }
+
+    /// <summary>
+    /// The owner console saves a bio as rich text; its JSON must not reach the public profile or the page. The
+    /// second round is a file published before that was so, which stays until the owner next changes the profile.
+    /// </summary>
+    [Test]
+    public async Task RichTextBio_IsPlainTextOnThePublicProfileAndHomePage()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await PublicSiteTheme.SetAsync(owner, PublicSiteTheme.VerticalPosts);
+        var profile = new V2ProfileClient(owner.Identity, owner.Factory);
+        var bio = new[]
+        {
+            new { type = "p", children = new[] { new { text = "Born in Bag End." } } },
+            new { type = "p", children = new[] { new { text = "Fond of mushrooms." } } }
+        };
+        var set = await profile.SetAttributeAsync(new SetProfileAttributeRequest
+        {
+            Type = BioType,
+            Visibility = ProfileAttributeVisibility.Anonymous,
+            Data = new Dictionary<string, object> { ["short_bio"] = bio }
+        });
+        Assert.That(set.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+
+        using var client = Host.CreateAnonymousClient(Identities.Frodo);
+        var published = JsonSerializer.Deserialize<FrontEndProfile>(await client.GetStringAsync("/pub/profile"))!;
+        Assert.That(published.Bio, Is.EqualTo("Born in Bag End. Fond of mushrooms."));
+        await AssertHomePageShowsTheBio();
+
+        published.Bio = OdinSystemSerializer.Serialize(bio);
+        await Host.GetTenantScope(owner.Identity.DomainName).Resolve<StaticFileContentService>()
+            .PublishProfileCardAsync(OdinSystemSerializer.Serialize(published));
+        await AssertHomePageShowsTheBio();
+
+        async Task AssertHomePageShowsTheBio()
+        {
+            var html = await client.GetStringAsync("/ssr/home");
+            Assert.That(html, Does.Contain("<p>Bio: Born in Bag End. Fond of mushrooms.</p>"));
+            Assert.That(html, Does.Not.Contain("children"));
+        }
     }
 
     [Test]

@@ -25,6 +25,7 @@ using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Standard;
 using Odin.Services.Drives.Management;
 using Odin.Services.PublicPage.PersonMetadata;
+using Odin.Services.PublicPage.Posts;
 using Odin.Services.Mediator;
 using Odin.Services.Optimization.Cdn;
 using Odin.Services.Apps.Platform;
@@ -568,8 +569,8 @@ public class ProfilePublishService(
             GiveName = GetDataString(nameContent, ProfileAttributeFields.GivenName),
             FamilyName = GetDataString(nameContent, ProfileAttributeFields.Surname),
             Status = GetDataString(statusContent, ProfileAttributeFields.Status),
-            Bio = bio ?? "",
-            BioSummary = bioSummary ?? "",
+            Bio = PlateRichTextParser.ToPlainText(bio) ?? "",
+            BioSummary = PlateRichTextParser.ToPlainText(bioSummary) ?? "",
             Image = $"https://{publishContext.Tenant}/pub/image",
             Email = emails,
             Links = socialLinks.Concat(links).ToList(),
