@@ -8,6 +8,7 @@ using System.Net;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Odin.Hosting.Controllers.Base;
 using Odin.Core;
 using Odin.Services.Base;
 using Odin.Services.Drives.FileSystem.Base;
@@ -68,7 +69,7 @@ namespace Odin.Hosting.Controllers.Anonymous
             {
                 if (!string.IsNullOrEmpty(fallbackContent64) && !string.IsNullOrEmpty(fallbackContentType))
                 {
-                    return new FileContentResult(fallbackContent64.FromBase64(), fallbackContentType);
+                    return StoredFile(fallbackContent64.FromBase64(), fallbackContentType);
                 }
 
                 return NotFound();
@@ -107,6 +108,12 @@ namespace Odin.Hosting.Controllers.Anonymous
             HttpContext.Response.Headers.LastModified = DriveFileUtility.GetLastModifiedHeaderValue(config.LastModified);
             this.Response.Headers.TryAdd("Cache-Control", "max-age=3600, stale-while-revalidate=31536000");
 
+            return StoredFile(bytes, contentType);
+        }
+
+        private FileContentResult StoredFile(byte[] bytes, string contentType)
+        {
+            StoredFileHeaders.Apply(Response, contentType);
             return new FileContentResult(bytes, contentType);
         }
 
