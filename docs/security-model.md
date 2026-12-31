@@ -774,7 +774,10 @@ The owner console's V2 security, DNS and owner mail routes are owner only, but f
   (`SecurityStatusCaller`, asked by `UnifiedPolicies.OwnerOrChatApp` and again by the services; for `dns/status` and
   the report's status the policy is the only check), not a permission key, so there is nothing for the owner to grant.
 - The app is **not granted** the Shard Recovery drive: the service reads the deal and the requests, and deletes a rejected
-  one, on a context upgraded for that call (`SecurityStatusCaller.WithRecoveryDrive`).
+  one, on a context upgraded for that call (`SecurityStatusCaller.WithRecoveryDrive`), with `ReadConnections` to
+  check the friends.
+- `recovery-info` and the monthly report's status and switch go without shared-secret encryption, for the app as for the
+  console: the app's token alone is enough there.
 - None of them asserts the master key, none returns a shard, the phrase or a private or locked key, and the monthly report is the
   only system flag the app may change (`TenantConfigService.UpdateMonthlySecurityHealthReportAsync`). What needs the
   master key's value, or the zero-knowledge master key, stays in the console.

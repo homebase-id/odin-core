@@ -33,7 +33,9 @@ using Odin.Hosting.UnifiedV2.Security;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authentication.Owner;
 using Odin.Services.Authentication.YouAuth;
+using Odin.Services.Authorization.Apps;
 using Odin.Services.Authorization.ExchangeGrants;
+using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.Certificate;
 using Odin.Services.Configuration;
@@ -358,6 +360,20 @@ public class V2SecurityStatusRoutesTests : ShamirFixture
         AssertHoldsNoSecret(asChat);
         Assert.That(config.Envelopes, Is.Not.Empty);
         await AssertChatHasNoRecoveryDriveAsync(owner, chat);
+    }
+
+    /// <summary>The routes open by who calls, so an owner who took every permission from Chat changes nothing here.</summary>
+    [Test]
+    public async Task ChatWithoutAnyPermissionStillAsksTheFriends()
+    {
+        var (owner, _, _) = await ArrangeDelegateShardsAsync();
+        var chat = await ChatOf(owner);
+        await OkAsync(owner.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>().UpdateAppPermissions(
+            new UpdateAppPermissionsRequest { AppId = ChatApp.AppId, PermissionSet = new PermissionSet(), Drives = [] }));
+
+        var info = await RecoveryInfoOnV2Async(chat, live: true);
+        Assert.That(info.RecoveryRisk.IsRecoverable, Is.True);
+        Assert.That(info.RecoveryRisk.Players.Select(p => p.IsValid && p.IsConnected), Is.All.True);
     }
 
     /// <summary>
