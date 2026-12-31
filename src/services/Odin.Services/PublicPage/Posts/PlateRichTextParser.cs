@@ -54,7 +54,7 @@ public static class PlateRichTextParser
         if (stored?.AsSpan().TrimStart().StartsWith("[") != true) return stored;
         try
         {
-            return ParseJson(stored) is JsonArray blocks && blocks.All(b => b is JsonObject) ? JoinText(blocks) : stored;
+            return ParseJson(stored) is JsonArray blocks && blocks.All(b => b is JsonObject) ? JoinText(blocks).Trim() : stored;
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or FormatException)
         {
