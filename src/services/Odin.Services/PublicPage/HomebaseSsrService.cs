@@ -32,7 +32,7 @@ public class HomebaseSsrService(
         contentBuilder.AppendLine($"<img src='{E(imageUrl)}' width='600'/>");
         WriteProfileHeader(contentBuilder, person);
 
-        if (person.Bio != null)
+        if (!string.IsNullOrEmpty(person.Bio))
         {
             contentBuilder.AppendLine($"<hr/>");
             contentBuilder.AppendLine($"<p>Bio: {E(person.Bio)}</p>");

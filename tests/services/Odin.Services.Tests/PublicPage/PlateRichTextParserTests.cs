@@ -156,4 +156,28 @@ public class PlateRichTextParserTests
     {
         Assert.That(Render(CodeBlock(lang, "// keep", "<b>")), Is.EqualTo("<pre><code>// keep\n&lt;b&gt;</code></pre>\n"));
     }
+
+    [TestCase("""[{"type":"p","children":[{"text":"Born in "},{"text":"Bag End","bold":true}]},{"type":"p","children":[{"text":""}]}]""", "Born in Bag End")]
+    [TestCase("""[{"type":"p","children":[{"text":"One"}]},{"type":"ul","children":[{"type":"li","children":[{"type":"lic","children":[{"text":"Two"}]}]},{"type":"li","children":[{"type":"lic","children":[{"text":"Three"}]}]}]}]""", "One Two Three")]
+    [TestCase("""[{"type":"p","children":[{"text":"See "},{"type":"a","url":"https://a.test","children":[{"text":"this"}]},{"text":" by "},{"type":"mention","value":"sam.test","children":[{"text":""}]},{"text":""}]}]""", "See this by @sam.test")]
+    [TestCase("[]", "")]
+    [TestCase("""[{"type":"p","children":[{"text":" "}]}]""", "")]
+    [TestCase("""[{"type":"p","children":[{"text":"By"},{"type":"mention","children":[{"text":""}]}]}]""", "By")]
+    [TestCase("""[{"type":"p","\ud800":1,"children":[{"text":"unreadable"}]}]""", "")]
+    [TestCase("""[{"type":"p","type":"p","children":[{"text":"unreadable"}]}]""", "")]
+    public void ToPlainText_RichText_LosesItsMarkup(string stored, string expected)
+    {
+        Assert.That(PlateRichTextParser.ToPlainText(stored), Is.EqualTo(expected));
+    }
+
+    [TestCase("A hobbit of the Shire.")]
+    [TestCase("[sic] A hobbit")]
+    [TestCase("[1, 2]")]
+    [TestCase("42")]
+    [TestCase("")]
+    [TestCase(null)]
+    public void ToPlainText_PlainText_StaysAsItIs(string? stored)
+    {
+        Assert.That(PlateRichTextParser.ToPlainText(stored), Is.EqualTo(stored));
+    }
 }

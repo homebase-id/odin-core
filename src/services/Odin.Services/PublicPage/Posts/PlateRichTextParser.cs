@@ -44,6 +44,39 @@ public static class PlateRichTextParser
         }
     }
 
+    /// <summary>
+    /// A profile text as plain text: rich text loses its markup and joins its blocks with a space, and a text that
+    /// was saved plain stays as it is
+    /// </summary>
+    public static string? ToPlainText(string? stored)
+    {
+        // rich text is an array of blocks; most texts aren't, and parsing one throws
+        if (stored?.AsSpan().TrimStart().StartsWith("[") != true) return stored;
+        try
+        {
+            return ParseJson(stored) is JsonArray blocks && blocks.All(b => b is JsonObject) ? JoinText(blocks).Trim() : stored;
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or FormatException)
+        {
+            return ""; // as in Parse
+        }
+    }
+
+    /// <summary>Slate keeps a text leaf among inline nodes, so children without one are blocks</summary>
+    private static string JoinText(JsonArray nodes)
+    {
+        var items = nodes.OfType<JsonObject>().ToList();
+        var isInline = items.Any(n => n.ContainsKey("text"));
+        return string.Join(isInline ? "" : " ", items.Select(NodeText).Where(t => t.Length > 0));
+    }
+
+    private static string NodeText(JsonObject node) => Str(node["type"]) switch
+    {
+        "mention" => Str(node["value"])?.Trim() is { Length: > 0 } value ? $"@{value}" : "",
+        "link" => Str(node["linkText"]) ?? "",
+        _ => node["children"] is JsonArray children ? JoinText(children) : Str(node["text"]) ?? ""
+    };
+
     private static string ParseNode(JsonNode? node, PayloadUrlResolver? payloadUrl)
     {
         if (node is not JsonObject obj) return "";
