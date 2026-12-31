@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Mime;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -11,10 +12,12 @@ using System.Threading.Tasks;
 using System.Web;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Microsoft.Net.Http.Headers;
 using Odin.Core.Exceptions;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Cache;
 using Odin.Services.Base;
+using Odin.Services.PublicPage.FreePage;
 using Odin.Services.PublicPage.PersonMetadata.SchemaDotOrg;
 using Odin.Services.PublicPage.Posts;
 using Odin.Services.PublicPage.Profile;
@@ -30,10 +33,15 @@ public class HomebasePublicPageService(
     IHttpContextAccessor httpContextAccessor,
     HomebaseSsrService ssrService,
     PublicSiteSwitch publicSiteSwitch,
+    FreePageStore freePageStore,
     ILogger<HomebasePublicPageService> logger)
 {
     private const string IndexFileKey = "link-preview-service-index-file";
     private const string GenericLinkPreviewCacheKey = "link-preview-service-index-file";
+
+    // odin-js AUTO_LOGON_PARAM: /?youauth-logon=<identity>, as the feed links to an identity, signs that visitor in. Only
+    // the browser app can do that, so it is sent instead of a free page; the visitor comes back without the query.
+    private const string SignInQuery = "youauth-logon";
 
     const string IndexPlaceholder = "<!-- @@identifier-content@@ -->";
     const string NoScriptPlaceholder = "<!-- @@noscript-identifier-content@@ -->";
@@ -54,7 +62,8 @@ public class HomebasePublicPageService(
     {
         try
         {
-            switch (await publicSiteSwitch.GetStateAsync())
+            var (state, freePageFileId) = await publicSiteSwitch.GetStateAsync();
+            switch (state)
             {
                 case PublicSiteState.NotAllowed:
                     await WriteAsync(NoWebPresenceHtml);
@@ -68,6 +77,13 @@ public class HomebasePublicPageService(
                     return;
             }
 
+            var request = httpContextAccessor.HttpContext.Request;
+            if (freePageFileId != null && request.Path == "/" && !request.Query.ContainsKey(SignInQuery) &&
+                await TryWriteFreePageAsync(freePageFileId.Value))
+            {
+                return;
+            }
+
             await WriteEnhancedIndexAsync(indexFilePath, odinContext);
         }
         catch (OperationCanceledException)
@@ -79,6 +95,39 @@ public class HomebasePublicPageService(
             logger.LogDebug("Total Failure creating link-preview.  Writing plain index: {message}", e.Message);
             await WriteFallbackIndex(indexFilePath);
         }
+    }
+
+    /// <summary>The homepage as the owner made it (<see cref="FreePages"/>), when the active site is such a page</summary>
+    /// <param name="fileId">The page's file, as the settings name it: the page of another site is never sent</param>
+    private async Task<bool> TryWriteFreePageAsync(Guid fileId)
+    {
+        if (await freePageStore.GetAsync(fileId) is not { } page)
+        {
+            return false;
+        }
+
+        var request = httpContextAccessor.HttpContext.Request;
+        var response = httpContextAccessor.HttpContext.Response;
+
+        // Of what is sent, not of when it was published: a visitor never keeps the page of another site for this one.
+        // Weak, since the answer may be compressed on its way.
+        var version = new EntityTagHeaderValue($"\"{Convert.ToHexString(SHA256.HashData(page.Span))}\"", isWeak: true);
+        response.Headers[HeaderNames.ETag] = version.ToString();
+        response.Headers[HeaderNames.ContentSecurityPolicy] =
+            FreePages.ContentSecurityPolicy($"{request.Scheme}://{request.Host.ToUriComponent()}");
+        response.Headers["Referrer-Policy"] = "no-referrer";
+        response.Headers["X-Content-Type-Options"] = "nosniff";
+
+        if (EntityTagHeaderValue.TryParseList(request.Headers[HeaderNames.IfNoneMatch], out var known) &&
+            known.Any(v => v.Compare(version, useStrongComparison: false)))
+        {
+            response.StatusCode = StatusCodes.Status304NotModified;
+            return true;
+        }
+
+        response.ContentType = "text/html; charset=utf-8";
+        await response.Body.WriteAsync(page);
+        return true;
     }
 
     private async Task WriteEnhancedIndexAsync(string indexFilePath, IOdinContext odinContext)

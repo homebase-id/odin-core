@@ -24,6 +24,7 @@ using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Standard;
 using Odin.Services.Drives.Management;
+using Odin.Services.PublicPage.FreePage;
 using Odin.Services.PublicPage.PersonMetadata;
 using Odin.Services.PublicPage.Posts;
 using Odin.Services.Mediator;
@@ -33,7 +34,8 @@ using Odin.Services.Apps.Platform;
 namespace Odin.Services.Profile;
 
 /// <summary>
-/// Republishes the public, static-file artifacts derived from profile attributes -- <c>sitedata.json</c>,
+/// Republishes the public, static-file artifacts derived from profile attributes -- <c>sitedata.json</c>, the
+/// homepage when it is a free page (<see cref="FreePages"/>),
 /// <c>public_image.json</c> (served at <c>/pub/image</c>) and <c>public_profile.json</c> (served at
 /// <c>/pub/profile</c>, consumed server-side by <see cref="Odin.Services.PublicPage.Profile.HomebaseProfileContentService"/>)
 /// -- whenever a profile attribute changes. This is the server-side counterpart of odin-js's
@@ -57,6 +59,7 @@ namespace Odin.Services.Profile;
 /// </summary>
 public class ProfilePublishService(
     StaticFileContentService staticFileContentService,
+    FreePageStore freePageStore,
     StandardFileSystem fileSystem,
     IDriveManager driveManager,
     IMediator mediator,
@@ -120,6 +123,11 @@ public class ProfilePublishService(
             await TryRunAsync(() => RepublishSiteDataAsync(publishContext), "sitedata.json");
         }
 
+        if (attributeType == null || attributeType == ThemeAttributeType)
+        {
+            await TryRunAsync(() => RepublishFreePageAsync(publishContext), "the free page");
+        }
+
         if (attributeType == null || attributeType == BuiltInProfileAttributes.Photo || attributeType == BuiltInProfileAttributes.Name)
         {
             await TryRunAsync(() => RepublishProfileImageAsync(publishContext), StaticFileConstants.ProfileImageFileName);
@@ -132,37 +140,44 @@ public class ProfilePublishService(
     }
 
     public Task Handle(DriveFileAddedNotification notification, CancellationToken cancellationToken) =>
-        HandleDriveEventAsync(notification.File.DriveId, notification.ServerFileHeader, notification.OdinContext);
+        HandleDriveEventAsync(notification.File, notification.ServerFileHeader, notification.OdinContext);
 
     public Task Handle(DriveFileChangedNotification notification, CancellationToken cancellationToken) =>
-        HandleDriveEventAsync(notification.File.DriveId, notification.ServerFileHeader, notification.OdinContext);
+        HandleDriveEventAsync(notification.File, notification.ServerFileHeader, notification.OdinContext);
 
     public Task Handle(DriveFileDeletedNotification notification, CancellationToken cancellationToken) =>
         // The live header's content/tags are already cleared by the delete; PreviousServerFileHeader still
         // carries the attribute's type tag, which is all PublishAsync needs.
-        HandleDriveEventAsync(notification.File.DriveId, notification.PreviousServerFileHeader, notification.OdinContext);
+        HandleDriveEventAsync(notification.File, notification.PreviousServerFileHeader, notification.OdinContext);
 
     /// <summary>
     /// Common entry point for all three drive-write notifications: only profile-attribute files on the
-    /// ProfileDrive, and the Theme attribute on the HomePageConfigDrive, are in scope (any other file on
-    /// these drives is ignored). The attribute type -- needed to decide which artifacts a change can
+    /// ProfileDrive, and the Theme attribute and the active free page on the HomePageConfigDrive, are in scope
+    /// (any other file on these drives is ignored). The attribute type -- needed to decide which artifacts a change can
     /// possibly affect -- comes from the header's own tags (<c>[type, sectionId, profileId, id]</c>, see
     /// BuildHeaderAsync/BuildPhotoMetadata) rather than a caller-supplied parameter, since any writer can
     /// reach this path.
     /// </summary>
-    private async Task HandleDriveEventAsync(Guid driveId, ServerFileHeader header, IOdinContext odinContext)
+    private async Task HandleDriveEventAsync(InternalDriveFileId file, ServerFileHeader header, IOdinContext odinContext)
     {
-        if (header?.FileMetadata?.AppData?.FileType != ProfileAttributeService.AttributeFileType)
+        if (header?.FileMetadata?.AppData?.FileType == ProfileAttributeService.AttributeFileType)
         {
-            return;
+            var tags = header.FileMetadata.AppData.Tags;
+            Guid? attributeType = tags is { Count: > 0 } ? tags[0] : null;
+
+            if (file.DriveId == ProfileDrive.Alias ||
+                (file.DriveId == HomePageConfigDrive.Alias && attributeType == ThemeAttributeType))
+            {
+                await PublishAsync(attributeType, odinContext);
+                return;
+            }
         }
 
-        var tags = header.FileMetadata.AppData.Tags;
-        Guid? attributeType = tags is { Count: > 0 } ? tags[0] : null;
-
-        if (driveId == ProfileDrive.Alias || (driveId == HomePageConfigDrive.Alias && attributeType == ThemeAttributeType))
+        // Whatever became of the active free page's file: also when it is gone, or no longer a page
+        if (file.DriveId == HomePageConfigDrive.Alias)
         {
-            await PublishAsync(attributeType, odinContext);
+            var publishContext = BuildSystemContext(odinContext.Tenant);
+            await TryRunAsync(() => RepublishFreePageAsync(publishContext, changedFileId: file.FileId), "the free page");
         }
     }
 
@@ -356,6 +371,103 @@ public class ProfilePublishService(
         }
 
         return sections;
+    }
+
+    //
+    // the free page
+    //
+
+    /// <summary>
+    /// Publishes the homepage when the active site is a free page (<see cref="FreePages"/>), and takes a former one down
+    /// in every other case, also when the page is one that can't be published. Not when something couldn't be read: that
+    /// says nothing about the page, and one of another site is never sent, since a visit goes by the settings too.
+    /// </summary>
+    /// <param name="changedFileId">The file that changed, when that is why: nothing is done unless it is the active page's</param>
+    private async Task RepublishFreePageAsync(IOdinContext publishContext, Guid? changedFileId = null)
+    {
+        // Another publish may run beside this one, and the last to store may be the one that read first. So each looks
+        // again after it stored, and goes again when what it stored is no longer so: the last one is right.
+        (Guid? FileId, Guid? Version)? stored = null;
+        Exception problem = null;
+        for (var round = 1; round <= MaxFreePageRounds; round++)
+        {
+            try
+            {
+                var (fileId, header) = await ReadActiveFreePageAsync(publishContext);
+                var active = (fileId, header?.FileMetadata.VersionTag);
+                if (stored == active || (stored == null && changedFileId != null && changedFileId != fileId))
+                {
+                    return;
+                }
+
+                if (fileId != null && header == null)
+                {
+                    logger.LogWarning("Free page not published: file {FileId} isn't a public page", fileId);
+                }
+
+                var html = header == null ? null : await BuildFreePageAsync(header, publishContext);
+                await (html == null ? freePageStore.ClearAsync() : freePageStore.SaveAsync(header.FileId, html));
+                stored = active;
+            }
+            catch (Exception e)
+            {
+                problem = e;
+            }
+        }
+
+        logger.LogWarning(problem, "The free page could not be published as it is now, in {Rounds} rounds; what is stored stays",
+            MaxFreePageRounds);
+    }
+
+    private const int MaxFreePageRounds = 5;
+
+    /// <summary>
+    /// The free page the settings name, or no id when the active site is none; and its file, or none when that isn't a
+    /// page anyone may read
+    /// </summary>
+    private async Task<(Guid? FileId, SharedSecretEncryptedFileHeader Header)> ReadActiveFreePageAsync(IOdinContext publishContext)
+    {
+        var fileId = (await ReadPublishedSiteAsync(publishContext))?.FreePageFileId;
+        if (fileId == null)
+        {
+            return (null, null);
+        }
+
+        var file = new InternalDriveFileId(HomePageConfigDrive.Alias, fileId.Value);
+        var header = await fileSystem.Storage.GetSharedSecretEncryptedHeader(file, publishContext);
+
+        // the same rule as for everything else that is published: what isn't public to begin with never is
+        var isPublicPage = header?.FileMetadata.AppData.FileType == FreePages.FileType &&
+                           staticFileContentService.Filter([header]).Any();
+        return (fileId, isPublicPage ? header : null);
+    }
+
+    /// <summary>The free page in the file, cleaned; null when it can't be published</summary>
+    private async Task<string> BuildFreePageAsync(SharedSecretEncryptedFileHeader header, IOdinContext publishContext)
+    {
+        var fileId = header.FileId;
+        var file = new InternalDriveFileId(HomePageConfigDrive.Alias, fileId);
+        using var payload = await fileSystem.Storage.GetPayloadStreamAsync(file, FreePages.DocumentPayloadKey, null, publishContext);
+        var document = payload == null ? null : await payload.TryReadAllBytesAsync(FreePageCleaner.MaxDocumentBytes);
+        if (document == null)
+        {
+            logger.LogWarning("Free page not published: file {FileId} has no document, or one over {Max} bytes",
+                fileId, FreePageCleaner.MaxDocumentBytes);
+            return null;
+        }
+
+        var page = FreePageCleaner.Clean(document.ToStringFromUtf8Bytes(),
+            FreePages.FilesOf(fileId, header.FileMetadata.Payloads), publishContext.Tenant.DomainName);
+        if (page.Html == null)
+        {
+            logger.LogWarning("Free page not published: file {FileId}: {Problem}", fileId, page.Problem);
+        }
+        else if (page.Dropped.Count > 0)
+        {
+            logger.LogInformation("Free page {FileId} published without: {Dropped}", fileId, string.Join(", ", page.Dropped));
+        }
+
+        return page.Html;
     }
 
     //
@@ -666,18 +778,23 @@ public class ProfilePublishService(
     private const int AttributeQueryPageSize = 100;
 
     /// <summary>
-    /// The <c>themeId</c> of the theme sitedata.json publishes (its "theme" section, of which the browser reads
-    /// the first file), or null when there is none. "Disable public site" saves it as '0' (see PublicSiteSwitch).
+    /// The site as its settings (the theme sitedata.json publishes) have it, or null when it is off: there are no
+    /// settings, or "Disable public site" saved them (see PublicSiteSwitch).
     /// </summary>
-    internal async Task<string> GetPublishedThemeIdAsync(OdinId tenant)
+    internal async Task<PublishedSite> GetPublishedSiteAsync(OdinId tenant)
     {
         // a home not set up yet has no HomePageConfig drive, so no theme
-        if (await driveManager.GetDriveAsync(HomePageConfigDrive.Alias) == null)
-        {
-            return null;
-        }
+        return await driveManager.GetDriveAsync(HomePageConfigDrive.Alias) == null
+            ? null
+            : await ReadPublishedSiteAsync(BuildSystemContext(tenant));
+    }
 
-        var publishContext = BuildSystemContext(tenant);
+    /// <summary>
+    /// Content that isn't JSON throws: the caller can't tell, and answers as for any read error, rather than taking a
+    /// theme it couldn't read for a disabled site.
+    /// </summary>
+    private async Task<PublishedSite> ReadPublishedSiteAsync(IOdinContext publishContext)
+    {
         var theme = (await QueryAnonymousAttributesAsync(HomePageConfigDrive, [ThemeAttributeType], publishContext, maxRecords: 1))
             .FirstOrDefault();
         if (theme == null)
@@ -706,27 +823,35 @@ public class ProfilePublishService(
             return null;
         }
 
-        // Only data.themeId is read, and content that isn't JSON throws: the caller can't tell, and answers as
-        // for any read error, rather than taking a theme it couldn't read for a disabled site. A value the
-        // browser takes as false (missing, null, false, 0, "") comes back null.
         using var json = JsonDocument.Parse(content);
         if (json.RootElement.ValueKind != JsonValueKind.Object ||
             !json.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object ||
-            !data.TryGetProperty(ThemeIdField, out var themeId))
+            !data.TryGetProperty("themeId", out var themeId) || IsOff(themeId))
         {
             return null;
         }
 
-        return themeId.ValueKind switch
+        // data.site is { "kind": "page", "fileId": ... } for a free page; a template has none of the two
+        var isFreePage = data.TryGetProperty("site", out var site) && site.ValueKind == JsonValueKind.Object &&
+                         site.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String &&
+                         kind.GetString() == FreePages.SiteKind;
+        return new PublishedSite(isFreePage && site.TryGetProperty("fileId", out var id) && id.ValueKind == JsonValueKind.String &&
+                                 Guid.TryParse(id.GetString(), out var fileId)
+            ? fileId
+            : null);
+
+        // a value the browser takes as false, or the one "Disable public site" saves
+        static bool IsOff(JsonElement themeId) => themeId.ValueKind switch
         {
-            JsonValueKind.String => themeId.GetString(),
-            JsonValueKind.Number => themeId.GetDouble() == 0 ? null : themeId.GetRawText(),
-            JsonValueKind.True or JsonValueKind.Object or JsonValueKind.Array => themeId.GetRawText(),
-            _ => null
+            JsonValueKind.String => themeId.GetString() is "" or "0",
+            JsonValueKind.Number => themeId.GetDouble() == 0,
+            JsonValueKind.Null or JsonValueKind.False => true,
+            _ => false
         };
     }
 
-    private const string ThemeIdField = "themeId";
+    /// <param name="FreePageFileId">The file of the homepage when it is a free page (<see cref="FreePages"/>)</param>
+    internal sealed record PublishedSite(Guid? FreePageFileId);
 
     private ProfileAttributeContent DeserializeAttributeContent(string content)
     {

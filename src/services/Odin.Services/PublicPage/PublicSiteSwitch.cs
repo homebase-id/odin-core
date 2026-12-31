@@ -32,28 +32,30 @@ public class PublicSiteSwitch(
     ProfilePublishService profilePublishService,
     ILogger<PublicSiteSwitch> logger)
 {
-    private const string DisabledThemeId = "0";
+    public async Task<bool> IsShownAsync() => (await GetStateAsync()).State == PublicSiteState.Shown;
 
-    public async Task<bool> IsShownAsync() => await GetStateAsync() == PublicSiteState.Shown;
-
-    public async Task<PublicSiteState> GetStateAsync()
+    /// <summary>
+    /// Whether the site is shown, and the file of its homepage when that is a free page
+    /// (<see cref="FreePage.FreePages"/>)
+    /// </summary>
+    public async Task<(PublicSiteState State, Guid? FreePageFileId)> GetStateAsync()
     {
         if (!tenantContext.EnablePublicWebPresence)
         {
-            return PublicSiteState.NotAllowed;
+            return (PublicSiteState.NotAllowed, null);
         }
 
         try
         {
-            var themeId = await profilePublishService.GetPublishedThemeIdAsync(tenantContext.HostOdinId);
-            return string.IsNullOrEmpty(themeId) || themeId == DisabledThemeId ? PublicSiteState.Disabled : PublicSiteState.Shown;
+            var site = await profilePublishService.GetPublishedSiteAsync(tenantContext.HostOdinId);
+            return site == null ? (PublicSiteState.Disabled, null) : (PublicSiteState.Shown, site.FreePageFileId);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             // Every output answers the same: shown, as before the owner's switch was read, rather than one
             // output failing while another serves the site
             logger.LogWarning(e, "Could not read the published theme; treating the public site as shown");
-            return PublicSiteState.Shown;
+            return (PublicSiteState.Shown, null);
         }
     }
 }
