@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Mime;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -11,10 +12,14 @@ using System.Threading.Tasks;
 using System.Web;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Microsoft.Net.Http.Headers;
+using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Cache;
 using Odin.Services.Base;
+using Odin.Services.Optimization.Cdn;
+using Odin.Services.PublicPage.FreePage;
 using Odin.Services.PublicPage.PersonMetadata.SchemaDotOrg;
 using Odin.Services.PublicPage.Posts;
 using Odin.Services.PublicPage.Profile;
@@ -30,6 +35,7 @@ public class HomebasePublicPageService(
     IHttpContextAccessor httpContextAccessor,
     HomebaseSsrService ssrService,
     PublicSiteSwitch publicSiteSwitch,
+    StaticFileContentService staticFileContentService,
     ILogger<HomebasePublicPageService> logger)
 {
     private const string IndexFileKey = "link-preview-service-index-file";
@@ -68,6 +74,11 @@ public class HomebasePublicPageService(
                     return;
             }
 
+            if (httpContextAccessor.HttpContext.Request.Path == "/" && await TryWriteFreePageAsync())
+            {
+                return;
+            }
+
             await WriteEnhancedIndexAsync(indexFilePath, odinContext);
         }
         catch (OperationCanceledException)
@@ -79,6 +90,38 @@ public class HomebasePublicPageService(
             logger.LogDebug("Total Failure creating link-preview.  Writing plain index: {message}", e.Message);
             await WriteFallbackIndex(indexFilePath);
         }
+    }
+
+    /// <summary>The homepage as the owner made it (<see cref="FreePages"/>), when the active site is such a page</summary>
+    private async Task<bool> TryWriteFreePageAsync()
+    {
+        var (config, _, page) = await staticFileContentService.GetStaticFileStreamAsync(StaticFileConstants.FreePageFileName);
+        if (page == null)
+        {
+            return false;
+        }
+
+        var request = httpContextAccessor.HttpContext.Request;
+        var response = httpContextAccessor.HttpContext.Response;
+
+        // Of what is sent, not of when it was published: a visitor never keeps the page of another site for this one.
+        // Weak, since the answer may be compressed on its way.
+        var version = new EntityTagHeaderValue($"\"{Convert.ToHexString(SHA256.HashData(page))}\"", isWeak: true);
+        response.Headers[HeaderNames.ETag] = version.ToString();
+        response.Headers[HeaderNames.ContentSecurityPolicy] =
+            FreePages.ContentSecurityPolicy($"{request.Scheme}://{request.Host.ToUriComponent()}");
+        response.Headers["Referrer-Policy"] = "no-referrer";
+        response.Headers["X-Content-Type-Options"] = "nosniff";
+
+        if (EntityTagHeaderValue.TryParseList(request.Headers[HeaderNames.IfNoneMatch], out var known) &&
+            known.Any(v => v.Compare(version, useStrongComparison: false)))
+        {
+            response.StatusCode = StatusCodes.Status304NotModified;
+            return true;
+        }
+
+        await WriteAsync(page, config.ContentType);
+        return true;
     }
 
     private async Task WriteEnhancedIndexAsync(string indexFilePath, IOdinContext odinContext)
@@ -478,13 +521,15 @@ public class HomebasePublicPageService(
         return content;
     }
 
-    private async Task WriteAsync(string content)
+    private Task WriteAsync(string content) => WriteAsync(content.ToUtf8ByteArray(), MediaTypeNames.Text.Html);
+
+    private async Task WriteAsync(byte[] content, string contentType)
     {
         var context = httpContextAccessor.HttpContext;
-        context.Response.ContentType = MediaTypeNames.Text.Html;
+        context.Response.ContentType = contentType;
         try
         {
-            await context.Response.WriteAsync(content);
+            await context.Response.Body.WriteAsync(content);
         }
         catch (IOException)
         {

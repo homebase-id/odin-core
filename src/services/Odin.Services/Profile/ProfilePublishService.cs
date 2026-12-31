@@ -24,6 +24,7 @@ using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Standard;
 using Odin.Services.Drives.Management;
+using Odin.Services.PublicPage.FreePage;
 using Odin.Services.PublicPage.PersonMetadata;
 using Odin.Services.PublicPage.Posts;
 using Odin.Services.Mediator;
@@ -33,7 +34,8 @@ using Odin.Services.Apps.Platform;
 namespace Odin.Services.Profile;
 
 /// <summary>
-/// Republishes the public, static-file artifacts derived from profile attributes -- <c>sitedata.json</c>,
+/// Republishes the public, static-file artifacts derived from profile attributes -- <c>sitedata.json</c>, the
+/// homepage when it is a free page (<see cref="FreePages"/>),
 /// <c>public_image.json</c> (served at <c>/pub/image</c>) and <c>public_profile.json</c> (served at
 /// <c>/pub/profile</c>, consumed server-side by <see cref="Odin.Services.PublicPage.Profile.HomebaseProfileContentService"/>)
 /// -- whenever a profile attribute changes. This is the server-side counterpart of odin-js's
@@ -118,6 +120,11 @@ public class ProfilePublishService(
         if (attributeType == null || SiteDataTriggerTypes.Value.Contains(attributeType.Value))
         {
             await TryRunAsync(() => RepublishSiteDataAsync(publishContext), "sitedata.json");
+        }
+
+        if (attributeType == null || attributeType == ThemeAttributeType)
+        {
+            await TryRunAsync(() => RepublishFreePageAsync(publishContext), StaticFileConstants.FreePageFileName);
         }
 
         if (attributeType == null || attributeType == BuiltInProfileAttributes.Photo || attributeType == BuiltInProfileAttributes.Name)
@@ -356,6 +363,89 @@ public class ProfilePublishService(
         }
 
         return sections;
+    }
+
+    //
+    // free_page.html
+    //
+
+    /// <summary>
+    /// Publishes the homepage when the active site is a free page (<see cref="FreePages"/>), and takes a former one down
+    /// in every other case. Also when it can't be published, whatever the reason: the homepage of another site must not
+    /// stay up in its place.
+    /// </summary>
+    private async Task RepublishFreePageAsync(IOdinContext publishContext)
+    {
+        try
+        {
+            var html = await BuildFreePageAsync(publishContext);
+            if (html != null)
+            {
+                await staticFileContentService.PublishFreePageAsync(html);
+                return;
+            }
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "Failed to publish the free page; taking down any that is up");
+        }
+
+        await staticFileContentService.ClearStaticFileAsync(StaticFileConstants.FreePageFileName);
+    }
+
+    /// <summary>The active free page, cleaned; null when the active site is no free page, or it can't be published</summary>
+    private async Task<string> BuildFreePageAsync(IOdinContext publishContext)
+    {
+        using var theme = await ReadPublishedThemeAsync(publishContext);
+        if (!TryGetFreePageFileId(theme, out var fileId))
+        {
+            return null;
+        }
+
+        var file = new InternalDriveFileId(HomePageConfigDrive.Alias, fileId);
+        var header = await fileSystem.Storage.GetSharedSecretEncryptedHeader(file, publishContext);
+
+        // the same rule as for everything else that is published: what isn't public to begin with never is
+        if (header == null || header.FileMetadata.AppData.FileType != FreePages.FileType ||
+            !staticFileContentService.Filter([header]).Any())
+        {
+            logger.LogWarning("Free page not published: file {FileId} isn't a public page", fileId);
+            return null;
+        }
+
+        using var payload = await fileSystem.Storage.GetPayloadStreamAsync(file, FreePages.DocumentPayloadKey, null, publishContext);
+        var document = payload == null ? null : await payload.TryReadAllBytesAsync(FreePageCleaner.MaxDocumentBytes);
+        if (document == null)
+        {
+            logger.LogWarning("Free page not published: file {FileId} has no document, or one over {Max} bytes",
+                fileId, FreePageCleaner.MaxDocumentBytes);
+            return null;
+        }
+
+        var page = FreePageCleaner.Clean(document.ToStringFromUtf8Bytes(),
+            FreePages.FilesOf(fileId, header.FileMetadata.Payloads), publishContext.Tenant.DomainName);
+        if (page.Html == null)
+        {
+            logger.LogWarning("Free page not published: file {FileId}: {Problem}", fileId, page.Problem);
+        }
+        else if (page.Dropped.Count > 0)
+        {
+            logger.LogInformation("Free page {FileId} published without: {Dropped}", fileId, string.Join(", ", page.Dropped));
+        }
+
+        return page.Html;
+    }
+
+    // data.site is { "kind": "page", "fileId": ... } for a free page; a template has none of the two
+    private static bool TryGetFreePageFileId(JsonDocument theme, out Guid fileId)
+    {
+        fileId = Guid.Empty;
+        return theme != null && TryGetThemeData(theme, out var data) &&
+               data.TryGetProperty("site", out var site) && site.ValueKind == JsonValueKind.Object &&
+               site.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String &&
+               kind.GetString() == FreePages.SiteKind &&
+               site.TryGetProperty("fileId", out var id) && id.ValueKind == JsonValueKind.String &&
+               Guid.TryParse(id.GetString(), out fileId);
     }
 
     //
@@ -677,7 +767,29 @@ public class ProfilePublishService(
             return null;
         }
 
-        var publishContext = BuildSystemContext(tenant);
+        // Only data.themeId is read. A value the browser takes as false (missing, null, false, 0, "") comes back null.
+        using var json = await ReadPublishedThemeAsync(BuildSystemContext(tenant));
+        if (json == null || !TryGetThemeData(json, out var data) || !data.TryGetProperty(ThemeIdField, out var themeId))
+        {
+            return null;
+        }
+
+        return themeId.ValueKind switch
+        {
+            JsonValueKind.String => themeId.GetString(),
+            JsonValueKind.Number => themeId.GetDouble() == 0 ? null : themeId.GetRawText(),
+            JsonValueKind.True or JsonValueKind.Object or JsonValueKind.Array => themeId.GetRawText(),
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// The content of the theme sitedata.json publishes, or null when there is none. Content that isn't JSON throws:
+    /// the caller can't tell, and answers as for any read error, rather than taking a theme it couldn't read for a
+    /// disabled site.
+    /// </summary>
+    private async Task<JsonDocument> ReadPublishedThemeAsync(IOdinContext publishContext)
+    {
         var theme = (await QueryAnonymousAttributesAsync(HomePageConfigDrive, [ThemeAttributeType], publishContext, maxRecords: 1))
             .FirstOrDefault();
         if (theme == null)
@@ -701,29 +813,14 @@ public class ProfilePublishService(
             }
         }
 
-        if (string.IsNullOrWhiteSpace(content))
-        {
-            return null;
-        }
+        return string.IsNullOrWhiteSpace(content) ? null : JsonDocument.Parse(content);
+    }
 
-        // Only data.themeId is read, and content that isn't JSON throws: the caller can't tell, and answers as
-        // for any read error, rather than taking a theme it couldn't read for a disabled site. A value the
-        // browser takes as false (missing, null, false, 0, "") comes back null.
-        using var json = JsonDocument.Parse(content);
-        if (json.RootElement.ValueKind != JsonValueKind.Object ||
-            !json.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object ||
-            !data.TryGetProperty(ThemeIdField, out var themeId))
-        {
-            return null;
-        }
-
-        return themeId.ValueKind switch
-        {
-            JsonValueKind.String => themeId.GetString(),
-            JsonValueKind.Number => themeId.GetDouble() == 0 ? null : themeId.GetRawText(),
-            JsonValueKind.True or JsonValueKind.Object or JsonValueKind.Array => themeId.GetRawText(),
-            _ => null
-        };
+    private static bool TryGetThemeData(JsonDocument theme, out JsonElement data)
+    {
+        data = default;
+        return theme.RootElement.ValueKind == JsonValueKind.Object &&
+               theme.RootElement.TryGetProperty("data", out data) && data.ValueKind == JsonValueKind.Object;
     }
 
     private const string ThemeIdField = "themeId";
