@@ -205,6 +205,81 @@ public class FreePageTests : V2Fixture
         Assert.That(await visitor.GetStringAsync("/"), Is.EqualTo("<h1>This site</h1>"));
     }
 
+    /// <summary>
+    /// The first publish is still cleaning a big page when a second one, of what has changed since, is done. (On a machine
+    /// so slow that it isn't, what is asserted holds all the same.)
+    /// </summary>
+    [Test]
+    public async Task ThePublishThatEndsLastDoesNotStoreWhatIsOld([Values] bool isPageMadePrivate)
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var small = await UploadPageAsync(owner, "<h1>Our shop</h1>");
+        var big = await UploadPageAsync(owner, FarmPage + string.Concat(Enumerable.Repeat("<li style='color:red;margin:0 0'>a", 13_000)));
+        var theme = await SaveThemeAsync(owner, new { themeId = PublicSiteTheme.VerticalPosts });
+        using var visitor = Visitor();
+
+        var first = ActivateAsync(owner, big, theme);
+        Guid saved;
+        while ((saved = (await owner.V1.Drive.GetFileHeader(theme.File)).Content!.FileMetadata.VersionTag) == theme.NewVersionTag)
+        {
+            await Task.Delay(1);
+        }
+
+        if (isPageMadePrivate)
+        {
+            var version = (await owner.V1.Drive.GetFileHeader(FileOf(big))).Content!.FileMetadata.VersionTag;
+            var updated = await owner.V1.Drive.UpdateExistingMetadata(FileOf(big), version, new UploadFileMetadata
+            {
+                AppData = new() { FileType = FreePages.FileType, Content = "{}" }, AccessControlList = AccessControlList.OwnerOnly
+            });
+            Assert.That(updated.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        }
+        else
+        {
+            await ActivateAsync(owner, small, new UploadResult { File = theme.File, NewVersionTag = saved });
+        }
+
+        await first;
+        if (isPageMadePrivate)
+        {
+            await AssertShellAsync(visitor, "/");
+        }
+        else
+        {
+            Assert.That(await visitor.GetStringAsync("/"), Does.Contain("Our shop"));
+        }
+    }
+
+    /// <summary>Settings that can't be read say nothing about the page; the next that can do</summary>
+    [Test]
+    public async Task UnreadableSettingsDoNotTakeThePageDown()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var page = await UploadPageAsync(owner, FarmPage);
+        var theme = await ActivateAsync(owner, page);
+
+        theme = await PublicSiteTheme.SetRawAsync(owner, "{ not json", theme);
+        await UploadPageAsync(owner, "<h1>Any other file on the drive</h1>");
+        Assert.That(await Store.GetAsync(page), Is.Not.Null);
+
+        // nothing is sent that the settings don't name
+        using var visitor = Visitor();
+        await AssertShellAsync(visitor, "/");
+        await ActivateAsync(owner, page, theme);
+        Assert.That(await visitor.GetStringAsync("/"), Does.Contain("Our farm"));
+    }
+
+    [Test]
+    public async Task ASignInLinkGetsTheBrowserApp()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await ActivateAsync(owner, await UploadPageAsync(owner, FarmPage));
+        using var visitor = Visitor();
+        await AssertShellAsync(visitor, "/?youauth-logon=sam.dotyou.cloud");
+        await AssertShellAsync(visitor, "/?a=b&youauth-logon=");
+        Assert.That(await visitor.GetStringAsync("/?youauth=1&prefersDark=1"), Does.Contain("Our farm"));
+    }
+
     [Test]
     public async Task APageThatIsNoLongerPublicIsTakenDown([Values("private", "another type", "deleted", "deleted for good")] string change)
     {

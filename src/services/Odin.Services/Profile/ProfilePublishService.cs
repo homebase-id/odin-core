@@ -387,41 +387,94 @@ public class ProfilePublishService(
     {
         try
         {
-            var fileId = (await ReadPublishedSiteAsync(publishContext))?.FreePageFileId;
-            if (changedFileId != null && changedFileId != fileId)
+            var active = await ReadActiveFreePageAsync(publishContext);
+            if (changedFileId != null && changedFileId != active.FileId)
             {
                 return;
             }
 
-            var html = fileId == null ? null : await BuildFreePageAsync(fileId.Value, publishContext);
-            if (html != null)
+            // Another publish may run beside this one, and the last to store may be the one that read first. So each
+            // looks again after it stored, and goes again when what it stored is no longer so: the last one is right.
+            for (var round = 1; round <= MaxFreePageRounds; round++)
             {
-                await freePageStore.SaveAsync(fileId.Value, html);
-                return;
+                await StoreFreePageAsync(active.FileId, active.Header, publishContext);
+
+                var stored = active;
+                active = await ReadActiveFreePageAsync(publishContext);
+                if (active.FileId == stored.FileId && active.Header?.FileMetadata.VersionTag == stored.Header?.FileMetadata.VersionTag)
+                {
+                    return;
+                }
+            }
+
+            logger.LogWarning("The active free page changed {Rounds} times while it was published", MaxFreePageRounds);
+        }
+        catch (Exception e)
+        {
+            // Not knowing the active site is no reason to take its page down. If it is another site's by now, it isn't
+            // sent: a visit goes by the settings too.
+            logger.LogWarning(e, "Could not read the published theme; leaving the free page as it is");
+        }
+    }
+
+    private const int MaxFreePageRounds = 10;
+
+    /// <summary>
+    /// The free page the settings name, or no id when the active site is none; and its file, or none when that isn't a
+    /// page anyone may read
+    /// </summary>
+    private async Task<(Guid? FileId, SharedSecretEncryptedFileHeader Header)> ReadActiveFreePageAsync(IOdinContext publishContext)
+    {
+        var fileId = (await ReadPublishedSiteAsync(publishContext))?.FreePageFileId;
+        if (fileId == null)
+        {
+            return (null, null);
+        }
+
+        try
+        {
+            var file = new InternalDriveFileId(HomePageConfigDrive.Alias, fileId.Value);
+            var header = await fileSystem.Storage.GetSharedSecretEncryptedHeader(file, publishContext);
+
+            // the same rule as for everything else that is published: what isn't public to begin with never is
+            var isPublicPage = header?.FileMetadata.AppData.FileType == FreePages.FileType &&
+                               staticFileContentService.Filter([header]).Any();
+            return (fileId, isPublicPage ? header : null);
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "Could not read the file of free page {FileId}", fileId);
+            return (fileId, null);
+        }
+    }
+
+    private async Task StoreFreePageAsync(Guid? fileId, SharedSecretEncryptedFileHeader header, IOdinContext publishContext)
+    {
+        string html = null;
+        try
+        {
+            if (header != null)
+            {
+                html = await BuildFreePageAsync(header, publishContext);
+            }
+            else if (fileId != null)
+            {
+                logger.LogWarning("Free page not published: file {FileId} isn't a public page", fileId);
             }
         }
         catch (Exception e)
         {
-            logger.LogWarning(e, "Failed to publish the free page; taking down any that is up");
+            logger.LogWarning(e, "Failed to publish free page {FileId}; taking down any that is up", fileId);
         }
 
-        await freePageStore.ClearAsync();
+        await (html == null ? freePageStore.ClearAsync() : freePageStore.SaveAsync(fileId.Value, html));
     }
 
     /// <summary>The free page in the file, cleaned; null when it can't be published</summary>
-    private async Task<string> BuildFreePageAsync(Guid fileId, IOdinContext publishContext)
+    private async Task<string> BuildFreePageAsync(SharedSecretEncryptedFileHeader header, IOdinContext publishContext)
     {
+        var fileId = header.FileId;
         var file = new InternalDriveFileId(HomePageConfigDrive.Alias, fileId);
-        var header = await fileSystem.Storage.GetSharedSecretEncryptedHeader(file, publishContext);
-
-        // the same rule as for everything else that is published: what isn't public to begin with never is
-        if (header == null || header.FileMetadata.AppData.FileType != FreePages.FileType ||
-            !staticFileContentService.Filter([header]).Any())
-        {
-            logger.LogWarning("Free page not published: file {FileId} isn't a public page", fileId);
-            return null;
-        }
-
         using var payload = await fileSystem.Storage.GetPayloadStreamAsync(file, FreePages.DocumentPayloadKey, null, publishContext);
         var document = payload == null ? null : await payload.TryReadAllBytesAsync(FreePageCleaner.MaxDocumentBytes);
         if (document == null)

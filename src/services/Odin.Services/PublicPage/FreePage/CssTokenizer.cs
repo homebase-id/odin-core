@@ -157,7 +157,7 @@ internal static class CssTokenizer
             if (Starts("<!--") || Starts("-->"))
             {
                 _at += c == '<' ? 4 : 3;
-                return new CssToken(CssTokenType.Plain, " ");
+                return new CssToken(CssTokenType.Plain, "/**/");
             }
 
             if (c is '"' or '\'')

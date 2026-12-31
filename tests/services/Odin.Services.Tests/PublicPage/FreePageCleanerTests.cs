@@ -113,8 +113,7 @@ public class FreePageCleanerTests
         var page = Clean(Attacks.Single(a => a.Name == name).Html);
         AssertOnlyWhatIsAllowed(page);
 
-        // read once more it says the same: nothing in it was waiting to be read as something else
-        Assert.That(Clean(page.Replace(Cow, "images/cow.jpg")), Is.EqualTo(page));
+        AssertCleansToItself(page);
     }
 
     /// <summary>All of them in one document: what one leaves open runs into the next</summary>
@@ -160,6 +159,13 @@ public class FreePageCleanerTests
         $"a{{color:red;b:hover{{background:url(//{Evil})}}}}", $"a[title='//{Evil}'{{color:red}}", $"a:foo(url(//{Evil})){{color:red}}", $"url(//{Evil}){{color:red}}",
         $"a{{color:red}}}} b{{background:url(//{Evil})}}", $"a{{color:(red;}} b{{background:url(//{Evil})}}", $"{{}}{{background:url(//{Evil})}}", $"a{{/*}}*/background:url(//{Evil})}}", $"a{{/*/background:url(//{Evil})}}",
         $"<!-- a{{background:url(//{Evil})}} -->", $"a{{background:url(//{Evil})!important}}", $"a{{background:url(data:text/html,//{Evil})}}", $"a{{background:url(' data:text/html;image/png,//{Evil}')}}",
+        // a string ended by its line, and a url() with a quote too many: what follows is CSS again
+        $"a{{content:'x\n;background:url(//{Evil}) ;color:'red'}}", $"a{{content:\"x\r}} b{{background:url(//{Evil})}} c{{content:\"y\"}}", $"a{{content:'x\f}} @import '//{Evil}';", $"a{{content:'x\\\n';background:url(//{Evil})}}",
+        $"a{{background:url(images/cow.jpg'),url(//{Evil})}}", $"a{{background:url('images/cow.jpg''),url(//{Evil})}}", $"a{{background:url(images/\"cow.jpg) , url(//{Evil})}}", $"a{{background:url('images/cow.jpg\n'),url(//{Evil})}}",
+        $"a{{background:url('images/cow.jpg'x),url(//{Evil})}}", $"a{{background:url(images/cow.jpg'x;y:url(//{Evil})}} b{{c:url(//{Evil})}}", $"a{{background:url(( ) url(//{Evil})}}",
+        // a < that is escaped, written again
+        $"a{{background:url(\\3c/style>\\3cimg src=//{Evil}>)}}", $"a{{background:url('data:image/png,\\3c/style>\\3cimg src=//{Evil}>')}}", $"a{{background:url(data:image/png,\\3c/style\\3e\\3cimg\\20src=//{Evil}\\3e)}}",
+        $"a{{b:\\3c/style>}}", $".\\3c\\/style\\>\\3c img{{color:red}}", $"a{{--\\3c/style>\\3cimg:1}}", $"@media \\3c/style>{{}}", $"a{{b:1\\3c/style>}}", $"a{{b:#\\3c/style>}}",
         $"a{{background:u\0rl(//{Evil})}}", $"a{{\u0001background\u0001:url(//{Evil})}}", $"a{{background:url(//{Evil})\\9}}", $"a{{*background:url(//{Evil})}}", $"a{{_background:url(//{Evil})}}"
     ];
 
@@ -250,6 +256,7 @@ public class FreePageCleanerTests
     [TestCaseSource(nameof(CssAttacks))]
     public void NoAddressIsLeftInCss(string css)
     {
+        AssertCleansToItself(Clean($"<style>{css}</style><p>x</p>"));
         AssertOnlyWhatIsAllowed(Clean($"<style>{css}</style><p>x</p>"));
         AssertOnlyWhatIsAllowed(Clean($"<p>x</p><svg><style>{WebUtility.HtmlEncode(css)}</style></svg>"));
         AssertOnlyWhatIsAllowed(Clean($"<svg><style>{css}</style></svg>"));
@@ -284,6 +291,7 @@ public class FreePageCleanerTests
             var result = FreePageCleaner.Clean(html.ToString(), PageFiles, Domain);
             Assert.That(result.Html, Is.Not.Null, result.Problem);
             AssertOnlyWhatIsAllowed(result.Html!);
+            AssertCleansToItself(result.Html!);
         }
     }
 
@@ -543,6 +551,10 @@ public class FreePageCleanerTests
         Assert.That(result.Html, Is.Not.Null, result.Problem);
         return result.Html!;
     }
+
+    /// <summary>Read once more the page says the same: nothing in it was waiting to be read as something else</summary>
+    private static void AssertCleansToItself(string page) =>
+        Assert.That(Clean(page.Replace(Cow, "images/cow.jpg").Replace(Font, "fonts/hand.woff2")), Is.EqualTo(page));
 
     private static void AssertOnlyWhatIsAllowed(string page)
     {

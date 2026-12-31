@@ -39,6 +39,10 @@ public class HomebasePublicPageService(
     private const string IndexFileKey = "link-preview-service-index-file";
     private const string GenericLinkPreviewCacheKey = "link-preview-service-index-file";
 
+    // odin-js AUTO_LOGON_PARAM: /?youauth-logon=<identity>, as the feed links to an identity, signs that visitor in. Only
+    // the browser app can do that, so it is sent instead of a free page; the visitor comes back without the query.
+    private const string SignInQuery = "youauth-logon";
+
     const string IndexPlaceholder = "<!-- @@identifier-content@@ -->";
     const string NoScriptPlaceholder = "<!-- @@noscript-identifier-content@@ -->";
 
@@ -73,7 +77,8 @@ public class HomebasePublicPageService(
                     return;
             }
 
-            if (freePageFileId != null && httpContextAccessor.HttpContext.Request.Path == "/" &&
+            var request = httpContextAccessor.HttpContext.Request;
+            if (freePageFileId != null && request.Path == "/" && !request.Query.ContainsKey(SignInQuery) &&
                 await TryWriteFreePageAsync(freePageFileId.Value))
             {
                 return;
