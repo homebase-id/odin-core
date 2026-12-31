@@ -70,9 +70,10 @@ signature, a stored or sent format, a protocol step) has to work on all of them,
 
 ## The first rendering comes from the file header
 
-How everything in Homebase is drawn, every list above all (Michael, 2026-12-31): posts from many channels on a website, chats, community
-messages, whatever it is. A Homebase file's header was designed for it: besides the file's own data it carries a
-**preview text** (in `appData.content`) and a **tiny thumbnail** (`previewThumbnail`, the image bytes themselves).
+How everything in Homebase is drawn, every list above all (Michael, 2026-12-31): posts from many channels on a
+website, chats, community messages, whatever it is. A Homebase file's header was designed for it: besides the file's
+own data it carries a **preview text** (in `appData.content`) and a **tiny thumbnail** (`previewThumbnail`, the image
+bytes themselves).
 
 - **One query draws the whole list, at once.** No request per row, and none for the text.
 - **A payload is loaded when the user asks for it.** The row shows the preview text with a "more" button. The click is
