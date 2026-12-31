@@ -310,6 +310,20 @@ public class EmailAppService(
     }
 
     /// <summary>
+    /// The owner's repair button, for the Email app too.  The owner console needs no email drive, so it works before the
+    /// drive exists.
+    /// </summary>
+    public async Task<MailDnsPublishResult> PublishDnsRecordsAsync(IOdinContext odinContext)
+    {
+        if (!odinContext.Caller.HasMasterKey)
+        {
+            await AssertEmailDriveAccessAsync(odinContext);
+        }
+
+        return await mailActivationService.PublishMailDnsRecordsAsync();
+    }
+
+    /// <summary>
     /// The gate every mail ACTION opens with. Order matters and is load-bearing:
     ///
     /// 1. the drive must exist          -> 400, "you have not approved the app's drive yet"
