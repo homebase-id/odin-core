@@ -68,6 +68,26 @@ signature, a stored or sent format, a protocol step) has to work on all of them,
 - **YouAuth with browser redirects:** how an app or another site signs in to an identity. What the flow carries has
   to fit in a URL.
 
+## The first rendering comes from the file header
+
+How everything in Homebase is drawn, every list above all (Michael, 2026-12-31): posts from many channels on a
+website, chats, community messages, whatever it is. A Homebase file's header was designed for it: besides the file's
+own data it carries a **preview text** (in `appData.content`) and a **tiny thumbnail** (`previewThumbnail`, the image
+bytes themselves).
+
+- **One query draws the whole list, at once.** No request per row, and none for the text.
+- **A payload is loaded when the user asks for it.** The row shows the preview text with a "more" button. The click is
+  the moment to fetch the full text, for that one file.
+- **The pictures follow by themselves.** The tiny thumbnail shows at once, and the real image replaces it as the row
+  comes into view. That is the normal way an image loads, not a data request the list waits for.
+
+**An app designs its files so that everything the first rendering needs is in the header.** Putting something the screen
+needs at once in a payload is poor app design, and we never build like that. If something turns out to be missing, the
+app that writes the file puts it in the header; the screen doesn't fetch payloads to make up for it.
+
+So a design that stores something new says what is shown before anyone clicks, and that all of it fits in the header:
+10 KB of content and a 1 KB tiny thumbnail, encryption included.
+
 ## Direction, per repo
 
 A repo's own `ARCHITECT.md`, when it has one, says where that repo is going: read it before designing for it, for every
