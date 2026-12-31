@@ -20,6 +20,7 @@ using Odin.Services.Membership.CircleMembership;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Registry;
+using Odin.Services.Security;
 using Odin.Services.Security.PasswordRecovery.RecoveryPhrase;
 using Odin.Services.Security.PasswordRecovery.Shamir;
 using Odin.Services.Util;
@@ -342,6 +343,25 @@ public class TenantConfigService(
                 throw new OdinClientException("Flag name is valid but not handled", OdinClientErrorCode.UnknownFlagName);
         }
 
+        await SaveTenantSettingsAsync(cfg);
+    }
+
+    /// <summary>
+    /// The one flag the Chat app may change, so no master key is asserted; every other goes through
+    /// <see cref="UpdateSystemFlagAsync"/>.
+    /// </summary>
+    public async Task UpdateMonthlySecurityHealthReportAsync(bool enabled, IOdinContext odinContext)
+    {
+        SecurityStatusCaller.Assert(odinContext);
+
+        var cfg = await ConfigStorage.GetAsync<TenantSettings>(identityDatabase.KeyValueCached, TenantSettings.ConfigKey) ??
+                  new TenantSettings();
+        cfg.SendMonthlySecurityHealthReport = enabled;
+        await SaveTenantSettingsAsync(cfg);
+    }
+
+    private async Task SaveTenantSettingsAsync(TenantSettings cfg)
+    {
         await ConfigStorage.UpsertAsync(identityDatabase.KeyValueCached, TenantSettings.ConfigKey, cfg);
 
         //TODO: eww, use mediator instead

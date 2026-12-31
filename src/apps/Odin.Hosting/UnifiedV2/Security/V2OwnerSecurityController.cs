@@ -11,7 +11,8 @@ namespace Odin.Hosting.UnifiedV2.Security;
 
 /// <summary>
 /// The recovery phrase, the password change and account deletion: V2 of <c>OwnerSecurityController</c>, same services,
-/// owner console only. V1's <c>security/context</c> already has its V2 twin at <c>auth/context</c>.
+/// owner console only. V1's <c>security/context</c> already has its V2 twin at <c>auth/context</c>;
+/// <c>account-status</c> is on <see cref="V2SecurityStatusController"/>, for the Chat app too.
 /// </summary>
 [ApiController]
 [Route(UnifiedApiRouteConstants.Security)]
@@ -49,13 +50,6 @@ public class V2OwnerSecurityController(
     {
         await secretService.ResetPasswordAsync(request, WebOdinContext);
         return new OkResult();
-    }
-
-    [HttpGet("account-status")]
-    [SwaggerOperation(Tags = [SwaggerInfo.OwnerSecurity])]
-    public async Task<AccountStatusResponse> GetAccountStatus()
-    {
-        return await ownerAuthenticationService.GetAccountStatusAsync(WebOdinContext);
     }
 
     [HttpPost("delete-account")]

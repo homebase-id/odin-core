@@ -55,7 +55,7 @@ public class ZeroKnowledgeRecoveryService(
             HasPasswordCopy = keys?.PhrasePublicKeyEncryptedPassword != null,
             ShamirPublicKeyJwk = keys?.HasShamirCopies() == true ? keys.ShamirPublicKeyJwk : null,
             HasShamirPasswordCopy = keys?.ShamirPublicKeyEncryptedPassword != null,
-            DealNeedsDealing = await DealNeedsDealingAsync(keys, odinContext),
+            DealNeedsDealing = await DealNeedsDealingAsync(keys?.HasShamirCopies() == true, odinContext),
             SigningPublicKeyJwk = signingKey?.SigningPublicKeyJwk,
             ZkMasterKeyEncryptedSigningPrivateKey = signingKey?.ZkMasterKeyEncryptedSigningPrivateKey
         };
@@ -69,10 +69,13 @@ public class ZeroKnowledgeRecoveryService(
     /// which its automatic holders now refuse.
     /// </summary>
     /// <remarks>A server-made deal has no copies either: the server forgets them when it deals.</remarks>
-    public async Task<bool> DealNeedsDealingAsync(IOdinContext odinContext) =>
-        await DealNeedsDealingAsync(await zeroKnowledgeKeyService.GetKeysAsync(odinContext), odinContext);
+    public async Task<bool> DealNeedsDealingAsync(IOdinContext odinContext)
+    {
+        SecurityStatusCaller.Assert(odinContext);
+        return await DealNeedsDealingAsync(await zeroKnowledgeKeyService.HasShamirCopiesAsync(), odinContext);
+    }
 
-    private async Task<bool> DealNeedsDealingAsync(ZkKeyRecord keys, IOdinContext odinContext)
+    private async Task<bool> DealNeedsDealingAsync(bool hasShamirCopies, IOdinContext odinContext)
     {
         // Best effort: the login's key steps read this status, and must not fail over a deal
         try
@@ -92,7 +95,7 @@ public class ZeroKnowledgeRecoveryService(
                     return false;
                 }
 
-                if (keys?.HasShamirCopies() != true)
+                if (!hasShamirCopies)
                 {
                     return true;
                 }

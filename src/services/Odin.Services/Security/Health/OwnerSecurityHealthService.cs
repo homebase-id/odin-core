@@ -19,6 +19,7 @@ using Odin.Services.Security.Email;
 using Odin.Services.Security.Health.RiskAnalyzer;
 using Odin.Services.Security.PasswordRecovery.RecoveryPhrase;
 using Odin.Services.Security.PasswordRecovery.Shamir;
+using Odin.Services.Security.ZeroKnowledge;
 using Odin.Services.Apps.Platform;
 
 namespace Odin.Services.Security.Health;
@@ -32,6 +33,7 @@ public class OwnerSecurityHealthService(
     TenantConfigService tenantConfigService,
     ShamirConfigurationService shamirConfigurationService,
     ShamirReadinessCheckerService readinessCheckerService,
+    ZeroKnowledgeRecoveryService zeroKnowledgeRecoveryService,
     IDriveManager driveManager,
     ILogger<OwnerSecurityHealthService> logger,
     RecoveryNotifier recoveryNotifier,
@@ -68,7 +70,7 @@ public class OwnerSecurityHealthService(
 
     public async Task<RecoveryInfo> GetRecoveryInfo(bool live, IOdinContext odinContext)
     {
-        odinContext.Caller.AssertCallerIsOwner();
+        odinContext = SecurityStatusCaller.WithRecoveryDrive(odinContext, DrivePermission.Read);
 
         var package = await shamirConfigurationService.GetDealerShardPackage(odinContext);
         var recoveryInfo = await recoveryService.GetRecoveryInfo();
@@ -85,7 +87,8 @@ public class OwnerSecurityHealthService(
                 EmailLastVerified = recoveryInfo?.EmailLastVerified,
                 Status = await GetVerificationStatusInternalAsync(),
                 HasRecoveryKeyBeenViewed = await recoveryService.HasRecoveryKeyBeenViewed(),
-                RecoveryRisk = null
+                RecoveryRisk = null,
+                DealNeedsDealing = false
             };
         }
 
@@ -110,7 +113,8 @@ public class OwnerSecurityHealthService(
             EmailLastVerified = recoveryInfo?.EmailLastVerified,
             Status = await GetVerificationStatusInternalAsync(),
             HasRecoveryKeyBeenViewed = await recoveryService.HasRecoveryKeyBeenViewed(),
-            RecoveryRisk = DealerShardAnalyzer.Analyze(package, healthCheckStatus)
+            RecoveryRisk = DealerShardAnalyzer.Analyze(package, healthCheckStatus),
+            DealNeedsDealing = await zeroKnowledgeRecoveryService.DealNeedsDealingAsync(odinContext)
         };
     }
 

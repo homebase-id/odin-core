@@ -760,9 +760,27 @@ How they bypass **(V)**:
 - `OdinContextUpgrades.*` patches extra permission keys or drive rights into a cloned context
   (`UsePermissions`, `UpgradeToByPassAclCheck`, `UpgradeToPeerTransferContext`), used by contacts, profile, feed,
   Shamir and the connection services;
+  The Chat app's security routes (below) use it too;
 - a `System` caller passes every file ACL;
 - `DriveShareService.WithdrawCircleSharesAsync` withdraws a circle's shares without the share API's checks, for a
   `System` caller only: the job a disconnect queues (`WithdrawDisconnectedSharesJob`).
+
+### The Chat app's security routes
+
+The owner console's V2 security, DNS and owner mail routes are owner only, but for these **(V, tested)**:
+
+- **The security status** (`V2SecurityStatusController`) answers the owner console and the Chat app (`ChatApp.AppId`), no other app
+  and no guest or peer: `security/recovery/recovery-info`, the monthly report's status and switch, the friends' recovery
+  requests (`shard-request-list`, `reject-shard-request`), `security/account-status` and `dns/status`. It is a caller rule
+  (`SecurityStatusCaller`, asked by `UnifiedPolicies.OwnerOrChatApp` and again by the services), not a permission key, so
+  there is nothing for the owner to grant.
+- The app is **not granted** the Shard Recovery drive: the service reads the deal and the requests, and deletes a rejected
+  one, on a context upgraded for that call (`SecurityStatusCaller.WithRecoveryDrive`).
+- None of them asserts the master key, none returns a shard, the phrase or a private or locked key, and the monthly report is the
+  only system flag the app may change (`TenantConfigService.UpdateMonthlySecurityHealthReportAsync`). What needs the
+  master key's value, or the zero-knowledge master key, stays in the console.
+- **`mail/owner/publish-dns-records`** (`V2MailController`) answers the owner console and an app with Read and Write on
+  the email drive, as the other email actions do; being the Chat app doesn't count there.
 
 ## 10. Things noticed while writing this (not fixed)
 
