@@ -570,7 +570,7 @@ public class ProfilePublishService(
             FamilyName = GetDataString(nameContent, ProfileAttributeFields.Surname),
             Status = GetDataString(statusContent, ProfileAttributeFields.Status),
             Bio = PlateRichTextParser.ToPlainText(bio) ?? "",
-            BioSummary = PlateRichTextParser.ToPlainText(bioSummary) ?? "",
+            BioSummary = bioSummary ?? "",
             Image = $"https://{publishContext.Tenant}/pub/image",
             Email = emails,
             Links = socialLinks.Concat(links).ToList(),

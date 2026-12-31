@@ -61,9 +61,8 @@ public class HomebaseProfileContentService(
         var context = httpContextAccessor.HttpContext;
         string odinId = context.Request.Host.Host;
 
-        // a file published before the publisher made these plain text still holds rich text
+        // a file published before the publisher made it plain text still holds rich text
         var bio = PlateRichTextParser.ToPlainText(profile?.Bio);
-        var bioSummary = PlateRichTextParser.ToPlainText(profile?.BioSummary);
 
         var person = new PersonSchema
         {
@@ -71,9 +70,9 @@ public class HomebaseProfileContentService(
             GivenName = profile?.GiveName,
             FamilyName = profile?.FamilyName,
             Email = null,
-            Description = bioSummary ?? bio,
+            Description = profile?.BioSummary ?? bio,
             Bio = bio,
-            BioSummary = bioSummary,
+            BioSummary = profile?.BioSummary,
             BirthDate = null,
             JobTitle = null,
             Image = AppendJpgIfNoExtension(profile?.Image ?? ""),

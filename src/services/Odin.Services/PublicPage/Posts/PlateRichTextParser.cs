@@ -50,6 +50,8 @@ public static class PlateRichTextParser
     /// </summary>
     public static string? ToPlainText(string? stored)
     {
+        // rich text is an array of blocks; most texts aren't, and parsing one throws
+        if (stored?.AsSpan().TrimStart().StartsWith("[") != true) return stored;
         try
         {
             return ParseJson(stored) is JsonArray blocks && blocks.All(b => b is JsonObject) ? JoinText(blocks) : stored;
@@ -63,8 +65,9 @@ public static class PlateRichTextParser
     /// <summary>Slate keeps a text leaf among inline nodes, so children without one are blocks</summary>
     private static string JoinText(JsonArray nodes)
     {
-        var isInline = nodes.OfType<JsonObject>().Any(n => n.ContainsKey("text"));
-        return string.Join(isInline ? "" : " ", nodes.OfType<JsonObject>().Select(NodeText).Where(t => t.Length > 0));
+        var items = nodes.OfType<JsonObject>().ToList();
+        var isInline = items.Any(n => n.ContainsKey("text"));
+        return string.Join(isInline ? "" : " ", items.Select(NodeText).Where(t => t.Length > 0));
     }
 
     private static string NodeText(JsonObject node) => Str(node["type"]) switch
