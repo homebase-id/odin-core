@@ -5,11 +5,11 @@ using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
-using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
-using HtmlAgilityPack;
+using AngleSharp.Dom;
+using AngleSharp.Html.Parser;
 
 namespace Odin.Services.PublicPage.FreePage;
 
@@ -24,9 +24,8 @@ public sealed record CleanedFreePage(string? Html, string? Problem, IReadOnlyLis
 /// </summary>
 /// <remarks>
 /// Only what is listed here passes: elements, attributes, and the schemes of links. The document is parsed, and a new
-/// one is written from what is kept; no part of the source is copied as markup, so it can't matter where a browser and
-/// this parser read broken markup differently. In what is written, a <c>&lt;</c> only ever starts a tag this class
-/// wrote, except in CSS, where <see cref="CssTokenizer"/> sees to it.
+/// one is written from what is kept; no part of the source is copied as markup. In what is written, a <c>&lt;</c> only
+/// ever starts a tag this class wrote, except in CSS, where <see cref="CssTokenizer"/> sees to it.
 /// </remarks>
 public sealed partial class FreePageCleaner
 {
@@ -36,8 +35,9 @@ public sealed partial class FreePageCleaner
     /// </summary>
     public const int MaxDocumentBytes = 512 * 1024;
 
-    // Without a limit, HtmlAgilityPack takes minutes over a document of nothing but <div>
-    private const int MaxNesting = 200;
+    // A <b> left open is opened again in every paragraph after it. The standard has it so, and a few hundred of them
+    // before thousands of paragraphs would fill the memory. No other document of this size comes near this much.
+    private const int MaxParserBytes = 256 * 1024 * 1024;
 
     private const int MaxDroppedKinds = 40;
 
@@ -54,9 +54,8 @@ public sealed partial class FreePageCleaner
     // What is in these isn't for the reader: it goes with the tag. (Of noscript it is: here no script runs.)
     private static readonly FrozenSet<string> DroppedWithContent = Set(
         "script template iframe frame frameset noframes object embed applet noembed xmp plaintext listing textarea select " +
-        "datalist dialog canvas video audio map math title");
+        "datalist dialog canvas video audio map title");
 
-    // Names in lower case, as the parser gives them; a browser puts viewBox and linearGradient back as it reads.
     // On any element: one that means nothing on it does nothing. The ones that name an address, or can, aren't here:
     // CleanAttribute has a rule for each.
     private static readonly FrozenSet<string> Attributes = Set(
@@ -107,8 +106,6 @@ public sealed partial class FreePageCleaner
 
     private readonly StringBuilder _head = new();
     private readonly StringBuilder _body = new();
-    private string? _htmlAttributes;
-    private string? _bodyAttributes;
     private string? _title;
     private string? _canonical;
 
@@ -120,7 +117,7 @@ public sealed partial class FreePageCleaner
     }
 
     /// <summary>
-    /// The page as it may be published. Never throws for what a document holds: one that is nested too deeply, or
+    /// The page as it may be published. Never throws for what a document holds: one that takes too much to read, or
     /// grows too big, comes back as a problem.
     /// </summary>
     /// <param name="html">The owner's document, at most <see cref="MaxDocumentBytes"/></param>
@@ -128,33 +125,57 @@ public sealed partial class FreePageCleaner
     /// <param name="domain">The identity's domain, for the canonical link and the title of a page that has none</param>
     public static CleanedFreePage Clean(string html, FreePageFiles files, string domain)
     {
-        var document = new HtmlDocument { OptionMaxNestedChildNodes = MaxNesting };
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var parser = new HtmlParser(new HtmlParserOptions
+        {
+            // as a browser reads it under the page's policy
+            IsScripting = false,
+            OnToken = (_, _) =>
+            {
+                if (GC.GetAllocatedBytesForCurrentThread() - before > MaxParserBytes)
+                {
+                    throw new TooTangledException();
+                }
+            }
+        });
+
+        IDocument document;
         try
         {
-            document.LoadHtml(html.TrimStart('\ufeff'));
+            // The page is sent with this doctype, so it is read with it: a browser reads some tags differently without.
+            // One the document has itself comes second then, and says nothing.
+            document = parser.ParseDocument("<!DOCTYPE html>" + html.TrimStart('\ufeff'));
         }
-        catch (Exception e)
+        catch (TooTangledException)
         {
-            // it has no exception of its own for the nesting
-            return new CleanedFreePage(null, e.Message, []);
+            return new CleanedFreePage(null, "too many tags in the document are left open", []);
         }
 
+        using var read = document;
         var cleaner = new FreePageCleaner(files, domain);
-        cleaner.WriteChildren(document.DocumentNode, inSvg: false);
-        var page = cleaner.Assemble(domain);
+        var page = cleaner.Write(read, domain);
         return Encoding.UTF8.GetByteCount(page) > FreePageStore.MaxPageBytes
             ? new CleanedFreePage(null, $"the finished page is over {FreePageStore.MaxPageBytes} bytes", cleaner.DroppedList())
             : new CleanedFreePage(page, null, cleaner.DroppedList());
     }
 
-    private string Assemble(string domain)
+    private sealed class TooTangledException : Exception;
+
+    private string Write(IDocument document, string domain)
     {
+        foreach (var element in document.Head!.Children)
+        {
+            WriteElement(element);
+        }
+
+        WriteChildren(document.Body!);
+
         var page = new StringBuilder(_head.Length + _body.Length + 500);
-        page.Append("<!DOCTYPE html>\n<html").Append(_htmlAttributes).Append(">\n<head>\n<meta charset=\"utf-8\">\n");
-        page.Append("<title>").Append(_title ?? Escape(domain)).Append("</title>\n");
+        page.Append("<!DOCTYPE html>\n<html").Append(AttributesOf(document.DocumentElement)).Append(">\n<head>\n<meta charset=\"utf-8\">\n");
+        page.Append("<title>").Append(EscapeText(_title ?? domain)).Append("</title>\n");
         page.Append("<link rel=\"canonical\" href=\"").Append(Escape(_canonical ?? $"{_origin}/")).Append("\">\n");
         page.Append(_head);
-        page.Append("</head>\n<body").Append(_bodyAttributes).Append('>').Append(_body).Append("</body>\n</html>\n");
+        page.Append("</head>\n<body").Append(AttributesOf(document.Body!)).Append('>').Append(_body).Append("</body></html>");
         return page.ToString();
     }
 
@@ -162,85 +183,66 @@ public sealed partial class FreePageCleaner
     // Elements
     //
 
-    private void WriteChildren(HtmlNode parent, bool inSvg)
+    private void WriteChildren(INode parent)
     {
-        var isOutsideBody = parent.Name is "#document" or "html" or "head";
         foreach (var child in parent.ChildNodes)
         {
-            switch (child)
+            if (child is IElement element)
             {
-                // Blank lines around <head> and <body> aren't part of the page. Without a <body> tag it starts with
-                // the first thing to see, and a blank after that is one between words
-                case HtmlTextNode text when isOutsideBody && string.IsNullOrWhiteSpace(text.Text) &&
-                                            (_bodyAttributes != null || _body.Length == 0):
-                case HtmlCommentNode:
-                    break;
-                case HtmlTextNode text:
-                    AppendText(_body, text.Text);
-                    break;
-                default:
-                    WriteElement(child, inSvg);
-                    break;
+                WriteElement(element);
+            }
+            else if (child is IText text)
+            {
+                _body.Append(EscapeText(text.Data));
             }
         }
     }
 
-    private void WriteElement(HtmlNode node, bool inSvg)
+    private void WriteElement(IElement element)
     {
-        var name = node.Name;
-        if (inSvg)
+        var name = element.LocalName;
+        if (element.NamespaceUri != NamespaceNames.HtmlUri)
         {
-            WriteSvgElement(node, name);
+            WriteSvgElement(element);
             return;
         }
 
         switch (name)
         {
-            case "html":
-                _htmlAttributes ??= AttributesOf(node, name);
-                WriteChildren(node, inSvg: false);
-                return;
-            case "head":
-                WriteChildren(node, inSvg: false);
-                return;
-            case "body":
-                _bodyAttributes ??= AttributesOf(node, name);
-                WriteChildren(node, inSvg: false);
-                return;
             case "title" when _title == null:
-                var title = TextOf(node);
+                var title = element.TextContent.Trim();
                 _title = title.Length > 0 ? title : null;
                 return;
             case "meta":
-                WriteMeta(node);
+                WriteMeta(element);
                 return;
             case "link":
-                ReadLink(node);
+                ReadLink(element);
                 return;
             case "style":
-                WriteStyle(node, node.InnerHtml);
+                WriteStyle(element);
                 return;
-            case "svg":
-                WriteSvgElement(node, name);
-                return;
-        }
-
-        if (DroppedWithContent.Contains(name))
-        {
-            Dropped($"<{name}>");
-            return;
         }
 
         if (!Elements.Contains(name))
         {
             Dropped($"<{name}>");
-            WriteChildren(node, inSvg: false);
+            if (!DroppedWithContent.Contains(name))
+            {
+                WriteChildren(element);
+            }
+
             return;
         }
 
-        _body.Append('<').Append(name).Append(AttributesOf(node, name)).Append('>');
-        WriteChildren(node, inSvg: false);
+        _body.Append('<').Append(name).Append(AttributesOf(element)).Append('>');
+        if (name == "pre")
+        {
+            // a browser leaves out the first line break in it
+            _body.Append('\n');
+        }
 
+        WriteChildren(element);
         if (!VoidElements.Contains(name))
         {
             _body.Append("</").Append(name).Append('>');
@@ -251,29 +253,30 @@ public sealed partial class FreePageCleaner
     /// Inside an svg only elements of svg may be written: most of HTML's would end it, and what follows would be read
     /// as something else.
     /// </summary>
-    private void WriteSvgElement(HtmlNode node, string name)
+    private void WriteSvgElement(IElement element)
     {
-        if (!SvgElements.Contains(name))
+        var name = element.LocalName;
+        if (element.NamespaceUri != NamespaceNames.SvgUri || !SvgElements.Contains(name))
         {
-            Dropped($"<{name}> in an svg");
+            Dropped($"<{name}>");
             return;
         }
 
         if (name == "style")
         {
-            // there a browser reads the text as any other: with entities, and perhaps in a CDATA section
-            WriteStyle(node, WebUtility.HtmlDecode(node.InnerHtml.Replace("<![CDATA[", "").Replace("]]>", "")));
+            WriteStyle(element);
             return;
         }
 
-        _body.Append('<').Append(name).Append(AttributesOf(node, name)).Append('>');
+        _body.Append('<').Append(name).Append(AttributesOf(element)).Append('>');
         if (name is "title" or "desc")
         {
-            _body.Append(TextOf(node));
+            // the two that may hold HTML
+            _body.Append(EscapeText(element.TextContent));
         }
         else
         {
-            WriteChildren(node, inSvg: true);
+            WriteChildren(element);
         }
 
         _body.Append("</").Append(name).Append('>');
@@ -283,30 +286,30 @@ public sealed partial class FreePageCleaner
     /// All styles go in the head, an svg's too, in the order of the document: they hold for the whole page wherever
     /// they stand, and there a browser reads them as nothing but CSS.
     /// </summary>
-    private void WriteStyle(HtmlNode node, string css)
+    private void WriteStyle(IElement element)
     {
-        var type = Value(node, "type").Trim();
+        var type = Value(element, "type").Trim();
         if (type.Length > 0 && !type.Equals("text/css", StringComparison.OrdinalIgnoreCase))
         {
             Dropped("<style> that isn't css");
             return;
         }
 
-        _head.Append("<style").Append(AttributesOf(node, "style")).Append('>').Append(_css.Clean(css)).Append("</style>\n");
+        _head.Append("<style").Append(AttributesOf(element)).Append('>').Append(_css.Clean(element.TextContent)).Append("</style>\n");
     }
 
-    private void WriteMeta(HtmlNode node)
+    private void WriteMeta(IElement element)
     {
-        var name = Value(node, "name").Trim().ToLowerInvariant();
-        var content = Value(node, "content");
+        var name = Value(element, "name").Trim().ToLowerInvariant();
+        var content = Value(element, "content");
         if (MetaNames.Contains(name))
         {
-            var media = Value(node, "media");
+            var media = Value(element, "media");
             AppendMeta("name", name, content, name == "theme-color" && media.Length > 0 ? media : null);
             return;
         }
 
-        var property = Value(node, "property").Trim().ToLowerInvariant();
+        var property = Value(element, "property").Trim().ToLowerInvariant();
         if (OpenGraphNames.Contains(property))
         {
             var kept = OpenGraphImages.Contains(property) ? _files.Find(content) is { } address ? _origin + address : null
@@ -323,9 +326,9 @@ public sealed partial class FreePageCleaner
         }
 
         // the page is always written as utf-8, and says so
-        if (Value(node, "charset").Length == 0)
+        if (Value(element, "charset").Length == 0)
         {
-            Dropped($"<meta {name}{property}{Value(node, "http-equiv")}>");
+            Dropped($"<meta {name}{property}{Value(element, "http-equiv")}>");
         }
     }
 
@@ -341,10 +344,10 @@ public sealed partial class FreePageCleaner
     }
 
     /// <summary>Of all links in the head only the canonical one is kept: it is read, never loaded</summary>
-    private void ReadLink(HtmlNode node)
+    private void ReadLink(IElement element)
     {
-        var rel = Value(node, "rel").Trim();
-        var href = Link(Value(node, "href"), WebSchemes);
+        var rel = Value(element, "rel").Trim();
+        var href = Link(Value(element, "href"), WebSchemes);
         if (rel.Equals("canonical", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(href))
         {
             _canonical ??= href;
@@ -392,11 +395,11 @@ public sealed partial class FreePageCleaner
 
     private bool AreAttributesClean(XmlReader reader)
     {
-        var element = reader.LocalName.ToLowerInvariant();
+        var element = reader.LocalName;
         while (reader.MoveToNextAttribute())
         {
             var isPlain = reader.Name is "xmlns" or "xml:space" or "xml:lang" || reader.Prefix == "xmlns";
-            if (!isPlain && CleanAttribute(element, reader.Name.ToLowerInvariant(), reader.Value) == null)
+            if (!isPlain && CleanAttribute(element, reader.Name, reader.Value) == null)
             {
                 return false;
             }
@@ -410,20 +413,18 @@ public sealed partial class FreePageCleaner
     //
 
     /// <summary>The attributes to keep, each with a space before it</summary>
-    private string AttributesOf(HtmlNode node, string element)
+    private string AttributesOf(IElement element)
     {
         var output = new StringBuilder();
-        var seen = new HashSet<string>();
-        foreach (var attribute in node.Attributes)
+        foreach (var attribute in element.Attributes)
         {
             var name = attribute.Name;
-            // As in a browser, the first of a name counts
-            if (!seen.Add(name) || name == "rel")
+            if (name == "rel")
             {
                 continue;
             }
 
-            var kept = CleanAttribute(element, name, Decode(attribute.Value));
+            var kept = CleanAttribute(element.LocalName, name, attribute.Value);
             if (kept != null)
             {
                 Append(name, kept);
@@ -431,15 +432,15 @@ public sealed partial class FreePageCleaner
             else if (!name.StartsWith("xmlns", StringComparison.Ordinal))
             {
                 // (an xmlns says nothing in HTML, and every drawing program writes a few)
-                Dropped($"{name} on <{element}>");
+                Dropped($"{name} on <{element.LocalName}>");
             }
         }
 
-        if (element == "a")
+        if (element.LocalName == "a")
         {
             // Of what rel can say only opener does anything here, and noopener wins over it
-            IEnumerable<string> rel = Value(node, "rel").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            rel = OpensTab(Value(node, "target")) ? rel.Union(["noopener", "noreferrer"]) : rel;
+            IEnumerable<string> rel = Value(element, "rel").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            rel = OpensTab(Value(element, "target")) ? rel.Union(["noopener", "noreferrer"]) : rel;
             if (rel.Any())
             {
                 Append("rel", string.Join(' ', rel));
@@ -461,7 +462,7 @@ public sealed partial class FreePageCleaner
         "href" or "xlink:href" => element switch
         {
             "a" => _files.Find(value) ?? Link(value, LinkSchemes),
-            "image" or "feimage" => FileAddress(value),
+            "image" or "feImage" => FileAddress(value),
             _ => PartOfThePage(value)
         },
         "target" => OpensTab(value) ? "_blank" : null,
@@ -519,33 +520,11 @@ public sealed partial class FreePageCleaner
     // Text
     //
 
-    // the first of the name, as AttributesOf takes it
-    private static string Value(HtmlNode node, string attribute) =>
-        Decode(node.Attributes.FirstOrDefault(a => a.Name == attribute)?.Value ?? "");
+    private static string Value(IElement element, string attribute) => element.GetAttribute(attribute) ?? "";
 
-    // An entity this doesn't know stays as the text it is, & and all; what is written is what was checked
-    private static string Decode(string value) => RemoveControls(WebUtility.HtmlDecode(value ?? ""));
+    private static string Escape(string value) => EscapeText(value).Replace("\"", "&quot;");
 
-    private static string Escape(string value) =>
-        value.Replace("&", "&amp;").Replace("\"", "&quot;").Replace("<", "&lt;").Replace(">", "&gt;");
-
-    /// <summary>The text of an element that holds text only</summary>
-    private static string TextOf(HtmlNode node)
-    {
-        var text = new StringBuilder();
-        foreach (var child in node.ChildNodes.OfType<HtmlTextNode>())
-        {
-            AppendText(text, child.Text);
-        }
-
-        return text.ToString().Trim();
-    }
-
-    // The & stays: in text an entity is only ever a character, never the start of a tag
-    private static void AppendText(StringBuilder output, string text) =>
-        output.Append(RemoveControls(text).Replace("<", "&lt;").Replace(">", "&gt;"));
-
-    private static string RemoveControls(string text) => Controls().Replace(text, "");
+    private static string EscapeText(string text) => text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
     //
     // What was left out
@@ -553,7 +532,7 @@ public sealed partial class FreePageCleaner
 
     private void Dropped(string what)
     {
-        what = RemoveControls(what).ReplaceLineEndings(" ");
+        what = Controls().Replace(what, " ");
         if (what.Length > 80)
         {
             what = what[..80] + "...";
@@ -576,6 +555,6 @@ public sealed partial class FreePageCleaner
     [GeneratedRegex(@"^([a-zA-Z][a-zA-Z0-9+.\-]*):")]
     private static partial Regex Scheme();
 
-    [GeneratedRegex(@"[\x00-\x08\x0B\x0E-\x1F\x7F]")]
+    [GeneratedRegex(@"[\x00-\x1F\x7F\x85\u2028\u2029]+")]
     private static partial Regex Controls();
 }

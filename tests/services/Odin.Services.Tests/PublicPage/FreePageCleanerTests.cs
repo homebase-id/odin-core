@@ -8,7 +8,8 @@ using System.Linq;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
-using HtmlAgilityPack;
+using AngleSharp.Dom;
+using AngleSharp.Html.Parser;
 using NUnit.Framework;
 using Odin.Services.PublicPage.FreePage;
 
@@ -170,14 +171,15 @@ public class FreePageCleanerTests
     ];
 
     /// <summary>A browser leaves out the declaration or rule it doesn't know, and nothing after it</summary>
-    [TestCase("a{color:red;background:src('x');margin:0}", "a{color:red;background:dropped();margin:0}")]
-    [TestCase("a{background:src(')',[)],calc(1px)) red}", "a{background:dropped() red}")]
+    [TestCase("a{color:red;background:src('x');margin:0}", "a{color:red;background:/**/dropped();margin:0}")]
+    [TestCase("a{background:src(')',[)],calc(1px)) red}", "a{background:/**/dropped() red}")]
     [TestCase("@import 'x';a{color:red}", "@dropped \"x\";a{color:red}")]
-    [TestCase("a{b:c/`*d*/}", "a{b:c/dropped()*d*/}")]
-    [TestCase("a{b:image-set(var(--x) 1x,type('t') 'images/cow.jpg')}", $"a{{b:image-set(dropped() 1x,type(\"t\") url(\"{Cow}\"))}}")]
+    [TestCase("a{b:c/`*d*/}", "a{b:c//**/dropped()*d*/}")]
+    [TestCase("a{b:image-set(var(--x) 1x,type('t') 'images/cow.jpg')}", $"a{{b:image-set(/**/dropped() 1x,type(\"t\") url(\"{Cow}\"))}}")]
     [TestCase("#fff #\\31 23 #1e3 1\\65 m 2.5E-3px 50% U+26-7f", "#fff #\\31 23 #1e3 1em 2.5E-3px 50% U+26-7f")]
     [TestCase(".behavior{color:red}", ".behavior{color:red}")]
-    [TestCase("a{b:c(d", "a{b:dropped()")]
+    [TestCase("a{b:c(d", "a{b:/**/dropped()")]
+    [TestCase(".\\3c\\=`{color:red}", ".\\3c \\3d /**/dropped(){color:red}")]
     public void WhatIsDroppedFromCssLeavesTheRest(string css, string cleaned) =>
         Assert.That(Clean($"<style>{css}</style>"), Does.Contain($"<style>{cleaned}</style>"));
 
@@ -278,7 +280,7 @@ public class FreePageCleanerTests
     {
         var random = new Random(2433);
         var pieces = Attacks.Select(a => a.Html).Concat(CssAttacks.Select(c => $"<style>{c}</style>")).ToArray();
-        for (var i = 0; i < 400; i++)
+        for (var i = 0; i < 2_000; i++)
         {
             var html = new StringBuilder();
             for (var piece = 0; piece < 4; piece++)
@@ -299,6 +301,10 @@ public class FreePageCleanerTests
     [TestCase("<p>a")]
     [TestCase("<li>a")]
     [TestCase("<b></i>")]
+    [TestCase("<b><p>")]
+    [TestCase("<b><i><u></b>")]
+    [TestCase("<i><table>")]
+    [TestCase("<svg><title/>")]
     [TestCase("<table><tr><td>")]
     [TestCase("<svg><g>")]
     [TestCase("<")]
@@ -408,14 +414,14 @@ public class FreePageCleanerTests
                      @".md\3a row > a:not([href^=""http""]):hover, li:nth-child(2n + 1)", "translate(-50%, -.5em) rotate(3deg) !important",
                      $"image-set(url(\"{Cow}\") 1x, url(\"{Cow}\") 2x)", "@media (min-width: 40em) and (400px <= width < 900px)", "repeat(auto-fit, minmax(12rem, 1fr))",
                      "@supports (display: grid)", "& .b { color: blue }", "&:hover { color: green }", "50% { rotate: 1deg }",
-                     "<a href=\"#prices\">", "<a href=\"/posts\" hreflang=\"da\">", "Køer &hellip; &copy; 2026", "<p>One</p><p>Two <strong>bold</strong>",
+                     "<a href=\"#prices\">", "<a href=\"/posts\" hreflang=\"da\">", "Køer … © 2026", "<p>One</p><p>Two <strong>bold</strong>",
                      "<a href=\"tel:+4512345678\">", "<a href=\"mailto:a@b.dk\">",
                      "<a href=\"https://example.org/map?a=1&amp;b=2\" target=\"_blank\" rel=\"me noopener noreferrer\">",
                      $"<source srcset=\"{Cow} 800w\" media=\"(min-width: 800px)\" sizes=\"50vw\">",
                      $"<img src=\"{Cow}\" alt=\"A &quot;red&quot; cow\" width=\"800\" height=\"600\" loading=\"lazy\">",
                      $"<img src=\"{Spaced}\" alt=\"Barn\" style=\"float: right; background: url(&quot;{Cow}&quot;)\">",
-                     "<svg viewbox=\"0 0 100 50\" role=\"img\" aria-labelledby=\"t\">", "<title id=\"t\">Sign</title>",
-                     "<path d=\"M0 0L100-5 98 48.5.5 50z\">", "gradientunits=\"userSpaceOnUse\"", "basefrequency=\".04\"",
+                     "<svg viewBox=\"0 0 100 50\" role=\"img\" aria-labelledby=\"t\">", "<title id=\"t\">Sign</title>",
+                     "<path d=\"M0 0L100-5 98 48.5.5 50z\">", "gradientUnits=\"userSpaceOnUse\"", "baseFrequency=\".04\"",
                      "filter=\"url(&quot;#rough&quot;)\" transform=\"rotate(-2 50 25) scale(1.1,1)\"", "<use xlink:href=\"#torn\">",
                      $"<image href=\"{Cow}\" width=\"40\" height=\"30\" clip-path=\"url(&quot;#torn&quot;)\">", "font-family=\"'Hand', serif\"",
                      "<details open=\"\"><summary>Prices</summary>", "<th scope=\"col\">Milk</th><td colspan=\"2\">9</td>"
@@ -433,10 +439,51 @@ public class FreePageCleanerTests
     [Test]
     public void AParagraphLeftOpenEndsWhereABrowserEndsIt()
     {
-        foreach (var block in "address blockquote div dl h2 ol p pre table ul".Split(' '))
+        foreach (var block in "address article aside blockquote details div dl figure footer h2 header hr main menu nav ol p section table ul".Split(' '))
         {
-            Assert.That(Clean($"<div><p>One<{block}></{block}>two</div>"), Does.Contain($"<div><p>One</p><{block}></{block}>two</div>"));
+            var end = block == "hr" ? "" : $"</{block}>";
+            Assert.That(Clean($"<div><p>One<{block}>{end}two</div>"), Does.Contain($"<div><p>One</p><{block}>{end}two</div>"));
         }
+    }
+
+    [Test]
+    public void AHeadingClosedWithAnotherHeadingsTagEndsThere()
+    {
+        Assert.That(Clean("<h1>Our farm</h2><p>Milk</p>"), Does.Contain("<h1>Our farm</h1><p>Milk</p>"));
+        Assert.That(Clean("<h2>Milk<h3>Eggs</h2><p>x</p>"), Does.Contain("<h2>Milk<h3>Eggs</h3><p>x</p></h2>").Or.Contain("<h2>Milk</h2><h3>Eggs</h3><p>x</p>"));
+    }
+
+    /// <summary>In an svg a tag may close itself, also one that would hold the rest of the page elsewhere</summary>
+    [TestCase("title", "<title></title>")]
+    [TestCase("style", "")]
+    [TestCase("script", "")]
+    public void ATagThatClosesItselfInAnSvgHoldsNothing(string name, string kept)
+    {
+        var page = Clean($"<svg><{name}/><rect width='9'/></svg><p>Milk</p>");
+        Assert.That(page, Does.Contain($"<svg>{kept}<rect width=\"9\"></rect></svg><p>Milk</p>"));
+    }
+
+    [Test]
+    public void TextStaysAsItReads()
+    {
+        Assert.That(Clean("\ufeff<style>p{}</style><p>x"), Does.Contain("<body><p>x</p></body>"));
+        Assert.That(Clean("<pre>\n\n  a\n</pre><pre>b</pre>"), Does.Contain("<pre>\n\n  a\n</pre><pre>\nb</pre>"));
+        Assert.That(Clean("<p title='&check; &amp;lt; \"'>&check; &amp;lt;b> &#x41 AT&T</p>"), Does.Contain("<p title=\"✓ &amp;lt; &quot;\">✓ &amp;lt;b&gt; A AT&amp;T</p>"));
+        Assert.That(Clean("<svg><text>a<![CDATA[<b>]]></text><style><![CDATA[.a>b{}]]></style></svg>"), Does.Contain("<text>a&lt;b&gt;</text>").And.Contain("<style>.a>b{}</style>"));
+        Assert.That(Clean("<noscript><p>No script</p><style>p{}</style></noscript>"), Does.Contain("<p>No script</p>").And.Contain("<style>p{}</style>"));
+    }
+
+    /// <summary>Tags left open are opened again in each paragraph, so a small document can be a very big page</summary>
+    [Test]
+    public void ADocumentThatWouldFillTheMemoryIsRefused()
+    {
+        var open = string.Concat(Enumerable.Range(0, 300).Select(i => $"<b class={i}>"));
+        var html = "<p>" + open + string.Concat(Enumerable.Repeat("<p>x", 120_000));
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var result = FreePageCleaner.Clean(html, PageFiles, Domain);
+        Assert.That(result.Html, Is.Null);
+        Assert.That(result.Problem, Does.Contain("left open"));
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(300L * 1024 * 1024));
     }
 
     [Test]
@@ -499,7 +546,7 @@ public class FreePageCleanerTests
     [TestCase("<html><head> </head>\n<b>Fresh</b> <i>milk</i></html>")]
     [TestCase("<html>\n<head> </head>\n<body><b>Fresh</b> <i>milk</i></body>\n</html>\n")]
     public void ABlankBetweenWordsIsKept(string html) =>
-        Assert.That(Clean(html), Does.Contain("<body><b>Fresh</b> <i>milk</i></body>"));
+        Assert.That(Clean(html), Does.Contain("<body><b>Fresh</b> <i>milk</i>"));
 
     [Test]
     public void DataAttributesAreKept()
@@ -512,7 +559,7 @@ public class FreePageCleanerTests
     public void AnSvgSwitchIsKept()
     {
         Assert.That(Clean("<svg><switch><foreignObject><p>x</p></foreignObject><g><text systemLanguage='da'>Hej</text></g></switch></svg>"),
-            Does.Contain("<svg><switch><g><text systemlanguage=\"da\">Hej</text></g></switch></svg>"));
+            Does.Contain("<svg><switch><g><text systemLanguage=\"da\">Hej</text></g></switch></svg>"));
     }
 
     [Test]
@@ -558,45 +605,36 @@ public class FreePageCleanerTests
 
     private static void AssertOnlyWhatIsAllowed(string page)
     {
-        var document = new HtmlDocument();
-        document.LoadHtml(page);
-        foreach (var node in document.DocumentNode.Descendants())
+        // read as a browser reads it, which runs no script on the page
+        var document = new HtmlParser(new HtmlParserOptions { IsScripting = false }).ParseDocument(page);
+        foreach (var element in document.All)
         {
-            if (node is HtmlTextNode)
+            Assert.That(AllowedElements, Does.Contain(element.LocalName.ToLowerInvariant()), page);
+            foreach (var attribute in element.Attributes)
             {
-                continue;
+                AssertAttribute(element.LocalName, attribute.Name, attribute.Value, page);
             }
 
-            if (node is HtmlCommentNode comment)
-            {
-                Assert.That(comment.Comment, Is.EqualTo("<!DOCTYPE html>"), page);
-                continue;
-            }
-
-            Assert.That(AllowedElements, Does.Contain(node.Name), page);
-            foreach (var attribute in node.Attributes)
-            {
-                AssertAttribute(node, attribute.Name, WebUtility.HtmlDecode(attribute.Value), page);
-            }
-
-            if (node.Name == "style")
+            if (element.LocalName == "style")
             {
                 // in the head a browser reads it as CSS up to a tag, and there is nothing to read one from
-                Assert.That(node.ParentNode.Name, Is.EqualTo("head"), page);
-                Assert.That(Regex.IsMatch(node.InnerHtml, "<[^ =]"), Is.False, page);
-                AssertCss(node.InnerHtml, page);
+                Assert.That(element.ParentElement!.LocalName, Is.EqualTo("head"), page);
+                Assert.That(Regex.IsMatch(element.TextContent, "<[^ =]"), Is.False, page);
+                AssertCss(element.TextContent, page);
             }
         }
+
+        Assert.That(document.Descendants<IComment>(), Is.Empty, page);
 
         // The writer leaves no other <: the page is the tags it wrote and nothing a browser could make one of
         Assert.That(Regex.IsMatch(page, "<(?![a-z/! =])", RegexOptions.IgnoreCase), Is.False, page);
     }
 
-    private static void AssertAttribute(HtmlNode node, string name, string value, string page)
+    private static void AssertAttribute(string element, string name, string value, string page)
     {
-        Assert.That(Regex.IsMatch(name, "^[a-z][a-z0-9:-]*$"), Is.True, $"{name}: {page}");
+        Assert.That(Regex.IsMatch(name, "^[a-z][a-zA-Z0-9:-]*$"), Is.True, $"{name}: {page}");
         Assert.That(name, Does.Not.StartWith("on"), page);
-        Assert.That(BarredAttributes, Does.Not.Contain(name), page);
+        Assert.That(BarredAttributes, Does.Not.Contain(name.ToLowerInvariant()), page);
         if (!AddressAttributes.Contains(name))
         {
             // shown or read, never fetched; but the look of a shape can hold a url()
@@ -615,10 +653,10 @@ public class FreePageCleanerTests
             case "srcset":
                 Assert.That(value.Split(", "), Has.All.StartsWith(Files), page);
                 break;
-            case "href" or "xlink:href" when node.Name is "a" or "link":
+            case "href" or "xlink:href" when element is "a" or "link":
                 Assert.That(Regex.IsMatch(value, @"^(https?:|mailto:|tel:|(?![a-z][a-z0-9+.-]*:))[^\x00-\x1f]*\z", RegexOptions.IgnoreCase), Is.True, $"{value}: {page}");
                 break;
-            case "href" or "xlink:href" when node.Name is "image" or "feimage":
+            case "href" or "xlink:href" when element is "image" or "feImage":
                 Assert.That(value, Does.StartWith(Files), page);
                 break;
             default:
@@ -629,23 +667,24 @@ public class FreePageCleanerTests
 
     private static void AssertCss(string css, string page)
     {
-        // Read as a browser reads it: the text of strings aside, with every escape decoded
-        var plain = Regex.Replace(css, @"\\([0-9a-fA-F]{1,6}) ?", m => ((char)int.Parse(m.Groups[1].Value, NumberStyles.HexNumber)).ToString());
-        foreach (Match address in Regex.Matches(plain, @"url\(\s*(.{0,200})", RegexOptions.IgnoreCase | RegexOptions.Singleline))
+        // The addresses and the strings, from the start, as they follow each other: a quote in either is escaped
+        foreach (Match part in Regex.Matches(css, "url\\(\"(?<address>[^\"]*)\"\\)|\"[^\"]*\"|(?<open>url\\(|\")", RegexOptions.IgnoreCase))
         {
-            Assert.That(Regex.IsMatch(address.Groups[1].Value, $"^\"({Files}|#|data:image/|data:font/)"), Is.True, $"{address.Value}: {page}");
-            Assert.That(Regex.IsMatch(address.Groups[1].Value, "^\"[^#\"]+#"), Is.False, $"a fragment in {address.Value}: {page}");
+            Assert.That(part.Groups["open"].Success, Is.False, $"an address or string that doesn't end: {page}");
+            if (part.Groups["address"].Success)
+            {
+                var address = Regex.Replace(part.Groups["address"].Value, @"\\([0-9a-fA-F]{1,6}) ?", m => ((char)int.Parse(m.Groups[1].Value, NumberStyles.HexNumber)).ToString());
+                Assert.That(Regex.IsMatch(address, $"^({Files}|#|data:image/|data:font/)"), Is.True, $"{address}: {page}");
+                Assert.That(address.LastIndexOf('#'), Is.LessThanOrEqualTo(0), $"a fragment in {address}: {page}");
+            }
         }
 
-        // a set of images has no address but in a url(), and nothing that could bring one in
-        var withoutAddresses = Regex.Replace(plain, "\\b(url|type)\\(\"[^\"]*\"\\)", "", RegexOptions.IgnoreCase);
-        Assert.That(Regex.IsMatch(withoutAddresses, @"image-set\([^;{}]*(""|var\(|attr\(|env\()", RegexOptions.IgnoreCase), Is.False, page);
-
-        Assert.That(Regex.IsMatch(plain, @"@import|@namespace|@document|\b(src|image|element|paint|expression|filter-image)\(", RegexOptions.IgnoreCase), Is.False, page);
-
-        // None of the attacks' addresses is in any function, but as text in a string that nothing loads
-        var outsideStrings = Regex.Replace(css, "\"[^\"]*\"", "");
-        Assert.That(Regex.IsMatch(outsideStrings, $@"\([^()]*{Evil}"), Is.False, page);
+        // What is left has no function that loads something, and none of the attacks' addresses in any
+        var rest = Regex.Replace(Regex.Replace(css, "(url|type)\\(\"[^\"]*\"\\)", "", RegexOptions.IgnoreCase), "\"[^\"]*\"", "\"");
+        rest = Regex.Replace(rest, @"\\([0-9a-fA-F]{1,6}) ?", m => ((char)int.Parse(m.Groups[1].Value, NumberStyles.HexNumber)).ToString());
+        Assert.That(Regex.IsMatch(rest, @"image-set\(([^()""]|\([^()""]*\))*(""|var\(|attr\(|env\()", RegexOptions.IgnoreCase), Is.False, page);
+        Assert.That(Regex.IsMatch(rest, @"@import|@namespace|@document|\b(src|image|element|paint|expression|filter-image)\(", RegexOptions.IgnoreCase), Is.False, page);
+        Assert.That(Regex.IsMatch(rest, $@"[\w-]\([^()]*{Evil}"), Is.False, page);
     }
 
     private static HashSet<string> Words(string words) => words.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();

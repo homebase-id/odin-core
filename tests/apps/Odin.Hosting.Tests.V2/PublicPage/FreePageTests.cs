@@ -387,7 +387,7 @@ public class FreePageTests : V2Fixture
 
     public enum Unpublishable
     {
-        Encrypted, OwnerOnly, Connected, SignedInOnly, AnotherFileType, Deleted, NoDocument, TooBig, TooDeep, NoSuchFile, NoFileId
+        Encrypted, OwnerOnly, Connected, SignedInOnly, AnotherFileType, Deleted, NoDocument, TooBig, TooTangled, NoSuchFile, NoFileId
     }
 
     /// <summary>And the page of the site that was active before doesn't stay up in its place</summary>
@@ -410,7 +410,8 @@ public class FreePageTests : V2Fixture
             Unpublishable.Deleted => await UploadPageAsync(owner, secret),
             Unpublishable.NoDocument => await UploadPageAsync(owner, secret, documentKey: "other_ky"),
             Unpublishable.TooBig => await UploadPageAsync(owner, secret + new string(' ', FreePageCleaner.MaxDocumentBytes)),
-            Unpublishable.TooDeep => await UploadPageAsync(owner, secret + string.Concat(Enumerable.Repeat("<div>", 5000))),
+            Unpublishable.TooTangled => await UploadPageAsync(owner, secret + "<p>" +
+                string.Concat(Enumerable.Range(0, 300).Select(i => $"<b class={i}>").Concat(Enumerable.Repeat("<p>x", 100_000)))),
             _ => Guid.NewGuid()
         };
         if (what == Unpublishable.Deleted)

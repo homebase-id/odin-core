@@ -14,14 +14,14 @@ namespace Odin.Services.PublicPage.FreePage;
 /// </summary>
 /// <remarks>
 /// What doesn't pass is replaced by <c>@dropped</c> or <c>dropped()</c>, which a browser doesn't know: it leaves out the
-/// rule or declaration it stands in, and reads on where it would have.
+/// rule or declaration it stands in, and reads on where it would have. Both pass, so a clean page stays as it is.
 /// </remarks>
 /// <param name="files">The addresses the page may load</param>
 /// <param name="dropped">Told what is left out, for the log</param>
 internal sealed class CssCleaner(FreePageFiles files, Action<string> dropped)
 {
     private static readonly FrozenSet<string> AtRules = FreePageCleaner.Set(
-        "media supports container layer scope starting-style keyframes -webkit-keyframes font-face page property counter-style");
+        "media supports container layer scope starting-style keyframes -webkit-keyframes font-face page property counter-style dropped");
 
     // None of these takes an address as a plain string, as src(), image() and filter() do
     private static readonly FrozenSet<string> Functions = FreePageCleaner.Set(
@@ -47,7 +47,7 @@ internal sealed class CssCleaner(FreePageFiles files, Action<string> dropped)
         // selectors and conditions
         "is where not has matches -webkit-any -moz-any host host-context slotted part state dir lang " +
         "nth-child nth-last-child nth-of-type nth-last-of-type nth-col nth-last-col " +
-        "selector style scroll-state font-tech font-format");
+        "selector style scroll-state font-tech font-format dropped");
 
     private static readonly FrozenSet<string> ImageSets = FreePageCleaner.Set("image-set -webkit-image-set");
 
@@ -90,7 +90,7 @@ internal sealed class CssCleaner(FreePageFiles files, Action<string> dropped)
             {
                 CssTokenType.AtKeyword => AtRules.Contains(token.Text) ? token : null,
                 // In a set of images a plain string is an address, and any function but type() could bring one in
-                CssTokenType.Function => (inImageSet ? token.Text == "type" : Functions.Contains(token.Text)) ? token : null,
+                CssTokenType.Function => (inImageSet ? token.Text is "type" or "dropped" : Functions.Contains(token.Text)) ? token : null,
                 CssTokenType.String when !inImageSet => token,
                 CssTokenType.String or CssTokenType.Url =>
                     files.CssAddress(token.Text) is { } address ? new CssToken(CssTokenType.Url, address) : null,
@@ -106,7 +106,8 @@ internal sealed class CssCleaner(FreePageFiles files, Action<string> dropped)
             }
 
             dropped($"css {token.Type} {token.Text}");
-            output.Append(token.Type == CssTokenType.AtKeyword ? "@dropped" : "dropped()");
+            // apart from a name before it, which would become part of this one
+            output.Append(token.Type == CssTokenType.AtKeyword ? "@dropped" : "/**/dropped()");
             if (token.Type == CssTokenType.Function)
             {
                 leftOutAt = open.Count - 1;
