@@ -39,7 +39,7 @@ public class FreePageCleanerTests
         "p h1 h2 h3 h4 h5 h6 br hr wbr pre blockquote a em strong b i u s del ins mark small sub sup abbr cite code kbd " +
         "samp var q dfn time data bdi bdo ruby rt rp ul ol menu li dl dt dd figure figcaption picture source img details " +
         "summary table caption colgroup col thead tbody tfoot tr th td " +
-        "svg g defs symbol use path rect circle ellipse line polyline polygon text tspan textpath image desc " +
+        "svg g switch defs symbol use path rect circle ellipse line polyline polygon text tspan textpath image desc " +
         "lineargradient radialgradient stop pattern clippath mask marker filter feblend fecolormatrix fecomponenttransfer " +
         "fecomposite feconvolvematrix fediffuselighting fedisplacementmap fedistantlight fedropshadow feflood fefunca " +
         "fefuncb fefuncg fefuncr fegaussianblur feimage femerge femergenode femorphology feoffset fepointlight " +
@@ -174,6 +174,78 @@ public class FreePageCleanerTests
     [TestCase("a{b:c(d", "a{b:dropped()")]
     public void WhatIsDroppedFromCssLeavesTheRest(string css, string cleaned) =>
         Assert.That(Clean($"<style>{css}</style>"), Does.Contain($"<style>{cleaned}</style>"));
+
+    //
+    // An svg that a browser opens as a document of its own, as Firefox does with one named with a fragment
+    //
+
+    private const string SvgStart = "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'>";
+
+    /// <summary>What an svg can load something with; each in a small svg with a filter, a mask and so on to be named</summary>
+    private static readonly string[] SvgAttacks =
+    [
+        $"{SvgStart}<style>@import url(//{Evil});</style>", $"{SvgStart}<style>rect{{fill:red}}</style>", $"{SvgStart}<rect style='mask:url(//{Evil})'/>",
+        $"{SvgStart}<rect style='mask:u\\72l(//{Evil})'/>", $"{SvgStart}<rect fill='url(//{Evil}#x)'/>", $"{SvgStart}<rect fill='&#117;rl(//{Evil}#x)'/>",
+        $"{SvgStart}<image href='//{Evil}'/>", $"{SvgStart}<image xlink:href='//{Evil}'/>", $"{SvgStart}<use href='//{Evil}#x'/>", $"{SvgStart}<filter id='x'><feImage href='//{Evil}'/></filter>",
+        $"{SvgStart}<image href='data:image/svg+xml,%3Csvg%3E'/>", $"{SvgStart}<rect style='mask:url(data:image/png;base64,iVBORw0KGgo=)'/>", $"{SvgStart}<a href='//{Evil}'><rect/></a>", $"{SvgStart}<rect onload='fetch(\"//{Evil}\")'/>", $"{SvgStart}<script>fetch('//{Evil}')</script>",
+        $"{SvgStart}<script href='//{Evil}'/>", $"{SvgStart}<animate attributeName='href' to='//{Evil}'/>", $"{SvgStart}<foreignObject><img xmlns='http://www.w3.org/1999/xhtml' src='//{Evil}'/></foreignObject>",
+        $"{SvgStart}<link xmlns='http://www.w3.org/1999/xhtml' rel='stylesheet' href='//{Evil}'/>", $"{SvgStart}<h:style xmlns:h='http://www.w3.org/1999/xhtml'>@import url(//{Evil})</h:style>",
+        $"{SvgStart}<g xml:base='//{Evil}'/>", $"<?xml-stylesheet href='//{Evil}'?>{SvgStart}", $"<!DOCTYPE svg SYSTEM '//{Evil}'>{SvgStart}", $"<!DOCTYPE svg [<!ENTITY x SYSTEM '//{Evil}'>]>{SvgStart}<text>&x;</text>",
+        $"<?xml version='1.0' encoding='utf-7'?>{SvgStart}<text>+ADw-style+AD4-@import url(//{Evil})</text>", $"{SvgStart}<rect>//{Evil}", $"{SvgStart}<b>//{Evil}</b>",
+        $"<svg xmlns='//{Evil}'>", $"<html xmlns='http://www.w3.org/1999/xhtml'><img src='//{Evil}'/><svg></svg></html><svg>"
+    ];
+
+    [TestCaseSource(nameof(SvgAttacks))]
+    public void AnSvgInAnAddressIsDroppedWhenItCouldLoadAnything(string start)
+    {
+        var svg = start + "<filter id='f'/></svg>";
+        foreach (var type in new[] { "image/svg+xml", "image/svg+xml;charset=utf-8", "image/svg+xml;utf8", "IMAGE/SVG+XML", "image/svg+xml;charset=utf-16", "image/x+xml", "font/svg+xml" })
+        {
+            foreach (var address in new[]
+                     {
+                         $"data:{type},{Uri.EscapeDataString(svg)}", $"data:{type};base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(svg))}",
+                         $"data:{type};base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(svg)).TrimEnd('=')}", $"data:{type};base64,{Uri.EscapeDataString(Convert.ToBase64String(Encoding.UTF8.GetBytes(svg)))}"
+                     })
+            {
+                foreach (var fragment in new[] { "", "#f" })
+                {
+                    var css = string.Concat("background mask filter backdrop-filter clip-path offset-path fill stroke marker marker-end cursor list-style content --x"
+                        .Split(' ').Select(p => $"{p}:url(\"{address}{fragment}\");"));
+                    var page = Clean($"<style>p{{{css}}}</style><p style='{WebUtility.HtmlEncode(css)}'>x</p><img src=\"{WebUtility.HtmlEncode(address + fragment)}\">" +
+                                     $"<svg><path filter='url(&quot;{WebUtility.HtmlEncode(address + fragment)}&quot;)'/><feImage href=\"{WebUtility.HtmlEncode(address + fragment)}\"/></svg>");
+                    Assert.That(page, Does.Not.Contain("data:"));
+                }
+            }
+        }
+    }
+
+    // a line drawn in CSS, as many pages have it
+    private const string Line = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 10' preserveAspectRatio='none'%3E%3Cpath d='M2 6C90 2 170 8 280 5' fill='none' stroke='%235d412b' stroke-width='3.500' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E";
+    private static readonly string Sign = "data:image/svg+xml;base64," + Convert.ToBase64String(Encoding.UTF8.GetBytes(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><!-- drawn --><svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xml:space=\"preserve\">" +
+        "<defs><linearGradient id=\"g\"><stop offset=\"0\" stop-color=\"#fff\"/></linearGradient></defs><rect id=\"r\" fill=\"url(#g)\" style=\"opacity:.5\"/><use xlink:href=\"#r\"/></svg>"));
+
+    private static IEnumerable<(string Address, string? Kept)> Addresses() =>
+    [
+        (Line, Line), (Sign, Sign), (Sign.TrimEnd('='), Sign.TrimEnd('=')), (Line.Replace("svg+xml,", "svg+xml;utf8,"), Line.Replace("svg+xml,", "svg+xml;utf8,")),
+        ("data:image/png;base64,iVBORw0KGgo=", "data:image/png;base64,iVBORw0KGgo="), ("data:font/woff2;base64,d09GMg==", "data:font/woff2;base64,d09GMg=="),
+        // no address that loads something keeps its fragment
+        (Line + "#f", Line), (Sign + "#f", Sign), ("data:image/png;base64,iVBORw0KGgo=#f", "data:image/png;base64,iVBORw0KGgo="), ("images/cow.jpg#f", Cow), ("#f", "#f"),
+        // what doesn't say what it is
+        ("data:image/svg+xml;base64,%%%", null), ("data:image/svg+xml;base64,/w==", null), ("data:image/svg+xml,", null), ("data:image/svg+xml,plain", null), ("data:,x", null), ("data:text/css,a{}", null),
+        ("data:image/svg+xml;charset=utf-7,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E", null), ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='#fff'/%3E", null)
+    ];
+
+    [TestCaseSource(nameof(Addresses))]
+    public void AnAddressInCssIsKeptOrDropped((string Address, string? Kept) address) =>
+        Assert.That(PageFiles.CssAddress(address.Address), Is.EqualTo(address.Kept));
+
+    [Test]
+    public void AnSvgThatIsDroppedIsInTheLog()
+    {
+        var result = FreePageCleaner.Clean("<style>a{filter:url(\"data:image/svg+xml,%3Csvg%3E#f\")}</style>", PageFiles, Domain);
+        Assert.That(result.Dropped, Is.EqualTo(new[] { "css Url data:image/svg+xml,%3Csvg%3E#f" }));
+    }
 
     [TestCaseSource(nameof(CssAttacks))]
     public void NoAddressIsLeftInCss(string css)
@@ -397,6 +469,44 @@ public class FreePageCleanerTests
         Assert.That(page, Does.Not.Contain("robots"));
     }
 
+    [TestCase("images/cow.jpg?v=2")]
+    [TestCase("./images/cow.jpg?")]
+    [TestCase("images/cow.jpg?a#b")]
+    [TestCase("images/%63ow.jpg#b?a")]
+    public void AFileIsFoundByItsNameWhateverFollows(string name)
+    {
+        var page = Clean($"<style>p{{background:url({name})}}</style><img src='{name}' srcset='{name} 2x'><svg><image href='{name}'/></svg>");
+        Assert.That(Regex.Count(page, $"\"{Cow}[ \"]"), Is.EqualTo(4), page);
+    }
+
+    [Test]
+    public void ALinkToAFileOfThePageGetsItsAddress()
+    {
+        Assert.That(Clean("<a href='images/cow.jpg'>Cow</a>"), Does.Contain($"<a href=\"{Cow}\">Cow</a>"));
+        Assert.That(Clean("<a href='images/pig.jpg'>Pig</a><a href='#cow'>x</a>"), Does.Contain("<a href=\"images/pig.jpg\">Pig</a><a href=\"#cow\">x</a>"));
+    }
+
+    [TestCase("<b>Fresh</b> <i>milk</i>")]
+    [TestCase("<title>x</title>\n<style>p{}</style>\n <b>Fresh</b> <i>milk</i>")]
+    [TestCase("<html><head> </head>\n<b>Fresh</b> <i>milk</i></html>")]
+    [TestCase("<html>\n<head> </head>\n<body><b>Fresh</b> <i>milk</i></body>\n</html>\n")]
+    public void ABlankBetweenWordsIsKept(string html) =>
+        Assert.That(Clean(html), Does.Contain("<body><b>Fresh</b> <i>milk</i></body>"));
+
+    [Test]
+    public void DataAttributesAreKept()
+    {
+        Assert.That(Clean("<style>p::before{content:attr(data-price)}</style><p data-price='9 kr.' data-a.b=x data=x>Milk"),
+            Does.Contain("<p data-price=\"9 kr.\">Milk"));
+    }
+
+    [Test]
+    public void AnSvgSwitchIsKept()
+    {
+        Assert.That(Clean("<svg><switch><foreignObject><p>x</p></foreignObject><g><text systemLanguage='da'>Hej</text></g></switch></svg>"),
+            Does.Contain("<svg><switch><g><text systemlanguage=\"da\">Hej</text></g></switch></svg>"));
+    }
+
     [Test]
     public void ATagThatIsNotKeptLeavesItsText()
     {
@@ -512,6 +622,7 @@ public class FreePageCleanerTests
         foreach (Match address in Regex.Matches(plain, @"url\(\s*(.{0,200})", RegexOptions.IgnoreCase | RegexOptions.Singleline))
         {
             Assert.That(Regex.IsMatch(address.Groups[1].Value, $"^\"({Files}|#|data:image/|data:font/)"), Is.True, $"{address.Value}: {page}");
+            Assert.That(Regex.IsMatch(address.Groups[1].Value, "^\"[^#\"]+#"), Is.False, $"a fragment in {address.Value}: {page}");
         }
 
         // a set of images has no address but in a url(), and nothing that could bring one in

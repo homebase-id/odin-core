@@ -2,7 +2,8 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Odin.Services.PublicPage.FreePage;
 
@@ -11,14 +12,23 @@ namespace Odin.Services.PublicPage.FreePage;
 /// <c>./images/cow.jpg</c>), and which addresses a browser may load for it: those files, and no others.
 /// </summary>
 /// <param name="addresses">Name to address, the address a path on the identity's own host</param>
-public sealed class FreePageFiles(IReadOnlyDictionary<string, string> addresses)
+/// <remarks>
+/// No address here has a fragment, but for a part of the page itself. Firefox opens an svg that is named with one, such
+/// as <c>filter: url(a.svg#blur)</c>, as a document of its own, and that document loads whatever its CSS names, past
+/// the page's content policy. Without a fragment the same svg is a picture, which loads nothing.
+/// </remarks>
+public sealed partial class FreePageFiles(IReadOnlyDictionary<string, string> addresses)
 {
-    private static readonly string[] CssDataTypes = ["data:image/", "data:font/"];
+    /// <summary>For an svg written into an address: it can name its own parts only, not a file or yet another address</summary>
+    internal static readonly FreePageFiles InsideAnAddress = new(new Dictionary<string, string>());
 
-    /// <summary>The address of the file the page calls <paramref name="name"/>, or null</summary>
+    /// <summary>
+    /// The address of the file the page calls <paramref name="name"/>, or null. What follows the name is left out: a
+    /// <c>?v=2</c> says nothing here, and for a <c>#part</c> see above.
+    /// </summary>
     public string? Find(string name)
     {
-        name = AsTheBrowserReads(name);
+        name = AsTheBrowserReads(name).Split('?', '#')[0];
         return Lookup(name) ?? (name.Contains('%') ? Lookup(Uri.UnescapeDataString(name)) : null);
     }
 
@@ -29,13 +39,44 @@ public sealed class FreePageFiles(IReadOnlyDictionary<string, string> addresses)
     public string? CssAddress(string address)
     {
         address = AsTheBrowserReads(address);
-        if (address.StartsWith('#') || CssDataTypes.Any(t => address.StartsWith(t, StringComparison.OrdinalIgnoreCase)))
+        return address.StartsWith('#') ? address
+            : this == InsideAnAddress ? null
+            : address.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? DataAddress(address)
+            : Find(address);
+    }
+
+    /// <summary>A picture or font written into the address, without its fragment; an svg only when it is clean itself</summary>
+    private static string? DataAddress(string address)
+    {
+        address = address.Split('#')[0];
+        var data = PictureOrFont().Match(address);
+        if (!data.Success || !data.Groups["svg"].Success)
         {
-            return address;
+            return data.Success ? address : null;
         }
 
-        return Find(address);
+        try
+        {
+            var svg = Uri.UnescapeDataString(address[data.Length..]);
+            if (data.Groups["base64"].Success)
+            {
+                svg = svg.Replace(" ", "").TrimEnd('=');
+                svg = StrictUtf8.GetString(Convert.FromBase64String(svg.PadRight((svg.Length + 3) / 4 * 4, '=')));
+            }
+
+            return FreePageCleaner.IsCleanSvg(svg.TrimStart('\ufeff')) ? address : null;
+        }
+        catch (Exception e) when (e is FormatException or DecoderFallbackException)
+        {
+            return null;
+        }
     }
+
+    private static readonly UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
+
+    // No other type that ends in +xml: it is a document like an svg. No other charset: it could hide what the text says
+    [GeneratedRegex(@"^data:(image/(?<svg>svg\+xml)|(image|font)/[a-z0-9.-]+)(;(charset=)?utf-?8)*(?<base64>;base64)?,", RegexOptions.IgnoreCase)]
+    private static partial Regex PictureOrFont();
 
     /// <summary>An address as a browser reads it: without the tabs and newlines in it, or the control characters around it</summary>
     internal static string AsTheBrowserReads(string address)

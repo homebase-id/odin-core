@@ -44,13 +44,14 @@ public static class FreePages
     }
 
     /// <summary>
-    /// The policy a free page is sent with, a second wall beside the cleaning: each holds without the other. No script,
-    /// form, frame or plugin runs, and pictures and fonts come from the page's own drive only. Links work, and what they
-    /// open isn't held by the policy.
+    /// The policy a free page is sent with, a second wall beside the cleaning. No script, form, frame or plugin runs, and
+    /// pictures and fonts come from the page's own drive only. What it doesn't reach is an svg that Firefox opens as a
+    /// document of its own: that one is up to the cleaning (<see cref="FreePageFiles"/>). Links and downloads work when
+    /// a visitor clicks them, and what they open isn't held by the policy.
     /// </summary>
     /// <param name="host">The scheme and host the page is asked for at, such as <c>https://frodo.dotyou.cloud</c></param>
     public static string ContentSecurityPolicy(string host) =>
-        "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'none'; " +
+        "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads; default-src 'none'; " +
         $"img-src {host}{FilesPath} data:; font-src {host}{FilesPath} data:; style-src 'unsafe-inline'; " +
         "form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
 }

@@ -18,6 +18,7 @@ using Odin.Core.Storage.Database;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.YouAuth;
+using Odin.Hosting.UnifiedV2.Drive.Write;
 using Odin.Services.Admin.Tenants;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
@@ -80,7 +81,7 @@ public class FreePageTests : V2Fixture
 
         var files = $"https://{Identities.Frodo}{FilesPath}";
         Assert.That(HeaderOf(response, "Content-Security-Policy"), Is.EqualTo(
-            "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox; default-src 'none'; " +
+            "sandbox allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads; default-src 'none'; " +
             $"img-src {files} data:; font-src {files} data:; style-src 'unsafe-inline'; " +
             "form-action 'none'; base-uri 'none'; frame-ancestors 'none'"));
         Assert.That(HeaderOf(response, "Referrer-Policy"), Is.EqualTo("no-referrer"));
@@ -181,11 +182,80 @@ public class FreePageTests : V2Fixture
         theme = await SaveThemeAsync(owner, new { themeId = PublicSiteTheme.VerticalPosts }, theme);
         await AssertShellAsync(visitor, "/");
 
-        // off, with the page still in the settings, and on again
+        // off, with the page still in the settings, and on again: a site that is off has no page stored
         theme = await ActivateAsync(owner, shop, theme, themeId: PublicSiteTheme.Disabled);
         await AssertShellAsync(visitor, "/");
+        Assert.That(await Store.GetAsync(shop), Is.Null);
         await ActivateAsync(owner, shop, theme);
         Assert.That(await visitor.GetStringAsync("/"), Does.Contain("Our shop"));
+    }
+
+    /// <summary>Saves that overtake each other, or a stop between two of them, can leave the page of another site stored</summary>
+    [Test]
+    public async Task OnlyThePageTheSettingsNameIsSent()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var page = await UploadPageAsync(owner, FarmPage);
+        await ActivateAsync(owner, page);
+        using var visitor = Visitor();
+
+        await Store.SaveAsync(Guid.NewGuid(), "<h1>Another site</h1>");
+        await AssertShellAsync(visitor, "/");
+        await Store.SaveAsync(page, "<h1>This site</h1>");
+        Assert.That(await visitor.GetStringAsync("/"), Is.EqualTo("<h1>This site</h1>"));
+    }
+
+    [Test]
+    public async Task APageThatIsNoLongerPublicIsTakenDown([Values("private", "another type", "deleted", "deleted for good")] string change)
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var former = await UploadPageAsync(owner, "<h1>Before</h1>");
+        var theme = await ActivateAsync(owner, former);
+        var page = await UploadPageAsync(owner, FarmPage);
+        await ActivateAsync(owner, page, theme);
+        using var visitor = Visitor();
+
+        // the last step of activating: the former page's file goes, which is nothing to this one
+        Assert.That((await owner.V1.Drive.SoftDeleteFile(FileOf(former))).IsSuccessStatusCode, Is.True);
+        Assert.That(await visitor.GetStringAsync("/"), Does.Contain("Our farm"));
+
+        if (change == "deleted")
+        {
+            Assert.That((await owner.V1.Drive.SoftDeleteFile(FileOf(page))).IsSuccessStatusCode, Is.True);
+        }
+        else if (change == "deleted for good")
+        {
+            var deleted = await owner.Drives.Writer.HardDeleteBatch(HomePageApp.HomePageConfigDrive.Alias, new HardDeleteBatchRequestV2
+            {
+                Files = [new FileVersionTagV2 { FileId = page, VersionTag = await VersionTagAsync() }]
+            });
+            Assert.That(deleted.Content!.Results.Single().ErrorCode, Is.Null);
+        }
+        else
+        {
+            var isPrivate = change == "private";
+            var version = await UpdateAsync(isPrivate ? AccessControlList.OwnerOnly : AccessControlList.Anonymous, isPrivate ? FreePages.FileType : 7310);
+            await AssertShellAsync(visitor, "/");
+
+            // and back
+            await UpdateAsync(AccessControlList.Anonymous, FreePages.FileType, version);
+            Assert.That(await visitor.GetStringAsync("/"), Does.Contain("Our farm"));
+            return;
+        }
+
+        await AssertShellAsync(visitor, "/");
+
+        async Task<Guid> VersionTagAsync() => (await owner.V1.Drive.GetFileHeader(FileOf(page))).Content!.FileMetadata.VersionTag;
+
+        async Task<Guid> UpdateAsync(AccessControlList visibleTo, int fileType, Guid? version = null)
+        {
+            var updated = await owner.V1.Drive.UpdateExistingMetadata(FileOf(page), version ?? await VersionTagAsync(), new UploadFileMetadata
+            {
+                AppData = new() { FileType = fileType, Content = "{}" }, AccessControlList = visibleTo
+            });
+            Assert.That(updated.StatusCode, Is.EqualTo(HttpStatusCode.OK), updated.Error?.Content);
+            return updated.Content!.NewVersionTag;
+        }
     }
 
     [Test]
@@ -270,8 +340,7 @@ public class FreePageTests : V2Fixture
         };
         if (what == Unpublishable.Deleted)
         {
-            var file = new ExternalFileIdentifier { FileId = page, TargetDrive = HomePageApp.HomePageConfigDrive };
-            Assert.That((await owner.V1.Drive.SoftDeleteFile(file)).IsSuccessStatusCode, Is.True);
+            Assert.That((await owner.V1.Drive.SoftDeleteFile(FileOf(page))).IsSuccessStatusCode, Is.True);
         }
 
         theme = what == Unpublishable.NoFileId
@@ -306,6 +375,10 @@ public class FreePageTests : V2Fixture
     }
 
     //
+
+    private FreePageStore Store => Host.GetTenantScope(Identities.Frodo).Resolve<FreePageStore>();
+
+    private static ExternalFileIdentifier FileOf(Guid page) => new() { FileId = page, TargetDrive = HomePageApp.HomePageConfigDrive };
 
     /// <summary>A browser no one is signed in to: no header of ours</summary>
     private HttpClient Visitor()

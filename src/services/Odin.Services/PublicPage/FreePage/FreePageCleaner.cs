@@ -4,9 +4,11 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Xml;
 using HtmlAgilityPack;
 
 namespace Odin.Services.PublicPage.FreePage;
@@ -33,9 +35,6 @@ public sealed partial class FreePageCleaner
     /// file names become addresses.
     /// </summary>
     public const int MaxDocumentBytes = 512 * 1024;
-
-    /// <summary>What a KeyValue row holds</summary>
-    public const int MaxPageBytes = 1024 * 1024;
 
     // Without a limit, HtmlAgilityPack takes minutes over a document of nothing but <div>
     private const int MaxNesting = 200;
@@ -66,7 +65,7 @@ public sealed partial class FreePageCleaner
         // svg: where and how big
         "x y x1 y1 x2 y2 cx cy r rx ry fx fy fr dx dy d points pathlength viewbox preserveaspectratio " +
         "transform gradienttransform gradientunits spreadmethod offset patternunits patterncontentunits patterntransform " +
-        "clippathunits maskunits maskcontentunits mask-type markerunits markerwidth markerheight refx refy orient " +
+        "systemlanguage clippathunits maskunits maskcontentunits mask-type markerunits markerwidth markerheight refx refy orient " +
         "rotate textlength lengthadjust startoffset method spacing side version " +
         // svg: how it looks
         "fill-opacity fill-rule stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-miterlimit " +
@@ -84,7 +83,7 @@ public sealed partial class FreePageCleaner
 
     // No foreignObject (HTML inside), script, or animate and set (they can change an address after it was checked).
     private static readonly FrozenSet<string> SvgElements = Set(
-        "svg g defs symbol use path rect circle ellipse line polyline polygon text tspan textpath image a title desc style " +
+        "svg g switch defs symbol use path rect circle ellipse line polyline polygon text tspan textpath image a title desc style " +
         "lineargradient radialgradient stop pattern clippath mask marker filter " +
         "feblend fecolormatrix fecomponenttransfer fecomposite feconvolvematrix fediffuselighting fedisplacementmap " +
         "fedistantlight fedropshadow feflood fefunca fefuncb fefuncg fefuncr fegaussianblur feimage femerge femergenode " +
@@ -143,8 +142,8 @@ public sealed partial class FreePageCleaner
         var cleaner = new FreePageCleaner(files, domain);
         cleaner.WriteChildren(document.DocumentNode, inSvg: false);
         var page = cleaner.Assemble(domain);
-        return Encoding.UTF8.GetByteCount(page) > MaxPageBytes
-            ? new CleanedFreePage(null, $"the finished page is over {MaxPageBytes} bytes", cleaner.DroppedList())
+        return Encoding.UTF8.GetByteCount(page) > FreePageStore.MaxPageBytes
+            ? new CleanedFreePage(null, $"the finished page is over {FreePageStore.MaxPageBytes} bytes", cleaner.DroppedList())
             : new CleanedFreePage(page, null, cleaner.DroppedList());
     }
 
@@ -170,12 +169,14 @@ public sealed partial class FreePageCleaner
         {
             switch (child)
             {
-                // blank lines between <html>, <head> and <body> aren't part of the page
-                case HtmlTextNode text when !isOutsideBody || !string.IsNullOrWhiteSpace(text.Text):
-                    AppendText(_body, text.Text);
-                    break;
-                case HtmlTextNode:
+                // Blank lines around <head> and <body> aren't part of the page. Without a <body> tag it starts with
+                // the first thing to see, and a blank after that is one between words
+                case HtmlTextNode text when isOutsideBody && string.IsNullOrWhiteSpace(text.Text) &&
+                                            (_bodyAttributes != null || _body.Length == 0):
                 case HtmlCommentNode:
+                    break;
+                case HtmlTextNode text:
+                    AppendText(_body, text.Text);
                     break;
                 default:
                     WriteElement(child, inSvg);
@@ -353,6 +354,57 @@ public sealed partial class FreePageCleaner
         Dropped($"<link {rel}>");
     }
 
+    /// <summary>
+    /// Whether an svg on its own, written into an address, is one the rules for the page's own svgs leave nothing out of.
+    /// It can't have a style element or a link either, nor a doctype or an instruction, and has to be well-formed.
+    /// </summary>
+    internal static bool IsCleanSvg(string xml)
+    {
+        var rules = new FreePageCleaner(FreePageFiles.InsideAnAddress, "");
+        try
+        {
+            using var reader = XmlReader.Create(new StringReader(xml),
+                new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+            while (reader.Read())
+            {
+                var isKept = reader.NodeType switch
+                {
+                    XmlNodeType.Element => reader.NamespaceURI == "http://www.w3.org/2000/svg" &&
+                                           SvgElements.Contains(reader.LocalName) && reader.LocalName.ToLowerInvariant() is not ("style" or "a") &&
+                                           rules.AreAttributesClean(reader),
+                    XmlNodeType.XmlDeclaration => (reader.GetAttribute("encoding") ?? "utf-8").Equals("utf-8", StringComparison.OrdinalIgnoreCase),
+                    XmlNodeType.ProcessingInstruction => false,
+                    _ => true
+                };
+                if (!isKept)
+                {
+                    return false;
+                }
+            }
+
+            return rules._dropped.Count == 0;
+        }
+        catch (XmlException)
+        {
+            return false;
+        }
+    }
+
+    private bool AreAttributesClean(XmlReader reader)
+    {
+        var element = reader.LocalName.ToLowerInvariant();
+        while (reader.MoveToNextAttribute())
+        {
+            var isPlain = reader.Name is "xmlns" or "xml:space" or "xml:lang" || reader.Prefix == "xmlns";
+            if (!isPlain && CleanAttribute(element, reader.Name.ToLowerInvariant(), reader.Value) == null)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     //
     // Attributes
     //
@@ -408,12 +460,12 @@ public sealed partial class FreePageCleaner
         "srcset" => SourceSet(value),
         "href" or "xlink:href" => element switch
         {
-            "a" => Link(value, LinkSchemes),
+            "a" => _files.Find(value) ?? Link(value, LinkSchemes),
             "image" or "feimage" => FileAddress(value),
             _ => PartOfThePage(value)
         },
         "target" => OpensTab(value) ? "_blank" : null,
-        _ => Attributes.Contains(name) || AriaAttribute().IsMatch(name) ? value : null
+        _ => Attributes.Contains(name) || AriaOrDataAttribute().IsMatch(name) ? value : null
     };
 
     private static bool OpensTab(string target) => target.Trim().Equals("_blank", StringComparison.OrdinalIgnoreCase);
@@ -518,8 +570,8 @@ public sealed partial class FreePageCleaner
     internal static FrozenSet<string> Set(string names) =>
         names.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    [GeneratedRegex(@"^aria-[a-z]+\z")]
-    private static partial Regex AriaAttribute();
+    [GeneratedRegex(@"^(aria-[a-z]+|data-[a-z0-9-]+)\z")]
+    private static partial Regex AriaOrDataAttribute();
 
     [GeneratedRegex(@"^([a-zA-Z][a-zA-Z0-9+.\-]*):")]
     private static partial Regex Scheme();

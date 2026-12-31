@@ -58,7 +58,8 @@ public class HomebasePublicPageService(
     {
         try
         {
-            switch (await publicSiteSwitch.GetStateAsync())
+            var (state, freePageFileId) = await publicSiteSwitch.GetStateAsync();
+            switch (state)
             {
                 case PublicSiteState.NotAllowed:
                     await WriteAsync(NoWebPresenceHtml);
@@ -72,7 +73,8 @@ public class HomebasePublicPageService(
                     return;
             }
 
-            if (httpContextAccessor.HttpContext.Request.Path == "/" && await TryWriteFreePageAsync())
+            if (freePageFileId != null && httpContextAccessor.HttpContext.Request.Path == "/" &&
+                await TryWriteFreePageAsync(freePageFileId.Value))
             {
                 return;
             }
@@ -91,10 +93,10 @@ public class HomebasePublicPageService(
     }
 
     /// <summary>The homepage as the owner made it (<see cref="FreePages"/>), when the active site is such a page</summary>
-    private async Task<bool> TryWriteFreePageAsync()
+    /// <param name="fileId">The page's file, as the settings name it: the page of another site is never sent</param>
+    private async Task<bool> TryWriteFreePageAsync(Guid fileId)
     {
-        var page = await freePageStore.GetAsync();
-        if (page == null)
+        if (await freePageStore.GetAsync(fileId) is not { } page)
         {
             return false;
         }
@@ -104,7 +106,7 @@ public class HomebasePublicPageService(
 
         // Of what is sent, not of when it was published: a visitor never keeps the page of another site for this one.
         // Weak, since the answer may be compressed on its way.
-        var version = new EntityTagHeaderValue($"\"{Convert.ToHexString(SHA256.HashData(page))}\"", isWeak: true);
+        var version = new EntityTagHeaderValue($"\"{Convert.ToHexString(SHA256.HashData(page.Span))}\"", isWeak: true);
         response.Headers[HeaderNames.ETag] = version.ToString();
         response.Headers[HeaderNames.ContentSecurityPolicy] =
             FreePages.ContentSecurityPolicy($"{request.Scheme}://{request.Host.ToUriComponent()}");
