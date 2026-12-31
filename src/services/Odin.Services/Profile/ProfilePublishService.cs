@@ -379,45 +379,47 @@ public class ProfilePublishService(
 
     /// <summary>
     /// Publishes the homepage when the active site is a free page (<see cref="FreePages"/>), and takes a former one down
-    /// in every other case. Also when it can't be published, whatever the reason: the homepage of another site must not
-    /// stay up in its place.
+    /// in every other case, also when the page is one that can't be published. Not when something couldn't be read: that
+    /// says nothing about the page, and one of another site is never sent, since a visit goes by the settings too.
     /// </summary>
     /// <param name="changedFileId">The file that changed, when that is why: nothing is done unless it is the active page's</param>
     private async Task RepublishFreePageAsync(IOdinContext publishContext, Guid? changedFileId = null)
     {
-        try
+        // Another publish may run beside this one, and the last to store may be the one that read first. So each looks
+        // again after it stored, and goes again when what it stored is no longer so: the last one is right.
+        (Guid? FileId, Guid? Version)? stored = null;
+        Exception problem = null;
+        for (var round = 1; round <= MaxFreePageRounds; round++)
         {
-            var active = await ReadActiveFreePageAsync(publishContext);
-            if (changedFileId != null && changedFileId != active.FileId)
+            try
             {
-                return;
-            }
-
-            // Another publish may run beside this one, and the last to store may be the one that read first. So each
-            // looks again after it stored, and goes again when what it stored is no longer so: the last one is right.
-            for (var round = 1; round <= MaxFreePageRounds; round++)
-            {
-                await StoreFreePageAsync(active.FileId, active.Header, publishContext);
-
-                var stored = active;
-                active = await ReadActiveFreePageAsync(publishContext);
-                if (active.FileId == stored.FileId && active.Header?.FileMetadata.VersionTag == stored.Header?.FileMetadata.VersionTag)
+                var (fileId, header) = await ReadActiveFreePageAsync(publishContext);
+                var active = (fileId, header?.FileMetadata.VersionTag);
+                if (stored == active || (stored == null && changedFileId != null && changedFileId != fileId))
                 {
                     return;
                 }
-            }
 
-            logger.LogWarning("The active free page changed {Rounds} times while it was published", MaxFreePageRounds);
+                if (fileId != null && header == null)
+                {
+                    logger.LogWarning("Free page not published: file {FileId} isn't a public page", fileId);
+                }
+
+                var html = header == null ? null : await BuildFreePageAsync(header, publishContext);
+                await (html == null ? freePageStore.ClearAsync() : freePageStore.SaveAsync(header.FileId, html));
+                stored = active;
+            }
+            catch (Exception e)
+            {
+                problem = e;
+            }
         }
-        catch (Exception e)
-        {
-            // Not knowing the active site is no reason to take its page down. If it is another site's by now, it isn't
-            // sent: a visit goes by the settings too.
-            logger.LogWarning(e, "Could not read the published theme; leaving the free page as it is");
-        }
+
+        logger.LogWarning(problem, "The free page could not be published as it is now, in {Rounds} rounds; what is stored stays",
+            MaxFreePageRounds);
     }
 
-    private const int MaxFreePageRounds = 10;
+    private const int MaxFreePageRounds = 5;
 
     /// <summary>
     /// The free page the settings name, or no id when the active site is none; and its file, or none when that isn't a
@@ -431,43 +433,13 @@ public class ProfilePublishService(
             return (null, null);
         }
 
-        try
-        {
-            var file = new InternalDriveFileId(HomePageConfigDrive.Alias, fileId.Value);
-            var header = await fileSystem.Storage.GetSharedSecretEncryptedHeader(file, publishContext);
+        var file = new InternalDriveFileId(HomePageConfigDrive.Alias, fileId.Value);
+        var header = await fileSystem.Storage.GetSharedSecretEncryptedHeader(file, publishContext);
 
-            // the same rule as for everything else that is published: what isn't public to begin with never is
-            var isPublicPage = header?.FileMetadata.AppData.FileType == FreePages.FileType &&
-                               staticFileContentService.Filter([header]).Any();
-            return (fileId, isPublicPage ? header : null);
-        }
-        catch (Exception e)
-        {
-            logger.LogWarning(e, "Could not read the file of free page {FileId}", fileId);
-            return (fileId, null);
-        }
-    }
-
-    private async Task StoreFreePageAsync(Guid? fileId, SharedSecretEncryptedFileHeader header, IOdinContext publishContext)
-    {
-        string html = null;
-        try
-        {
-            if (header != null)
-            {
-                html = await BuildFreePageAsync(header, publishContext);
-            }
-            else if (fileId != null)
-            {
-                logger.LogWarning("Free page not published: file {FileId} isn't a public page", fileId);
-            }
-        }
-        catch (Exception e)
-        {
-            logger.LogWarning(e, "Failed to publish free page {FileId}; taking down any that is up", fileId);
-        }
-
-        await (html == null ? freePageStore.ClearAsync() : freePageStore.SaveAsync(fileId.Value, html));
+        // the same rule as for everything else that is published: what isn't public to begin with never is
+        var isPublicPage = header?.FileMetadata.AppData.FileType == FreePages.FileType &&
+                           staticFileContentService.Filter([header]).Any();
+        return (fileId, isPublicPage ? header : null);
     }
 
     /// <summary>The free page in the file, cleaned; null when it can't be published</summary>

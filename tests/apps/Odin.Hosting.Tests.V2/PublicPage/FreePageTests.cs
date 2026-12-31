@@ -269,6 +269,31 @@ public class FreePageTests : V2Fixture
         Assert.That(await visitor.GetStringAsync("/"), Does.Contain("Our farm"));
     }
 
+    /// <summary>A read that fails says nothing about the page, which stays; the next publish is right again</summary>
+    [Test]
+    public async Task APageWhoseDocumentCannotBeReadOnceStaysUp()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var page = await UploadPageAsync(owner, FarmPage);
+        var theme = await ActivateAsync(owner, page);
+        using var visitor = Visitor();
+
+        var path = await StoredPayloadPathAsync(owner, HomePageApp.HomePageConfigDrive, page, FreePages.DocumentPayloadKey);
+        File.Move(path, path + ".away");
+        theme = await ActivateAsync(owner, page, theme);
+        Assert.That(await visitor.GetStringAsync("/"), Does.Contain("Our farm"));
+
+        // but another page that can't be read isn't one to show this one for
+        var other = await UploadPageAsync(owner, "<h1>Our shop</h1>");
+        File.Delete(await StoredPayloadPathAsync(owner, HomePageApp.HomePageConfigDrive, other, FreePages.DocumentPayloadKey));
+        theme = await ActivateAsync(owner, other, theme);
+        await AssertShellAsync(visitor, "/");
+
+        File.Move(path + ".away", path);
+        await ActivateAsync(owner, page, theme);
+        Assert.That(await visitor.GetStringAsync("/"), Does.Contain("Our farm"));
+    }
+
     [Test]
     public async Task ASignInLinkGetsTheBrowserApp()
     {
