@@ -270,40 +270,4 @@ public partial class SelectiveShareTests
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"{how}: {response.Error?.Content}");
         return await response.Content!.ReadAsByteArrayAsync();
     }
-
-    /// <summary>
-    /// Sam's device on Frodo's server with the token Sam's own server fetched for the peer socket, as a daemon would
-    /// download what Frodo shares with Sam.
-    /// </summary>
-    private sealed class PeerTokenCaller : IV2Caller
-    {
-        public OdinId Identity { get; }
-        public InProcessApiClientFactory Factory { get; }
-        public AuthV2Client Auth { get; }
-        public DriveHandles Drives { get; }
-        public V1Handles V1 { get; }
-
-        private PeerTokenCaller(OdinHost host, OdinId sharer, ClientAuthenticationToken token, SensitiveByteArray? sharedSecret)
-        {
-            Identity = sharer;
-            Factory = new InProcessApiClientFactory(host, YouAuthDefaults.XTokenCookieName, token, sharedSecret);
-            Auth = new AuthV2Client(Identity, Factory);
-            Drives = new DriveHandles(Identity, Factory);
-            V1 = new V1Handles(Identity, Factory);
-        }
-
-        public static async Task<PeerTokenCaller> ForAsync(OwnerSession member, OwnerSession sharer)
-        {
-            var response = await member.RefitFor<IDrivePeerNotificationHttpClientApiV2>()
-                .GetToken(new GetRemoteTokenRequest { Identity = sharer.Identity });
-            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
-            var token = ClientAuthenticationToken.FromPortableBytes64(response.Content!.AuthenticationToken64);
-            Assert.That(token.ClientTokenType, Is.EqualTo(ClientTokenType.PeerNotificationSubscriber));
-            return new PeerTokenCaller(sharer.Host, sharer.Identity, token, response.Content.SharedSecret.ToSensitiveByteArray());
-        }
-
-        /// <summary>Any <paramref name="token"/> on the sharer's server, with no shared secret.</summary>
-        public static PeerTokenCaller With(OwnerSession sharer, ClientAuthenticationToken token) =>
-            new(sharer.Host, sharer.Identity, token, null);
-    }
 }

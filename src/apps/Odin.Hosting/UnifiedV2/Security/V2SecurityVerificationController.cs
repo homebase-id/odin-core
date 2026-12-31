@@ -6,7 +6,6 @@ using Odin.Hosting.Controllers.Base;
 using Odin.Hosting.Controllers.OwnerToken.Security;
 using Odin.Hosting.UnifiedV2.Authentication.Policy;
 using Odin.Services.Base;
-using Odin.Services.Configuration;
 using Odin.Services.JobManagement;
 using Odin.Services.Security;
 using Odin.Services.Security.Health;
@@ -18,6 +17,8 @@ namespace Odin.Hosting.UnifiedV2.Security;
 
 /// <summary>
 /// The security health checks: V2 of <c>SecurityVerificationController</c>, same services, owner console only.
+/// <c>recovery-info</c> and the monthly report's switch are on <see cref="V2SecurityStatusController"/>, for the Chat app
+/// too.
 /// </summary>
 /// <remarks>
 /// The actions marked <c>NoSharedSecret</c> are the ones V1 exempts by path in <c>SharedSecretEncryptionMiddleware</c>,
@@ -31,7 +32,6 @@ namespace Odin.Hosting.UnifiedV2.Security;
 [ApiExplorerSettings(GroupName = "v2")]
 public class V2SecurityVerificationController(
     OwnerSecurityHealthService securityHealthService,
-    TenantConfigService tenantConfigService,
     TenantContext tenantContext,
     IJobManager jobManager) : OdinControllerBase
 {
@@ -52,31 +52,6 @@ public class V2SecurityVerificationController(
     {
         await securityHealthService.VerifyRecoveryKeyAsync(reply, WebOdinContext);
         return new OkResult();
-    }
-
-    [HttpGet("recovery-info")]
-    [SwaggerOperation(Tags = [SwaggerInfo.OwnerSecurity])]
-    [NoSharedSecretOnRequest]
-    [NoSharedSecretOnResponse]
-    public async Task<RecoveryInfo> GetRecoveryInfo([FromQuery] bool live = false)
-    {
-        return await securityHealthService.GetRecoveryInfo(live, WebOdinContext);
-    }
-
-    [HttpPost("update-monthly-security-health-report-status")]
-    [SwaggerOperation(Tags = [SwaggerInfo.OwnerSecurity])]
-    [NoSharedSecretOnRequest]
-    [NoSharedSecretOnResponse]
-    public async Task<IActionResult> UpdateMonthlyReportStatus([FromQuery] bool enabled = false)
-    {
-        var request = new UpdateFlagRequest()
-        {
-            FlagName = TenantConfigFlagNames.SendMonthlySecurityHealthReport.ToString(),
-            Value = enabled.ToString()
-        };
-
-        await tenantConfigService.UpdateSystemFlagAsync(request, WebOdinContext);
-        return Ok();
     }
 
     [HttpPost("force-send-monthly-security-health-report")]
@@ -100,16 +75,6 @@ public class V2SecurityVerificationController(
         });
 
         return Ok();
-    }
-
-    [HttpGet("monthly-security-health-report-status")]
-    [SwaggerOperation(Tags = [SwaggerInfo.OwnerSecurity])]
-    [NoSharedSecretOnRequest]
-    [NoSharedSecretOnResponse]
-    public async Task<IActionResult> GetSecurityHealthReportStatus()
-    {
-        var settings = await tenantConfigService.GetTenantSettingsAsync();
-        return Ok(settings.SendMonthlySecurityHealthReport);
     }
 
     [HttpPost("update-recovery-email")]

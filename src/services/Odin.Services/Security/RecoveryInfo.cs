@@ -25,6 +25,12 @@ public class RecoveryInfo
     
     public DealerRecoveryRiskReport RecoveryRisk { get; set; }
 
+    /// <summary>
+    /// Whether the deal can't recover as it is, and the owner's next password login deals it again
+    /// (<c>ZeroKnowledgeRecoveryService.DealNeedsDealingAsync</c>)
+    /// </summary>
+    public bool DealNeedsDealing { get; init; }
+
 
     public bool HasRecoveryKeyBeenViewed { get; set; }
 }

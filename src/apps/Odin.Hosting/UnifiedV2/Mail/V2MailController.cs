@@ -155,6 +155,17 @@ public class V2MailController(EmailAppService emailAppService) : OdinControllerB
         return await emailAppService.CreateRoundTripChallengeAsync(WebOdinContext);
     }
 
+    /// <summary>
+    /// Writes this identity's mail DNS records again: the owner console's repair button, and the Email app's.  On the
+    /// owner's path, but here because <see cref="V2OwnerMailController"/> is owner only as a whole.
+    /// </summary>
+    [SwaggerOperation(Tags = [SwaggerInfo.OwnerSecurity])]
+    [HttpPost(UnifiedApiRouteConstants.MailOwner + "/publish-dns-records")]
+    public async Task<MailDnsPublishResult> PublishDnsRecords()
+    {
+        return await emailAppService.PublishDnsRecordsAsync(WebOdinContext);
+    }
+
     private static byte[] ParseClientEntropy(string clientEntropyBase64)
     {
         if (string.IsNullOrEmpty(clientEntropyBase64))
