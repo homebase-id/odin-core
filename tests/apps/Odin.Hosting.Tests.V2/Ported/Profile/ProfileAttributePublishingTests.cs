@@ -131,6 +131,13 @@ public class ProfileAttributePublishingTests : V2Fixture
         var imageResp = await client.GetAsync($"https://{Identities.Frodo}/pub/image");
         Assert.That(imageResp.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"actual {imageResp.StatusCode}");
         Assert.That(imageResp.Content.Headers.ContentType?.MediaType, Is.EqualTo("image/jpeg"));
+        Assert.That(string.Join("|", imageResp.Headers.GetValues("X-Content-Type-Options")), Is.EqualTo("nosniff"));
+
+        var again = new HttpRequestMessage(HttpMethod.Get, $"https://{Identities.Frodo}/pub/image");
+        again.Headers.TryAddWithoutValidation("If-Modified-Since", DateTimeOffset.UtcNow.AddHours(1).ToString("R"));
+        var unchangedResp = await client.SendAsync(again);
+        Assert.That(unchangedResp.StatusCode, Is.EqualTo(HttpStatusCode.NotModified));
+        Assert.That(string.Join("|", unchangedResp.Headers.GetValues("X-Content-Type-Options")), Is.EqualTo("nosniff"));
 
         var bytes = await imageResp.Content.ReadAsByteArrayAsync();
         Assert.That(bytes, Is.EqualTo(thumbBytes), "the 250px thumbnail should be reused as the public image");
