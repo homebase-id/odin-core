@@ -38,15 +38,7 @@ public class V2MailRelayRepairTests : V2Fixture
     private readonly FakeMailRelayProvider _relay = new();
 
     protected override IReadOnlyDictionary<string, string?> ConfigOverrides =>
-        new Dictionary<string, string?>
-        {
-            ["Email:TenantMail:Enabled"] = "true",
-            ["Email:TenantMail:MxNodes:0"] = "mx1.dotyou.cloud",
-            ["Email:TenantMail:SpfIncludeTarget"] = "_spf.dotyou.cloud",
-            ["Email:TenantMail:DmarcReportEmail"] = "dmarc-reports@dotyou.cloud",
-            ["Email:TenantMail:TlsReportEmail"] = "tls-reports@dotyou.cloud",
-            ["Email:DkimStorageKey"] = "BAADF00DBAADF00DBAADF00DBAADF00DBAADF00DBAADF00DBAADF00DBAADF00D",
-        };
+        MailTestConfig.TenantMailWithoutRelay;
 
     protected override void ConfigureRootContainer(ContainerBuilder cb)
     {

@@ -271,8 +271,7 @@ public class TenantConfigService(
             throw new OdinClientException("Invalid flag name", OdinClientErrorCode.InvalidFlagName);
         }
 
-        var cfg = await ConfigStorage.GetAsync<TenantSettings>(identityDatabase.KeyValueCached, TenantSettings.ConfigKey) ??
-                  new TenantSettings();
+        var cfg = await LoadTenantSettingsForChangeAsync();
 
         switch (flag)
         {
@@ -354,11 +353,14 @@ public class TenantConfigService(
     {
         SecurityStatusCaller.Assert(odinContext);
 
-        var cfg = await ConfigStorage.GetAsync<TenantSettings>(identityDatabase.KeyValueCached, TenantSettings.ConfigKey) ??
-                  new TenantSettings();
+        var cfg = await LoadTenantSettingsForChangeAsync();
         cfg.SendMonthlySecurityHealthReport = enabled;
         await SaveTenantSettingsAsync(cfg);
     }
+
+    // Never TenantSettings.Default, which every tenant shares
+    private async Task<TenantSettings> LoadTenantSettingsForChangeAsync() =>
+        await ConfigStorage.GetAsync<TenantSettings>(identityDatabase.KeyValueCached, TenantSettings.ConfigKey) ?? new TenantSettings();
 
     private async Task SaveTenantSettingsAsync(TenantSettings cfg)
     {

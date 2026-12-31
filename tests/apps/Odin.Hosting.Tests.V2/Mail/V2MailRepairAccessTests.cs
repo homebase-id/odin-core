@@ -28,15 +28,7 @@ public class V2MailRepairAccessTests : V2Fixture
     }
 
     protected override IReadOnlyDictionary<string, string?> ConfigOverrides =>
-        new Dictionary<string, string?>
-        {
-            ["Email:TenantMail:Enabled"] = "true",
-            ["Email:TenantMail:MxNodes:0"] = "mx1.dotyou.cloud",
-            ["Email:TenantMail:SpfIncludeTarget"] = "_spf.dotyou.cloud",
-            ["Email:TenantMail:DmarcReportEmail"] = "dmarc-reports@dotyou.cloud",
-            ["Email:TenantMail:TlsReportEmail"] = "tls-reports@dotyou.cloud",
-            ["Email:DkimStorageKey"] = "BAADF00DBAADF00DBAADF00DBAADF00DBAADF00DBAADF00DBAADF00DBAADF00D",
-        };
+        MailTestConfig.TenantMailWithoutRelay;
 
     private static DriveSpec EmailDrive() => new(EmailApp.EmailDrive, "Email", AllowAnonymousReads: false, OwnerOnly: true);
 

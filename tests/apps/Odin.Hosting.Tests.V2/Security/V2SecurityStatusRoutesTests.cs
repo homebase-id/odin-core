@@ -14,7 +14,6 @@ using Moq;
 using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Dns;
-using Odin.Core.Identity;
 using Odin.Core.Serialization;
 using Odin.Core.Util;
 using Odin.Core.X509;
@@ -24,6 +23,7 @@ using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Auth;
 using Odin.Hosting.Tests.V2.Hosting;
+using Odin.Hosting.Tests.V2.OwnerConsole;
 using Odin.Hosting.Tests.V2.Ported.Shamir;
 using Odin.Hosting.Tests.V2.ZeroKnowledge;
 using Odin.Hosting.UnifiedV2;
@@ -32,7 +32,6 @@ using Odin.Hosting.UnifiedV2.Security;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authentication.Owner;
 using Odin.Services.Authentication.YouAuth;
-using Odin.Services.Authorization.Acl;
 using Odin.Services.Authorization.ExchangeGrants;
 using Odin.Services.Base;
 using Odin.Services.Certificate;
@@ -77,9 +76,6 @@ public class V2SecurityStatusRoutesTests : ShamirFixture
 
         [Get(UnifiedApiRouteConstants.Dns + "/status")]
         Task<ApiResponse<DnsHealthResult>> GetDnsStatus();
-
-        [Post(UnifiedApiRouteConstants.Configuration + "/system/update-flag")]
-        Task<ApiResponse<bool>> UpdateFlag([Body] UpdateFlagRequest request);
     }
 
     /// <summary>The host's automated identities too, for an automated deal.</summary>
@@ -190,11 +186,8 @@ public class V2SecurityStatusRoutesTests : ShamirFixture
 
         var sam = players[0];
         await PrepareConnectionsAsync(owner, [sam]);
-        var peerToken = await OkAsync(sam.RefitFor<IDrivePeerNotificationHttpClientApiV2>()
-            .GetToken(new GetRemoteTokenRequest { Identity = owner.Identity }));
-        var peer = new InProcessApiClientFactory(Host, YouAuthDefaults.XTokenCookieName,
-            ClientAuthenticationToken.FromPortableBytes64(peerToken.AuthenticationToken64), peerToken.SharedSecret.ToSensitiveByteArray());
-        using (var client = peer.CreatePlainHttpClient(owner.Identity))
+        var peer = await PeerTokenCaller.ForAsync(sam, owner);
+        using (var client = peer.Factory.CreatePlainHttpClient(owner.Identity))
         {
             await V2OwnerSecurityRoutesTests.AssertRefusedOnAsync(StatusController, client, "a connected peer");
         }
@@ -210,10 +203,6 @@ public class V2SecurityStatusRoutesTests : ShamirFixture
         var chat = await ChatOf(owner);
         using var client = chat.Factory.CreatePlainHttpClient(owner.Identity);
         await V2OwnerSecurityRoutesTests.AssertEveryOwnerRouteRefusesAsync(client, "the Chat app");
-
-        // The Email app's, by its drive, not by being Chat
-        var repair = await client.PostAsync($"{UnifiedApiRouteConstants.MailOwner}/publish-dns-records", null);
-        Assert.That(repair.IsSuccessStatusCode, Is.False);
     }
 
     //
@@ -229,7 +218,7 @@ public class V2SecurityStatusRoutesTests : ShamirFixture
         var config = Host.GetTenantScope(owner.Identity.DomainName).Resolve<TenantConfigService>();
 
         // One other flag away from its default, so a write that dropped the rest would show
-        await OkAsync(owner.RefitFor<IRoutes>().UpdateFlag(new UpdateFlagRequest
+        await OkAsync(owner.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>().UpdateFlag(new UpdateFlagRequest
         {
             FlagName = nameof(TenantConfigFlagNames.AnonymousVisitorsCanViewConnections), Value = "true"
         }));
@@ -237,11 +226,10 @@ public class V2SecurityStatusRoutesTests : ShamirFixture
 
         foreach (var enabled in new[] { true, false, true })
         {
-            var changed = await client.PostAsync(
-                Recovery($"update-monthly-security-health-report-status?enabled={enabled.ToString().ToLowerInvariant()}"), null);
+            var expected = enabled ? "true" : "false";
+            var changed = await client.PostAsync(Recovery($"update-monthly-security-health-report-status?enabled={expected}"), null);
             Assert.That(changed.StatusCode, Is.EqualTo(HttpStatusCode.OK), await changed.Content.ReadAsStringAsync());
 
-            var expected = enabled ? "true" : "false";
             Assert.That(await PlainGetAsync(chat, Recovery("monthly-security-health-report-status")), Is.EqualTo(expected));
             Assert.That(await PlainGetAsync(owner, Recovery("monthly-security-health-report-status")), Is.EqualTo(expected), "the console sees it");
         }
@@ -252,7 +240,7 @@ public class V2SecurityStatusRoutesTests : ShamirFixture
 
         foreach (var flag in Enum.GetNames<TenantConfigFlagNames>())
         {
-            var refused = await chat.RefitFor<IRoutes>().UpdateFlag(new UpdateFlagRequest { FlagName = flag, Value = "true" });
+            var refused = await chat.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>().UpdateFlag(new UpdateFlagRequest { FlagName = flag, Value = "true" });
             Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), flag);
         }
 
@@ -351,7 +339,6 @@ public class V2SecurityStatusRoutesTests : ShamirFixture
     {
         var (owner, _) = Cast();
         var chat = await ChatOf(owner);
-        await MakeZeroKnowledgeAsync(owner);
         await ArrangeServerMadeAutomatedDealAsync(owner);
 
         async Task AssertFlagAsync(bool expected)

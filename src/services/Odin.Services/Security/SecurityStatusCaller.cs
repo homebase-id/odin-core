@@ -14,8 +14,11 @@ namespace Odin.Services.Security;
 /// </summary>
 public static class SecurityStatusCaller
 {
-    public static bool IsAllowed(IOdinContext odinContext) =>
-        odinContext.Caller.IsOwner && (AppIdOf(odinContext) is not { } appId || appId == ChatApp.AppId);
+    public static bool IsAllowed(IOdinContext odinContext)
+    {
+        var appId = AppIdOf(odinContext);
+        return odinContext.Caller.IsOwner && (appId == null || appId == ChatApp.AppId);
+    }
 
     public static void Assert(IOdinContext odinContext)
     {

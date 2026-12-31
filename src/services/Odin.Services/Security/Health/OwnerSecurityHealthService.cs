@@ -114,7 +114,7 @@ public class OwnerSecurityHealthService(
             Status = await GetVerificationStatusInternalAsync(),
             HasRecoveryKeyBeenViewed = await recoveryService.HasRecoveryKeyBeenViewed(),
             RecoveryRisk = DealerShardAnalyzer.Analyze(package, healthCheckStatus),
-            DealNeedsDealing = await zeroKnowledgeRecoveryService.DealNeedsDealingAsync(odinContext)
+            DealNeedsDealing = await zeroKnowledgeRecoveryService.DealNeedsDealingAsync(package, recoveryInfo?.Email)
         };
     }
 
@@ -139,13 +139,7 @@ public class OwnerSecurityHealthService(
         await recoveryService.UpdateAccountRecoveryEmail(nonceId);
         
         logger.LogDebug("Account Recovery Email verified, enabling security health report");
-        var request = new UpdateFlagRequest()
-        {
-            FlagName = TenantConfigFlagNames.SendMonthlySecurityHealthReport.ToString(),
-            Value = true.ToString()
-        };
-
-        await tenantConfigService.UpdateSystemFlagAsync(request, odinContext);
+        await tenantConfigService.UpdateMonthlySecurityHealthReportAsync(true, odinContext);
     }
 
     /// <summary>
