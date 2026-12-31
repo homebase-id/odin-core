@@ -112,6 +112,9 @@ public class FreePageCleanerTests
     {
         var page = Clean(Attacks.Single(a => a.Name == name).Html);
         AssertOnlyWhatIsAllowed(page);
+
+        // read once more it says the same: nothing in it was waiting to be read as something else
+        Assert.That(Clean(page.Replace(Cow, "images/cow.jpg")), Is.EqualTo(page));
     }
 
     /// <summary>All of them in one document: what one leaves open runs into the next</summary>

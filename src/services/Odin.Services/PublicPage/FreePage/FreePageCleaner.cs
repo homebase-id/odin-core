@@ -329,7 +329,7 @@ public sealed partial class FreePageCleaner
 
         output.Append("<style").Append(Attributes(node, "style", inSvg: false)).Append('>');
         output.Append(_css.CleanStylesheet(css));
-        output.Append("</style>\n");
+        output.Append("</style>").Append(output == _head ? "\n" : "");
     }
 
     private void WriteMeta(HtmlNode node)
