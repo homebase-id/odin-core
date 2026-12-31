@@ -318,6 +318,8 @@ public class EmailAppService(
         if (!odinContext.Caller.HasMasterKey)
         {
             await AssertEmailDriveAccessAsync(odinContext);
+            AssertTenantMailEnabled();
+            await mailActivationService.AssertMayHaveEmailAsync();
         }
 
         return await mailActivationService.PublishMailDnsRecordsAsync();

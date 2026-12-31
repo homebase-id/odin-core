@@ -779,7 +779,8 @@ The owner console's V2 security, DNS and owner mail routes are owner only, but f
   only system flag the app may change (`TenantConfigService.UpdateMonthlySecurityHealthReportAsync`). What needs the
   master key's value, or the zero-knowledge master key, stays in the console.
 - **`mail/owner/publish-dns-records`** (`V2MailController`) answers the owner console and an app with Read and Write on
-  the email drive, as the other email actions do; being the Chat app doesn't count there.
+  the email drive, as the other email actions do; being the Chat app doesn't count there. An app is
+  refused when the plan has no email, as in setup.
 
 ## 10. Things noticed while writing this (not fixed)
 

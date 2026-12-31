@@ -10,6 +10,7 @@ internal static class MailTestConfig
     public static readonly IReadOnlyDictionary<string, string?> TenantMailWithoutRelay =
         new Dictionary<string, string?>
         {
+            ["HostingProvider:DefaultEmailEnabled"] = "true",
             ["Email:TenantMail:Enabled"] = "true",
             ["Email:TenantMail:MxNodes:0"] = "mx1.dotyou.cloud",
             ["Email:TenantMail:SpfIncludeTarget"] = "_spf.dotyou.cloud",
