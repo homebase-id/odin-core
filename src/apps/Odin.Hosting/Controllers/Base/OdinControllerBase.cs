@@ -266,6 +266,7 @@ public abstract class OdinControllerBase : ControllerBase
             HttpContext.Response.Headers.ContentRange = payloadStream.ContentRange.ToString();
         }
 
+        StoredFileHeaders.Apply(HttpContext.Response, contentType);
         return new FileStreamResult(payloadStream.Stream, contentType);
     }
 
@@ -275,6 +276,7 @@ public abstract class OdinControllerBase : ControllerBase
     protected FileStreamResult StoredStreamResult(Stream stream, string contentType)
     {
         HttpContext.Response.ContentLength = stream.Length;
+        StoredFileHeaders.Apply(HttpContext.Response, contentType);
         return new FileStreamResult(stream, contentType);
     }
 
@@ -296,6 +298,7 @@ public abstract class OdinControllerBase : ControllerBase
         HttpContext.Response.Headers.Append(HttpHeaderConstants.DecryptedContentType, decryptedContentType);
         HttpContext.Response.Headers.LastModified = DriveFileUtility.GetLastModifiedHeaderValue(lastModified);
         AppendKeyHeader(HttpHeaderConstants.SharedSecretEncryptedKeyHeader64, encryptedKeyHeader?.ToBase64());
+        StoredFileHeaders.Apply(HttpContext.Response, "application/octet-stream");
         return new FileStreamResult(thumb, "application/octet-stream");
     }
 
