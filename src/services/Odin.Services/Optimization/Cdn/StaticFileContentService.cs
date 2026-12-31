@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core;
 using Odin.Core.Cryptography;
-using Odin.Core.Exceptions;
 using Odin.Core.Serialization;
 using Odin.Core.Storage;
 using Odin.Core.Storage.Database.Identity;
@@ -27,7 +26,6 @@ namespace Odin.Services.Optimization.Cdn;
 // - sitedata.json: https://frodo.dotyou.cloud
 // - public_image.json: https://frodo.dotyou.cloud/pub/image
 // - public_profile.json: https://frodo.dotyou.cloud/pub/profile
-// - free_page.html: https://frodo.dotyou.cloud, when the homepage is a free page
 // - public.json: ???
 
 public enum CrossOriginBehavior
@@ -70,11 +68,6 @@ public class StaticFileContentService(
         //Note: I need to add a permission that better describes that we only wnt this done when the owner is in full
         //admin mode, not just from an app.  master key indicates you're in full admin mode
         odinContext.PermissionsContext.AssertHasPermission(PermissionKeys.PublishStaticContent);
-        if (IsOnlyThePage(filename))
-        {
-            throw new OdinClientException("The file name is reserved", OdinClientErrorCode.ArgumentError);
-        }
-
         foreach (var s in sections)
         {
             s.AssertIsValid();
@@ -241,30 +234,6 @@ public class StaticFileContentService(
         await StaticFileConfigStorage.UpsertBytesAsync(db.KeyValueCached, GetDataKey(filename), json.ToUtf8ByteArray());
         tx.Commit();
     }
-
-    /// <param name="html">The page as <see cref="Odin.Services.PublicPage.FreePage.FreePageCleaner"/> made it</param>
-    public async Task PublishFreePageAsync(string html)
-    {
-        var filename = StaticFileConstants.FreePageFileName;
-
-        var config = new StaticFileConfiguration
-        {
-            LastModified = UnixTimeUtc.Now(),
-            ContentType = "text/html; charset=utf-8",
-            CrossOriginBehavior = CrossOriginBehavior.Default
-        };
-
-        await using var tx = await db.BeginStackedTransactionAsync();
-        await StaticFileConfigStorage.UpsertAsync(db.KeyValueCached, GetConfigKey(filename), config);
-        await StaticFileConfigStorage.UpsertBytesAsync(db.KeyValueCached, GetDataKey(filename), html.ToUtf8ByteArray());
-        tx.Commit();
-    }
-
-    /// <summary>
-    /// Whether a file name is the free page's. Only the server writes that file, cleaned, and it only leaves as the
-    /// homepage, with its content policy; so no route that takes a file name may read or write it.
-    /// </summary>
-    public static bool IsOnlyThePage(string filename) => filename.ToLower() == StaticFileConstants.FreePageFileName; // as the keys below
 
     private GuidId GetConfigKey(string filename)
     {

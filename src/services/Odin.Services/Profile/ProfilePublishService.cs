@@ -59,6 +59,7 @@ namespace Odin.Services.Profile;
 /// </summary>
 public class ProfilePublishService(
     StaticFileContentService staticFileContentService,
+    FreePageStore freePageStore,
     StandardFileSystem fileSystem,
     IDriveManager driveManager,
     IMediator mediator,
@@ -124,7 +125,7 @@ public class ProfilePublishService(
 
         if (attributeType == null || attributeType == ThemeAttributeType)
         {
-            await TryRunAsync(() => RepublishFreePageAsync(publishContext), StaticFileConstants.FreePageFileName);
+            await TryRunAsync(() => RepublishFreePageAsync(publishContext), "the free page");
         }
 
         if (attributeType == null || attributeType == BuiltInProfileAttributes.Photo || attributeType == BuiltInProfileAttributes.Name)
@@ -366,7 +367,7 @@ public class ProfilePublishService(
     }
 
     //
-    // free_page.html
+    // the free page
     //
 
     /// <summary>
@@ -381,7 +382,7 @@ public class ProfilePublishService(
             var html = await BuildFreePageAsync(publishContext);
             if (html != null)
             {
-                await staticFileContentService.PublishFreePageAsync(html);
+                await freePageStore.SaveAsync(html);
                 return;
             }
         }
@@ -390,7 +391,7 @@ public class ProfilePublishService(
             logger.LogWarning(e, "Failed to publish the free page; taking down any that is up");
         }
 
-        await staticFileContentService.ClearStaticFileAsync(StaticFileConstants.FreePageFileName);
+        await freePageStore.ClearAsync();
     }
 
     /// <summary>The active free page, cleaned; null when the active site is no free page, or it can't be published</summary>

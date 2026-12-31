@@ -13,12 +13,10 @@ using System.Web;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Net.Http.Headers;
-using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Cache;
 using Odin.Services.Base;
-using Odin.Services.Optimization.Cdn;
 using Odin.Services.PublicPage.FreePage;
 using Odin.Services.PublicPage.PersonMetadata.SchemaDotOrg;
 using Odin.Services.PublicPage.Posts;
@@ -35,7 +33,7 @@ public class HomebasePublicPageService(
     IHttpContextAccessor httpContextAccessor,
     HomebaseSsrService ssrService,
     PublicSiteSwitch publicSiteSwitch,
-    StaticFileContentService staticFileContentService,
+    FreePageStore freePageStore,
     ILogger<HomebasePublicPageService> logger)
 {
     private const string IndexFileKey = "link-preview-service-index-file";
@@ -95,7 +93,7 @@ public class HomebasePublicPageService(
     /// <summary>The homepage as the owner made it (<see cref="FreePages"/>), when the active site is such a page</summary>
     private async Task<bool> TryWriteFreePageAsync()
     {
-        var (config, _, page) = await staticFileContentService.GetStaticFileStreamAsync(StaticFileConstants.FreePageFileName);
+        var page = await freePageStore.GetAsync();
         if (page == null)
         {
             return false;
@@ -120,7 +118,8 @@ public class HomebasePublicPageService(
             return true;
         }
 
-        await WriteAsync(page, config.ContentType);
+        response.ContentType = "text/html; charset=utf-8";
+        await response.Body.WriteAsync(page);
         return true;
     }
 
@@ -521,15 +520,13 @@ public class HomebasePublicPageService(
         return content;
     }
 
-    private Task WriteAsync(string content) => WriteAsync(content.ToUtf8ByteArray(), MediaTypeNames.Text.Html);
-
-    private async Task WriteAsync(byte[] content, string contentType)
+    private async Task WriteAsync(string content)
     {
         var context = httpContextAccessor.HttpContext;
-        context.Response.ContentType = contentType;
+        context.Response.ContentType = MediaTypeNames.Text.Html;
         try
         {
-            await context.Response.Body.WriteAsync(content);
+            await context.Response.WriteAsync(content);
         }
         catch (IOException)
         {

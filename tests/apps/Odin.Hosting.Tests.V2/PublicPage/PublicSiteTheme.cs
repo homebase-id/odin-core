@@ -31,16 +31,22 @@ public static class PublicSiteTheme
         return response.Content!;
     }
 
-    /// <summary>The theme file; <paramref name="type"/> other than the theme's makes a non-theme attribute on the same drive</summary>
-    /// <summary>A theme file holding <paramref name="content"/> as is, for content the owner console wouldn't write</summary>
-    public static async Task SetRawAsync(OwnerSession owner, string content)
+    /// <summary>
+    /// A theme file holding <paramref name="content"/> as is, for content the owner console wouldn't write: a new one,
+    /// or a new version of <paramref name="theme"/>
+    /// </summary>
+    public static async Task<UploadResult> SetRawAsync(OwnerSession owner, string content, UploadResult theme = null)
     {
         var metadata = Metadata(VerticalPosts);
         metadata.AppData.Content = content;
-        var response = await owner.V1.Drive.UploadNewMetadata(HomePageApp.HomePageConfigDrive, metadata);
+        var response = theme == null
+            ? await owner.V1.Drive.UploadNewMetadata(HomePageApp.HomePageConfigDrive, metadata)
+            : await owner.V1.Drive.UpdateExistingMetadata(theme.File, theme.NewVersionTag, metadata);
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), $"actual {response.StatusCode}");
+        return response.Content!;
     }
 
+    /// <summary>The theme file; <paramref name="type"/> other than the theme's makes a non-theme attribute on the same drive</summary>
     public static UploadFileMetadata Metadata(string themeId, string cardDesign = null, Guid? type = null) => new()
     {
         AllowDistribution = false,

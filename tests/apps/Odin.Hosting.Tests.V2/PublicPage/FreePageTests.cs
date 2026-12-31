@@ -15,7 +15,6 @@ using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Database;
-using Odin.Hosting.Controllers.Base.Cdn;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.YouAuth;
@@ -23,10 +22,8 @@ using Odin.Services.Admin.Tenants;
 using Odin.Services.Apps.Platform;
 using Odin.Services.Authorization.Acl;
 using Odin.Services.Drives;
-using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base.Upload;
-using Odin.Services.Optimization.Cdn;
 using Odin.Services.PublicPage;
 using Odin.Services.PublicPage.FreePage;
 
@@ -286,38 +283,6 @@ public class FreePageTests : V2Fixture
             "the settings are published all the same");
     }
 
-    /// <summary>The page leaves the server with its content policy or not at all, and nobody else can write it</summary>
-    [Test]
-    public async Task ThePageIsNoFileOfTheCdn()
-    {
-        var owner = await LoginAsOwner(Identities.Frodo);
-        using var visitor = Visitor();
-        foreach (var name in new[] { "free_page.html", "FREE_page.HTML", "Free_Page.html" })
-        {
-            var published = await owner.V1.StaticFiles.Publish(new PublishStaticFileRequest
-            {
-                Filename = name,
-                Config = new StaticFileConfiguration { ContentType = "text/html" },
-                Sections =
-                [
-                    new QueryParamSection
-                    {
-                        Name = "<h1>Mine</h1>", ResultOptions = new SectionResultOptions(),
-                        QueryParams = new FileQueryParamsV1 { TargetDrive = HomePageApp.HomePageConfigDrive, FileType = [FreePages.FileType] }
-                    }
-                ]
-            });
-            Assert.That(published.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
-        }
-
-        await ActivateAsync(owner, await UploadPageAsync(owner, FarmPage));
-        Assert.That(await visitor.GetStringAsync("/"), Does.Contain("Our farm"));
-        foreach (var name in new[] { "free_page.html", "FREE_page.HTML", "free_page%2Ehtml" })
-        {
-            Assert.That((await visitor.GetAsync($"/cdn/{name}")).StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
-        }
-    }
-
     /// <summary>With the caches warm no visit reads the database, with a free page or without one</summary>
     [Test]
     public async Task AVisitReadsNothingFromTheDatabase()
@@ -399,16 +364,8 @@ public class FreePageTests : V2Fixture
         string themeId = PublicSiteTheme.VerticalPosts) => SaveThemeAsync(owner, ThemeData(page, themeId), theme);
 
     /// <summary>One save of the homepage settings: a new theme file, or a new version of <paramref name="theme"/></summary>
-    private static async Task<UploadResult> SaveThemeAsync(OwnerSession owner, object data, UploadResult? theme = null)
-    {
-        var metadata = PublicSiteTheme.Metadata(PublicSiteTheme.VerticalPosts);
-        metadata.AppData.Content = OdinSystemSerializer.Serialize(new { type = metadata.AppData.Tags.Single().ToString("N"), data });
-        var response = theme == null
-            ? await owner.V1.Drive.UploadNewMetadata(HomePageApp.HomePageConfigDrive, metadata)
-            : await owner.V1.Drive.UpdateExistingMetadata(theme.File, theme.NewVersionTag, metadata);
-        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), response.Error?.Content);
-        return response.Content!;
-    }
+    private static Task<UploadResult> SaveThemeAsync(OwnerSession owner, object data, UploadResult? theme = null) =>
+        PublicSiteTheme.SetRawAsync(owner, OdinSystemSerializer.Serialize(new { data }), theme);
 
     private sealed class ProductionEnvironment(string root) : IWebHostEnvironment
     {

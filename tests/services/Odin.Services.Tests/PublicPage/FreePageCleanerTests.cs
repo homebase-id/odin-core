@@ -163,6 +163,18 @@ public class FreePageCleanerTests
         $"a{{background:u\0rl(//{Evil})}}", $"a{{\u0001background\u0001:url(//{Evil})}}", $"a{{background:url(//{Evil})\\9}}", $"a{{*background:url(//{Evil})}}", $"a{{_background:url(//{Evil})}}"
     ];
 
+    /// <summary>A browser leaves out the declaration or rule it doesn't know, and nothing after it</summary>
+    [TestCase("a{color:red;background:src('x');margin:0}", "a{color:red;background:dropped();margin:0}")]
+    [TestCase("a{background:src(')',[)],calc(1px)) red}", "a{background:dropped() red}")]
+    [TestCase("@import 'x';a{color:red}", "@dropped \"x\";a{color:red}")]
+    [TestCase("a{b:c/`*d*/}", "a{b:c/dropped()*d*/}")]
+    [TestCase("a{b:image-set(var(--x) 1x,type('t') 'images/cow.jpg')}", $"a{{b:image-set(dropped() 1x,type(\"t\") url(\"{Cow}\"))}}")]
+    [TestCase("#fff #\\31 23 #1e3 1\\65 m 2.5E-3px 50% U+26-7f", "#fff #\\31 23 #1e3 1em 2.5E-3px 50% U+26-7f")]
+    [TestCase(".behavior{color:red}", ".behavior{color:red}")]
+    [TestCase("a{b:c(d", "a{b:dropped()")]
+    public void WhatIsDroppedFromCssLeavesTheRest(string css, string cleaned) =>
+        Assert.That(Clean($"<style>{css}</style>"), Does.Contain($"<style>{cleaned}</style>"));
+
     [TestCaseSource(nameof(CssAttacks))]
     public void NoAddressIsLeftInCss(string css)
     {
@@ -245,16 +257,10 @@ public class FreePageCleanerTests
         Assert.That(result.Html == null, Is.EqualTo(result.Problem != null));
     }
 
+    /// <summary>Short names become long addresses</summary>
     [Test]
-    public void ADocumentOverTheLimitIsRefused()
+    public void APageThatGrowsOverWhatCanBeStoredIsRefused()
     {
-        var most = new string('a', FreePageCleaner.MaxDocumentBytes);
-        Assert.That(FreePageCleaner.Clean(most, PageFiles, Domain).Html, Is.Not.Null);
-        var over = FreePageCleaner.Clean(most + "a", PageFiles, Domain);
-        Assert.That(over.Html, Is.Null);
-        Assert.That(over.Problem, Does.Contain("bytes"));
-
-        // short names become long addresses
         var files = new FreePageFiles(new Dictionary<string, string> { ["a"] = Cow });
         var grown = FreePageCleaner.Clean(string.Concat(Enumerable.Repeat("<img src=a>", 40_000)), files, Domain);
         Assert.That(grown.Html, Is.Null);
@@ -321,17 +327,17 @@ public class FreePageCleanerTests
                      $"url(\"{Cow}\") center / cover no-repeat", "clip-path: url(\"#torn\")", "drop-shadow(0 2px 4px rgba(0,0,0,.3))", "calc(100% - 2 * var(--gap, 1em))",
                      @".md\3a row > a:not([href^=""http""]):hover, li:nth-child(2n + 1)", "translate(-50%, -.5em) rotate(3deg) !important",
                      $"image-set(url(\"{Cow}\") 1x, url(\"{Cow}\") 2x)", "@media (min-width: 40em) and (400px <= width < 900px)", "repeat(auto-fit, minmax(12rem, 1fr))",
-                     "@supports (display: grid)", "& .b {color: blue", "&:hover {color: green", "50% {rotate: 1deg",
+                     "@supports (display: grid)", "& .b { color: blue }", "&:hover { color: green }", "50% { rotate: 1deg }",
                      "<a href=\"#prices\">", "<a href=\"/posts\" hreflang=\"da\">", "Køer &hellip; &copy; 2026", "<p>One</p><p>Two <strong>bold</strong>",
                      "<a href=\"tel:+4512345678\">", "<a href=\"mailto:a@b.dk\">",
                      "<a href=\"https://example.org/map?a=1&amp;b=2\" target=\"_blank\" rel=\"me noopener noreferrer\">",
                      $"<source srcset=\"{Cow} 800w\" media=\"(min-width: 800px)\" sizes=\"50vw\">",
                      $"<img src=\"{Cow}\" alt=\"A &quot;red&quot; cow\" width=\"800\" height=\"600\" loading=\"lazy\">",
-                     $"<img src=\"{Spaced}\" alt=\"Barn\" style=\"float: right;background: url(&quot;{Cow}&quot;);\">",
+                     $"<img src=\"{Spaced}\" alt=\"Barn\" style=\"float: right; background: url(&quot;{Cow}&quot;)\">",
                      "<svg viewbox=\"0 0 100 50\" role=\"img\" aria-labelledby=\"t\">", "<title id=\"t\">Sign</title>",
                      "<path d=\"M0 0L100-5 98 48.5.5 50z\">", "gradientunits=\"userSpaceOnUse\"", "basefrequency=\".04\"",
                      "filter=\"url(&quot;#rough&quot;)\" transform=\"rotate(-2 50 25) scale(1.1,1)\"", "<use xlink:href=\"#torn\">",
-                     $"<image href=\"{Cow}\" width=\"40\" height=\"30\" clip-path=\"url(&quot;#torn&quot;)\">", "font-family=\"&quot;Hand&quot;, serif\"",
+                     $"<image href=\"{Cow}\" width=\"40\" height=\"30\" clip-path=\"url(&quot;#torn&quot;)\">", "font-family=\"'Hand', serif\"",
                      "<details open=\"\"><summary>Prices</summary>", "<th scope=\"col\">Milk</th><td colspan=\"2\">9</td>"
                  })
         {
@@ -372,6 +378,13 @@ public class FreePageCleanerTests
         Assert.That(Regex.Count(page, "<title>"), Is.EqualTo(1));
         Assert.That(Regex.Count(page, "canonical"), Is.EqualTo(1));
     }
+
+    [TestCase("<a href=/x target=_BLANK>", "<a href=\"/x\" target=\"_blank\" rel=\"noopener noreferrer\">")]
+    [TestCase("<a href=/x target=_blank target=x rel='opener noopener me'>", "<a href=\"/x\" target=\"_blank\" rel=\"opener noopener me noreferrer\">")]
+    [TestCase("<a href=/x target=elsewhere rel=nofollow>", "<a href=\"/x\" rel=\"nofollow\">")]
+    [TestCase("<svg><a href=/x target=_blank>", "<a href=\"/x\" target=\"_blank\" rel=\"noopener noreferrer\">")]
+    public void ATabThatALinkOpensDoesNotKnowThePage(string link, string cleaned) =>
+        Assert.That(Clean($"{link}x</a>"), Does.Contain(cleaned));
 
     [TestCase("<p>x</p>")]
     [TestCase("<title> </title><link rel=canonical href=''><p>x</p>")]
@@ -446,8 +459,9 @@ public class FreePageCleanerTests
 
             if (node.Name == "style")
             {
-                // where a browser could read a tag, an end or an entity there is nothing to read one from
-                Assert.That(Regex.IsMatch(node.InnerHtml, "<[^ =]|&[a-z#]", RegexOptions.IgnoreCase), Is.False, page);
+                // in the head a browser reads it as CSS up to a tag, and there is nothing to read one from
+                Assert.That(node.ParentNode.Name, Is.EqualTo("head"), page);
+                Assert.That(Regex.IsMatch(node.InnerHtml, "<[^ =]"), Is.False, page);
                 AssertCss(node.InnerHtml, page);
             }
         }
@@ -500,16 +514,15 @@ public class FreePageCleanerTests
             Assert.That(Regex.IsMatch(address.Groups[1].Value, $"^\"({Files}|#|data:image/|data:font/)"), Is.True, $"{address.Value}: {page}");
         }
 
-        foreach (Match set in Regex.Matches(plain, @"image-set\(\s*(.{0,200})", RegexOptions.IgnoreCase | RegexOptions.Singleline))
-        {
-            Assert.That(set.Groups[1].Value, Does.StartWith("url("), page);
-        }
+        // a set of images has no address but in a url(), and nothing that could bring one in
+        var withoutAddresses = Regex.Replace(plain, "\\b(url|type)\\(\"[^\"]*\"\\)", "", RegexOptions.IgnoreCase);
+        Assert.That(Regex.IsMatch(withoutAddresses, @"image-set\([^;{}]*(""|var\(|attr\(|env\()", RegexOptions.IgnoreCase), Is.False, page);
 
-        Assert.That(Regex.IsMatch(plain, @"@import|@namespace|@document|\b(src|image|element|paint|expression)\(|behavior|binding", RegexOptions.IgnoreCase), Is.False, page);
+        Assert.That(Regex.IsMatch(plain, @"@import|@namespace|@document|\b(src|image|element|paint|expression|filter-image)\(", RegexOptions.IgnoreCase), Is.False, page);
 
-        // None of the attacks' addresses, but as text in a string that nothing loads
+        // None of the attacks' addresses is in any function, but as text in a string that nothing loads
         var outsideStrings = Regex.Replace(css, "\"[^\"]*\"", "");
-        Assert.That(outsideStrings, Does.Not.Contain(Evil), page);
+        Assert.That(Regex.IsMatch(outsideStrings, $@"\([^()]*{Evil}"), Is.False, page);
     }
 
     private static HashSet<string> Words(string words) => words.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet();

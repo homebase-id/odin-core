@@ -36,11 +36,6 @@ namespace Odin.Hosting.Controllers.Anonymous
         [HttpGet("cdn/{filename}")]
         public async Task<IActionResult> GetStaticFile(string filename)
         {
-            if (StaticFileContentService.IsOnlyThePage(filename))
-            {
-                return NotFound();
-            }
-
             return await this.SendStream(filename);
         }
 

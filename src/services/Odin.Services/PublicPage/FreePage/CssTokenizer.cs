@@ -9,81 +9,55 @@ namespace Odin.Services.PublicPage.FreePage;
 
 internal enum CssTokenType
 {
-    Whitespace,
-    Comment,
+    /// <summary>Text that is written as it stands: a space, an empty comment, or a number without its unit</summary>
+    Plain,
     Ident,
-    /// <summary>A name and its <c>(</c>; the <c>)</c> is a <see cref="Punctuation"/> of its own</summary>
+    /// <summary>A name and its <c>(</c>; the <c>)</c> is a token of its own</summary>
     Function,
     AtKeyword,
-    Hash,
     String,
-    /// <summary>An unquoted <c>url(address)</c>, whole; a quoted one is a <see cref="Function"/></summary>
+    /// <summary>A whole <c>url(address)</c>, quoted or not. One with more in it than an address is a <see cref="Function"/></summary>
     Url,
-    /// <summary>A number with its unit or <c>%</c>, if any</summary>
-    Number,
-    /// <summary>One of <c>: ; , ( ) [ ] { }</c></summary>
-    Punctuation,
-    /// <summary>Any other single character</summary>
+    /// <summary>One character of any other kind, or <c>&lt;=</c>, or a <c>&lt;</c> with the space that keeps it from starting a tag</summary>
     Delim,
     /// <summary>A string or url that doesn't end as it should, or a backslash that escapes nothing</summary>
     Bad
 }
 
-/// <param name="Text">What the token says, its escapes decoded: a name without its <c>(</c>, <c>@</c> or <c>#</c></param>
-/// <param name="Unit">A number's unit, or empty</param>
-/// <param name="IsId">For a hash: one that can be an id, rather than a colour such as <c>#123</c></param>
-internal readonly record struct CssToken(CssTokenType Type, string Text, string Unit = "", bool IsId = false)
+/// <param name="Text">What the token says, its escapes decoded: a name without its <c>(</c> or <c>@</c></param>
+internal readonly record struct CssToken(CssTokenType Type, string Text)
 {
-    public bool Is(char c) => Type is CssTokenType.Punctuation or CssTokenType.Delim && Text.Length == 1 && Text[0] == c;
+    /// <summary>What closes the bracket this token opens, or null when it opens none</summary>
+    public string? Closer => Type == CssTokenType.Function ? ")"
+        : Type != CssTokenType.Delim ? null
+        : Text switch { "(" => ")", "[" => "]", "{" => "}", _ => null };
 }
 
 /// <summary>
 /// CSS cut into tokens as a browser does it (CSS Syntax 3, section 4), and written again from what the tokens say.
 /// Everything is decided on the decoded text, and nothing of the source is copied, so what is checked is what the
-/// browser reads: <c>\75 rl(</c> is <c>url(</c> here too.
+/// browser reads: <c>\75 rl(</c> is <c>url(</c> here too. What a browser takes for one token but no one looks into is
+/// left in its parts (a colour's # and name, a number and its unit): written side by side they are the same again.
 /// </summary>
 internal static class CssTokenizer
 {
     public static List<CssToken> Read(string css) => new Reader(css).ReadAll();
 
-    /// <summary>
-    /// Writes a token. No <c>&lt;</c> it writes can start a tag and no <c>&amp;</c> an entity, so the text means the same in
-    /// a style element, in one inside an svg (which a browser reads as ordinary markup) and in an attribute.
-    /// </summary>
+    /// <summary>Writes a token. No <c>&lt;</c> in it can start or end a tag, so no CSS ends its style element.</summary>
     public static void Write(StringBuilder output, CssToken token)
     {
-        // The nesting selector's & is kept apart from a name after it: together they could read as an entity
-        if (output.Length > 0 && output[^1] == '&' &&
-            token.Type is CssTokenType.Ident or CssTokenType.Function or CssTokenType.Hash)
-        {
-            output.Append("/**/");
-        }
-
         switch (token.Type)
         {
-            case CssTokenType.Whitespace when output.Length > 1 && output[^1] == ' ' && output[^2] == '<':
-                break; // written with the <
-            case CssTokenType.Whitespace:
-                output.Append(' ');
-                break;
-            case CssTokenType.Comment:
-                // kept, empty: without it "ur/**/l(" would become a name it wasn't
-                output.Append("/**/");
-                break;
             case CssTokenType.Ident:
-                WriteIdent(output, token.Text);
+                WriteName(output, token.Text);
                 break;
             case CssTokenType.Function:
-                WriteIdent(output, token.Text);
+                WriteName(output, token.Text);
                 output.Append('(');
                 break;
             case CssTokenType.AtKeyword:
                 output.Append('@');
-                WriteIdent(output, token.Text);
-                break;
-            case CssTokenType.Hash:
-                output.Append('#');
-                WriteName(output, token.Text, isIdent: token.IsId);
+                WriteName(output, token.Text);
                 break;
             case CssTokenType.String:
                 WriteString(output, token.Text);
@@ -93,42 +67,19 @@ internal static class CssTokenizer
                 WriteString(output, token.Text);
                 output.Append(')');
                 break;
-            case CssTokenType.Number:
-                output.Append(token.Text);
-                WriteUnit(output, token.Unit);
-                break;
-            case CssTokenType.Punctuation:
-                output.Append(token.Text);
-                break;
-            case CssTokenType.Delim:
-                output.Append(token.Text);
-                if (token.Text == "<")
-                {
-                    // "(width < 600px)": never followed by what would make it a tag. "<=" needs its two characters
-                    // together, so the next token takes the space away again
-                    output.Append(' ');
-                }
-                else if (token.Text == "=" && output.Length > 2 && output[^2] == ' ' && output[^3] == '<')
-                {
-                    output.Remove(output.Length - 2, 1);
-                }
-
-                break;
             default:
-                throw new ArgumentException($"A {token.Type} token is never written");
+                output.Append(token.Text);
+                break;
         }
     }
 
-    private static void WriteIdent(StringBuilder output, string name) => WriteName(output, name, isIdent: true);
-
-    private static void WriteName(StringBuilder output, string name, bool isIdent)
+    private static void WriteName(StringBuilder output, string name)
     {
         for (var i = 0; i < name.Length; i++)
         {
             var c = name[i];
-            var startsAsNumber = isIdent && char.IsAsciiDigit(c) && (i == 0 || (i == 1 && name[0] == '-'));
-            var isLoneDash = isIdent && c == '-' && name.Length == 1;
-            if (IsNameChar(c) && !startsAsNumber && !isLoneDash)
+            var startsAsNumber = char.IsAsciiDigit(c) && (i == 0 || (i == 1 && name[0] == '-'));
+            if (IsNameChar(c) && !startsAsNumber && name != "-")
             {
                 output.Append(c);
             }
@@ -139,30 +90,12 @@ internal static class CssTokenizer
         }
     }
 
-    private static void WriteUnit(StringBuilder output, string unit)
-    {
-        if (unit == "%")
-        {
-            output.Append('%');
-        }
-        else if (unit.Length > 0 && unit[0] is 'e' or 'E' && (unit.Length == 1 || !char.IsAsciiLetter(unit[1])))
-        {
-            // the unit "e3" of 1\65 3 isn't an exponent
-            WriteEscaped(output, unit[0]);
-            WriteName(output, unit[1..], isIdent: false);
-        }
-        else if (unit.Length > 0)
-        {
-            WriteIdent(output, unit);
-        }
-    }
-
     private static void WriteString(StringBuilder output, string text)
     {
         output.Append('"');
         foreach (var c in text)
         {
-            if (c is '"' or '\\' or '<' or '&' || c < ' ' || c == 0x7f)
+            if (c is '"' or '\\' or '<' || c < ' ' || c == 0x7f)
             {
                 WriteEscaped(output, c);
             }
@@ -209,27 +142,22 @@ internal static class CssTokenizer
             if (IsWhitespace(c))
             {
                 SkipWhitespace();
-                return new CssToken(CssTokenType.Whitespace, "");
+                return new CssToken(CssTokenType.Plain, " ");
             }
 
-            if (c == '/' && Peek(1) == '*')
+            if (Starts("/*"))
             {
+                // kept, empty: without it "ur/**/l(" would become a name it wasn't
                 var end = _css.IndexOf("*/", _at + 2, StringComparison.Ordinal);
                 _at = end < 0 ? _css.Length : end + 2;
-                return new CssToken(CssTokenType.Comment, "");
+                return new CssToken(CssTokenType.Plain, "/**/");
             }
 
             // The marks that once hid a style element from old browsers say nothing
-            if (Starts("<!--"))
+            if (Starts("<!--") || Starts("-->"))
             {
-                _at += 4;
-                return new CssToken(CssTokenType.Whitespace, "");
-            }
-
-            if (Starts("-->"))
-            {
-                _at += 3;
-                return new CssToken(CssTokenType.Whitespace, "");
+                _at += c == '<' ? 4 : 3;
+                return new CssToken(CssTokenType.Plain, " ");
             }
 
             if (c is '"' or '\'')
@@ -250,15 +178,16 @@ internal static class CssTokenizer
             _at++;
             switch (c)
             {
-                case '#' when IsNameChar(Peek()) || StartsEscape(0):
-                    var isId = StartsIdent(0);
-                    return new CssToken(CssTokenType.Hash, ReadName(), IsId: isId);
                 case '@' when StartsIdent(0):
                     return new CssToken(CssTokenType.AtKeyword, ReadName());
-                case ':' or ';' or ',' or '(' or ')' or '[' or ']' or '{' or '}':
-                    return new CssToken(CssTokenType.Punctuation, c.ToString());
+                case '<' when Peek() == '=':
+                    _at++;
+                    return new CssToken(CssTokenType.Delim, "<=");
+                case '<':
+                    SkipWhitespace();
+                    return new CssToken(CssTokenType.Delim, "< ");
                 case '\\':
-                    return new CssToken(CssTokenType.Bad, "");
+                    return new CssToken(CssTokenType.Bad, "\\");
                 default:
                     return new CssToken(CssTokenType.Delim, c.ToString());
             }
@@ -312,14 +241,7 @@ internal static class CssTokenizer
                 SkipDigits();
             }
 
-            var number = _css[start.._at];
-            if (Peek() == '%')
-            {
-                _at++;
-                return new CssToken(CssTokenType.Number, number, "%");
-            }
-
-            return new CssToken(CssTokenType.Number, number, StartsIdent(0) ? ReadName() : "");
+            return new CssToken(CssTokenType.Plain, _css[start.._at]);
         }
 
         private void SkipDigits()
@@ -344,19 +266,23 @@ internal static class CssTokenizer
                 return new CssToken(CssTokenType.Function, name);
             }
 
-            var argument = _at;
-            while (argument < _css.Length && IsWhitespace(_css[argument]))
+            SkipWhitespace();
+            if (Peek() is not ('"' or '\''))
             {
-                argument++;
+                return ReadUrl();
             }
 
-            if (argument < _css.Length && _css[argument] is '"' or '\'')
+            var argument = _at;
+            var address = ReadString(Peek());
+            SkipWhitespace();
+            if (address.Type == CssTokenType.String && Peek() == ')')
             {
-                return new CssToken(CssTokenType.Function, name);
+                _at++;
+                return new CssToken(CssTokenType.Url, address.Text);
             }
 
             _at = argument;
-            return ReadUrl();
+            return new CssToken(CssTokenType.Function, name);
         }
 
         private CssToken ReadUrl()

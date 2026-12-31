@@ -44,9 +44,9 @@ public static class FreePages
     }
 
     /// <summary>
-    /// The policy a free page is sent with. The cleaning already leaves nothing to stop; this is what holds should it
-    /// ever miss something. No script, form, frame or other plugin runs, and pictures and fonts come from the page's
-    /// own drive only. Links work, and what they open isn't held by the policy.
+    /// The policy a free page is sent with, a second wall beside the cleaning: each holds without the other. No script,
+    /// form, frame or plugin runs, and pictures and fonts come from the page's own drive only. Links work, and what they
+    /// open isn't held by the policy.
     /// </summary>
     /// <param name="host">The scheme and host the page is asked for at, such as <c>https://frodo.dotyou.cloud</c></param>
     public static string ContentSecurityPolicy(string host) =>

@@ -68,6 +68,7 @@ using Odin.Services.Drives.Reactions.Redux.Group;
 using Odin.Services.Fingering;
 using Odin.Services.LinkMetaExtractor;
 using Odin.Services.PublicPage;
+using Odin.Services.PublicPage.FreePage;
 using Odin.Services.Peer.AppNotification;
 using Odin.Services.Membership.Connections.Verification;
 using Odin.Services.Peer.Incoming.Drive.Reactions.Group;
@@ -484,6 +485,7 @@ public static class TenantServices
         cb.RegisterType<EmailAppService>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<HomebasePublicPageService>().As<HomebasePublicPageService>().InstancePerLifetimeScope();
         cb.RegisterType<PublicSiteSwitch>().AsSelf().InstancePerLifetimeScope();
+        cb.RegisterType<FreePageStore>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<LinkPreviewAuthenticationService>().As<LinkPreviewAuthenticationService>().InstancePerLifetimeScope();
 
 

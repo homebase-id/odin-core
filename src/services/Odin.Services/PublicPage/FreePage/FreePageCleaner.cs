@@ -57,29 +57,31 @@ public sealed partial class FreePageCleaner
         "script template iframe frame frameset noframes object embed applet noembed xmp plaintext listing textarea select " +
         "datalist dialog canvas video audio map math title");
 
-    private static readonly FrozenSet<string> GlobalAttributes = Set("class id lang dir role title hidden translate tabindex");
+    // Names in lower case, as the parser gives them; a browser puts viewBox and linearGradient back as it reads.
+    // On any element: one that means nothing on it does nothing. The ones that name an address, or can, aren't here:
+    // CleanAttribute has a rule for each.
+    private static readonly FrozenSet<string> Attributes = Set(
+        "class id lang dir role title hidden translate tabindex alt width height sizes media type loading decoding hreflang " +
+        "start reversed value open name datetime border span colspan rowspan headers scope abbr " +
+        // svg: where and how big
+        "x y x1 y1 x2 y2 cx cy r rx ry fx fy fr dx dy d points pathlength viewbox preserveaspectratio " +
+        "transform gradienttransform gradientunits spreadmethod offset patternunits patterncontentunits patterntransform " +
+        "clippathunits maskunits maskcontentunits mask-type markerunits markerwidth markerheight refx refy orient " +
+        "rotate textlength lengthadjust startoffset method spacing side version " +
+        // svg: how it looks
+        "fill-opacity fill-rule stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-miterlimit " +
+        "stroke-dasharray stroke-dashoffset opacity color display visibility overflow clip-rule " +
+        "paint-order vector-effect shape-rendering text-rendering image-rendering " +
+        "color-interpolation color-interpolation-filters stop-color stop-opacity flood-color flood-opacity lighting-color " +
+        "mix-blend-mode isolation pointer-events transform-origin transform-box " +
+        "font-family font-size font-style font-weight font-variant font-stretch font-size-adjust text-anchor " +
+        "text-decoration letter-spacing word-spacing dominant-baseline alignment-baseline baseline-shift writing-mode direction " +
+        // svg: filters
+        "in in2 result mode operator values tablevalues slope intercept amplitude exponent k1 k2 k3 k4 order " +
+        "kernelmatrix divisor bias targetx targety edgemode kernelunitlength preservealpha surfacescale diffuseconstant " +
+        "specularconstant specularexponent limitingconeangle pointsatx pointsaty pointsatz z azimuth elevation scale " +
+        "xchannelselector ychannelselector stddeviation radius basefrequency numoctaves seed stitchtiles filterunits primitiveunits");
 
-    private static readonly FrozenDictionary<string, FrozenSet<string>> ElementAttributes = new Dictionary<string, FrozenSet<string>>
-    {
-        ["a"] = Set("href hreflang target rel"),
-        ["img"] = Set("src srcset sizes alt width height loading decoding"),
-        ["source"] = Set("srcset sizes media type width height"),
-        ["ol"] = Set("start reversed type"),
-        ["li"] = Set("value"),
-        ["details"] = Set("open name"),
-        ["time"] = Set("datetime"),
-        ["del"] = Set("datetime"),
-        ["ins"] = Set("datetime"),
-        ["data"] = Set("value"),
-        ["table"] = Set("border"),
-        ["col"] = Set("span"),
-        ["colgroup"] = Set("span"),
-        ["th"] = Set("colspan rowspan headers scope abbr"),
-        ["td"] = Set("colspan rowspan headers"),
-        ["style"] = Set("media")
-    }.ToFrozenDictionary();
-
-    // Names in lower case, as the parser gives them; a browser puts linearGradient and viewBox back as it reads.
     // No foreignObject (HTML inside), script, or animate and set (they can change an address after it was checked).
     private static readonly FrozenSet<string> SvgElements = Set(
         "svg g defs symbol use path rect circle ellipse line polyline polygon text tspan textpath image a title desc style " +
@@ -88,39 +90,8 @@ public sealed partial class FreePageCleaner
         "fedistantlight fedropshadow feflood fefunca fefuncb fefuncg fefuncr fegaussianblur feimage femerge femergenode " +
         "femorphology feoffset fepointlight fespecularlighting fespotlight fetile feturbulence");
 
-    // Cleaned as values of CSS, since many of them take a url()
-    private static readonly FrozenSet<string> SvgAttributes = Set(
-        // where and how big
-        "x y x1 y1 x2 y2 cx cy r rx ry fx fy fr dx dy width height d points pathlength viewbox preserveaspectratio " +
-        "transform gradienttransform gradientunits spreadmethod offset patternunits patterncontentunits patterntransform " +
-        "clippathunits maskunits maskcontentunits mask-type markerunits markerwidth markerheight refx refy orient " +
-        "rotate textlength lengthadjust startoffset method spacing side version " +
-        // how it looks
-        "fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-miterlimit " +
-        "stroke-dasharray stroke-dashoffset opacity color display visibility overflow clip-path clip-rule mask filter " +
-        "marker-start marker-mid marker-end paint-order vector-effect shape-rendering text-rendering image-rendering " +
-        "color-interpolation color-interpolation-filters stop-color stop-opacity flood-color flood-opacity lighting-color " +
-        "mix-blend-mode isolation pointer-events transform-origin transform-box " +
-        "font-family font-size font-style font-weight font-variant font-stretch font-size-adjust text-anchor " +
-        "text-decoration letter-spacing word-spacing dominant-baseline alignment-baseline baseline-shift writing-mode direction " +
-        // filters
-        "in in2 result mode operator values type tablevalues slope intercept amplitude exponent k1 k2 k3 k4 order " +
-        "kernelmatrix divisor bias targetx targety edgemode kernelunitlength preservealpha surfacescale diffuseconstant " +
-        "specularconstant specularexponent limitingconeangle pointsatx pointsaty pointsatz z azimuth elevation scale " +
-        "xchannelselector ychannelselector stddeviation radius basefrequency numoctaves seed stitchtiles filterunits primitiveunits");
-
-    private static readonly FrozenSet<string> SvgAddressAttributes = Set("href xlink:href");
-    private static readonly FrozenSet<string> SvgImages = Set("image feimage");
-
     private static readonly FrozenSet<string> LinkSchemes = Set("http https mailto tel");
     private static readonly FrozenSet<string> WebSchemes = Set("http https");
-
-    // Any other name would open a tab of its own too
-    private static readonly FrozenSet<string> LinkTargets = Set("_blank _self");
-
-    private static readonly FrozenSet<string> LinkRelations = Set(
-        "alternate author bookmark external help license me next nofollow noopener noreferrer prev privacy-policy search " +
-        "tag terms-of-service ugc sponsored");
 
     private static readonly FrozenSet<string> MetaNames = Set("viewport description robots theme-color");
 
@@ -150,19 +121,14 @@ public sealed partial class FreePageCleaner
     }
 
     /// <summary>
-    /// The page as it may be published. Never throws for what a document holds: one that is too big or nested too
-    /// deeply comes back as a problem.
+    /// The page as it may be published. Never throws for what a document holds: one that is nested too deeply, or
+    /// grows too big, comes back as a problem.
     /// </summary>
-    /// <param name="html">The owner's document</param>
+    /// <param name="html">The owner's document, at most <see cref="MaxDocumentBytes"/></param>
     /// <param name="files">The files it may show</param>
     /// <param name="domain">The identity's domain, for the canonical link and the title of a page that has none</param>
     public static CleanedFreePage Clean(string html, FreePageFiles files, string domain)
     {
-        if (Encoding.UTF8.GetByteCount(html) > MaxDocumentBytes)
-        {
-            return new CleanedFreePage(null, $"the document is over {MaxDocumentBytes} bytes", []);
-        }
-
         var document = new HtmlDocument { OptionMaxNestedChildNodes = MaxNesting };
         try
         {
@@ -230,14 +196,14 @@ public sealed partial class FreePageCleaner
         switch (name)
         {
             case "html":
-                _htmlAttributes ??= Attributes(node, name, inSvg: false);
+                _htmlAttributes ??= AttributesOf(node, name);
                 WriteChildren(node, inSvg: false);
                 return;
             case "head":
                 WriteChildren(node, inSvg: false);
                 return;
             case "body":
-                _bodyAttributes ??= Attributes(node, name, inSvg: false);
+                _bodyAttributes ??= AttributesOf(node, name);
                 WriteChildren(node, inSvg: false);
                 return;
             case "title" when _title == null:
@@ -251,7 +217,7 @@ public sealed partial class FreePageCleaner
                 ReadLink(node);
                 return;
             case "style":
-                WriteStyle(node, _body.Length == 0 ? _head : _body, inSvg: false);
+                WriteStyle(node, node.InnerHtml);
                 return;
             case "svg":
                 WriteSvgElement(node, name);
@@ -271,7 +237,7 @@ public sealed partial class FreePageCleaner
             return;
         }
 
-        _body.Append('<').Append(name).Append(Attributes(node, name, inSvg: false)).Append('>');
+        _body.Append('<').Append(name).Append(AttributesOf(node, name)).Append('>');
         WriteChildren(node, inSvg: false);
 
         if (!VoidElements.Contains(name))
@@ -294,11 +260,12 @@ public sealed partial class FreePageCleaner
 
         if (name == "style")
         {
-            WriteStyle(node, _body, inSvg: true);
+            // there a browser reads the text as any other: with entities, and perhaps in a CDATA section
+            WriteStyle(node, WebUtility.HtmlDecode(node.InnerHtml.Replace("<![CDATA[", "").Replace("]]>", "")));
             return;
         }
 
-        _body.Append('<').Append(name).Append(Attributes(node, name, inSvg: true)).Append('>');
+        _body.Append('<').Append(name).Append(AttributesOf(node, name)).Append('>');
         if (name is "title" or "desc")
         {
             _body.Append(TextOf(node));
@@ -311,7 +278,11 @@ public sealed partial class FreePageCleaner
         _body.Append("</").Append(name).Append('>');
     }
 
-    private void WriteStyle(HtmlNode node, StringBuilder output, bool inSvg)
+    /// <summary>
+    /// All styles go in the head, an svg's too, in the order of the document: they hold for the whole page wherever
+    /// they stand, and there a browser reads them as nothing but CSS.
+    /// </summary>
+    private void WriteStyle(HtmlNode node, string css)
     {
         var type = Value(node, "type").Trim();
         if (type.Length > 0 && !type.Equals("text/css", StringComparison.OrdinalIgnoreCase))
@@ -320,16 +291,7 @@ public sealed partial class FreePageCleaner
             return;
         }
 
-        var css = node.InnerHtml;
-        if (inSvg)
-        {
-            // there a browser reads the text as any other: with entities, and perhaps in a CDATA section
-            css = WebUtility.HtmlDecode(css.Replace("<![CDATA[", "").Replace("]]>", ""));
-        }
-
-        output.Append("<style").Append(Attributes(node, "style", inSvg: false)).Append('>');
-        output.Append(_css.CleanStylesheet(css));
-        output.Append("</style>").Append(output == _head ? "\n" : "");
+        _head.Append("<style").Append(AttributesOf(node, "style")).Append('>').Append(_css.Clean(css)).Append("</style>\n");
     }
 
     private void WriteMeta(HtmlNode node)
@@ -396,106 +358,65 @@ public sealed partial class FreePageCleaner
     //
 
     /// <summary>The attributes to keep, each with a space before it</summary>
-    private string Attributes(HtmlNode node, string element, bool inSvg)
+    private string AttributesOf(HtmlNode node, string element)
     {
         var output = new StringBuilder();
         var seen = new HashSet<string>();
-        var opensTab = false;
-        var relations = "";
         foreach (var attribute in node.Attributes)
         {
             var name = attribute.Name;
             // As in a browser, the first of a name counts
-            if (!seen.Add(name))
+            if (!seen.Add(name) || name == "rel")
             {
                 continue;
             }
 
-            var value = Decode(attribute.Value);
-            if (element == "a" && name == "rel")
+            var kept = CleanAttribute(element, name, Decode(attribute.Value));
+            if (kept != null)
             {
-                relations = value;
-                continue;
+                Append(name, kept);
             }
-
-            if (element == "a" && name == "target")
+            else if (!name.StartsWith("xmlns", StringComparison.Ordinal))
             {
-                value = value.Trim().ToLowerInvariant();
-                opensTab = value == "_blank";
+                // (an xmlns says nothing in HTML, and every drawing program writes a few)
+                Dropped($"{name} on <{element}>");
             }
-
-            var kept = CleanAttribute(element, name, value, inSvg);
-            if (kept == null)
-            {
-                // an xmlns says nothing in HTML, and every drawing program writes a few
-                if (!name.StartsWith("xmlns", StringComparison.Ordinal))
-                {
-                    Dropped($"{name} on <{element}>");
-                }
-
-                continue;
-            }
-
-            output.Append(' ').Append(name).Append("=\"").Append(Escape(kept)).Append('"');
         }
 
-        var rel = relations.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Where(LinkRelations.Contains);
-        if (opensTab)
+        if (element == "a")
         {
-            rel = rel.Concat(["noopener", "noreferrer"]);
-        }
-
-        var allRelations = string.Join(' ', rel.Select(r => r.ToLowerInvariant()).Distinct());
-        if (allRelations.Length > 0)
-        {
-            output.Append(" rel=\"").Append(allRelations).Append('"');
+            // Of what rel can say only opener does anything here, and noopener wins over it
+            IEnumerable<string> rel = Value(node, "rel").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            rel = OpensTab(Value(node, "target")) ? rel.Union(["noopener", "noreferrer"]) : rel;
+            if (rel.Any())
+            {
+                Append("rel", string.Join(' ', rel));
+            }
         }
 
         return output.ToString();
+
+        void Append(string name, string value) => output.Append(' ').Append(name).Append("=\"").Append(Escape(value)).Append('"');
     }
 
     /// <summary>The value to write for an attribute, or null to leave it out</summary>
-    private string? CleanAttribute(string element, string name, string value, bool inSvg)
+    private string? CleanAttribute(string element, string name, string value) => name switch
     {
-        if (name == "style")
+        "style" or "fill" or "stroke" or "filter" or "clip-path" or "mask" or "marker-start" or "marker-mid" or "marker-end" =>
+            _css.Clean(value),
+        "src" => FileAddress(value),
+        "srcset" => SourceSet(value),
+        "href" or "xlink:href" => element switch
         {
-            var css = _css.CleanDeclarations(value);
-            return css.Length > 0 ? css : null;
-        }
+            "a" => Link(value, LinkSchemes),
+            "image" or "feimage" => FileAddress(value),
+            _ => PartOfThePage(value)
+        },
+        "target" => OpensTab(value) ? "_blank" : null,
+        _ => Attributes.Contains(name) || AriaAttribute().IsMatch(name) ? value : null
+    };
 
-        if (GlobalAttributes.Contains(name) || AriaAttribute().IsMatch(name))
-        {
-            return value;
-        }
-
-        if (inSvg)
-        {
-            if (SvgAddressAttributes.Contains(name))
-            {
-                return element == "a" ? Link(value, LinkSchemes)
-                    : SvgImages.Contains(element) ? _files.Find(value)
-                    : PartOfThePage(value);
-            }
-
-            return SvgAttributes.Contains(name) ? _css.CleanValue(value)
-                : element == "a" && name == "target" && LinkTargets.Contains(value) ? value
-                : null;
-        }
-
-        if (!ElementAttributes.TryGetValue(element, out var allowed) || !allowed.Contains(name))
-        {
-            return null;
-        }
-
-        return name switch
-        {
-            "href" => Link(value, LinkSchemes),
-            "src" => FileAddress(value),
-            "srcset" => SourceSet(value),
-            "target" => LinkTargets.Contains(value) ? value : null,
-            _ => value
-        };
-    }
+    private static bool OpensTab(string target) => target.Trim().Equals("_blank", StringComparison.OrdinalIgnoreCase);
 
     private string? FileAddress(string value)
     {
@@ -525,38 +446,17 @@ public sealed partial class FreePageCleaner
         return !scheme.Success || schemes.Contains(scheme.Groups[1].Value) ? value : null;
     }
 
-    /// <summary>The candidates of a srcset that are files of the page</summary>
+    /// <summary>The candidates of a srcset that are files of the page. A file with a comma in its name can't be in one.</summary>
     private string? SourceSet(string value)
     {
-        // As the HTML standard reads it: an address is all up to the next space, and may hold commas inside
         var kept = new List<string>();
-        for (var at = 0; at < value.Length;)
+        foreach (var candidate in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            while (at < value.Length && (char.IsWhiteSpace(value[at]) || value[at] == ','))
+            // the name, and for which size it is
+            var parts = candidate.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (FileAddress(parts[0]) is { } address)
             {
-                at++;
-            }
-
-            var start = at;
-            while (at < value.Length && !char.IsWhiteSpace(value[at]))
-            {
-                at++;
-            }
-
-            var name = value[start..at];
-            var size = "";
-            if (!name.EndsWith(','))
-            {
-                var comma = value.IndexOf(',', at);
-                var end = comma < 0 ? value.Length : comma;
-                size = value[at..end].Trim();
-                at = end;
-            }
-
-            name = name.TrimEnd(',');
-            if (name.Length > 0 && FileAddress(name) is { } address)
-            {
-                kept.Add(SourceSize().IsMatch(size) ? $"{address} {size}" : address);
+                kept.Add(string.Join(' ', [address, .. parts[1..]]));
             }
         }
 
@@ -567,7 +467,9 @@ public sealed partial class FreePageCleaner
     // Text
     //
 
-    private static string Value(HtmlNode node, string attribute) => Decode(node.GetAttributeValue(attribute, "") ?? "");
+    // the first of the name, as AttributesOf takes it
+    private static string Value(HtmlNode node, string attribute) =>
+        Decode(node.Attributes.FirstOrDefault(a => a.Name == attribute)?.Value ?? "");
 
     // An entity this doesn't know stays as the text it is, & and all; what is written is what was checked
     private static string Decode(string value) => RemoveControls(WebUtility.HtmlDecode(value ?? ""));
@@ -613,7 +515,7 @@ public sealed partial class FreePageCleaner
 
     private List<string> DroppedList() => _dropped.Select(d => d.Value == 1 ? d.Key : $"{d.Key} x{d.Value}").ToList();
 
-    private static FrozenSet<string> Set(string names) =>
+    internal static FrozenSet<string> Set(string names) =>
         names.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     [GeneratedRegex(@"^aria-[a-z]+\z")]
@@ -621,9 +523,6 @@ public sealed partial class FreePageCleaner
 
     [GeneratedRegex(@"^([a-zA-Z][a-zA-Z0-9+.\-]*):")]
     private static partial Regex Scheme();
-
-    [GeneratedRegex(@"^[0-9]+(\.[0-9]+)?[wx]\z")]
-    private static partial Regex SourceSize();
 
     [GeneratedRegex(@"[\x00-\x08\x0B\x0E-\x1F\x7F]")]
     private static partial Regex Controls();
