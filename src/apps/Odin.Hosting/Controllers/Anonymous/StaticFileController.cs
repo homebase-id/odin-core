@@ -77,6 +77,7 @@ namespace Odin.Hosting.Controllers.Anonymous
 
             if (fileExists && bytes == null)
             {
+                StoredFileHeaders.Apply(Response, config.ContentType);
                 return StatusCode((int)HttpStatusCode.NotModified);
             }
 
