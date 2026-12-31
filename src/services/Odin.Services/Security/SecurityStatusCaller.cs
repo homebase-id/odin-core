@@ -16,6 +16,12 @@ public static class SecurityStatusCaller
 {
     public static bool IsAllowed(IOdinContext odinContext)
     {
+        // The policy asks this after a failed login too, which sets no caller
+        if (odinContext.Caller == null)
+        {
+            return false;
+        }
+
         var appId = AppIdOf(odinContext);
         return odinContext.Caller.IsOwner && (appId == null || appId == ChatApp.AppId);
     }
@@ -39,6 +45,8 @@ public static class SecurityStatusCaller
             ? odinContext
             : OdinContextUpgrades.UpgradeToByPassAclCheck(RecoveryApp.ShardRecoveryDrive, permission, odinContext);
     }
+
+    public static bool IsApp(IOdinContext odinContext) => AppIdOf(odinContext) != null;
 
     private static Guid? AppIdOf(IOdinContext odinContext) => odinContext.Caller.OdinClientContext?.AppId?.Value;
 }

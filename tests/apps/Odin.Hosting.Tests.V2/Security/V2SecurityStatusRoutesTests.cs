@@ -18,6 +18,7 @@ using Odin.Core.Serialization;
 using Odin.Core.Util;
 using Odin.Core.X509;
 using Odin.Hosting.Authentication.YouAuth;
+using Odin.Hosting.Controllers.OwnerToken.AppManagement;
 using Odin.Hosting.Controllers.OwnerToken.Security;
 using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.V2.Api;
@@ -46,6 +47,7 @@ using Odin.Services.Security.Health;
 using Odin.Services.Security.Job;
 using Odin.Services.Security.PasswordRecovery.Shamir;
 using Odin.Services.Security.PasswordRecovery.Shamir.ShardRequestApproval;
+using Odin.Services.Security.ZeroKnowledge;
 using Refit;
 
 namespace Odin.Hosting.Tests.V2.Security;
@@ -196,6 +198,30 @@ public class V2SecurityStatusRoutesTests : ShamirFixture
         await V2OwnerSecurityRoutesTests.AssertRefusedOnAsync(StatusController, anonymous, "no login");
     }
 
+    /// <summary>A client tells by the 401 that its login ended.</summary>
+    [Test]
+    public async Task AnEndedLoginGetsA401()
+    {
+        var (owner, _) = Cast();
+        var chat = await ChatOf(owner);
+        await OkAsync(owner.RefitFor<V2OwnerConsoleRoutesTests.IOwnerConsoleRoutes>()
+            .DeleteAppClient(new GetAppClientRequest { AccessRegistrationId = chat.Token.Id }));
+        var endedOwner = new InProcessApiClientFactory(Host, OwnerAuthConstants.CookieName, new ClientAuthenticationToken
+        {
+            Id = Guid.NewGuid(), AccessTokenHalfKey = owner.Token.AccessTokenHalfKey, ClientTokenType = ClientTokenType.Owner
+        });
+
+        foreach (var (factory, who) in new[] { (chat.Factory, "Chat"), (endedOwner, "the console") })
+        {
+            using var client = factory.CreatePlainHttpClient(owner.Identity);
+            foreach (var (method, path) in V2OwnerSecurityRoutesTests.RoutesOf(typeof(V2SecurityStatusController)))
+            {
+                var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method.ToString()), path));
+                Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), $"{who}, {method} {path}");
+            }
+        }
+    }
+
     [Test]
     public async Task ChatIsStillRefusedOnEveryOwnerRoute()
     {
@@ -332,6 +358,28 @@ public class V2SecurityStatusRoutesTests : ShamirFixture
         AssertHoldsNoSecret(asChat);
         Assert.That(config.Envelopes, Is.Not.Empty);
         await AssertChatHasNoRecoveryDriveAsync(owner, chat);
+    }
+
+    /// <summary>
+    /// The console's request removes such a deal before the page reads it; Chat's doesn't, and the friends still answer
+    /// that their shards are fine.
+    /// </summary>
+    [Test]
+    public async Task ChatSeesNoRecoverySetup_WhenTheFriendDealCanRecoverNothing()
+    {
+        var (owner, _, _) = await ArrangeDelegateShardsAsync();
+        var chat = await ChatOf(owner);
+        Assert.That((await RecoveryInfoOnV2Async(chat, live: true)).RecoveryRisk.IsRecoverable, Is.True);
+
+        // As a reset with today's master key does
+        await Host.GetTenantScope(owner.Identity.DomainName).Resolve<ZeroKnowledgeKeyService>().DeleteAsync();
+
+        foreach (var live in new[] { false, true })
+        {
+            Assert.That((await RecoveryInfoOnV2Async(chat, live)).IsConfigured, Is.False, $"live={live}");
+        }
+
+        Assert.That((await RecoveryInfoOnV2Async(owner)).IsConfigured, Is.False, "the console says the same");
     }
 
     [Test]

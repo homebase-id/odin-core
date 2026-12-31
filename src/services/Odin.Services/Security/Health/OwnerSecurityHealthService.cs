@@ -75,6 +75,11 @@ public class OwnerSecurityHealthService(
         var package = await shamirConfigurationService.GetDealerShardPackage(odinContext);
         var recoveryInfo = await recoveryService.GetRecoveryInfo();
 
+        // An owner request has removed such a deal by now (RemoveDeadFriendDealIfNeeded); an app's doesn't
+        if (SecurityStatusCaller.IsApp(odinContext) && await shamirConfigurationService.IsDeadFriendDealAsync(package))
+        {
+            package = null;
+        }
 
         if (package == null)
         {
