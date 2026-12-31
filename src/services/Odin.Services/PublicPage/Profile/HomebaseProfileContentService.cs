@@ -70,7 +70,7 @@ public class HomebaseProfileContentService(
             GivenName = profile?.GiveName,
             FamilyName = profile?.FamilyName,
             Email = null,
-            Description = profile?.BioSummary ?? bio,
+            Description = string.IsNullOrEmpty(profile?.BioSummary) ? bio : profile.BioSummary,
             Bio = bio,
             BioSummary = profile?.BioSummary,
             BirthDate = null,

@@ -161,6 +161,9 @@ public class PlateRichTextParserTests
     [TestCase("""[{"type":"p","children":[{"text":"One"}]},{"type":"ul","children":[{"type":"li","children":[{"type":"lic","children":[{"text":"Two"}]}]},{"type":"li","children":[{"type":"lic","children":[{"text":"Three"}]}]}]}]""", "One Two Three")]
     [TestCase("""[{"type":"p","children":[{"text":"See "},{"type":"a","url":"https://a.test","children":[{"text":"this"}]},{"text":" by "},{"type":"mention","value":"sam.test","children":[{"text":""}]},{"text":""}]}]""", "See this by @sam.test")]
     [TestCase("[]", "")]
+    [TestCase("""[{"type":"p","children":[{"text":"By"},{"type":"mention","children":[{"text":""}]}]}]""", "By")]
+    [TestCase("""[{"type":"p","\ud800":1,"children":[{"text":"unreadable"}]}]""", "")]
+    [TestCase("""[{"type":"p","type":"p","children":[{"text":"unreadable"}]}]""", "")]
     public void ToPlainText_RichText_LosesItsMarkup(string stored, string expected)
     {
         Assert.That(PlateRichTextParser.ToPlainText(stored), Is.EqualTo(expected));

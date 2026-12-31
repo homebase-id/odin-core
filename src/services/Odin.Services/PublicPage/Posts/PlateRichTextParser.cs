@@ -56,9 +56,9 @@ public static class PlateRichTextParser
         {
             return ParseJson(stored) is JsonArray blocks && blocks.All(b => b is JsonObject) ? JoinText(blocks) : stored;
         }
-        catch (ArgumentException)
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or FormatException)
         {
-            return ""; // a node with duplicate keys, as in Parse
+            return ""; // as in Parse
         }
     }
 
@@ -72,7 +72,7 @@ public static class PlateRichTextParser
 
     private static string NodeText(JsonObject node) => Str(node["type"]) switch
     {
-        "mention" => $"@{Str(node["value"])}",
+        "mention" => Str(node["value"])?.Trim() is { Length: > 0 } value ? $"@{value}" : "",
         "link" => Str(node["linkText"]) ?? "",
         _ => node["children"] is JsonArray children ? JoinText(children) : Str(node["text"]) ?? ""
     };

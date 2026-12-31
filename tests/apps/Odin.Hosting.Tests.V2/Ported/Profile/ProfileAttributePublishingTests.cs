@@ -216,7 +216,38 @@ public class ProfileAttributePublishingTests : V2Fixture
         {
             var html = await client.GetStringAsync("/ssr/home");
             Assert.That(html, Does.Contain("<p>Bio: Born in Bag End. Fond of mushrooms.</p>"));
+            Assert.That(html, Does.Contain("\"description\":\"Born in Bag End. Fond of mushrooms.\""));
             Assert.That(html, Does.Not.Contain("children"));
+        }
+    }
+
+    /// <summary>The owner console leaves an empty paragraph in a bio that was emptied</summary>
+    [Test]
+    public async Task EmptiedRichTextBio_DoesNotHideAnotherAndShowsNoBioAlone()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await PublicSiteTheme.SetAsync(owner, PublicSiteTheme.VerticalPosts);
+        var profile = new V2ProfileClient(owner.Identity, owner.Factory);
+        using var client = Host.CreateAnonymousClient(Identities.Frodo);
+
+        // on either side of the one with text, whichever the publisher reads first
+        await SetBio(new[] { new { type = "p", children = new[] { new { text = "" } } } });
+        Assert.That(await client.GetStringAsync("/ssr/home"), Does.Not.Contain("Bio:"));
+
+        await SetBio("A hobbit of the Shire.");
+        await SetBio(new[] { new { type = "p", children = new[] { new { text = "" } } } });
+        var published = JsonSerializer.Deserialize<FrontEndProfile>(await client.GetStringAsync("/pub/profile"))!;
+        Assert.That(published.Bio, Is.EqualTo("A hobbit of the Shire."));
+
+        async Task SetBio(object bio)
+        {
+            var response = await profile.SetAttributeAsync(new SetProfileAttributeRequest
+            {
+                Type = BioType,
+                Visibility = ProfileAttributeVisibility.Anonymous,
+                Data = new Dictionary<string, object> { ["short_bio"] = bio }
+            });
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         }
     }
 

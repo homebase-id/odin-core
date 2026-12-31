@@ -522,7 +522,9 @@ public class ProfilePublishService(
             .FirstOrDefault()?.FileMetadata.AppData.Content);
 
         var bio = (await QueryAnonymousAttributesAsync([BuiltInProfileAttributes.Bio], publishContext))
-            .Select(a => GetDataString(DeserializeAttributeContent(a.FileMetadata.AppData.Content), ProfileAttributeFields.ShortBio))
+            // before the check for text: an emptied bio is stored as an empty paragraph
+            .Select(a => PlateRichTextParser.ToPlainText(
+                GetDataString(DeserializeAttributeContent(a.FileMetadata.AppData.Content), ProfileAttributeFields.ShortBio)))
             .FirstOrDefault(s => !string.IsNullOrEmpty(s));
 
         var bioSummary = (await QueryAnonymousAttributesAsync([BuiltInProfileAttributes.BioSummary], publishContext))
@@ -569,7 +571,7 @@ public class ProfilePublishService(
             GiveName = GetDataString(nameContent, ProfileAttributeFields.GivenName),
             FamilyName = GetDataString(nameContent, ProfileAttributeFields.Surname),
             Status = GetDataString(statusContent, ProfileAttributeFields.Status),
-            Bio = PlateRichTextParser.ToPlainText(bio) ?? "",
+            Bio = bio ?? "",
             BioSummary = bioSummary ?? "",
             Image = $"https://{publishContext.Tenant}/pub/image",
             Email = emails,
