@@ -24,10 +24,13 @@ internal sealed class PagePosts(IReadOnlyList<ChannelPosts> channels)
     private readonly Lazy<IReadOnlyList<(ChannelPosts Channel, ChannelPost Post)>> _ofHomepage =
         new(() => Newest(channels.Where(c => c.Channel.ShowOnHomePage)));
 
-    /// <summary>The posts of the block's channels, newest first: of those on the homepage, or of the one it names</summary>
-    internal IEnumerable<(ChannelDefinition Channel, ChannelPost Post)> Of(SiteBlock block) =>
-        (IsOfOne(block) ? Newest(ChannelsOf(block)) : _ofHomepage.Value)
-        .Where(p => HasContent(p.Post) && IsIn(block, p.Channel)).Select(p => (p.Channel.Channel, p.Post));
+    /// <summary>The posts the block shows first, newest first: of the channels on the homepage, or of the one it names</summary>
+    internal IEnumerable<(ChannelDefinition Channel, ChannelPost Post)> Of(SiteBlock block)
+    {
+        var (count, draws) = FirstOf(block);
+        return (IsOfOne(block) ? Newest(ChannelsOf(block)) : _ofHomepage.Value)
+            .Where(p => draws(p.Post) && IsIn(block, p.Channel)).Take(count).Select(p => (p.Channel.Channel, p.Post));
+    }
 
     internal IEnumerable<ChannelPosts> ChannelsOf(SiteBlock block) => channels.Where(channel => IsIn(block, channel));
 
@@ -37,13 +40,16 @@ internal sealed class PagePosts(IReadOnlyList<ChannelPosts> channels)
         { Kind: "pictures" } => (block.Limit ?? 12, HasPicture),
         { Look: "cards" } => (block.Limit ?? 6, HasContent),
         { Look: "rows" or "titles" } => (Math.Min(block.Limit ?? FirstOfRow, FirstOfRow), HasContent),
-        _ => (Math.Min(block.Limit ?? FirstOfList, FirstOfList), HasContent)
+        _ => (Math.Min(block.Limit ?? FirstOfList, FirstOfList), IsWhole)
     };
 
-    internal static bool HasContent(ChannelPost post) =>
+    private static bool HasContent(ChannelPost post) =>
         post.IsWithoutText || !string.IsNullOrWhiteSpace(post.Content.Caption) || MediaOf(post) != null;
 
-    internal static bool HasPicture(ChannelPost post) => post.HasPicture || MediaOf(post)?.StartsWith("image", StringComparison.Ordinal) == true;
+    /// <summary>A post is drawn whole with a caption, be it an empty one (odin-js site/Profile.tsx useWanted)</summary>
+    private static bool IsWhole(ChannelPost post) => post.IsWithoutText || post.Content.Caption != null && HasContent(post);
+
+    private static bool HasPicture(ChannelPost post) => post.HasPicture || MediaOf(post)?.StartsWith("image", StringComparison.Ordinal) == true;
 
     /// <summary>
     /// How many posts of each channel the page is drawn with first: for the blocks that have the posts of the homepage's

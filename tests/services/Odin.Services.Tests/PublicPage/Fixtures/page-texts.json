@@ -1618,6 +1618,58 @@
               "markdown": "Nothing of posts here"
             }
           ]
+        },
+        {
+          "address": "sketch",
+          "blocks": [
+            {
+              "kind": "posts",
+              "look": "list",
+              "limit": 1,
+              "include": [
+                "sketches"
+              ]
+            }
+          ]
+        },
+        {
+          "address": "sketch-cards",
+          "blocks": [
+            {
+              "kind": "posts",
+              "look": "cards",
+              "limit": 1,
+              "include": [
+                "sketches"
+              ]
+            }
+          ]
+        },
+        {
+          "address": "sketch-rows",
+          "blocks": [
+            {
+              "kind": "posts",
+              "look": "rows",
+              "limit": 1,
+              "include": [
+                "sketches"
+              ]
+            }
+          ]
+        },
+        {
+          "address": "sketch-pictures",
+          "blocks": [
+            {
+              "kind": "pictures",
+              "look": "cards",
+              "limit": 1,
+              "include": [
+                "sketches"
+              ]
+            }
+          ]
         }
       ]
     }
@@ -2335,6 +2387,20 @@
       },
       "posts": [
         {
+          "fileId": "c0000020-0000-4000-8000-000000000000",
+          "userDate": 1798003600000,
+          "content": {
+            "id": "b0000020000040008000000000000000",
+            "channelId": "a1000000000040008000000000000003",
+            "type": "Tweet",
+            "primaryMediaFile": {
+              "fileKey": "pst_mdi0",
+              "type": "image/jpeg"
+            },
+            "slug": "b0000020000040008000000000000000"
+          }
+        },
+        {
           "fileId": "c0000000-0000-4000-8000-000000000000",
           "userDate": 1798000000000,
           "content": {
@@ -2482,7 +2548,7 @@
         "channelPosts": {
           "a1000000-0000-4000-8000-000000000001": 6,
           "a1000000-0000-4000-8000-000000000002": 2,
-          "a1000000-0000-4000-8000-000000000003": 1,
+          "a1000000-0000-4000-8000-000000000003": 2,
           "a1000000-0000-4000-8000-000000000004": 0
         }
       }
@@ -2948,7 +3014,7 @@
         "channelPosts": {
           "a1000000-0000-4000-8000-000000000001": 2,
           "a1000000-0000-4000-8000-000000000002": 2,
-          "a1000000-0000-4000-8000-000000000003": 1,
+          "a1000000-0000-4000-8000-000000000003": 2,
           "a1000000-0000-4000-8000-000000000004": 0
         }
       }
@@ -3116,7 +3182,7 @@
       "path": "/",
       "template": "lists",
       "text": [
-        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a></nav>",
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
         "<article><h2><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h2><p>Two hours of rain, and then this.</p></article>",
         "<article><h2><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h2></article>",
         "<article><h2><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h2></article>",
@@ -3140,7 +3206,7 @@
       "path": "/few",
       "template": "lists",
       "text": [
-        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a></nav>",
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
         "<article><h2><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h2><p>Two hours of rain, and then this.</p></article>",
         "<article><h2><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h2></article>"
       ],
@@ -3157,7 +3223,7 @@
       "path": "/titled",
       "template": "lists",
       "text": [
-        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a></nav>",
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
         "<h2>From the kitchen</h2>",
         "<article><h3><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></h3><p>Flour, water, salt and time.</p></article>",
         "<article><h3><a href=\"/posts/kitchen/soup\">Soup for a week</a></h3><p>One pot.</p></article>"
@@ -3175,7 +3241,7 @@
       "path": "/kitchen",
       "template": "lists",
       "text": [
-        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a></nav>",
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
         "<article><h2><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></h2><p>Flour, water, salt and time.</p></article>",
         "<article><h2><a href=\"/posts/kitchen/soup\">Soup for a week</a></h2><p>One pot.</p></article>"
       ],
@@ -3190,7 +3256,7 @@
       "path": "/rows",
       "template": "lists",
       "text": [
-        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a></nav>",
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
         "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
         "<article><h3><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h3><p>Two hours of rain, and then this.</p></article>",
         "<article><h3><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h3></article>",
@@ -3207,7 +3273,7 @@
         "channelPosts": {
           "a1000000-0000-4000-8000-000000000001": 6,
           "a1000000-0000-4000-8000-000000000002": 2,
-          "a1000000-0000-4000-8000-000000000003": 1,
+          "a1000000-0000-4000-8000-000000000003": 2,
           "a1000000-0000-4000-8000-000000000004": 0
         }
       }
@@ -3217,7 +3283,7 @@
       "path": "/some-rows",
       "template": "lists",
       "text": [
-        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a></nav>",
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
         "<h2>Two rows</h2>",
         "<h3><a href=\"/posts/kitchen\">Kitchen</a></h3>",
         "<article><h4><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></h4><p>Flour, water, salt and time.</p></article>",
@@ -3228,7 +3294,7 @@
       "first": {
         "channelPosts": {
           "a1000000-0000-4000-8000-000000000002": 2,
-          "a1000000-0000-4000-8000-000000000003": 1
+          "a1000000-0000-4000-8000-000000000003": 2
         }
       }
     },
@@ -3237,7 +3303,7 @@
       "path": "/newest",
       "template": "lists",
       "text": [
-        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a></nav>",
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
         "<article><h2><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h2><p>Two hours of rain, and then this.</p></article>",
         "<article><h2><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h2></article>",
         "<article><h2><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h2></article>",
@@ -3262,7 +3328,7 @@
       "path": "/some-cards",
       "template": "lists",
       "text": [
-        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a></nav>",
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
         "<h2>Read</h2>",
         "<article><h3><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></h3><p>Flour, water, salt and time.</p></article>",
         "<article><h3><a href=\"/posts/kitchen/soup\">Soup for a week</a></h3><p>One pot.</p></article>"
@@ -3280,7 +3346,7 @@
       "path": "/pictures",
       "template": "lists",
       "text": [
-        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a></nav>",
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
         "<ul><li><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></li><li><a href=\"/posts/mountains/b000000c000040008000000000000000\">Walk number 12 &amp; counting</a></li></ul>"
       ],
       "first": {
@@ -3296,7 +3362,7 @@
       "path": "/tiles",
       "template": "lists",
       "text": [
-        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a></nav>",
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
         "<h2>Seen</h2>",
         "<ul><li><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></li><li><a href=\"/posts/mountains/b000000c000040008000000000000000\">Walk number 12 &amp; counting</a></li></ul>"
       ],
@@ -3311,7 +3377,7 @@
       "path": "/channels",
       "template": "lists",
       "text": [
-        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a></nav>",
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
         "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
         "<p>Up and down again</p>",
         "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
@@ -3332,9 +3398,63 @@
       "path": "/about",
       "template": "lists",
       "text": [
-        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a></nav>",
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
         "<p>Nothing of posts here</p>"
       ]
+    },
+    {
+      "name": "A page of each list: sketch",
+      "path": "/sketch",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
+        "<article><h2><a href=\"/posts/sketches/b0000000000040008000000000000000\">A sketch from the hidden channel</a></h2></article>"
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000003": 2
+        }
+      }
+    },
+    {
+      "name": "A page of each list: sketch-cards",
+      "path": "/sketch-cards",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>"
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000003": 1
+        }
+      }
+    },
+    {
+      "name": "A page of each list: sketch-rows",
+      "path": "/sketch-rows",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>"
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000003": 1
+        }
+      }
+    },
+    {
+      "name": "A page of each list: sketch-pictures",
+      "path": "/sketch-pictures",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>"
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000003": 1
+        }
+      }
     },
     {
       "name": "Cover: /",
@@ -3883,7 +4003,7 @@
         "channelPosts": {
           "a1000000-0000-4000-8000-000000000001": 6,
           "a1000000-0000-4000-8000-000000000002": 2,
-          "a1000000-0000-4000-8000-000000000003": 1,
+          "a1000000-0000-4000-8000-000000000003": 2,
           "a1000000-0000-4000-8000-000000000004": 0
         }
       }
@@ -3970,7 +4090,7 @@
         "channelPosts": {
           "a1000000-0000-4000-8000-000000000001": 6,
           "a1000000-0000-4000-8000-000000000002": 2,
-          "a1000000-0000-4000-8000-000000000003": 1,
+          "a1000000-0000-4000-8000-000000000003": 2,
           "a1000000-0000-4000-8000-000000000004": 0
         }
       }

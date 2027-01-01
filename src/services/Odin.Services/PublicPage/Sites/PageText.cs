@@ -296,12 +296,11 @@ internal sealed class PageText
 
     private void Posts(SiteBlock block, int rank)
     {
-        // what the page shows of them first
-        var (count, draws) = PagePosts.FirstOf(block);
         switch (block.Look)
         {
             case "rows" or "titles":
                 // a row for each channel, with what it shows first; of those posts only the newest, wherever they are
+                var (count, draws) = PagePosts.FirstOf(block);
                 var rows = _data.Posts.ChannelsOf(block).Select(c => (c.Channel, Posts: c.Posts.Where(draws).Take(count).ToList()))
                     .Where(row => row.Posts.Count > 0).ToList();
                 var newest = rows.SelectMany(row => row.Posts).Where(HasText).OrderByDescending(DateOf).Take(MaxPosts).ToHashSet();
@@ -316,7 +315,7 @@ internal sealed class PageText
 
                 break;
             default:
-                foreach (var (channel, post) in _data.Posts.Of(block).Take(count).Where(p => HasText(p.Post)).Take(MaxPosts))
+                foreach (var (channel, post) in _data.Posts.Of(block).Where(p => HasText(p.Post)).Take(MaxPosts))
                 {
                     WriteListedPost(_html, channel.Slug, post, rank);
                 }
@@ -351,13 +350,10 @@ internal sealed class PageText
         }
     }
 
-    private void Pictures(SiteBlock block)
-    {
-        var (count, draws) = PagePosts.FirstOf(block);
-        Items(_data.Posts.Of(block).Where(p => draws(p.Post)).Take(count).Where(p => HasText(p.Post)).Take(MaxPosts)
+    private void Pictures(SiteBlock block) =>
+        Items(_data.Posts.Of(block).Where(p => HasText(p.Post)).Take(MaxPosts)
             .Select(p => Anchor(HomebaseSsrService.PostLink(p.Channel.Slug, p.Post.Content.UrlKey),
                 p.Post.IsWithoutText ? WithoutText : MarkdownText.ToTitle(p.Post.Content.Caption))));
-    }
 
     private void Connections(SiteBlock block)
     {
