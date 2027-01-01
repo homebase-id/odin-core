@@ -216,6 +216,23 @@ public class PageSeoTests
         Assert.That(Odin.Services.PublicPage.SsrUrlHelper.CanonicalPath(path), Is.EqualTo(expected));
     }
 
+    [TestCase("/ssr", "", "/")]
+    [TestCase("/ssr/", "", "/")]
+    [TestCase("/ssr/home", "", "/")]
+    [TestCase("/ssr/about", "?a=1&b=x", "/about?a=1&b=x")]
+    [TestCase("/ssr/posts/x/y", "", "/posts/x/y")]
+    [TestCase("/ssr/posts/x/a b", "", "/posts/x/a%20b")]
+    [TestCase("/ssr//evil.example", "", "/evil.example")]
+    [TestCase("/ssr///evil.example", "", "/evil.example")]
+    [TestCase("/ssr/\\evil.example", "", "/%5Cevil.example")]
+    public void AnOldSsrAddress_IsThePageOnThisHost(string path, string query, string expected)
+    {
+        var request = new Microsoft.AspNetCore.Http.DefaultHttpContext().Request;
+        request.Path = path;
+        request.QueryString = new Microsoft.AspNetCore.Http.QueryString(query);
+        Assert.That(Odin.Services.PublicPage.SsrUrlHelper.FromSsr(request), Is.EqualTo(expected));
+    }
+
     // Like the sitemap, the feed is served to anonymous callers; without this the
     // request runs with no permissions context and the feed comes back empty.
     [TestCase("/feed.xml")]

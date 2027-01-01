@@ -693,7 +693,7 @@ public class AdminControllerTest : V2Fixture
 
         // Enabled by default: public pages render normally.
         await AssertWebPresenceFlag(true);
-        Assert.That(await BodyOf("/ssr/home", HttpStatusCode.OK), Does.Not.Contain("This is a Homebase ID."));
+        Assert.That(await PublicPageCall.GetAsync(Host, Identities.Frodo, "/"), Does.Not.Contain("This is a Homebase ID."));
         Assert.That(await BodyOf("/robots.txt", HttpStatusCode.OK), Does.Contain("Sitemap:"));
         await BodyOf("/sitemap.xml", HttpStatusCode.OK);
 
@@ -701,7 +701,7 @@ public class AdminControllerTest : V2Fixture
         await AssertAdminPatchOk($"tenants/{Identities.Frodo}/public-web-presence/disable");
         await AssertWebPresenceFlag(false);
 
-        var gatedHome = await BodyOf("/ssr/home", HttpStatusCode.OK);
+        var gatedHome = await PublicPageCall.GetAsync(Host, Identities.Frodo, "/");
         Assert.That(gatedHome, Does.Contain("This is a Homebase ID."));
         Assert.That(gatedHome, Does.Contain("noindex"));
 
@@ -713,7 +713,7 @@ public class AdminControllerTest : V2Fixture
 
         // Re-enabled: the pages are back.
         await AssertAdminPatchOk($"tenants/{Identities.Frodo}/public-web-presence/enable");
-        Assert.That(await BodyOf("/ssr/home", HttpStatusCode.OK), Does.Not.Contain("This is a Homebase ID."));
+        Assert.That(await PublicPageCall.GetAsync(Host, Identities.Frodo, "/"), Does.Not.Contain("This is a Homebase ID."));
     }
 
     //

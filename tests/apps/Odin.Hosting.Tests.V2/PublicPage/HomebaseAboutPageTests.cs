@@ -23,7 +23,7 @@ namespace Odin.Hosting.Tests.V2.PublicPage;
 /// and one too big for the file header.
 /// </summary>
 [TestFixture]
-public class HomebaseAboutPageTests : V2Fixture
+public class HomebaseAboutPageTests : PublicPageFixture
 {
     [Test]
     public async Task AboutPageShowsThePublicAboutSection()
@@ -60,12 +60,12 @@ public class HomebaseAboutPageTests : V2Fixture
         await SetAnonymousAttribute(profile, BuiltInProfileAttributes.Status, new() { ["status"] = "Off on an adventure" });
 
         using var client = Host.CreateAnonymousClient(Identities.Frodo);
-        var response = await client.GetAsync("/ssr/about");
+        var response = await client.GetAsync("/about");
         var html = await response.Content.ReadAsStringAsync();
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), html);
 
-        // only the About section: the head also carries the published profile card's summary
-        var aboutStart = html.IndexOf("<h2>Status</h2>", StringComparison.Ordinal);
+        // only the text: the head also carries the published profile card's summary
+        var aboutStart = html.IndexOf("<main", StringComparison.Ordinal);
         Assert.That(aboutStart, Is.GreaterThanOrEqualTo(0), html);
         var about = html[aboutStart..];
         Assert.Multiple(() =>

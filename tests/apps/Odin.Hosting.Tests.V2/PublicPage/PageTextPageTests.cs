@@ -1,0 +1,308 @@
+#nullable enable
+using System;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+using NUnit.Framework;
+using Odin.Core.Serialization;
+using Odin.Core.Storage.Database;
+using Odin.Core.Time;
+using Odin.Hosting.Tests._V2.ApiClient;
+using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
+using Odin.Hosting.Tests.V2.Api;
+using Odin.Hosting.Tests.V2.Peer;
+using Odin.Hosting.Tests.V2.YouAuth;
+using Odin.Services.Apps.Platform;
+using Odin.Services.Authorization.Acl;
+using Odin.Services.Base;
+using Odin.Services.Configuration;
+using Odin.Services.Contacts;
+using Odin.Services.Drives;
+using Odin.Services.Drives.FileSystem.Base.Upload;
+using Odin.Services.Profile;
+
+namespace Odin.Hosting.Tests.V2.PublicPage;
+
+/// <summary>
+/// The text of a public page (#2440) from what the owner saved to what a request without scripts gets. What the text of
+/// each block and layout is has its own tests (PageTextTests).
+/// </summary>
+[TestFixture]
+public class PageTextPageTests : PublicPageFixture
+{
+    private const int PostFileType = 101;
+    private const int ChannelDefinitionFileType = 103;
+
+    protected override string[] HostIdentities => [Identities.Frodo, Identities.Sam];
+
+    private static readonly object Bakery = new
+    {
+        home = "home",
+        style = new { font = "montserrat" },
+        top = new object[] { new { kind = "menu" } },
+        pages = new object[]
+        {
+            new
+            {
+                address = "home", title = "Home",
+                blocks = new object[]
+                {
+                    new { kind = "heading", level = "title", text = "Fresh bread & cake" },
+                    new { kind = "text", markdown = "Baked on **stone**, see [what we bake](/services)." },
+                    new { kind = "posts", look = "cards", title = "News" }
+                }
+            },
+            new { address = "services", title = "Services", blocks = new object[] { new { kind = "heading", text = "What we bake" }, new { kind = "connections" } } },
+            new { address = "owner", title = "Taken", blocks = new object[] { new { kind = "heading", text = "Never shown" } } }
+        }
+    };
+
+    private static object Settings(object site) => new { themeId = PublicSiteTheme.VerticalPosts, site };
+
+    [Test]
+    public async Task APageOfASite_HasItsText_IsInTheSitemap_AndMayBeIndexed()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await SaveSettingsAsync(owner, Settings(Bakery));
+        using var visitor = Visitor();
+
+        var home = await visitor.GetStringAsync("/");
+        Assert.That(home, Does.Contain("""
+            <main id="page-text" data-font="montserrat" data-heading-font="montserrat">
+            <nav><a href="/">Home</a> <a href="/services">Services</a></nav>
+            <h1>Fresh bread &amp; cake</h1>
+            <p>Baked on stone, see <a href="/services">what we bake</a>.</p>
+            </main>
+            """.ReplaceLineEndings("\n").TrimEnd() + Shell), "and the list with nothing in it goes with its title");
+        Assert.That(home, Does.Not.Contain("noscript"));
+
+        var services = await visitor.GetStringAsync("/services");
+        Assert.That(services, Does.Contain("<h2>What we bake</h2>").And.Contain("<meta name='robots' content='index, follow' />"));
+
+        foreach (var nowhere in new[] { "/nowhere", "/owner-of-it", "/services/more" })
+        {
+            var page = await visitor.GetStringAsync(nowhere);
+            Assert.That(page, Does.Contain("<meta name='robots' content='noindex, nofollow' />").And.Not.Contain("<main"), nowhere);
+        }
+
+        // at an address it has no page for the older layout shows, without the fonts of the site
+        Assert.That(await visitor.GetStringAsync("/links"), Does.Contain("<main id=\"page-text\">").And.Not.Contain("Fresh bread"));
+
+        var sitemap = await visitor.GetStringAsync("/sitemap.xml");
+        var locations = System.Text.RegularExpressions.Regex.Matches(sitemap, "<loc>([^<]*)</loc>").Select(m => m.Groups[1].Value).ToList();
+        Assert.That(locations, Is.EqualTo(new[] { "", "connections", "links", "about", "posts", "services" }.Select(path => $"https://{Identities.Frodo}/{path}")));
+    }
+
+    /// <summary>
+    /// Of everything there is one for anyone and one for connections: in a homepage that has every list, and at every
+    /// address of the older one
+    /// </summary>
+    [Test]
+    public async Task OnlyWhatAnyoneMaySee_IsInIt_WhoeverAsks()
+    {
+        const string secret = "For friends only";
+        var owner = await LoginAsOwner(Identities.Frodo);
+        foreach (var (visibleTo, text) in new[]
+                 {
+                     (AccessControlList.Connected, secret), (AccessControlList.Authenticated, secret), (AccessControlList.OwnerOnly, secret),
+                     (AccessControlList.Anonymous, "For anyone")
+                 })
+        {
+            await SaveAsync(BuiltInProfileAttributes.Status, new { status = $"{text}: status" });
+            await SaveAsync(BuiltInProfileAttributes.BioSummary, new { short_bio = $"{text}: summary" });
+            await SaveAsync(BuiltInProfileAttributes.Bio, new { short_bio = $"{text}: bio" });
+            await SaveAsync(BuiltInProfileAttributes.Experience, new { short_bio = $"{text}: experience" });
+            await SaveAsync(BuiltInProfileAttributes.Link, new { link_text = $"{text}: link", link_target = "https://x.example" });
+
+            // not encrypted, so that who may see it is all that keeps it back
+            Task SaveAsync(Guid type, object data) => UploadAsync(owner, ContactsApp.ProfileDrive, ProfileAttributeService.AttributeFileType,
+                OdinSystemSerializer.Serialize(new { type = type.ToString("N"), priority = 1, data }), visibleTo, type);
+        }
+
+        // a post for friends in a channel for anyone, a channel for friends on a drive anyone reads, and one on a drive they don't
+        var open = await CreateChannelAsync(owner, "For anyone: channel", "open");
+        await PostAsync(owner, open, "For anyone: post");
+        await PostAsync(owner, open, $"{secret}: post", AccessControlList.Connected);
+        var friends = await CreateChannelAsync(owner, $"{secret}: channel", "friends", visibleTo: AccessControlList.Connected);
+        await PostAsync(owner, friends, $"{secret}: post in it");
+        var closed = await CreateChannelAsync(owner, $"{secret}: drive", "closed", anyoneReads: false);
+        await PostAsync(owner, closed, $"{secret}: post on it");
+
+        object[] everything =
+        [
+            new { kind = "status" }, new { kind = "bio" }, new { kind = "experience" }, new { kind = "links" }, new { kind = "posts" },
+            new { kind = "posts", look = "rows" }, new { kind = "channels" }, new { kind = "channels", look = "buttons", include = new[] { "open", "friends", "closed" } }
+        ];
+        await SaveSettingsAsync(owner, Settings(new { pages = new[] { new { address = "home", blocks = everything } } }));
+
+        using var visitor = Visitor();
+        foreach (var path in new[] { "/", "/about", "/links", "/posts", "/connections", "/posts/open" })
+        {
+            var anyone = TextOf(await visitor.GetStringAsync(path));
+            Assert.That(anyone, Does.Not.Contain(secret), path);
+
+            var signedIn = await visitor.SendAsync(SignInHttp.Request(HttpMethod.Get, Identities.Frodo, path, (SignInHttp.OwnerCookie, owner.Token.ToString())));
+            Assert.That(TextOf(await signedIn.Content.ReadAsStringAsync()), Is.EqualTo(anyone), path);
+            if (path != "/") continue;
+            foreach (var what in new[] { "status", "summary", "bio", "experience", "link", "channel", "post" })
+            {
+                Assert.That(anyone, Does.Contain($"For anyone: {what}"));
+            }
+        }
+
+        foreach (var path in new[] { "/posts/friends", "/posts/closed" })
+        {
+            var response = await visitor.GetAsync(path);
+            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), path);
+            Assert.That(await response.Content.ReadAsStringAsync(), Does.Not.Contain(secret).And.Not.Contain("<main"), path);
+        }
+    }
+
+    [Test]
+    public async Task Connections_AreLinks_WhenTheOwnerLetsAnyoneSeeThem_AndNotOneIsOtherwise()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var sam = await LoginAsOwner(Identities.Sam);
+        await PeerFlow.CreatePeerDriveAsync(owner, sam, DrivePermission.Read, "a drive", allowAnonymousReads: false);
+        Assert.That((await owner.Followers.FollowAsync(sam.Identity)).IsSuccessStatusCode, Is.True);
+        // with posts on it too, so its text is kept: a switch counts at once all the same
+        await SaveSettingsAsync(owner, Settings(new
+        {
+            pages = new[] { new { address = "home", blocks = new object[] { new { kind = "connections", title = "People" }, new { kind = "posts" }, new { kind = "heading", text = "End" } } } }
+        }));
+        await PostAsync(owner, await CreateChannelAsync(owner, "Open", "open"), "A post");
+
+        using var visitor = Visitor();
+        var link = $"<a href=\"https://{Identities.Sam}/\">{Identities.Sam}</a>";
+        foreach (var path in new[] { "/", "/connections" })
+        {
+            Assert.That(TextOf(await visitor.GetStringAsync(path)), Does.Not.Contain(Identities.Sam).And.Not.Contain("People"), path);
+        }
+
+        foreach (var (flag, title, other) in new[]
+                 {
+                     (TenantConfigFlagNames.AnonymousVisitorsCanViewConnections, "Connections", "Following"),
+                     (TenantConfigFlagNames.AnonymousVisitorsCanViewWhoIFollow, "Following", "Connections")
+                 })
+        {
+            await owner.Admin.UpdateTenantSettingsFlag(flag, bool.TrueString);
+            Assert.That(await visitor.GetStringAsync("/"), Does.Contain($"<h2>People</h2>\n<h2>{title}</h2>\n<ul><li>{link}</li></ul>"));
+            Assert.That(await visitor.GetStringAsync("/connections"), Does.Contain($"<h2>{title}</h2>\n<ul><li>{link}</li></ul>").And.Not.Contain($"<h2>{other}</h2>"));
+            Assert.That(await visitor.GetStringAsync("/"), Does.Not.Contain("<img"));
+            await owner.Admin.UpdateTenantSettingsFlag(flag, bool.FalseString);
+            Assert.That(TextOf(await visitor.GetStringAsync("/")), Does.Not.Contain(Identities.Sam));
+        }
+    }
+
+    [Test]
+    public async Task ASecondVisit_LooksUpNoPosts_AndAChangedHomepageShowsAtOnce()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var site = await SaveSettingsAsync(owner, Settings(Bakery));
+        var channel = await CreateChannelAsync(owner, "News", "news");
+        await PostAsync(owner, channel, "The first post");
+        using var visitor = Visitor();
+        var counters = Host.Server.Services.GetRequiredService<DatabaseCounters>();
+
+        foreach (var path in new[] { "/", "/posts" })
+        {
+            Assert.That(await visitor.GetStringAsync(path), Does.Contain("The first post"), path);
+            var before = (counters.NoDbExecuteReaderAsync, counters.NoDbExecuteScalarAsync);
+            Assert.That(await visitor.GetStringAsync(path), Does.Contain("The first post"), path);
+            Assert.That((counters.NoDbExecuteReaderAsync, counters.NoDbExecuteScalarAsync), Is.EqualTo(before), path);
+        }
+
+        // a new post may wait a minute, the page itself and the profile on it don't
+        await PostAsync(owner, channel, "The second post");
+        Assert.That(await visitor.GetStringAsync("/"), Does.Not.Contain("The second post"));
+        await SaveSettingsAsync(owner, Settings(new { pages = new[] { new { address = "home", blocks = new object[] { new { kind = "status" }, new { kind = "posts" } } } } }), site);
+        Assert.That(await visitor.GetStringAsync("/"), Does.Not.Contain("Fresh bread").And.Contain("The second post"));
+        await new V2ProfileClient(owner.Identity, owner.Factory).SetAttributeAsync(new SetProfileAttributeRequest
+        {
+            Type = BuiltInProfileAttributes.Status, Visibility = ProfileAttributeVisibility.Anonymous, Data = new() { ["status"] = "Out for lunch" }
+        });
+        Assert.That(await visitor.GetStringAsync("/"), Does.Contain("<p>Out for lunch</p>"));
+    }
+
+    /// <summary>One channel that can't be read doesn't empty the page, and isn't kept: the next visit has what is there by then</summary>
+    [Test]
+    public async Task APostThatCannotBeRead_LeavesTheRest()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await SaveSettingsAsync(owner, Settings(Bakery));
+        await PostAsync(owner, await CreateChannelAsync(owner, "News", "news"), "A good post");
+        var broken = await CreateChannelAsync(owner, "Broken", "broken");
+        await UploadAsync(owner, broken, PostFileType, "not json");
+        ExpectErrorLogEvent("Failed deserializing post content from header", count: 4);
+        ExpectErrorLogEvent("Failed loading the posts for the text of", count: 2);
+
+        using var visitor = Visitor();
+        for (var visit = 0; visit < 2; visit++)
+        {
+            Assert.That(await visitor.GetStringAsync("/"), Does.Contain("<h1>Fresh bread &amp; cake</h1>").And.Contain("A good post"));
+        }
+    }
+
+    [TestCase("/ssr", "/")]
+    [TestCase("/ssr/home", "/")]
+    [TestCase("/ssr/about", "/about")]
+    [TestCase("/ssr/posts/x/y", "/posts/x/y")]
+    [TestCase("/ssr//evil.example/", "/evil.example")]
+    public async Task AnOldSsrAddress_RedirectsForGood(string old, string now)
+    {
+        using var visitor = Visitor();
+        var response = await visitor.GetAsync(new Uri($"https://{Identities.Frodo}{old}"));
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.MovedPermanently));
+        Assert.That(response.Headers.Location!.OriginalString, Is.EqualTo(now));
+    }
+
+    //
+
+    private static string TextOf(string html)
+    {
+        var start = html.IndexOf("<main", StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThanOrEqualTo(0), html);
+        return html[start..];
+    }
+
+    private static Task<UploadResult> SaveSettingsAsync(OwnerSession owner, object settings, UploadResult? theme = null) =>
+        PublicSiteTheme.SetRawAsync(owner, OdinSystemSerializer.Serialize(new { data = settings }), theme);
+
+    private static async Task<TargetDrive> CreateChannelAsync(OwnerSession owner, string name, string slug, bool anyoneReads = true,
+        AccessControlList? visibleTo = null)
+    {
+        var drive = new TargetDrive { Alias = Guid.NewGuid(), Type = SystemDriveConstants.ChannelDriveType };
+        await owner.Admin.CreateDrive(drive, name, allowAnonymousReads: anyoneReads);
+        await UploadAsync(owner, drive, ChannelDefinitionFileType,
+            OdinSystemSerializer.Serialize(new { name, slug, description = "", showOnHomePage = true }), visibleTo);
+        return drive;
+    }
+
+    private static Task PostAsync(OwnerSession owner, TargetDrive channel, string caption, AccessControlList? visibleTo = null)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        return UploadAsync(owner, channel, PostFileType, OdinSystemSerializer.Serialize(new { type = "Tweet", caption, id, slug = id }), visibleTo);
+    }
+
+    private static async Task UploadAsync(OwnerSession owner, TargetDrive drive, int fileType, string content, AccessControlList? visibleTo = null,
+        Guid? tag = null)
+    {
+        var response = await owner.V1.Drive.UploadNewMetadata(drive, new UploadFileMetadata
+        {
+            AllowDistribution = false,
+            IsEncrypted = false,
+            AppData = new()
+            {
+                FileType = fileType,
+                Content = content,
+                UniqueId = Guid.NewGuid(),
+                Tags = tag == null ? null : [tag.Value],
+                UserDate = fileType == PostFileType ? UnixTimeUtc.Now() : null
+            },
+            AccessControlList = visibleTo ?? AccessControlList.Anonymous
+        });
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+}

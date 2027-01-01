@@ -3,20 +3,18 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Odin.Hosting.Tests.V2.Api;
-using Odin.Services.PublicPage;
 
 namespace Odin.Hosting.Tests.V2.PublicPage;
 
 /// <summary>
 /// "Disable public site" (#2288): with the plan allowing a public web presence, a home whose owner disabled the
-/// site (themeId '0'), or that has no theme at all, gets the same server-made output as a plan without one. The
-/// browser app already follows that rule (odin-js public-app App.tsx).
+/// site (themeId '0'), or that has no theme at all, has nothing of the profile in what the server makes. The browser app
+/// is served still, and shows a placeholder by the same rule (odin-js public-app App.tsx).
 /// </summary>
 [TestFixture]
-public class PublicSiteDisabledTests : V2Fixture
+public class PublicSiteDisabledTests : PublicPageFixture
 {
-    // The index ("/") is proxied to the dev server in the test host; it takes the same PublicSiteSwitch check
-    private static readonly string[] Pages = ["/ssr/home", "/ssr/about", "/ssr/links"];
+    private static readonly string[] Pages = ["/", "/about", "/links"];
 
     [TestCase(PublicSiteTheme.Disabled)]
     [TestCase(null)]
@@ -32,8 +30,7 @@ public class PublicSiteDisabledTests : V2Fixture
 
         foreach (var page in Pages)
         {
-            var body = await BodyOf(client, page, HttpStatusCode.OK);
-            Assert.That(body, Is.EqualTo(HomebasePublicPageService.NoWebPresenceHtml), $"GET {page}");
+            AssertHasNothing(await BodyOf(client, page, HttpStatusCode.OK), page);
         }
 
         await BodyOf(client, "/sitemap.xml", HttpStatusCode.NotFound);
@@ -57,8 +54,8 @@ public class PublicSiteDisabledTests : V2Fixture
         await PublicSiteTheme.SetRawAsync(owner, content);
 
         using var client = Host.CreateAnonymousClient(Identities.Frodo);
-        var body = await BodyOf(client, "/ssr/home", HttpStatusCode.OK);
-        Assert.That(body == HomebasePublicPageService.NoWebPresenceHtml, Is.EqualTo(disabled), body);
+        var body = await BodyOf(client, "/", HttpStatusCode.OK);
+        Assert.That(body.Contains("application/ld+json"), Is.EqualTo(!disabled), body);
     }
 
     [Test]
@@ -72,7 +69,7 @@ public class PublicSiteDisabledTests : V2Fixture
         foreach (var page in Pages)
         {
             var body = await BodyOf(client, page, HttpStatusCode.OK);
-            Assert.That(body, Does.Not.Contain("This is a Homebase ID."), $"GET {page}");
+            Assert.That(body, Does.Contain("<main id=\"page-text\">"), $"GET {page}");
             Assert.That(body, Does.Contain("application/ld+json"), $"GET {page}");
         }
 
@@ -87,14 +84,20 @@ public class PublicSiteDisabledTests : V2Fixture
         var owner = await LoginAsOwner(Identities.Frodo);
         var theme = await PublicSiteTheme.SetAsync(owner, PublicSiteTheme.VerticalPosts);
         using var client = Host.CreateAnonymousClient(Identities.Frodo);
-        Assert.That(await BodyOf(client, "/ssr/home", HttpStatusCode.OK), Does.Not.Contain("This is a Homebase ID."));
+        Assert.That(await BodyOf(client, "/", HttpStatusCode.OK), Does.Contain("application/ld+json"));
 
         // the owner console saves the same theme file with themeId '0'
         var updated = await owner.V1.Drive.UpdateExistingMetadata(theme.File, theme.NewVersionTag,
             PublicSiteTheme.Metadata(PublicSiteTheme.Disabled));
         Assert.That(updated.StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
-        Assert.That(await BodyOf(client, "/ssr/home", HttpStatusCode.OK), Is.EqualTo(HomebasePublicPageService.NoWebPresenceHtml));
+        AssertHasNothing(await BodyOf(client, "/", HttpStatusCode.OK), "/");
+    }
+
+    private static void AssertHasNothing(string body, string path)
+    {
+        Assert.That(body, Does.Contain(Shell).And.Contain("<meta name='robots' content='noindex, nofollow'/>"), $"GET {path}");
+        Assert.That(body, Does.Not.Contain("<main").And.Not.Contain("application/ld+json"), $"GET {path}");
     }
 
     private static async Task<string> BodyOf(HttpClient client, string path, HttpStatusCode expected)

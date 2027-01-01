@@ -294,8 +294,7 @@ public class SetTenantPlanTests : V2Fixture
         // the owner's own switch is on; this test is about the plan's
         await PublicSiteTheme.SetAsync(await LoginAsOwner(Identities.Frodo), PublicSiteTheme.VerticalPosts);
 
-        using var anonymous = Host.CreateAnonymousClient(Identities.Frodo);
-        async Task<string> Home() => await (await anonymous.GetAsync("/ssr/home")).Content.ReadAsStringAsync();
+        Task<string> Home() => PublicPageCall.GetAsync(Host, Identities.Frodo, "/");
         const string placeholder = "This is a Homebase ID.";
 
         Assert.That(await Home(), Does.Not.Contain(placeholder));
