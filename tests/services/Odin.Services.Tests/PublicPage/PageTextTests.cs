@@ -34,7 +34,7 @@ public class PageTextTests
         var expected = fixture.DeepClone();
         foreach (var page in fixture["pages"]!.AsArray())
         {
-            var html = TextOf(fixture, page!);
+            var html = TextOf(fixture, page!).ReplaceLineEndings("\n");
             TiptapRichTextParserTests.AssertNothingToMistake(html);
             page!["text"] = new JsonArray(html.TrimEnd().Split('\n').Select(line => (JsonNode)line).ToArray());
         }

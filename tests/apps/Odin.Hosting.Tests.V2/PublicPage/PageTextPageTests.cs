@@ -617,7 +617,7 @@ public class PageTextPageTests : PublicPageFixture
     {
         var start = html.IndexOf("<main", StringComparison.Ordinal);
         Assert.That(start, Is.GreaterThanOrEqualTo(0), html);
-        return html[start..];
+        return html[start..].ReplaceLineEndings("\n");
     }
 
     private static Task<UploadResult> SaveSettingsAsync(OwnerSession owner, object settings, UploadResult? theme = null) =>
