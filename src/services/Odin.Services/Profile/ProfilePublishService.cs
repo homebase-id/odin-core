@@ -447,8 +447,7 @@ public class ProfilePublishService(
     {
         var fileId = header.FileId;
         var file = new InternalDriveFileId(HomePageConfigDrive.Alias, fileId);
-        using var payload = await fileSystem.Storage.GetPayloadStreamAsync(file, FreePages.DocumentPayloadKey, null, publishContext);
-        var document = payload == null ? null : await payload.TryReadAllBytesAsync(FreePageCleaner.MaxDocumentBytes);
+        var document = await ReadAsync(FreePages.DocumentPayloadKey, FreePageCleaner.MaxDocumentBytes);
         if (document == null)
         {
             logger.LogWarning("Free page not published: file {FileId} has no document, or one over {Max} bytes",
@@ -456,8 +455,15 @@ public class ProfilePublishService(
             return null;
         }
 
-        var page = FreePageCleaner.Clean(document.ToStringFromUtf8Bytes(),
-            FreePages.FilesOf(fileId, header.FileMetadata.Payloads), publishContext.Tenant.DomainName);
+        var fileList = await ReadAsync(FreePages.FileListPayloadKey, FreePages.MaxFileListBytes);
+        var files = fileList == null ? null : FreePages.FilesOf(fileList);
+        if (files == null)
+        {
+            logger.LogWarning("Free page not published: file {FileId} has no list of its files that can be read", fileId);
+            return null;
+        }
+
+        var page = FreePageCleaner.Clean(document.ToStringFromUtf8Bytes(), files, publishContext.Tenant.DomainName);
         if (page.Html == null)
         {
             logger.LogWarning("Free page not published: file {FileId}: {Problem}", fileId, page.Problem);
@@ -468,6 +474,12 @@ public class ProfilePublishService(
         }
 
         return page.Html;
+
+        async Task<byte[]> ReadAsync(string key, int maxBytes)
+        {
+            using var payload = await fileSystem.Storage.GetPayloadStreamAsync(file, key, null, publishContext);
+            return payload == null ? null : await payload.TryReadAllBytesAsync(maxBytes);
+        }
     }
 
     //

@@ -71,7 +71,8 @@ public class FreePageTests : V2Fixture
     public async Task AVisitorGetsThePageTheOwnerMade()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var page = await UploadPageAsync(owner, FarmPage);
+        var cowFile = await UploadFileAsync(owner, Cow);
+        var page = await UploadPageAsync(owner, FarmPage, fileList: new[] { new { name = "images/cow.jpg", fileId = cowFile } });
         await ActivateAsync(owner, page);
 
         using var visitor = Visitor();
@@ -90,7 +91,7 @@ public class FreePageTests : V2Fixture
         Assert.That(HeaderOf(response, "Content-Type"), Is.EqualTo("text/html; charset=utf-8"));
         Assert.That(response.Headers.Contains("Set-Cookie"), Is.False);
 
-        var cow = $"{FilesPath}{page}/payload/file0001";
+        var cow = $"{FilesPath}{cowFile}/payload/dflt_key";
         Assert.That(html, Does.Contain("<h1>Our farm</h1>"));
         Assert.That(html, Does.Contain($"<img src=\"{cow}\" alt=\"Cow\">"));
         Assert.That(html, Does.Contain($"url(\"{cow}\")"));
@@ -110,6 +111,46 @@ public class FreePageTests : V2Fixture
                 (SignInHttp.OwnerCookie, owner.Token.ToString())));
             Assert.That(await signedIn.Content.ReadAsByteArrayAsync(), Is.EqualTo(await visitor.GetByteArrayAsync(path)), path);
         }
+    }
+
+    /// <summary>
+    /// What its list names is what the page shows: the next picture of the same name is uploaded while this page is up
+    /// </summary>
+    [Test]
+    public async Task APageKeepsItsFilesUntilTheNextPageIsActive()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var group = Guid.NewGuid();
+        var (cow, calf) = (await UploadFileAsync(owner, Cow, group), await UploadFileAsync(owner, [0xff, 0xd8, 4], group));
+        var page = await UploadPageAsync(owner, FarmPage, fileList: ListOf(cow), groupId: group);
+        var theme = await ActivateAsync(owner, page);
+        using var visitor = Visitor();
+
+        var next = await UploadPageAsync(owner, FarmPage, fileList: ListOf(calf), groupId: group);
+        Assert.That(await visitor.GetStringAsync("/"), Does.Contain($"{cow}").And.Not.Contain($"{calf}"));
+        theme = await ActivateAsync(owner, page, theme);
+        Assert.That(await visitor.GetStringAsync("/"), Does.Contain($"{cow}").And.Not.Contain($"{calf}"));
+        await ActivateAsync(owner, next, theme);
+        Assert.That(await visitor.GetStringAsync("/"), Does.Contain($"{calf}").And.Not.Contain($"{cow}"));
+
+        static object ListOf(Guid file) => new[] { new { name = "images/cow.jpg", fileId = file } };
+    }
+
+    /// <summary>More than the payloads one file can have</summary>
+    [Test]
+    public async Task APageCanHaveTwoHundredFiles()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var files = Enumerable.Range(1, 200).Select(i => new
+        {
+            name = $"images/{new string('n', 200)} {i}.jpg", fileId = Guid.NewGuid(), type = "image/jpeg", hash = new string('a', 64)
+        }).ToList();
+        await ActivateAsync(owner, await UploadPageAsync(owner,
+            string.Concat(files.Select(file => $"<img src=\"{file.name}\">")), fileList: files));
+
+        using var visitor = Visitor();
+        var html = await visitor.GetStringAsync("/");
+        Assert.That(files.Where(file => !html.Contains($"<img src=\"{FilesPath}{file.fileId}/payload/dflt_key\">")), Is.Empty);
     }
 
     [Test]
@@ -412,7 +453,7 @@ public class FreePageTests : V2Fixture
 
     public enum Unpublishable
     {
-        Encrypted, OwnerOnly, Connected, SignedInOnly, AnotherFileType, Deleted, NoDocument, TooBig, TooTangled, NoSuchFile, NoFileId
+        Encrypted, OwnerOnly, Connected, SignedInOnly, AnotherFileType, Deleted, NoDocument, NoFileList, BrokenFileList, TooBig, TooTangled, NoSuchFile, NoFileId
     }
 
     /// <summary>And the page of the site that was active before doesn't stay up in its place</summary>
@@ -434,6 +475,8 @@ public class FreePageTests : V2Fixture
             Unpublishable.AnotherFileType => await UploadPageAsync(owner, secret, fileType: 7310),
             Unpublishable.Deleted => await UploadPageAsync(owner, secret),
             Unpublishable.NoDocument => await UploadPageAsync(owner, secret, documentKey: "other_ky"),
+            Unpublishable.NoFileList => await UploadPageAsync(owner, secret, fileListKey: "other_ky"),
+            Unpublishable.BrokenFileList => await UploadPageAsync(owner, secret, fileList: "images/cow.jpg"),
             Unpublishable.TooBig => await UploadPageAsync(owner, secret + new string(' ', FreePageCleaner.MaxDocumentBytes)),
             Unpublishable.TooTangled => await UploadPageAsync(owner, secret + "<p>" +
                 string.Concat(Enumerable.Range(0, 300).Select(i => $"<b class={i}>").Concat(Enumerable.Repeat("<p>x", 100_000)))),
@@ -508,21 +551,31 @@ public class FreePageTests : V2Fixture
         response.Headers.Concat(response.Content.Headers).Where(h => h.Key.Equals(name, StringComparison.OrdinalIgnoreCase))
             .Select(h => string.Join(" | ", h.Value)).SingleOrDefault() ?? "";
 
-    /// <summary>The page's public copy, as activating it uploads it</summary>
-    private static async Task<Guid> UploadPageAsync(OwnerSession owner, string html, AccessControlList? visibleTo = null,
-        bool isEncrypted = false, int fileType = FreePages.FileType, string documentKey = FreePages.DocumentPayloadKey)
+    /// <summary>The page's public copy, as activating it uploads it; without a list of its files, one that is empty</summary>
+    private static Task<Guid> UploadPageAsync(OwnerSession owner, string html, AccessControlList? visibleTo = null,
+        bool isEncrypted = false, int fileType = FreePages.FileType, string documentKey = FreePages.DocumentPayloadKey,
+        object? fileList = null, string fileListKey = FreePages.FileListPayloadKey, Guid? groupId = null) =>
+        UploadAsync(owner, fileType, groupId, visibleTo, isEncrypted,
+            (documentKey, "text/plain", html.ToUtf8ByteArray()),
+            (fileListKey, "application/json", OdinSystemSerializer.Serialize(fileList ?? Array.Empty<object>()).ToUtf8ByteArray()));
+
+    /// <summary>A picture of a page's public copy</summary>
+    private static Task<Guid> UploadFileAsync(OwnerSession owner, byte[] picture, Guid? groupId = null) =>
+        UploadAsync(owner, 7313, groupId, null, false, (FreePages.FilePayloadKey, "image/jpeg", picture));
+
+    private static async Task<Guid> UploadAsync(OwnerSession owner, int fileType, Guid? groupId, AccessControlList? visibleTo,
+        bool isEncrypted, params (string Key, string ContentType, byte[] Content)[] contents)
     {
         var iv = isEncrypted ? ByteArrayUtil.GetRndByteArray(16) : Guid.Empty.ToByteArray();
-        List<TestPayloadDefinition> payloads =
-        [
-            new() { Iv = iv, Key = documentKey, ContentType = "text/html", Content = html.ToUtf8ByteArray(), Thumbnails = [] },
-            new() { Iv = iv, Key = "file0001", ContentType = "image/jpeg", Content = Cow, DescriptorContent = "images/cow.jpg", Thumbnails = [] }
-        ];
+        var payloads = contents.Select(c => new TestPayloadDefinition
+        {
+            Iv = iv, Key = c.Key, ContentType = c.ContentType, Content = c.Content, Thumbnails = []
+        }).ToList();
         var metadata = new UploadFileMetadata
         {
             AllowDistribution = false,
             IsEncrypted = isEncrypted,
-            AppData = new() { FileType = fileType, Content = isEncrypted ? null : "{}" },
+            AppData = new() { FileType = fileType, GroupId = groupId, Content = isEncrypted ? null : "{}" },
             AccessControlList = visibleTo ?? AccessControlList.Anonymous
         };
         var response = await owner.V1.Drive.UploadNewFile(HomePageApp.HomePageConfigDrive, metadata,
