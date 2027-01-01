@@ -81,6 +81,20 @@ public class V2MailNotAllowedTests : V2Fixture
         Assert.That(status.DkimRecords, Is.Empty, "refused before anything was made");
     }
 
+    /// <summary>Publishing them also registers the domain at the outbound relay.</summary>
+    [Test]
+    public async Task TheAppCannotPublishTheMailRecords_AndTheOwnerConsoleStillCan()
+    {
+        var app = await SetupCaller(CallerSpec.App(
+            new DriveSpec(EmailApp.EmailDrive, "Email", AllowAnonymousReads: false, OwnerOnly: true), DrivePermission.ReadWrite));
+        var refused = await app.RefitFor<V2MailRepairAccessTests.IRoutes>().PublishDnsRecords();
+        Assert.That(refused.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        Assert.That(refused.Error!.Content, Does.Contain("include email"));
+
+        var byOwner = await (await LoginAsOwner()).RefitFor<V2MailRepairAccessTests.IRoutes>().PublishDnsRecords();
+        Assert.That(byOwner.StatusCode, Is.EqualTo(HttpStatusCode.OK), byOwner.Error?.Content);
+    }
+
     [Test]
     public async Task TheOwnerConsoleCannotSetEmailUp()
     {

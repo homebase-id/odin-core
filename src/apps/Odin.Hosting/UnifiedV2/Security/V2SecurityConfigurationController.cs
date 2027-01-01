@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Odin.Hosting.Controllers.Base;
@@ -6,15 +5,15 @@ using Odin.Hosting.Controllers.OwnerToken.Security;
 using Odin.Hosting.UnifiedV2.Authentication.Policy;
 using Odin.Services.Security.Health;
 using Odin.Services.Security.PasswordRecovery.Shamir;
-using Odin.Services.Security.PasswordRecovery.Shamir.ShardRequestApproval;
 using Swashbuckle.AspNetCore.Annotations;
 
 namespace Odin.Hosting.UnifiedV2.Security;
 
 /// <summary>
-/// The Shamir deal and friends' shard requests: V2 of <c>SecurityConfigurationController</c>, same services, owner
+/// The Shamir deal and approving a friend's shard request: V2 of <c>SecurityConfigurationController</c>, same services, owner
 /// console only. Several of these services assert only <c>IsOwner</c>, which an app passes, so the policy is what
-/// keeps an app out here.
+/// keeps an app out here. Listing and rejecting requests is on <see cref="V2SecurityStatusController"/>, for the Chat
+/// app too.
 /// </summary>
 [ApiController]
 [Route(UnifiedApiRouteConstants.SecurityRecovery)]
@@ -72,26 +71,11 @@ public class V2SecurityConfigurationController(
         return await readinessCheckerService.VerifyRemotePlayerReadiness(request.OdinId, WebOdinContext);
     }
 
-    [HttpGet("shard-request-list")]
-    [SwaggerOperation(Tags = [SwaggerInfo.OwnerSecurity])]
-    public async Task<List<ShardApprovalRequest>> GetShardRequestList()
-    {
-        return await recoveryService.GetShardRequestList(WebOdinContext);
-    }
-
     [HttpPost("approve-shard-request")]
     [SwaggerOperation(Tags = [SwaggerInfo.OwnerSecurity])]
     public async Task<IActionResult> ApproveShardRequest([FromBody] ApproveShardRequest request)
     {
         await recoveryService.ApproveShardRequest(request.ShardId, request.OdinId, request.Index, request.SealedShard, WebOdinContext);
-        return Ok();
-    }
-
-    [HttpPost("reject-shard-request")]
-    [SwaggerOperation(Tags = [SwaggerInfo.OwnerSecurity])]
-    public async Task<IActionResult> RejectShardRequest([FromBody] RejectShardRequest request)
-    {
-        await recoveryService.RejectShardRequest(request.ShardId, request.OdinId, WebOdinContext);
         return Ok();
     }
 

@@ -14,7 +14,7 @@ namespace Odin.Hosting.UnifiedV2.Mail;
 /// <remarks>
 /// Under <c>/mail/owner</c> because <c>/mail/status</c> and <c>/mail/challenge</c> are <see cref="V2MailController"/>'s,
 /// the app's, on another service. These services take no caller at all, so the policy is the only thing that keeps an
-/// app out.
+/// app out. <c>publish-dns-records</c>, which the Email app calls too, is on <see cref="V2MailController"/>.
 /// </remarks>
 [ApiController]
 [Route(UnifiedApiRouteConstants.MailOwner)]
@@ -36,13 +36,6 @@ public class V2OwnerMailController(
     public async Task<MailStatusResult> GetStatus()
     {
         return await mailActivationService.GetStatusAsync();
-    }
-
-    [HttpPost("publish-dns-records")]
-    [SwaggerOperation(Tags = [SwaggerInfo.OwnerSecurity])]
-    public async Task<MailDnsPublishResult> PublishDnsRecords()
-    {
-        return await mailActivationService.PublishMailDnsRecordsAsync();
     }
 
     [HttpGet("verify")]

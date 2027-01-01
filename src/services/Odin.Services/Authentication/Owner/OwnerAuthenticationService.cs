@@ -28,6 +28,7 @@ using Odin.Services.Drives.Management;
 using Odin.Services.Mediator;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Registry;
+using Odin.Services.Security;
 using Odin.Services.Security.PasswordRecovery.Shamir;
 using Odin.Services.Tenant;
 
@@ -372,7 +373,7 @@ namespace Odin.Services.Authentication.Owner
 
         public async Task<AccountStatusResponse> GetAccountStatusAsync(IOdinContext odinContext)
         {
-            odinContext.Caller.AssertHasMasterKey();
+            SecurityStatusCaller.Assert(odinContext);
 
             var idReg = await identityRegistry.GetAsync(tenantContext.HostOdinId);
 

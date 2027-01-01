@@ -484,6 +484,10 @@ public class ShamirConfigurationService(
         await DistributeShards(players, package.MinMatchingShards, odinContext, movingOffThePhrase);
     }
 
+    /// <summary>A friend deal that can recover nothing, which <see cref="RemoveDeadFriendDealIfNeeded"/> removes.</summary>
+    public async Task<bool> IsDeadFriendDealAsync(DealerShardPackage package) =>
+        package is { UsesAutomatedRecovery: false } && !await zeroKnowledgeKeyService.HasShamirCopiesAsync();
+
     /// <summary>
     /// Runs on owner requests: removes a friend deal that can recover nothing.
     /// </summary>

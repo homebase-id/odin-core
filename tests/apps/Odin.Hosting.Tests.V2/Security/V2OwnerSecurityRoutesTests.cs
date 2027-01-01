@@ -71,19 +71,20 @@ public class V2OwnerSecurityRoutesTests : V2Fixture
         typeof(V2OwnerSecurityController),
         typeof(V2SecurityConfigurationController),
         typeof(V2SecurityVerificationController),
-        typeof(V2DnsHealthController),
         typeof(V2OwnerMailController),
         typeof(V2DataConversionController)
     ];
 
-    private static IEnumerable<(HttpMethod Method, string Path)> RoutesOf(Type controller)
+    internal static IEnumerable<(HttpMethod Method, string Path)> RoutesOf(Type controller)
     {
-        var root = controller.GetCustomAttribute<RouteAttribute>()!.Template;
+        var root = controller.GetCustomAttribute<RouteAttribute>()?.Template;
         foreach (var action in controller.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         {
             foreach (var verb in action.GetCustomAttributes<Microsoft.AspNetCore.Mvc.Routing.HttpMethodAttribute>())
             {
-                var path = string.IsNullOrEmpty(verb.Template) ? root : $"{root}/{verb.Template}";
+                var path = string.IsNullOrEmpty(verb.Template) ? root!
+                    : verb.Template.StartsWith('/') ? verb.Template // stands alone, as in V2SecurityStatusController
+                    : $"{root}/{verb.Template}";
                 yield return (new HttpMethod(verb.HttpMethods.Single()), path.Replace("{driveId:guid}", Guid.NewGuid().ToString()));
             }
         }
@@ -95,9 +96,12 @@ public class V2OwnerSecurityRoutesTests : V2Fixture
             Content = method == HttpMethod.Post ? new StringContent("{}", Encoding.UTF8, "application/json") : null
         };
 
-    private static async Task AssertEveryOwnerRouteRefusesAsync(HttpClient client, string who)
+    internal static Task AssertEveryOwnerRouteRefusesAsync(HttpClient client, string who) =>
+        AssertRefusedOnAsync(OwnerControllers, client, who);
+
+    internal static async Task AssertRefusedOnAsync(IEnumerable<Type> controllers, HttpClient client, string who)
     {
-        foreach (var (method, path) in OwnerControllers.SelectMany(RoutesOf))
+        foreach (var (method, path) in controllers.SelectMany(RoutesOf))
         {
             var response = await client.SendAsync(NewRequest(method, path));
             Assert.That(response.StatusCode, Is.AnyOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden),
@@ -267,15 +271,16 @@ public class V2OwnerSecurityRoutesTests : V2Fixture
     {
         string[] exempt =
         [
-            "VerifyPassword", "GetRecoveryInfo", "UpdateMonthlyReportStatus", "GetSecurityHealthReportStatus",
-            "UpdateRecoveryEmail", "RecoveryNeedsAttention"
+            "VerifyPassword", "UpdateRecoveryEmail", "RecoveryNeedsAttention",
+            // The Chat app's too
+            "GetRecoveryInfo", "UpdateMonthlyReportStatus", "GetSecurityHealthReportStatus"
         ];
 
-        foreach (var controller in OwnerControllers)
+        foreach (var controller in OwnerControllers.Append(typeof(V2SecurityStatusController)))
         {
             foreach (var action in controller.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
             {
-                var isExempt = exempt.Contains(action.Name) && controller == typeof(V2SecurityVerificationController);
+                var isExempt = exempt.Contains(action.Name);
                 Assert.That(action.GetCustomAttribute<NoSharedSecretOnRequestAttribute>() != null, Is.EqualTo(isExempt), $"{action.Name}, request");
                 Assert.That(action.GetCustomAttribute<NoSharedSecretOnResponseAttribute>() != null, Is.EqualTo(isExempt), $"{action.Name}, response");
             }

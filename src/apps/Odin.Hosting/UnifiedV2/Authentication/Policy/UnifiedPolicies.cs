@@ -1,5 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Odin.Services.Authorization.ExchangeGrants;
+using Odin.Services.Base;
+using Odin.Services.Security;
 
 namespace Odin.Hosting.UnifiedV2.Authentication.Policy
 {
@@ -13,6 +17,10 @@ namespace Odin.Hosting.UnifiedV2.Authentication.Policy
         public const string Anonymous = "Unified-Anonymous";
         public const string Owner = "Unified-OwnerToken";
         public const string OwnerOrApp = "Unified-OwnerOrApp";
+
+        /// <summary>The owner console and the Chat app, no other app (<see cref="SecurityStatusCaller"/>).</summary>
+        public const string OwnerOrChatApp = "Unified-OwnerOrChatApp";
+
         public const string OwnerOrAppOrGuest = "Unified-OwnerOrAppOrGuest";
         
         public const string Guest = "Unified-HasValidGuestAccessToken";
@@ -55,6 +63,23 @@ namespace Odin.Hosting.UnifiedV2.Authentication.Policy
                         AsClaimValue(ClientTokenType.App)
                     ]
                 );
+
+                policy.AuthenticationSchemes.Add(UnifiedAuthConstants.SchemeName);
+            });
+
+            options.AddPolicy(OwnerOrChatApp, policy =>
+            {
+                policy.RequireAuthenticatedUser();
+                policy.RequireClaim(UnifiedClaimTypes.ClientTokenType,
+                    [
+                        AsClaimValue(ClientTokenType.Owner),
+                        AsClaimValue(ClientTokenType.App)
+                    ]
+                );
+
+                // Which app is in the odin context the scheme filled, not in a claim
+                policy.RequireAssertion(context => context.Resource is HttpContext http &&
+                    SecurityStatusCaller.IsAllowed(http.RequestServices.GetRequiredService<IOdinContext>()));
 
                 policy.AuthenticationSchemes.Add(UnifiedAuthConstants.SchemeName);
             });
