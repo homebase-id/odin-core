@@ -2,10 +2,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Odin.Core.Storage.Cache;
-using Odin.Core.Time;
 using Odin.Services.Authorization.Permissions;
 using Odin.Services.Base;
 using Odin.Services.DataSubscription.Follower;
@@ -72,20 +72,18 @@ public class PageTextService(
     /// <summary>The bytes of a text in memory</summary>
     internal static long SizeOf(string text) => text.Length * sizeof(char);
 
-    /// <summary>Read from the published file when there is a new one; a new one has another version</summary>
-    private async Task<(SiteProfile Profile, long Version)> LoadProfileAsync()
+    /// <summary>
+    /// The published profile, read again when what is published is another one: by its content, since the date it was published
+    /// is a cache entry of its own, and can be newer than the content for a moment
+    /// </summary>
+    private async Task<(SiteProfile Profile, string Version)> LoadProfileAsync()
     {
-        // not modified since the end of time: when it was published, without the file itself
-        var (config, _, _) = await staticFileContentService.GetStaticFileStreamAsync(StaticFileConstants.SiteDataFileName, new UnixTimeUtc(long.MaxValue));
-        if (config == null) return (SiteProfile.Empty, 0);
+        var (_, _, bytes) = await staticFileContentService.GetStaticFileStreamAsync(StaticFileConstants.SiteDataFileName);
+        if (bytes == null) return (SiteProfile.Empty, "");
 
-        var version = config.LastModified.milliseconds;
-        var profile = await cache.GetOrSetAsync($"profile:{version}", async _ =>
-        {
-            var (_, _, bytes) = await staticFileContentService.GetStaticFileStreamAsync(StaticFileConstants.SiteDataFileName);
-            return bytes == null ? SiteProfile.Empty : SiteProfile.Read(bytes);
-        }, TimeSpan.FromHours(1), EntrySize.Medium);
-        return (profile, version);
+        var version = Convert.ToHexString(SHA256.HashData(bytes));
+        return (await cache.GetOrSetAsync($"profile:{version}", _ => Task.FromResult(SiteProfile.Read(bytes)), TimeSpan.FromHours(1),
+            EntrySize.Medium), version);
     }
 
     /// <summary>As the feed: one bad channel doesn't take the others with it</summary>

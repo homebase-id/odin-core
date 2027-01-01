@@ -5,12 +5,14 @@ using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Autofac;
-using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Cryptography;
 using Odin.Core.Serialization;
+using Microsoft.Extensions.DependencyInjection;
+using Odin.Core.Storage;
 using Odin.Core.Storage.Database;
+using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Time;
 using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
@@ -24,6 +26,7 @@ using Odin.Services.Configuration;
 using Odin.Services.Contacts;
 using Odin.Services.Drives;
 using Odin.Services.Drives.FileSystem.Base.Upload;
+using Odin.Services.Optimization.Cdn;
 using Odin.Services.Profile;
 using Odin.Services.PublicPage;
 
@@ -259,6 +262,30 @@ public class PageTextPageTests : PublicPageFixture
         Assert.That(await visitor.GetStringAsync("/"), Does.Contain("<p>Out for lunch</p>"));
     }
 
+    /// <summary>
+    /// The published file and its date are two entries in the store's cache, and another server hears of each on its own: so a
+    /// visit may come between them. The text is of the file as it is then, and not for an hour of the one before.
+    /// </summary>
+    [Test]
+    public async Task ThePublishedProfile_IsReadAgainWhenItChanges_WhateverItsDateSays()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await UploadAsync(owner, ContactsApp.ProfileDrive, ProfileAttributeService.AttributeFileType,
+            OdinSystemSerializer.Serialize(new { data = new { status = "Before" } }), tag: BuiltInProfileAttributes.Status);
+        await SaveSettingsAsync(owner, new { themeId = PublicSiteTheme.VerticalPosts });
+        using var visitor = Visitor();
+        Assert.That(await visitor.GetStringAsync("/about"), Does.Contain("<p>Before</p>"));
+
+        await using var scope = Host.GetTenantScope(Identities.Frodo).BeginLifetimeScope();
+        var (_, _, published) = await scope.Resolve<StaticFileContentService>().GetStaticFileStreamAsync(StaticFileConstants.SiteDataFileName);
+        // as StaticFileContentService keeps the file itself, beside its date
+        var content = new GuidId(ByteArrayUtil.ReduceSHA256Hash($"{StaticFileConstants.SiteDataFileName}_data"));
+        await TenantSystemStorage.CreateSingleKeyValueStorage(Guid.Parse("3609449a-2f7f-4111-b300-3408a920aa2e")).UpsertBytesAsync(
+            scope.Resolve<IdentityDatabase>().KeyValueCached, content,
+            published.ToStringFromUtf8Bytes().Replace("Before", "After").ToUtf8ByteArray());
+        Assert.That(await visitor.GetStringAsync("/about"), Does.Contain("<p>After</p>"));
+    }
+
     /// <summary>One channel that can't be read doesn't empty the page, and isn't kept: the next visit has what is there by then</summary>
     [Test]
     public async Task APostThatCannotBeRead_LeavesTheRest()
@@ -313,29 +340,38 @@ public class PageTextPageTests : PublicPageFixture
         return drive;
     }
 
-    private static Task PostAsync(OwnerSession owner, TargetDrive channel, string caption, AccessControlList? visibleTo = null)
+    private static async Task<UploadResult> PostAsync(OwnerSession owner, TargetDrive channel, string caption, AccessControlList? visibleTo = null)
+    {
+        var response = await owner.V1.Drive.UploadNewMetadata(channel, PostMetadata(caption, visibleTo));
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        return response.Content!;
+    }
+
+    private static UploadFileMetadata PostMetadata(string caption, AccessControlList? visibleTo = null)
     {
         var id = Guid.NewGuid().ToString("N");
-        return UploadAsync(owner, channel, PostFileType, OdinSystemSerializer.Serialize(new { type = "Tweet", caption, id, slug = id }), visibleTo);
+        return Metadata(PostFileType, OdinSystemSerializer.Serialize(new { type = "Tweet", caption, id, slug = id }), visibleTo);
     }
 
     private static async Task UploadAsync(OwnerSession owner, TargetDrive drive, int fileType, string content, AccessControlList? visibleTo = null,
         Guid? tag = null)
     {
-        var response = await owner.V1.Drive.UploadNewMetadata(drive, new UploadFileMetadata
-        {
-            AllowDistribution = false,
-            IsEncrypted = false,
-            AppData = new()
-            {
-                FileType = fileType,
-                Content = content,
-                UniqueId = Guid.NewGuid(),
-                Tags = tag == null ? null : [tag.Value],
-                UserDate = fileType == PostFileType ? UnixTimeUtc.Now() : null
-            },
-            AccessControlList = visibleTo ?? AccessControlList.Anonymous
-        });
+        var response = await owner.V1.Drive.UploadNewMetadata(drive, Metadata(fileType, content, visibleTo, tag));
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
     }
+
+    private static UploadFileMetadata Metadata(int fileType, string content, AccessControlList? visibleTo = null, Guid? tag = null) => new()
+    {
+        AllowDistribution = false,
+        IsEncrypted = false,
+        AppData = new()
+        {
+            FileType = fileType,
+            Content = content,
+            UniqueId = Guid.NewGuid(),
+            Tags = tag == null ? null : [tag.Value],
+            UserDate = fileType == PostFileType ? UnixTimeUtc.Now() : null
+        },
+        AccessControlList = visibleTo ?? AccessControlList.Anonymous
+    };
 }
