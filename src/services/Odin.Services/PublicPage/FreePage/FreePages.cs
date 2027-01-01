@@ -17,6 +17,9 @@ public static class FreePages
     /// <summary>The active page's file: unencrypted, readable by anyone</summary>
     public const int FileType = 7311;
 
+    /// <summary>A picture or font of a page: of one the owner saved, and of the active one. None of them is a page itself.</summary>
+    public const int SavedAssetFileType = 7312, AssetFileType = 7313;
+
     /// <summary>The payload that is the document</summary>
     public const string DocumentPayloadKey = "page_htm";
 

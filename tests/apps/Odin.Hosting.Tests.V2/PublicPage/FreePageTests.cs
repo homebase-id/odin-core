@@ -561,7 +561,7 @@ public class FreePageTests : V2Fixture
 
     /// <summary>A picture of a page's public copy</summary>
     private static Task<Guid> UploadFileAsync(OwnerSession owner, byte[] picture, Guid? groupId = null) =>
-        UploadAsync(owner, 7313, groupId, null, false, (FreePages.FilePayloadKey, "image/jpeg", picture));
+        UploadAsync(owner, FreePages.AssetFileType, groupId, null, false, (FreePages.FilePayloadKey, "image/jpeg", picture));
 
     private static async Task<Guid> UploadAsync(OwnerSession owner, int fileType, Guid? groupId, AccessControlList? visibleTo,
         bool isEncrypted, params (string Key, string ContentType, byte[] Content)[] contents)

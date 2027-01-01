@@ -173,8 +173,10 @@ public class ProfilePublishService(
             }
         }
 
-        // Whatever became of the active free page's file: also when it is gone, or no longer a page
-        if (file.DriveId == HomePageConfigDrive.Alias)
+        // Whatever became of the active free page's file: also when it is gone, or no longer a page. A picture of a page is
+        // never that, and there can be hundreds of those in a row.
+        if (file.DriveId == HomePageConfigDrive.Alias &&
+            header?.FileMetadata?.AppData?.FileType is not (FreePages.SavedAssetFileType or FreePages.AssetFileType))
         {
             var publishContext = BuildSystemContext(odinContext.Tenant);
             await TryRunAsync(() => RepublishFreePageAsync(publishContext, changedFileId: file.FileId), "the free page");
