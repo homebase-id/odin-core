@@ -4660,6 +4660,100 @@
         "<h2>Latest posts</h2>",
         "<ul><li><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></li><li><a href=\"/posts/kitchen/soup\">Soup for a week</a></li></ul>"
       ]
+    },
+    {
+      "name": "Shared post",
+      "path": "/posts/kitchen/shared",
+      "settings": {
+        "themeId": "222"
+      },
+      "post": {
+        "fileId": "c0000030-0000-4000-8000-000000000000",
+        "userDate": 1797841600000,
+        "content": {
+          "id": "b0000030000040008000000000000000",
+          "channelId": "a1000000000040008000000000000002",
+          "type": "Tweet",
+          "slug": "shared",
+          "caption": "Look at this",
+          "embeddedPost": {
+            "id": "b0000099000040008000000000000000",
+            "channelId": "a1000000000040008000000000000099",
+            "type": "Media",
+            "slug": "theirs",
+            "caption": "What Kim saw",
+            "authorOdinId": "kim.example",
+            "fileId": "c0000099-0000-4000-8000-000000000000",
+            "globalTransitId": "d0000099-0000-4000-8000-000000000000",
+            "lastModified": 1797800000000,
+            "userDate": 1797800000000,
+            "permalink": "https://kim.example/posts/walks/theirs",
+            "primaryMediaFile": {
+              "fileKey": "pst_mdi0",
+              "type": "image/jpeg"
+            },
+            "previewThumbnail": {
+              "pixelWidth": 720,
+              "pixelHeight": 405,
+              "contentType": "image/webp",
+              "content": "AAAA"
+            },
+            "payloads": [
+              {
+                "key": "pst_mdi0",
+                "contentType": "image/jpeg",
+                "bytesWritten": 1,
+                "previewThumbnail": {
+                  "pixelWidth": 720,
+                  "pixelHeight": 405,
+                  "contentType": "image/webp",
+                  "content": "AAAA"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "text": [
+        "<h1>Look at this</h1>",
+        "<p><time datetime='2026-12-21T08:26:40Z'>2026-12-21</time></p>",
+        "<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a> <a href=\"/posts/kitchen\">Kitchen</a></nav>"
+      ]
+    },
+    {
+      "name": "Video",
+      "path": "/posts/kitchen/video",
+      "settings": {
+        "themeId": "222"
+      },
+      "post": {
+        "fileId": "c0000031-0000-4000-8000-000000000000",
+        "userDate": 1797841600000,
+        "content": {
+          "id": "b0000031000040008000000000000000",
+          "channelId": "a1000000000040008000000000000002",
+          "type": "Tweet",
+          "slug": "video",
+          "caption": "The river",
+          "primaryMediaFile": {
+            "fileKey": "pst_mdi0",
+            "type": "video/mp4"
+          }
+        },
+        "files": [
+          {
+            "key": "pst_mdi0",
+            "contentType": "video/mp4",
+            "bytesWritten": 1,
+            "descriptorContent": "{\"isSegmented\":false,\"mimeType\":\"video/mp4\"}"
+          }
+        ]
+      },
+      "text": [
+        "<h1>The river</h1>",
+        "<p><time datetime='2026-12-21T08:26:40Z'>2026-12-21</time></p>",
+        "<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a> <a href=\"/posts/kitchen\">Kitchen</a></nav>"
+      ]
     }
   ]
 }
