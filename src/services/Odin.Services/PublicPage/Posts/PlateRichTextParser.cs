@@ -95,10 +95,7 @@ public static class PlateRichTextParser
             case "lic":
                 return Kids();
             case "code_block":
-            {
-                var source = CodeLines(obj);
-                return LiveBlock(CodeLanguage(Str(obj["lang"]))) ?? $"<pre><code>{Enc(source)}</code></pre>\n";
-            }
+                return IsLiveBlock(CodeLanguage(Str(obj["lang"]))) ? "" : $"<pre><code>{Enc(CodeLines(obj))}</code></pre>\n";
             case "a":
                 return Anchor(Str(obj["url"]), Kids());
             case "link":

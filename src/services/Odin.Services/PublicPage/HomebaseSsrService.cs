@@ -47,7 +47,7 @@ public class HomebaseSsrService(
             try
             {
                 var posts = await channelContentService.GetChannelPosts(channel.DriveAlias, odinContext, maxPosts: MaxFeedItems,
-                    cancellationToken: cancellationToken, dataType: HomebaseChannelContentService.ArticleDataType);
+                    cancellationToken: cancellationToken, dataType: HomebaseChannelContentService.ArticleDataType, readsOldPosts: true);
 
                 foreach (var post in posts.Where(p => p.Content.IsArticle))
                 {
@@ -154,6 +154,17 @@ public class HomebaseSsrService(
         bool isPicture,
         CancellationToken cancellationToken)
     {
+        // as odin-js RelatedArticles: of the channel's newest four articles the first three that aren't this one
+        List<ChannelPost> latest = post.Content.IsArticle && !isPicture
+            ? await channelContentService.GetChannelPosts(post.DriveAlias, odinContext, maxPosts: 4,
+                cancellationToken: cancellationToken, dataType: HomebaseChannelContentService.ArticleDataType)
+            : [];
+        WritePost(channelKey, post, contentBuilder, latest.Where(p => p.FileId != post.FileId).Take(3), isPicture);
+    }
+
+    /// <param name="latest">The posts that are linked under it</param>
+    internal void WritePost(string channelKey, ChannelPost post, StringBuilder contentBuilder, IEnumerable<ChannelPost> latest, bool isPicture)
+    {
         var channelSlug = post.ChannelSlug ?? channelKey;
         WritePostArticle(channelSlug, post, contentBuilder, isPicture);
 
@@ -162,16 +173,7 @@ public class HomebaseSsrService(
             ? $"<nav>{channelLink}</nav>"
             : $"<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a> {channelLink}</nav>");
 
-        if (!post.Content.IsArticle || isPicture)
-        {
-            return;
-        }
-
-        // as odin-js RelatedArticles: of the channel's newest four articles the first three that aren't this one
-        var posts = await channelContentService.GetChannelPosts(post.DriveAlias, odinContext, maxPosts: 4,
-            cancellationToken: cancellationToken, dataType: HomebaseChannelContentService.ArticleDataType);
-
-        var items = posts.Where(p => p.FileId != post.FileId).Take(3)
+        var items = latest
             .Select(p => (p.Content.UrlKey, Title: MarkdownText.ToTitle(p.Content.Caption)))
             .Where(p => !string.IsNullOrWhiteSpace(p.UrlKey) && p.Title.Length > 0)
             .Select(p => $"<li><a href=\"{E(PostLink(channelSlug, p.UrlKey))}\">{E(p.Title)}</a></li>")

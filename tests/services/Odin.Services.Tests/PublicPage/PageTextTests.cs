@@ -7,9 +7,11 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using Odin.Core.Serialization;
 using Odin.Core.Time;
+using Odin.Services.PublicPage;
 using Odin.Services.PublicPage.Posts;
 using Odin.Services.PublicPage.Sites;
 
@@ -32,7 +34,9 @@ public class PageTextTests
         var expected = fixture.DeepClone();
         foreach (var page in fixture["pages"]!.AsArray())
         {
-            page!["text"] = new JsonArray(TextOf(fixture, page).TrimEnd().Split('\n').Select(line => (JsonNode)line).ToArray());
+            var html = TextOf(fixture, page!);
+            TiptapRichTextParserTests.AssertNothingToMistake(html);
+            page!["text"] = new JsonArray(html.TrimEnd().Split('\n').Select(line => (JsonNode)line).ToArray());
         }
 
         var actual = Path.Combine(TestContext.CurrentContext.WorkDirectory, Fixture);
@@ -48,6 +52,8 @@ public class PageTextTests
 
     private static string TextOf(JsonNode fixture, JsonNode page)
     {
+        if (page["path"]!.GetValue<string>().Split('/') is ["", "posts", var slug, .. var post]) return PostTextOf(fixture, page, slug, post);
+
         var settings = page["template"] is { } template
             ? new JsonObject { ["themeId"] = "222", ["site"] = fixture["templates"]![template.GetValue<string>()]!.DeepClone() }
             : page["settings"]!;
@@ -57,11 +63,39 @@ public class PageTextTests
             Profile = ProfileOf(fixture["siteData"]!.AsObject()),
             Channels = fixture["channels"]!.AsArray().Select(channel => new ChannelPosts(
                 OdinSystemSerializer.Deserialize<ChannelDefinition>(channel!["definition"]!.ToJsonString())!,
-                channel["posts"]!.AsArray().Select(post => PostOf(post!["content"]!.ToJsonString(), post["userDate"]!.GetValue<long>())).ToList())).ToList(),
+                PostsOf(channel))).ToList(),
             Connections = fixture["connections"]!.AsArray().Select(c => c!.GetValue<string>()).ToList(),
             Following = fixture["following"]!.AsArray().Select(c => c!.GetValue<string>()).ToList()
         }) ?? "";
     }
+
+    /// <summary>The text of a channel's page, of a post's, or of one of its pictures'</summary>
+    private static string PostTextOf(JsonNode fixture, JsonNode page, string slug, string[] post)
+    {
+        var channel = fixture["channels"]!.AsArray().First(c => c!["definition"]!["slug"]!.GetValue<string>() == slug)!;
+        var definition = OdinSystemSerializer.Deserialize<ChannelDefinition>(channel["definition"]!.ToJsonString())!;
+        var posts = PostsOf(channel);
+        var html = new StringBuilder();
+        var service = new HomebaseSsrService(null!, null!, NullLogger<HomebaseSsrService>.Instance);
+        if (post.Length == 0)
+        {
+            service.WriteChannelPostListBody(definition, html, posts.Take(10).ToList());
+            return html.ToString();
+        }
+
+        var index = posts.FindIndex(p => p.Content.UrlKey == post[0]);
+        var opened = page["post"] ?? channel["posts"]![index]!;
+        var content = (JsonObject)opened["content"]!.DeepClone();
+        foreach (var (name, value) in opened["payloads"]?.AsObject().SelectMany(payload => payload.Value!.AsObject()) ?? []) content[name] = value!.DeepClone();
+        var isPicture = post.Length > 1;
+        var written = PostOf(content.ToJsonString(), opened["userDate"]!.GetValue<long>(), definition);
+        service.WritePost(slug, written, html,
+            written.Content.IsArticle && !isPicture ? posts.Where((p, i) => i != index && p.Content.IsArticle).Take(3) : [], isPicture);
+        return html.ToString();
+    }
+
+    private static List<ChannelPost> PostsOf(JsonNode channel) =>
+        channel["posts"]!.AsArray().Select(post => PostOf(post!["content"]!.ToJsonString(), post["userDate"]!.GetValue<long>())).ToList();
 
     private static string? Write(string settings, string path, PageData data)
     {
@@ -77,11 +111,11 @@ public class PageTextTests
 
     private static readonly PageData NoData = new() { Identity = "sam.example", Profile = SiteProfile.Empty };
 
-    private static ChannelPost PostOf(string content, long userDate = 0)
+    private static ChannelPost PostOf(string content, long userDate = 0, ChannelDefinition? channel = null)
     {
         var post = OdinSystemSerializer.Deserialize<PostContent>(content)!;
         post.UserDate = new UnixTimeUtc(userDate);
-        return new ChannelPost { FileId = Guid.NewGuid(), Content = post };
+        return new ChannelPost { FileId = Guid.NewGuid(), Content = post, ChannelName = channel?.Name, ChannelSlug = channel?.Slug };
     }
 
     /// <summary>As sitedata.json has it: sections of files, whose headers have the attributes as JSON</summary>
@@ -247,7 +281,7 @@ public class PageTextTests
         string Colors(string colors) => PageTextLook.Colors(JsonDocument.Parse($$"""{"colors":{{colors}}}""").RootElement);
 
         Assert.That(Colors("""{"id":"x","light":{"page-background":"1 2 3","foreground":"4 5 6","button":"7 8 9"},"dark":{"page-background":"10 11 12","foreground":"}</style><script>"}}"""),
-            Is.EqualTo("\n<style>:root{--page-text-page-background:1 2 3;--page-text-foreground:4 5 6;}@media (prefers-color-scheme:dark){:root{--page-text-page-background:10 11 12;}}</style>\n"));
+            Is.EqualTo("\n<style>:root{--page-text-page-background:1 2 3;--page-text-foreground:4 5 6;}:root[data-prefers-dark='1']{--page-text-page-background:10 11 12;}@media (prefers-color-scheme:dark){:root:not([data-prefers-dark]){--page-text-page-background:10 11 12;}}</style>\n"));
         Assert.That(Colors("""{"id":"default","light":{"foreground":"4 5 6"},"dark":{}}"""), Is.Empty);
         Assert.That(Colors("\"x\""), Is.Empty);
 

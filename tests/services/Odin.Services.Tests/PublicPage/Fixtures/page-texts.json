@@ -1831,6 +1831,347 @@
             "slug": "bread",
             "caption": "Bread, the slow way",
             "abstract": "Flour, water, salt and time."
+          },
+          "payloads": {
+            "pst_text": {
+              "body": [
+                {
+                  "type": "h1",
+                  "children": [
+                    {
+                      "text": "Root"
+                    }
+                  ]
+                },
+                {
+                  "type": "p",
+                  "children": [
+                    {
+                      "text": "Mix everything and wait."
+                    }
+                  ]
+                }
+              ],
+              "bodyDoc": {
+                "format": "tiptap-v1",
+                "doc": {
+                  "type": "doc",
+                  "content": [
+                    {
+                      "type": "heading",
+                      "attrs": {
+                        "level": 1
+                      },
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "Root"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "Mix "
+                        },
+                        {
+                          "type": "text",
+                          "text": "everything",
+                          "marks": [
+                            {
+                              "type": "bold"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "text": " and wait. See "
+                        },
+                        {
+                          "type": "text",
+                          "text": "the mill",
+                          "marks": [
+                            {
+                              "type": "link",
+                              "attrs": {
+                                "href": "https://mill.example/"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "text": " or "
+                        },
+                        {
+                          "type": "text",
+                          "text": "the page text",
+                          "marks": [
+                            {
+                              "type": "link",
+                              "attrs": {
+                                "href": "#page-text"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "text": "."
+                        },
+                        {
+                          "type": "footnoteReference",
+                          "attrs": {
+                            "id": "fn1"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "heading",
+                      "attrs": {
+                        "level": 2
+                      },
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "Page text"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "bulletList",
+                      "content": [
+                        {
+                          "type": "listItem",
+                          "content": [
+                            {
+                              "type": "paragraph",
+                              "content": [
+                                {
+                                  "type": "text",
+                                  "text": "Flour"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "listItem",
+                          "content": [
+                            {
+                              "type": "paragraph",
+                              "content": [
+                                {
+                                  "type": "text",
+                                  "text": "Water"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "blockquote",
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "type": "text",
+                              "text": "Bread is patience"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "codeBlock",
+                      "attrs": {
+                        "language": "ts"
+                      },
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "const salt = 10;"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "codeBlock",
+                      "attrs": {
+                        "language": "mermaid id=k3f9"
+                      },
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "graph TD; Flour-->Bread"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "codeBlock",
+                      "attrs": {
+                        "language": "html"
+                      },
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "<p>an oven</p>"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "callout",
+                      "attrs": {
+                        "variant": "tip"
+                      },
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "type": "text",
+                              "text": "Use a hot oven"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "toggle",
+                      "attrs": {
+                        "summary": "How hot?"
+                      },
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "type": "text",
+                              "text": "As hot as it goes"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "table",
+                      "content": [
+                        {
+                          "type": "tableRow",
+                          "content": [
+                            {
+                              "type": "tableHeader",
+                              "content": [
+                                {
+                                  "type": "paragraph",
+                                  "content": [
+                                    {
+                                      "type": "text",
+                                      "text": "Part"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "tableCell",
+                              "content": [
+                                {
+                                  "type": "paragraph",
+                                  "content": [
+                                    {
+                                      "type": "text",
+                                      "text": "Grams"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "image",
+                      "attrs": {
+                        "fileKey": "pst_rtei0",
+                        "alt": "A loaf",
+                        "caption": "The first loaf"
+                      }
+                    },
+                    {
+                      "type": "linkPreview",
+                      "attrs": {
+                        "url": "https://oven.example/post",
+                        "title": "About ovens",
+                        "description": "All of them"
+                      }
+                    },
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "mention",
+                          "attrs": {
+                            "id": "frodo.example"
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "text": " ate it"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "footnotes",
+                      "content": [
+                        {
+                          "type": "footnote",
+                          "attrs": {
+                            "id": "fn1"
+                          },
+                          "content": [
+                            {
+                              "type": "paragraph",
+                              "content": [
+                                {
+                                  "type": "text",
+                                  "text": "Twelve hours at least"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "slateHash": "3925189a0f72d18dfa6386d6120e87a30c5324ac91deb2d5ddba9ad5928fbb5b"
+              }
+            }
+          },
+          "comments": [
+            {
+              "odinId": "frodo.example",
+              "content": "{\"body\":\"Saved me a slice?\"}"
+            }
+          ]
+        },
+        {
+          "fileId": "c0000015-0000-4000-8000-000000000000",
+          "userDate": 1797924400000,
+          "content": {
+            "id": "b0000015000040008000000000000000",
+            "channelId": "a1000000000040008000000000000002",
+            "type": "Article",
+            "slug": "soup",
+            "caption": "Soup for a week",
+            "abstract": "One pot."
           }
         }
       ]
@@ -2381,10 +2722,12 @@
         "<article><h4><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h4></article>",
         "<h3><a href=\"/posts/kitchen\">Kitchen</a></h3>",
         "<article><h4><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></h4><p>Flour, water, salt and time.</p></article>",
+        "<article><h4><a href=\"/posts/kitchen/soup\">Soup for a week</a></h4><p>One pot.</p></article>",
         "<h3><a href=\"/posts/sketches\">Sketches</a></h3>",
         "<article><h4><a href=\"/posts/sketches/b0000000000040008000000000000000\">A sketch from the hidden channel</a></h4></article>",
         "<h2>From the kitchen</h2>",
         "<article><h3><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></h3><p>Flour, water, salt and time.</p></article>",
+        "<article><h3><a href=\"/posts/kitchen/soup\">Soup for a week</a></h3><p>One pot.</p></article>",
         "<article><h3><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h3><p>Two hours of rain, and then this.</p></article>",
         "<article><h3><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h3></article>",
         "<article><h3><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h3></article>",
@@ -3330,6 +3673,150 @@
         "<h1>Sam Rivers</h1>",
         "<p>Out walking most mornings</p>",
         "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Channel",
+      "path": "/posts/mountains",
+      "settings": {
+        "themeId": "222"
+      },
+      "text": [
+        "<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a></nav>",
+        "<h1>Mountains</h1>",
+        "<article><h2><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h2><p>Two hours of rain, and then this.</p></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000005000040008000000000000000\">Walk number 5 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000006000040008000000000000000\">Walk number 6 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000007000040008000000000000000\">Walk number 7 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000008000040008000000000000000\">Walk number 8 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000009000040008000000000000000\">Walk number 9 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h2></article>"
+      ]
+    },
+    {
+      "name": "Short post",
+      "path": "/posts/mountains/b0000004000040008000000000000000",
+      "settings": {
+        "themeId": "222"
+      },
+      "text": [
+        "<h1>Walk number 4 &amp; counting</h1>",
+        "<p><time datetime='2026-12-23T00:26:40Z'>2026-12-23</time></p>",
+        "<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a> <a href=\"/posts/mountains\">Mountains</a></nav>"
+      ]
+    },
+    {
+      "name": "Picture of a post",
+      "path": "/posts/mountains/b0000002000040008000000000000000/0",
+      "settings": {
+        "themeId": "222"
+      },
+      "text": [
+        "<h1>Found the path again</h1>",
+        "<p><time datetime='2026-12-23T02:26:40Z'>2026-12-23</time></p>",
+        "<nav><a href=\"/posts/mountains\">Mountains</a></nav>"
+      ]
+    },
+    {
+      "name": "Article",
+      "path": "/posts/kitchen/bread",
+      "settings": {
+        "themeId": "222"
+      },
+      "text": [
+        "<h1>Bread, the slow way</h1>",
+        "<p>Flour, water, salt and time.</p>",
+        "<p><time datetime='2026-12-22T08:26:40Z'>2026-12-22</time></p>",
+        "<div><h2>Root</h2>",
+        "<p>Mix <strong>everything</strong> and wait. See <a href=\"https://mill.example/\">the mill</a> or the page text.<sup>[1]</sup></p>",
+        "<h3>Page text</h3>",
+        "<ul><li><p>Flour</p>",
+        "</li>",
+        "<li><p>Water</p>",
+        "</li>",
+        "</ul>",
+        "<blockquote><p>Bread is patience</p>",
+        "</blockquote>",
+        "<pre><code>const salt = 10;</code></pre>",
+        "<aside role=\"note\" aria-label=\"Tip\"><p>Use a hot oven</p>",
+        "</aside>",
+        "<details><summary>How hot?</summary><p>As hot as it goes</p>",
+        "</details>",
+        "<table><tbody><tr><th><p>Part</p>",
+        "</th><td><p>Grams</p>",
+        "</td></tr>",
+        "</tbody></table>",
+        "<figure><figcaption>The first loaf</figcaption></figure>",
+        "<div><a href=\"https://oven.example/post\">About ovens</a><p>All of them</p></div>",
+        "<p><a href=\"https://frodo.example\">@frodo.example</a> ate it</p>",
+        "<hr/>",
+        "<ol><li value=\"1\"><p>Twelve hours at least</p>",
+        "</li>",
+        "</ol>",
+        "</div>",
+        "<nav><a href=\"/posts/kitchen\">Kitchen</a></nav>",
+        "<h2>Latest posts</h2>",
+        "<ul><li><a href=\"/posts/kitchen/soup\">Soup for a week</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Old post",
+      "path": "/posts/kitchen/long-ago",
+      "settings": {
+        "themeId": "222"
+      },
+      "post": {
+        "fileId": "c0000028-0000-4000-8000-000000000000",
+        "userDate": 1797856000000,
+        "content": {
+          "channelId": "a1000000000040008000000000000002",
+          "type": "Article"
+        },
+        "payloads": {
+          "dflt_key": {
+            "id": "b0000028000040008000000000000000",
+            "channelId": "a1000000000040008000000000000002",
+            "type": "Article",
+            "slug": "long-ago",
+            "caption": "Long ago",
+            "abstract": "Before the headers had a text.",
+            "body": [
+              {
+                "type": "h2",
+                "children": [
+                  {
+                    "text": "Root"
+                  }
+                ]
+              },
+              {
+                "type": "p",
+                "children": [
+                  {
+                    "text": "All of it is in "
+                  },
+                  {
+                    "text": "a payload",
+                    "bold": true
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "text": [
+        "<h1>Long ago</h1>",
+        "<p>Before the headers had a text.</p>",
+        "<p><time datetime='2026-12-21T12:26:40Z'>2026-12-21</time></p>",
+        "<div><h3>Root</h3>",
+        "<p>All of it is in <strong>a payload</strong></p>",
+        "</div>",
+        "<nav><a href=\"/posts/kitchen\">Kitchen</a></nav>",
+        "<h2>Latest posts</h2>",
+        "<ul><li><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></li><li><a href=\"/posts/kitchen/soup\">Soup for a week</a></li></ul>"
       ]
     }
   ]

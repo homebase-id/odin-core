@@ -441,11 +441,18 @@ public class HomebasePublicPageService(
             suffix = "Posts";
         }
 
+        // as odin-js ActiveSite
+        var page = site?.Site?.PageAt(path);
+        if (page != null)
+        {
+            suffix = page.Address == site.Site.Home ? LinkPreviewDefaults.DefaultTitle : page.Title;
+        }
+
         var title = $"{person?.Name ?? odinId} | {suffix}";
 
         return await PrepareIndexHtml(indexFilePath, title, ProfileImage(person), description, person, siteType,
             robotsTag,
-            PageTextLook.Main(await TryWriteTextAsync(site, path, odinContext), site?.Site?.PageAt(path) == null ? null : site.Site),
+            PageTextLook.Main(await TryWriteTextAsync(site, path, odinContext), page == null ? null : site.Site),
             site);
     }
 

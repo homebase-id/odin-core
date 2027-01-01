@@ -122,18 +122,20 @@ public class PlateRichTextParserTests
             }))
         }).ToJsonString();
 
-    [TestCase("react", "<p><em>Interactive block: open the page to view it.</em></p>\n")]
-    [TestCase("html id=k3f9", "<p><em>Interactive block: open the page to view it.</em></p>\n")]
-    [TestCase("mermaid", "<p><em>Diagram: open the page to view it.</em></p>\n")]
-    public void LiveCodeBlock_RendersPlaceholderOnly(string lang, string expected)
+    [TestCase("editor-article.json")]
+    [TestCase("importer-article.json")]
+    public void NoElement_HasAnIdAClassOrAName(string fixture)
     {
-        Assert.That(Render(CodeBlock(lang, "// don't reword", "/* secret */ <script>x</script>")), Is.EqualTo(expected));
+        TiptapRichTextParserTests.AssertNothingToMistake(Render(Fixture(fixture))!);
     }
 
-    [Test]
-    public void SvgCodeBlock_IsAPicture_SoNothing()
+    [TestCase("react")]
+    [TestCase("html id=k3f9")]
+    [TestCase("mermaid")]
+    [TestCase("svg")]
+    public void ALiveCodeBlock_IsLeftOut(string lang)
     {
-        Assert.That(Render(CodeBlock("svg", "<svg onload=\"alert(1)\">", "<!-- don't reword --></svg>")), Is.Empty);
+        Assert.That(Render(CodeBlock(lang, "// don't reword", "/* secret */ <script>x</script>")), Is.Empty);
     }
 
     [TestCase("javascript")]

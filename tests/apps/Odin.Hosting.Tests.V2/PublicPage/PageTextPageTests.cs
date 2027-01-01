@@ -85,6 +85,10 @@ public class PageTextPageTests : PublicPageFixture
 
         var services = await visitor.GetStringAsync("/services");
         Assert.That(services, Does.Contain("<h2>What we bake</h2>").And.Contain("<meta name='robots' content='index, follow' />"));
+        foreach (var (path, title) in new[] { ("/", "Homebase.id"), ("/home", "Homebase.id"), ("/services", "Services"), ("/nowhere", "Homebase.id") })
+        {
+            Assert.That(await visitor.GetStringAsync(path), Does.Contain($"<title>{Identities.Frodo} | {title}</title>"), path);
+        }
 
         foreach (var nowhere in new[] { "/nowhere", "/owner-of-it", "/services/more" })
         {
@@ -292,7 +296,7 @@ public class PageTextPageTests : PublicPageFixture
 
     /// <summary>
     /// As older versions of the app saved a long one: its text in a payload, and next to nothing in the header. Reading the
-    /// payload of one of these is an error in the log, which fails a test.
+    /// payload of one that isn't JSON is an error in the log, which fails a test.
     /// </summary>
     [Test]
     public async Task AnOldPostWithoutTextInItsHeader_IsListedAsThat_WithoutReadingItsPayload()
@@ -313,9 +317,17 @@ public class PageTextPageTests : PublicPageFixture
             await OldPostAsync(header, "not json", id);
         }
 
-        var readable = Guid.NewGuid();
-        await OldPostAsync(null, OdinSystemSerializer.Serialize(new { type = "Article", id = readable.ToString("N"), slug = "long-ago", caption = "Long ago" }), readable);
-        ids.Add(readable.ToString("N"));
+        foreach (var (header, slug) in new[] { ((string?)null, "long-ago"), ("""{"channelId":"x","type":"Article","abstract":"Of the header"}""", "longer-ago") })
+        {
+            var id = Guid.NewGuid();
+            ids.Add(id.ToString("N"));
+            await OldPostAsync(header, OdinSystemSerializer.Serialize(new
+            {
+                type = "Article", id = id.ToString("N"), slug, caption = $"It was {slug}",
+                body = new[] { new { type = "p", children = new[] { new { text = $"The text of {slug}" } } } }
+            }), id, slug);
+        }
+
         await OldPostAsync(null, "not json", tag: null);
 
         using var visitor = Visitor();
@@ -328,24 +340,56 @@ public class PageTextPageTests : PublicPageFixture
             Assert.That(text.Split(words), Has.Length.EqualTo((address == "/" ? 2 : 1) * ids.Count + 1), address);
         }
 
-        Assert.That(await visitor.GetStringAsync("/feed.xml"), Does.Contain("<rss").And.Not.Contain("<item>"));
         var sitemap = await visitor.GetStringAsync("/sitemap.xml");
         foreach (var id in ids) Assert.That(sitemap, Does.Contain($"/posts/news/{id}</loc>"));
 
-        // opened, it is read; that the header had nothing is an error in the log, as it was
-        ExpectErrorLogEvent("Failed deserializing post content from header");
-        Assert.That(TextOf(await visitor.GetStringAsync($"/posts/news/{readable:N}")), Does.Contain("<h1>Long ago</h1>"));
-
-        async Task OldPostAsync(string? header, string payload, Guid? tag)
+        foreach (var slug in new[] { "long-ago", "longer-ago" })
         {
-            var text = new TestPayloadDefinition { Key = "dflt_key", ContentType = "application/json", Content = payload.ToUtf8ByteArray() };
-            var saved = await owner.V1.Drive.UploadNewFile(channel, Metadata(PostFileType, header, tag: tag),
-                new UploadManifest { PayloadDescriptors = [text.ToPayloadDescriptor()] }, [text]);
-            Assert.That(saved.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(TextOf(await visitor.GetStringAsync($"/posts/news/{slug}")), Does.Contain($"<h1>It was {slug}</h1>").And.Contain($"<p>The text of {slug}</p>"));
         }
+
+        Assert.That(await visitor.GetStringAsync("/posts/news/longer-ago"), Does.Contain("<p>Of the header</p>"), "what only the header has stays");
+
+        Task OldPostAsync(string? header, string payload, Guid? tag, string? slug = null) => UploadOldPostAsync(owner, channel, header, payload, tag, slug);
     }
 
-    /// <summary>One channel that can't be read doesn't empty the page, and isn't kept: the next visit has what is there by then</summary>
+    /// <summary>A reader of the feed has nothing of the page, so there an old article is read; of two that can't be, the rest stays</summary>
+    [Test]
+    public async Task TheFeed_HasOldArticlesWithTheirText()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await SaveSettingsAsync(owner, Settings(Bakery));
+        var channel = await CreateChannelAsync(owner, "News", "news");
+        foreach (var header in new[] { null, """{"channelId":"x","type":"Article"}""" })
+        {
+            var id = Guid.NewGuid();
+            await UploadOldPostAsync(owner, channel, header, "not json", id);
+            await UploadOldPostAsync(owner, channel, header, OdinSystemSerializer.Serialize(new
+            {
+                type = "Article", id = id.ToString("N"), caption = $"Long ago, {header?.Length ?? 0}", @abstract = "And far away"
+            }), id);
+        }
+
+        ExpectErrorLogEvent("Failed reading post", count: 2);
+        using var visitor = Visitor();
+        var feed = await visitor.GetStringAsync("/feed.xml");
+        foreach (var title in new[] { "Long ago, 0", "Long ago, 34" }) Assert.That(feed, Does.Contain($"<title>{title}</title>"));
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(feed, "<item>"), Has.Count.EqualTo(2), feed);
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(feed, "<description>And far away</description>"), Has.Count.EqualTo(2), feed);
+    }
+
+    private static async Task UploadOldPostAsync(OwnerSession owner, TargetDrive channel, string? header, string payload, Guid? tag, string? slug = null)
+    {
+        var text = new TestPayloadDefinition { Key = "dflt_key", ContentType = "application/json", Content = payload.ToUtf8ByteArray() };
+        var metadata = Metadata(PostFileType, header, tag: tag);
+        metadata.AppData.DataType = 300;
+        // as js-lib's toGuidId, by which a post is found at its slug
+        if (slug != null) metadata.AppData.UniqueId = new Guid(Convert.ToHexString(System.Security.Cryptography.MD5.HashData(slug.ToUtf8ByteArray())));
+        var saved = await owner.V1.Drive.UploadNewFile(channel, metadata, new UploadManifest { PayloadDescriptors = [text.ToPayloadDescriptor()] }, [text]);
+        Assert.That(saved.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+
+    /// <summary>It costs the page nothing else, not its own channel's other posts either</summary>
     [Test]
     public async Task APostThatCannotBeRead_LeavesTheRest()
     {
@@ -353,15 +397,16 @@ public class PageTextPageTests : PublicPageFixture
         await SaveSettingsAsync(owner, Settings(Bakery));
         await PostAsync(owner, await CreateChannelAsync(owner, "News", "news"), "A good post");
         var broken = await CreateChannelAsync(owner, "Broken", "broken");
+        await PostAsync(owner, broken, "An older one");
         await UploadAsync(owner, broken, PostFileType, "not json");
+        await PostAsync(owner, broken, "A newer one");
         ExpectErrorLogEvent("Failed deserializing post content from header", count: 2);
-        ExpectErrorLogEvent("Failed loading the posts of channel", count: 2);
+        ExpectErrorLogEvent("Failed reading post", count: 2);
 
         using var visitor = Visitor();
-        for (var visit = 0; visit < 2; visit++)
-        {
-            Assert.That(await visitor.GetStringAsync("/"), Does.Contain("<h1>Fresh bread &amp; cake</h1>").And.Contain("A good post"));
-        }
+        Assert.That(await visitor.GetStringAsync("/"),
+            Does.Contain("<h1>Fresh bread &amp; cake</h1>").And.Contain("A good post").And.Contain("An older one").And.Contain("A newer one"));
+        Assert.That(await visitor.GetStringAsync("/posts/broken"), Does.Contain("An older one").And.Contain("A newer one"));
     }
 
     [TestCase("/ssr", "/")]

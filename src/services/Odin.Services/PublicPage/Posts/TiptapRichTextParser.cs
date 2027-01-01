@@ -1,7 +1,6 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -14,12 +13,11 @@ namespace Odin.Services.PublicPage.Posts;
 /// <summary>
 /// Renders a Tiptap JSON document (the shared rich-text schema) to semantic HTML for server-side rendered pages.
 /// Never throws: unknown nodes render their children, and a document it can't read renders as null.
-/// Math is emitted as plain text (no KaTeX here).
+/// Math is emitted as plain text (no KaTeX here). No element has an id or a class: this is in the same document as the
+/// browser app, which would take an author's heading "Root" for the element it draws in, or style it as one of its own.
 /// </summary>
 public static class TiptapRichTextParser
 {
-    private static readonly Regex IdUnsafeRegex = new(@"[^\w-]", RegexOptions.CultureInvariant);
-
     /// <summary>Nodes that are their children in one tag; block tags end the line</summary>
     private static readonly Dictionary<string, (string Tag, bool Block)> SimpleTags = new()
     {
@@ -115,8 +113,6 @@ public static class TiptapRichTextParser
 
     private sealed class Renderer
     {
-        private readonly HashSet<string> _usedSlugs = [];
-        private readonly Dictionary<string, int> _nextSuffix = [];
         private readonly Dictionary<string, int> _footnoteNumbers = [];
         private readonly Dictionary<JsonObject, string> _unnamedFootnotes = new(ReferenceEqualityComparer.Instance);
 
@@ -153,9 +149,7 @@ public static class TiptapRichTextParser
                 {
                     // one level down: the page's h1 is its title
                     var level = Math.Clamp((Int(attrs?["level"]) ?? 1) + 1, 2, 6);
-                    var inner = Kids(obj);
-                    var id = Slug(PlainText(obj, "content"));
-                    return $"<h{level} id=\"{Enc(id)}\">{inner}</h{level}>\n";
+                    return $"<h{level}>{Kids(obj)}</h{level}>\n";
                 }
                 case "codeBlock":
                     return RenderCodeBlock(obj, attrs);
@@ -166,7 +160,7 @@ public static class TiptapRichTextParser
                     return $"<ol{startAttr}>{Kids(obj)}</ol>\n";
                 }
                 case "taskList":
-                    return $"<ul class=\"task-list\">{Kids(obj)}</ul>\n";
+                    return $"<ul>{Kids(obj)}</ul>\n";
                 case "taskItem":
                 {
                     var box = Bool(attrs?["checked"]) ? "&#9745; " : "&#9744; ";
@@ -185,11 +179,11 @@ public static class TiptapRichTextParser
                 case "image":
                     return RenderImage(attrs);
                 case "gallery":
-                    return Kids(obj) is { Length: > 0 } captions ? $"<div class=\"gallery\">{captions}</div>\n" : "";
+                    return Kids(obj) is { Length: > 0 } captions ? $"<div>{captions}</div>\n" : "";
                 case "callout":
                 {
                     var variant = Str(attrs?["variant"]) is { } v && CalloutLabels.ContainsKey(v) ? v : "info";
-                    return $"<aside class=\"callout callout-{variant}\" role=\"note\" aria-label=\"{CalloutLabels[variant]}\">{Kids(obj)}</aside>\n";
+                    return $"<aside role=\"note\" aria-label=\"{CalloutLabels[variant]}\">{Kids(obj)}</aside>\n";
                 }
                 case "toggle":
                 {
@@ -199,23 +193,18 @@ public static class TiptapRichTextParser
                 case "linkPreview":
                     return RenderLinkPreview(attrs);
                 case "footnoteReference":
-                {
-                    var id = FootnoteId(obj);
-                    return $"<sup><a href=\"#fn_{id}\" id=\"fnref_{id}\">[{FootnoteNumber(id)}]</a></sup>";
-                }
+                    return $"<sup>[{FootnoteNumber(FootnoteId(obj))}]</sup>";
                 case "footnotes":
-                    return $"<hr/>\n<ol class=\"footnotes\">{Kids(obj)}</ol>\n";
+                    return $"<hr/>\n<ol>{Kids(obj)}</ol>\n";
                 case "footnote":
                 {
-                    var id = FootnoteId(obj);
-                    if (!_footnoteNumbers.TryGetValue(id, out var n)) return $"<li id=\"fn_{id}\">{Kids(obj)}</li>\n";
-                    var back = $" <a href=\"#fnref_{id}\" aria-label=\"Back to reference\">&#8617;</a>";
-                    return $"<li id=\"fn_{id}\" value=\"{n}\">{Kids(obj)}{back}</li>\n";
+                    var value = _footnoteNumbers.TryGetValue(FootnoteId(obj), out var n) ? $" value=\"{n}\"" : "";
+                    return $"<li{value}>{Kids(obj)}</li>\n";
                 }
                 case "inlineMath":
-                    return $"<code class=\"math\">{Enc(Str(attrs?["latex"]))}</code>";
+                    return $"<code>{Enc(Str(attrs?["latex"]))}</code>";
                 case "blockMath":
-                    return $"<pre class=\"math\">{Enc(Str(attrs?["latex"]))}</pre>\n";
+                    return $"<pre>{Enc(Str(attrs?["latex"]))}</pre>\n";
                 case "mention":
                     return Mention(Str(attrs?["id"]));
                 case "noteLink":
@@ -233,18 +222,11 @@ public static class TiptapRichTextParser
 
         /// <summary>
         /// The language attr is the fence's whole info string ("html id=k3f9 wide"): its first word is the language.
-        /// Live blocks (html, react, mermaid, svg) render as their static stand-in, never as source.
+        /// A live block (html, react, mermaid, svg) is left out.
         /// </summary>
         private static string RenderCodeBlock(JsonObject obj, JsonObject? attrs)
         {
-            var source = PlainText(obj, "content");
-            var lang = CodeLanguage(Str(attrs?["language"]));
-            if (LiveBlock(lang) is { } live) return live;
-
-            if (lang.Length > 32) lang = lang[..32];
-
-            var cls = lang.Length == 0 ? "" : $" class=\"language-{lang}\"";
-            return $"<pre><code{cls}>{Enc(source)}</code></pre>\n";
+            return IsLiveBlock(CodeLanguage(Str(attrs?["language"]))) ? "" : $"<pre><code>{Enc(PlainText(obj, "content"))}</code></pre>\n";
         }
 
         private static string RenderLinkPreview(JsonObject? attrs)
@@ -255,7 +237,7 @@ public static class TiptapRichTextParser
             var label = string.IsNullOrWhiteSpace(title) ? Host(href) : title;
             var desc = Str(attrs?["description"]);
             var descHtml = string.IsNullOrWhiteSpace(desc) ? "" : $"<p>{Enc(desc)}</p>";
-            return $"<div class=\"link-preview\"><a href=\"{Enc(href)}\">{Enc(label)}</a>{descHtml}</div>\n";
+            return $"<div><a href=\"{Enc(href)}\">{Enc(label)}</a>{descHtml}</div>\n";
         }
 
         private string RenderText(JsonObject node)
@@ -272,7 +254,8 @@ public static class TiptapRichTextParser
             html = WrapMarks(html, types.ContainsKey);
             if (types.TryGetValue("link", out var link))
             {
-                var href = SafeUrl(Str((link["attrs"] as JsonObject)?["href"]), allowMailto: true, allowRelative: true);
+                // as the JS viewer, which doesn't follow an address without a scheme either
+                var href = SafeUrl(Str((link["attrs"] as JsonObject)?["href"]), allowMailto: true);
                 if (href != null) html = $"<a href=\"{Enc(href)}\">{html}</a>";
             }
 
@@ -311,34 +294,13 @@ public static class TiptapRichTextParser
             return string.IsNullOrWhiteSpace(caption) ? "" : $"<figure><figcaption>{Enc(caption)}</figcaption></figure>\n";
         }
 
-        /// <summary>
-        /// The heading id rule of the JS viewer, which is the reference: NFKD, drop combining marks, lowercase,
-        /// every run of characters that are not a Unicode letter or number (\p{L}\p{N}) becomes '-', '-' trimmed
-        /// at both ends, 'section' when nothing is left, and repeats in one document get -2, -3, ...
-        /// </summary>
-        private string Slug(string text)
-        {
-            var slug = BaseSlug(text);
-            var candidate = slug;
-            // the next suffix per base slug keeps N equal headings linear, not quadratic
-            var n = _nextSuffix.GetValueOrDefault(slug, 2);
-            while (!_usedSlugs.Add(candidate)) candidate = $"{slug}-{n++}";
-            _nextSuffix[slug] = n;
-            return candidate;
-        }
-
-        /// <summary>
-        /// The footnote's id by the viewer's rule (only word characters and '-'); one without an id gets its own,
-        /// with a '.' that no real id keeps. Anchors are fn_ and fnref_ plus the id: a heading id is only letters,
-        /// numbers and '-', so it never takes a footnote's anchor.
-        /// </summary>
+        /// <summary>The footnote's id, or one of its own for a footnote without</summary>
         private string FootnoteId(JsonObject node)
         {
-            var id = IdUnsafeRegex.Replace(Str((node["attrs"] as JsonObject)?["id"]) ?? "", "");
-            if (id.Length > 0) return id;
+            if (Str((node["attrs"] as JsonObject)?["id"]) is { Length: > 0 } id) return id;
             if (!_unnamedFootnotes.TryGetValue(node, out var own))
             {
-                own = $"noid.{_unnamedFootnotes.Count + 1}";
+                own = $"\0{_unnamedFootnotes.Count + 1}";
                 _unnamedFootnotes[node] = own;
             }
 
@@ -346,7 +308,7 @@ public static class TiptapRichTextParser
         }
 
         /// <summary>As the JS viewer: references numbered in document order before anything renders, so a
-        /// footnotes section anywhere gets the same numbers and back links</summary>
+        /// footnotes section anywhere gets the same numbers</summary>
         private void NumberFootnotes(JsonNode? node)
         {
             if (node is not JsonObject obj) return;
@@ -373,50 +335,6 @@ public static class TiptapRichTextParser
             return n;
         }
     }
-
-    internal static string BaseSlug(string text)
-    {
-        var sb = new StringBuilder(text.Length);
-        var dash = false;
-        string normalized;
-        try
-        {
-            normalized = text.Normalize(NormalizationForm.FormKD);
-        }
-        catch (ArgumentException)
-        {
-            // a lone surrogate; it becomes U+FFFD below, which is not a letter, so a '-' just like in JS
-            normalized = text;
-        }
-
-        foreach (var rune in normalized.EnumerateRunes())
-        {
-            if (IsMark(Rune.GetUnicodeCategory(rune))) continue;
-
-            var lower = Rune.ToLowerInvariant(rune);
-            if (IsLetterOrNumber(Rune.GetUnicodeCategory(lower)))
-            {
-                if (dash && sb.Length > 0) sb.Append('-');
-                dash = false;
-                sb.Append(lower.ToString());
-            }
-            else
-            {
-                dash = true;
-            }
-        }
-
-        // a leading run is dropped above and a trailing one is never written, which is the trim
-        return sb.Length == 0 ? "section" : sb.ToString();
-    }
-
-    private static bool IsMark(UnicodeCategory c) =>
-        c is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark;
-
-    private static bool IsLetterOrNumber(UnicodeCategory c) =>
-        c is UnicodeCategory.UppercaseLetter or UnicodeCategory.LowercaseLetter or UnicodeCategory.TitlecaseLetter
-            or UnicodeCategory.ModifierLetter or UnicodeCategory.OtherLetter
-            or UnicodeCategory.DecimalDigitNumber or UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber;
 
     private static bool HasImage(JsonObject obj)
     {

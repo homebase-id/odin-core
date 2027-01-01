@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 
 namespace Odin.Services.PublicPage.Posts;
 
-/// <summary>Encoding, URL and JSON reading, and live-block stand-ins, shared by the rich-text renderers</summary>
+/// <summary>Encoding, URL and JSON reading, shared by the rich-text renderers</summary>
 internal static class HtmlSafe
 {
     private static readonly Regex DomainRegex = new(
@@ -52,29 +52,19 @@ internal static class HtmlSafe
 
     /// <summary>
     /// A code block's language: the first word of its info string ("react wide id=k3f9"), lowercased and cut down to
-    /// safe class characters, as js-lib's codeLanguage reads it
+    /// its safe characters, as js-lib's codeLanguage reads it
     /// </summary>
     internal static string CodeLanguage(string? info) =>
         LanguageRegex.Replace((info?.Trim() ?? "").Split((char[]?)null, 2)[0].ToLowerInvariant(), "");
 
     /// <summary>
-    /// The static stand-in for a Journal live block (html, react, mermaid, svg), or null for ordinary code.
-    /// Live source never reaches the page: html and react need a browser to run, mermaid a JS engine to lay out. An svg is
-    /// a picture, and the text has none.
+    /// Whether this is a Journal live block rather than ordinary code. The page draws it, and its source is no text of the page.
     /// </summary>
-    internal static string? LiveBlock(string language) => language switch
-    {
-        "html" or "react" => Placeholder("Interactive block"),
-        "mermaid" => Placeholder("Diagram"),
-        "svg" => "",
-        _ => null
-    };
-
-    private static string Placeholder(string kind) => $"<p><em>{kind}: open the page to view it.</em></p>\n";
+    internal static bool IsLiveBlock(string language) => language is "html" or "react" or "mermaid" or "svg";
 
     /// <param name="url">The URL as written</param>
     /// <param name="allowMailto">Whether mailto: is allowed besides http and https</param>
-    /// <param name="allowRelative">Whether an in-page #anchor or a path on this site is allowed</param>
+    /// <param name="allowRelative">Whether a path on this site is allowed</param>
     internal static string? SafeUrl(string? url, bool allowMailto = false, bool allowRelative = false)
     {
         if (string.IsNullOrWhiteSpace(url)) return null;
@@ -117,7 +107,7 @@ internal static class HtmlSafe
             case "hardBreak":
                 return "\n";
             case "noteLink":
-                // as the JS viewer, which turns it into its label, so heading ids match
+                // as the JS viewer, which turns it into its label
                 return Str((obj["attrs"] as JsonObject)?["label"]) ?? "";
         }
 

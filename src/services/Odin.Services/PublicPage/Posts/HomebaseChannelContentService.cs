@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
@@ -59,7 +60,7 @@ public class HomebaseChannelContentService(
             return null;
         }
 
-        var post = await ParsePostFile(postFile, targetDrive, odinContext, cancellationToken, isListed: false);
+        var post = await ParsePostFile(postFile, targetDrive, odinContext, cancellationToken, readsPayload: true);
         var channelFile = await QueryBatchFirstFile(targetDrive, odinContext, fileType: ChannelDefinitionFileType);
         var channel = channelFile == null
             ? null
@@ -105,37 +106,47 @@ public class HomebaseChannelContentService(
 
     /// <summary>
     /// The channel's newest posts, newest first, as their headers have them: no payload is read, so a long one is without
-    /// its full text, and an old one can be without any (<see cref="ChannelPost.IsWithoutText"/>)
+    /// its full text, and an old one can be without any (<see cref="ChannelPost.IsWithoutText"/>). One that can't be read is
+    /// left out.
     /// </summary>
     /// <param name="dataType">Only posts with this appData.dataType, e.g. <see cref="ArticleDataType"/>; null for all</param>
+    /// <param name="readsOldPosts">Reads the payload of an old post after all, for a list that can't do without its text</param>
     public async Task<List<ChannelPost>> GetChannelPosts(
         Guid driveAlias,
         IOdinContext odinContext,
         int maxPosts = 10,
         CancellationToken cancellationToken = default,
-        int? dataType = null)
+        int? dataType = null,
+        bool readsOldPosts = false)
     {
         var targetDrive = GetReadableChannelDrive(driveAlias, odinContext);
 
         var channelPosts = new List<ChannelPost>();
         foreach (var sr in await QueryNewestPosts(targetDrive, maxPosts, dataType, odinContext))
         {
-            // logger.LogDebug("The DSR content: [{c}]", sr.FileMetadata.AppData.Content);
-            if (!HasItsTextInAPayload(sr, out var key))
+            try
             {
-                channelPosts.Add(await ParsePostFile(sr, targetDrive, odinContext, cancellationToken, isListed: true));
-            }
-            else if (key != null)
-            {
-                channelPosts.Add(new ChannelPost
+                var isOld = HasItsTextInAPayload(sr, out var key);
+                if (!isOld || readsOldPosts)
                 {
-                    FileId = sr.FileId,
-                    DriveAlias = driveAlias,
-                    IsWithoutText = true,
-                    Content = new PostContent { Id = key, UserDate = sr.FileMetadata.AppData.UserDate },
-                    Created = sr.FileMetadata.Created,
-                    Modified = sr.FileMetadata.Updated
-                });
+                    channelPosts.Add(await ParsePostFile(sr, targetDrive, odinContext, cancellationToken, readsPayload: isOld));
+                }
+                else if (key != null)
+                {
+                    channelPosts.Add(new ChannelPost
+                    {
+                        FileId = sr.FileId,
+                        DriveAlias = driveAlias,
+                        IsWithoutText = true,
+                        Content = new PostContent { Id = key, UserDate = sr.FileMetadata.AppData.UserDate },
+                        Created = sr.FileMetadata.Created,
+                        Modified = sr.FileMetadata.Updated
+                    });
+                }
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                logger.LogError(e, "Failed reading post {FileId}; it is left out of its channel's list", sr.FileId);
             }
         }
 
@@ -342,86 +353,65 @@ public class HomebaseChannelContentService(
         TargetDrive channelDrive,
         IOdinContext odinContext,
         CancellationToken cancellationToken,
-        bool isListed)
+        bool readsPayload)
     {
-        async Task<PostContent> LoadPayload(InternalDriveFileId fileId, string key)
+        async Task<T> LoadPayload<T>(string key)
         {
+            var fileId = new InternalDriveFileId { DriveId = channelDrive.Alias, FileId = postFile.FileId };
             using var payloadStream = await fileSystem.Storage.GetPayloadStreamAsync(fileId, key, null, odinContext);
             payloadStream.AssertAtMost(MaxPostPayloadBytes);
-            return await OdinSystemSerializer.DeserializeOrThrow<PostContent>(payloadStream.Stream, cancellationToken);
+            return await OdinSystemSerializer.DeserializeOrThrow<T>(payloadStream.Stream, cancellationToken);
         }
-
-        // Not a parse failure: a payload over MaxPostPayloadBytes
-        void LogTooLarge(OdinPayloadTooLargeException e) =>
-            logger.LogError("Post {FileId}: payload not loaded, it is over the cap: {Message}", postFile.FileId, e.Message);
-
-        var fileId = new InternalDriveFileId()
-        {
-            DriveId = channelDrive.Alias,
-            FileId = postFile.FileId
-        };
 
         PostContent content = null;
         var payloads = postFile.FileMetadata.Payloads ?? [];
-        var payloadHeader = payloads.SingleOrDefault(k => k.KeyEquals(DefaultPayloadKey));
+        var header = postFile.FileMetadata.AppData.Content;
 
         try
         {
-            content = OdinSystemSerializer.Deserialize<PostContent>(postFile.FileMetadata.AppData.Content);
+            content = string.IsNullOrWhiteSpace(header) ? null : OdinSystemSerializer.Deserialize<PostContent>(header);
+        }
+        catch (JsonException e)
+        {
+            logger.LogError(e, "Failed deserializing post content from header. json: [{json}]", header);
+        }
 
-            // no payload is read for a list
-            if (content == null && !isListed)
+        var hasDefaultPayload = payloads.Any(p => p.KeyEquals(DefaultPayloadKey));
+        // what the header has is served when its payload can't be, unless that is next to nothing
+        var isLostWithoutPayload = content == null || (hasDefaultPayload && string.IsNullOrWhiteSpace(content.Caption));
+        try
+        {
+            if (readsPayload && hasDefaultPayload)
             {
-                logger.LogDebug("Failed deserializing post content from header.  Will try loading from default key({key}). json: [{json}]",
-                    DefaultPayloadKey,
-                    postFile.FileMetadata.AppData.Content);
+                // as odin-js getPostFileFromHeaderOrPayload: what the payload has goes before what the header has
+                var merged = content == null ? new JsonObject() : JsonNode.Parse(header)!.AsObject();
+                foreach (var (name, value) in await LoadPayload<JsonObject>(DefaultPayloadKey))
+                {
+                    merged[name] = value?.DeepClone();
+                }
 
-                content = await LoadPayload(fileId, DefaultPayloadKey);
+                content = merged.Deserialize<PostContent>(OdinSystemSerializer.JsonSerializerOptions);
             }
-            else if (!isListed && payloads.Any(p => p.KeyEquals(PostFullTextPayloadKey)))
+            else if (readsPayload && content != null && payloads.Any(p => p.KeyEquals(PostFullTextPayloadKey)))
             {
-                var bodyFromPayload = await LoadPayload(fileId, PostFullTextPayloadKey);
+                var bodyFromPayload = await LoadPayload<PostContent>(PostFullTextPayloadKey);
                 content.Body = bodyFromPayload.Body;
                 // bodyDoc travels with body: its hash only matches the body it was written with
                 content.BodyDoc = bodyFromPayload.BodyDoc;
             }
         }
-        catch (OperationCanceledException)
-        {
-            // Client disconnected (or the request timed out) mid-read; not a failure, don't try to recover.
-            throw;
-        }
         catch (OdinPayloadTooLargeException e)
         {
-            // Whatever the header holds is served; with nothing, the caller is told why, so a listing can skip just this post
-            LogTooLarge(e);
-            if (content == null)
+            // Not a failure to read it: it is over MaxPostPayloadBytes
+            logger.LogError("Post {FileId}: payload not loaded, it is over the cap: {Message}", postFile.FileId, e.Message);
+            if (isLostWithoutPayload)
             {
                 throw;
             }
         }
-        catch (Exception e)
+        catch (Exception e) when (e is not OperationCanceledException && !isLostWithoutPayload)
         {
-            // if incomplete and there is a payload try parsing that
-            logger.LogError(e, "Failed deserializing post content from header. json: [{json}]", postFile.FileMetadata.AppData.Content);
-
-            if (payloadHeader != null && !isListed)
-            {
-                // if there is a default payload, then all content is there;
-                // logger.LogDebug("Post content used from payload with key {pk}", DefaultPayloadKey);
-                try
-                {
-                    content = await LoadPayload(fileId, DefaultPayloadKey);
-                }
-                catch (OdinPayloadTooLargeException tooLarge)
-                {
-                    LogTooLarge(tooLarge);
-                    if (content == null)
-                    {
-                        throw;
-                    }
-                }
-            }
+            logger.LogError(e, "Failed reading the payload of post {FileId}", postFile.FileId);
         }
 
         if (null == content)
@@ -478,7 +468,7 @@ public class HomebaseChannelContentService(
 
         var post = new ChannelPost()
         {
-            FileId = fileId.FileId,
+            FileId = postFile.FileId,
             DriveAlias = channelDrive.Alias,
             Content = content,
             ImageUrl = imageUrl,
