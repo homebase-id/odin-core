@@ -858,7 +858,7 @@ public class ProfilePublishService(
         return new PublishedSite(isFreePage && site.TryGetProperty("fileId", out var id) && id.ValueKind == JsonValueKind.String &&
                                  Guid.TryParse(id.GetString(), out var fileId)
             ? fileId
-            : null, data.Clone(), theme.FileMetadata.VersionTag);
+            : null, data.Clone());
 
         // a value the browser takes as false, or the one "Disable public site" saves
         static bool IsOff(JsonElement themeId) => themeId.ValueKind switch
@@ -872,8 +872,7 @@ public class ProfilePublishService(
 
     /// <param name="FreePageFileId">The file of the homepage when it is a free page (<see cref="FreePages"/>)</param>
     /// <param name="Settings">The homepage settings, the theme's data</param>
-    /// <param name="Version">Another one for every save of the settings</param>
-    public sealed record PublishedSite(Guid? FreePageFileId, JsonElement Settings, Guid? Version)
+    public sealed record PublishedSite(Guid? FreePageFileId, JsonElement Settings)
     {
         private readonly Lazy<Site> _site = new(() => Settings.TryGetProperty("site", out var site) ? SiteReader.Read(site) : null);
 

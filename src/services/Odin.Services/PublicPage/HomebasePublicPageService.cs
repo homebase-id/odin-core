@@ -296,16 +296,10 @@ public class HomebasePublicPageService(
                 return (false, null, null);
             }
 
-            // the drive's own address, so a channel has one text whichever of its addresses was asked for
-            var text = await tenantCache.GetOrSetAsync($"channel:{thisChannel.DriveAlias}:{thisChannel.Slug}:{thisChannel.Name}", async _ =>
-            {
-                var posts = await channelContentService.GetChannelPosts(thisChannel.DriveAlias, odinContext);
-                var builder = new StringBuilder();
-                ssrService.WriteChannelPostListBody(thisChannel, builder, posts);
-                return builder.ToString();
-            }, PageTextService.PostsAreKept, PageTextService.SizeOf);
+            var text = new StringBuilder();
+            ssrService.WriteChannelPostListBody(thisChannel, text, await channelContentService.GetChannelPosts(thisChannel.DriveAlias, odinContext));
 
-            return (true, thisChannel, text);
+            return (true, thisChannel, text.ToString());
         }
 
         return (false, null, null);

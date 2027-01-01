@@ -25,9 +25,6 @@ public class PageTextService(
     ITenantLevel1Cache<PageTextService> cache,
     ILogger<PageTextService> logger)
 {
-    /// <summary>How long a deleted or changed post can be in the text of a list; what the browser draws is always current</summary>
-    internal static readonly TimeSpan PostsAreKept = TimeSpan.FromMinutes(1);
-
     /// <param name="settings">The homepage settings</param>
     /// <param name="path">The address, without a trailing slash</param>
     /// <param name="visitor">An anonymous visitor, whoever asks</param>
@@ -36,61 +33,45 @@ public class PageTextService(
     {
         if (PageOutline.At(settings.Settings, settings.Site, path) is not { } page) return null;
 
-        var showsConnections = visitor.PermissionsContext.HasPermission(PermissionKeys.ReadConnections);
-        var showsFollowing = visitor.PermissionsContext.HasPermission(PermissionKeys.ReadWhoIFollow);
-        var (profile, profileVersion) = await LoadProfileAsync();
-
-        if (!page.Has("posts", "channels", "pictures")) return await TextAsync([]);
-
-        // What is kept is of the settings, the profile and the permissions as they are now: a change shows at once. Only
-        // addresses that have a page get here, so there are no more of these than pages. A text without all its posts isn't
-        // kept, so the next visit tries again.
-        var key = $"{settings.Version:N}:{profileVersion}:{showsConnections}:{showsFollowing}:{page.Key}";
-        var hasAllPosts = false;
-        return await cache.GetOrSetAsync(key, async _ =>
-        {
-            // whether a channel has posts is all a list of channels needs to know
-            (var channels, hasAllPosts) = await LoadPostsAsync(page.Has("posts", "pictures") ? PageText.LoadedPosts : 1, visitor);
-            return await TextAsync(channels);
-        }, PostsAreKept, SizeOf, storeIf: _ => hasAllPosts);
-
-        async Task<string> TextAsync(List<ChannelPosts> channels) => PageText.Write(page, new PageData
+        // The queries below are kept by the drives and tables themselves, until what they answer changes
+        var showsConnections = page.Has("connections") && visitor.PermissionsContext.HasPermission(PermissionKeys.ReadConnections);
+        var showsFollowing = page.Has("connections") && visitor.PermissionsContext.HasPermission(PermissionKeys.ReadWhoIFollow);
+        return PageText.Write(page, new PageData
         {
             Identity = visitor.Tenant.DomainName,
-            Profile = profile,
+            Profile = await LoadProfileAsync(),
             LeadText = settings.Settings.TryGetProperty("leadText", out var leadText) ? leadText : null,
-            Channels = channels,
-            Connections = showsConnections && page.Has("connections")
+            // whether a channel has posts is all a list of channels needs to know
+            Channels = page.Has("posts", "pictures") ? await LoadPostsAsync(PageText.LoadedPosts, visitor)
+                : page.Has("channels") ? await LoadPostsAsync(1, visitor)
+                : [],
+            Connections = showsConnections
                 ? (await circleNetworkService.GetConnectedOdinIdsAsync(visitor)).Select(odinId => odinId.DomainName).ToList()
                 : [],
-            Following = showsFollowing && page.Has("connections")
+            Following = showsFollowing
                 ? (await followerService.GetIdentitiesIFollowAsync(int.MaxValue, null, visitor)).Results.ToList()
                 : []
         });
     }
 
-    /// <summary>The bytes of a text in memory</summary>
-    internal static long SizeOf(string text) => text.Length * sizeof(char);
-
     /// <summary>
     /// The published profile, read again when what is published is another one: by its content, since the date it was published
     /// is a cache entry of its own, and can be newer than the content for a moment
     /// </summary>
-    private async Task<(SiteProfile Profile, string Version)> LoadProfileAsync()
+    private async Task<SiteProfile> LoadProfileAsync()
     {
         var (_, _, bytes) = await staticFileContentService.GetStaticFileStreamAsync(StaticFileConstants.SiteDataFileName);
-        if (bytes == null) return (SiteProfile.Empty, "");
+        if (bytes == null) return SiteProfile.Empty;
 
         var version = Convert.ToHexString(SHA256.HashData(bytes));
-        return (await cache.GetOrSetAsync($"profile:{version}", _ => Task.FromResult(SiteProfile.Read(bytes)), TimeSpan.FromHours(1),
-            EntrySize.Medium), version);
+        return await cache.GetOrSetAsync($"profile:{version}", _ => Task.FromResult(SiteProfile.Read(bytes)), TimeSpan.FromHours(1),
+            EntrySize.Medium);
     }
 
     /// <summary>As the feed: one bad channel doesn't take the others with it</summary>
-    private async Task<(List<ChannelPosts> Channels, bool IsComplete)> LoadPostsAsync(int maxPosts, IOdinContext visitor)
+    private async Task<List<ChannelPosts>> LoadPostsAsync(int maxPosts, IOdinContext visitor)
     {
         List<ChannelDefinition> channels = [];
-        var isComplete = true;
         try
         {
             channels = await channelContentService.GetChannels(visitor);
@@ -98,7 +79,6 @@ public class PageTextService(
         catch (Exception e) when (e is not OperationCanceledException)
         {
             logger.LogError(e, "Failed loading the channels for the text of a page");
-            isComplete = false;
         }
 
         var loaded = new List<ChannelPosts>();
@@ -111,10 +91,9 @@ public class PageTextService(
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 logger.LogError(e, "Failed loading the posts of channel {Slug} for the text of a page", channel.Slug);
-                isComplete = false;
             }
         }
 
-        return (loaded, isComplete);
+        return loaded;
     }
 }

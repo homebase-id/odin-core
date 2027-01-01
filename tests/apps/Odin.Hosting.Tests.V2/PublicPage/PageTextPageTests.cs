@@ -9,12 +9,9 @@ using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Cryptography;
 using Odin.Core.Serialization;
-using Microsoft.Extensions.DependencyInjection;
 using Odin.Core.Storage;
-using Odin.Core.Storage.Database;
 using Odin.Core.Storage.Database.Identity;
 using Odin.Core.Time;
-using Odin.Hosting.Tests._V2.ApiClient;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.Peer;
@@ -233,33 +230,39 @@ public class PageTextPageTests : PublicPageFixture
     }
 
     [Test]
-    public async Task ASecondVisit_LooksUpNoPosts_AndAChangedHomepageShowsAtOnce()
+    public async Task ADeletedPost_AChangedOne_TheSettingsAndTheProfile_AreRightAtTheNextVisit()
     {
         var owner = await LoginAsOwner(Identities.Frodo);
-        var site = await SaveSettingsAsync(owner, Settings(Bakery));
+        object[] blocks = [new { kind = "status" }, new { kind = "posts" }];
+        var site = await SaveSettingsAsync(owner, Settings(new { pages = new[] { new { address = "home", blocks } } }));
         var channel = await CreateChannelAsync(owner, "News", "news");
-        await PostAsync(owner, channel, "The first post");
+        var deleted = await PostAsync(owner, channel, "A post to delete");
+        var changed = await PostAsync(owner, channel, "A post with a tpyo");
         using var visitor = Visitor();
-        var counters = Host.Server.Services.GetRequiredService<DatabaseCounters>();
-
-        foreach (var path in new[] { "/", "/posts" })
+        string[] addresses = ["/", "/posts", "/posts/news"];
+        foreach (var address in addresses)
         {
-            Assert.That(await visitor.GetStringAsync(path), Does.Contain("The first post"), path);
-            var before = (counters.NoDbExecuteReaderAsync, counters.NoDbExecuteScalarAsync);
-            Assert.That(await visitor.GetStringAsync(path), Does.Contain("The first post"), path);
-            Assert.That((counters.NoDbExecuteReaderAsync, counters.NoDbExecuteScalarAsync), Is.EqualTo(before), path);
+            Assert.That(await visitor.GetStringAsync(address), Does.Contain("A post to delete").And.Contain("A post with a tpyo"), address);
         }
 
-        // a new post may wait a minute, the page itself and the profile on it don't
-        await PostAsync(owner, channel, "The second post");
-        Assert.That(await visitor.GetStringAsync("/"), Does.Not.Contain("The second post"));
-        await SaveSettingsAsync(owner, Settings(new { pages = new[] { new { address = "home", blocks = new object[] { new { kind = "status" }, new { kind = "posts" } } } } }), site);
-        Assert.That(await visitor.GetStringAsync("/"), Does.Not.Contain("Fresh bread").And.Contain("The second post"));
-        await new V2ProfileClient(owner.Identity, owner.Factory).SetAttributeAsync(new SetProfileAttributeRequest
+        Assert.That((await owner.V1.Drive.SoftDeleteFile(deleted.File)).IsSuccessStatusCode, Is.True);
+        Assert.That((await owner.V1.Drive.UpdateExistingMetadata(changed.File, changed.NewVersionTag, PostMetadata("A post without one"))).IsSuccessStatusCode, Is.True);
+        foreach (var address in addresses)
         {
-            Type = BuiltInProfileAttributes.Status, Visibility = ProfileAttributeVisibility.Anonymous, Data = new() { ["status"] = "Out for lunch" }
-        });
+            Assert.That(await visitor.GetStringAsync(address),
+                Does.Contain("A post without one").And.Not.Contain("A post to delete").And.Not.Contain("tpyo"), address);
+        }
+
+        var status = (await owner.V1.Drive.UploadNewMetadata(ContactsApp.ProfileDrive, Status("Out for lunch"))).Content!;
         Assert.That(await visitor.GetStringAsync("/"), Does.Contain("<p>Out for lunch</p>"));
+        Assert.That((await owner.V1.Drive.UpdateExistingMetadata(status.File, status.NewVersionTag, Status("Back again"))).IsSuccessStatusCode, Is.True);
+        Assert.That(await visitor.GetStringAsync("/"), Does.Contain("<p>Back again</p>").And.Not.Contain("lunch"));
+
+        await SaveSettingsAsync(owner, Settings(Bakery), site);
+        Assert.That(await visitor.GetStringAsync("/"), Does.Contain("Fresh bread"));
+
+        static UploadFileMetadata Status(string text) => Metadata(ProfileAttributeService.AttributeFileType,
+            OdinSystemSerializer.Serialize(new { data = new { status = text } }), tag: BuiltInProfileAttributes.Status);
     }
 
     /// <summary>
