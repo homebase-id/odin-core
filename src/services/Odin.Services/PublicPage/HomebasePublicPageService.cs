@@ -585,7 +585,8 @@ public class HomebasePublicPageService(
         context.Response.ContentType = MediaTypeNames.Text.Html;
         try
         {
-            await context.Response.WriteAsync(content);
+            // in one piece: a string is written in small ones, which compress to twice the size
+            await context.Response.Body.WriteAsync(Encoding.UTF8.GetBytes(content));
         }
         catch (IOException)
         {
