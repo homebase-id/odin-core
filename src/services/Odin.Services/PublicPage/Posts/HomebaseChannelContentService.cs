@@ -25,6 +25,9 @@ using Odin.Services.Drives.Management;
 
 namespace Odin.Services.PublicPage.Posts;
 
+/// <summary>No channel has the key that was asked for, but there is one that can't be read, and it may be that</summary>
+public class UnreadableChannelException() : OdinSystemException("The channel is unknown or can't be read");
+
 /// <summary>
 /// Loads content from the /home app for channels, posts, articles. (duplicates logic from the Frontend,
 /// so we can work w/ the content server side)
@@ -120,8 +123,9 @@ public class HomebaseChannelContentService(
     }
 
     /// <summary>
-    /// The channel with this slug or drive alias, as <see cref="GetPost"/> takes them; null when there is none. Throws when
-    /// it may be one that can't be read, so that page isn't taken for one that doesn't exist.
+    /// The channel with this slug or drive alias, as <see cref="GetPost"/> takes them; null when there is none. Throws
+    /// <see cref="UnreadableChannelException"/> when it may be one that can't be read, so that its page isn't taken for one
+    /// that doesn't exist.
     /// </summary>
     public async Task<ChannelDefinition> GetChannel(string channelKey, IOdinContext odinContext)
     {
@@ -130,7 +134,7 @@ public class HomebaseChannelContentService(
             ? channels.FirstOrDefault(c => c.DriveAlias == driveAlias)
             : channels.FirstOrDefault(c => string.Equals(c.Slug, channelKey, StringComparison.InvariantCultureIgnoreCase));
         return channel == null && !areAll
-            ? throw new OdinSystemException($"Channel {channelKey} is unknown or can't be read")
+            ? throw new UnreadableChannelException()
             : channel;
     }
 

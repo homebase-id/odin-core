@@ -73,6 +73,14 @@ public class HomebaseSsrServiceTests
         Assert.That(html, Does.Not.Contain("<script>"));
     }
 
+    [TestCase(null)]
+    [TestCase(" ")]
+    public void APostWithoutACaption_HasNoEmptyHeading(string? caption)
+    {
+        var html = Article(new ChannelPost { ImageUrl = "https://x.test/main.jpg", Content = new PostContent { Caption = caption } });
+        Assert.That(html, Does.StartWith("<img").And.Not.Contain("<h1"));
+    }
+
     [Test]
     public void NoImageUrl_RendersNoImage()
     {

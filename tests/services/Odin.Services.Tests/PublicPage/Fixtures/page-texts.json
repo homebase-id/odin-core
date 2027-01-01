@@ -3684,6 +3684,7 @@
       "text": [
         "<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a></nav>",
         "<h1>Mountains</h1>",
+        "<p>Up and down again</p>",
         "<article><h2><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h2><p>Two hours of rain, and then this.</p></article>",
         "<article><h2><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h2></article>",
         "<article><h2><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h2></article>",
@@ -3717,6 +3718,17 @@
         "<h1>Found the path again</h1>",
         "<p><time datetime='2026-12-23T02:26:40Z'>2026-12-23</time></p>",
         "<nav><a href=\"/posts/mountains\">Mountains</a></nav>"
+      ]
+    },
+    {
+      "name": "Post without a caption",
+      "path": "/posts/mountains/b0000003000040008000000000000000",
+      "settings": {
+        "themeId": "222"
+      },
+      "text": [
+        "<p><time datetime='2026-12-23T01:26:40Z'>2026-12-23</time></p>",
+        "<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a> <a href=\"/posts/mountains\">Mountains</a></nav>"
       ]
     },
     {

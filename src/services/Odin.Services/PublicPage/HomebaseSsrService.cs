@@ -97,11 +97,20 @@ public class HomebaseSsrService(
         var channelEntries = new StringBuilder();
         DateTime? latestPost = null;
 
+        List<ChannelDefinition> channels = [];
         try
         {
-            var channels = await channelContentService.GetChannels(odinContext);
+            channels = await channelContentService.GetChannels(odinContext);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogError(e, "Failed loading the channels for the sitemap");
+        }
 
-            foreach (var channel in channels)
+        foreach (var channel in channels)
+        {
+            // as the feed: one bad channel must not take the others with it
+            try
             {
                 var channelKey = channel.Slug;
                 var idList = await channelContentService.GetChannelPostIds(channel.DriveAlias, odinContext, 1000);
@@ -118,10 +127,10 @@ public class HomebaseSsrService(
                         freq: "monthly"));
                 }
             }
-        }
-        catch (Exception e)
-        {
-            logger.LogError(e, "Failed rendering posts in sitemap");
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                logger.LogError(e, "Failed rendering posts of channel {slug} in sitemap", channel.Slug);
+            }
         }
 
         foreach (var path in PageOutline.IndexedPaths(site))
@@ -139,6 +148,10 @@ public class HomebaseSsrService(
     {
         contentBuilder.AppendLine("<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a></nav>");
         contentBuilder.AppendLine($"<h1>{E(thisChannel.Name ?? "")}</h1>");
+        if (!string.IsNullOrWhiteSpace(thisChannel.Description))
+        {
+            contentBuilder.AppendLine($"<p>{E(thisChannel.Description)}</p>");
+        }
 
         foreach (var post in posts)
         {
@@ -189,7 +202,12 @@ public class HomebaseSsrService(
     /// </summary>
     internal void WritePostArticle(string channelKey, ChannelPost post, StringBuilder contentBuilder, bool isPicture = false)
     {
-        contentBuilder.AppendLine($"<h1>{E(MarkdownText.ToPlain(post.Content.Caption)).Replace("\n", "<br/>")}</h1>");
+        var caption = MarkdownText.ToPlain(post.Content.Caption);
+        if (!string.IsNullOrWhiteSpace(caption))
+        {
+            contentBuilder.AppendLine($"<h1>{E(caption).Replace("\n", "<br/>")}</h1>");
+        }
+
         if (!string.IsNullOrWhiteSpace(post.ImageUrl))
         {
             contentBuilder.AppendLine($"<img src=\"{E(post.ImageUrl)}\" alt=\"{E(MarkdownText.ToTitle(post.Content.Caption))}\"/>");

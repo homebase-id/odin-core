@@ -17,8 +17,8 @@ internal sealed record PageOutline(IReadOnlyList<SiteBlock> Blocks, IReadOnlyLis
     /// The addresses to index, each once: the site's home page is at /, also when it has an address of its own. A channel
     /// and a post have theirs besides these.
     /// </summary>
-    internal static IEnumerable<string> IndexedPaths(Site? site) => OlderLayouts.Paths.Concat(
-        (site?.Pages ?? []).Where(page => page.Address != site!.Home).Select(page => $"/{page.Address}")).Distinct();
+    internal static IEnumerable<string> IndexedPaths(Site? site) => OlderLayouts.Paths
+        .Concat((site?.Pages ?? []).Select(page => $"/{page.Address}")).Distinct().Where(path => site == null || path != $"/{site.Home}");
 
     /// <param name="settings">The homepage settings</param>
     /// <param name="site">The active site, when it is one in the block format</param>

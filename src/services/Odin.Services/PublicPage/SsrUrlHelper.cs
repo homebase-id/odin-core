@@ -6,9 +6,10 @@ namespace Odin.Services.PublicPage;
 
 public static class SsrUrlHelper
 {
-    /// <summary>The URL of the page itself, for canonical and og:url: no query or trailing slash</summary>
-    public static string CanonicalUrl(HttpRequest request) =>
-        new UriBuilder(request.Scheme, request.Host.Host) { Path = CanonicalPath(request.Path.Value) }.ToString();
+    /// <summary>The URL of a page, for canonical and og:url: no query or trailing slash</summary>
+    /// <param name="path">Its path when that isn't the one asked for</param>
+    public static string CanonicalUrl(HttpRequest request, string path = null) =>
+        new UriBuilder(request.Scheme, request.Host.Host) { Path = path ?? CanonicalPath(request.Path.Value) }.ToString();
 
     /// <summary>The path without a trailing slash: /posts/blog/ is /posts/blog</summary>
     public static string CanonicalPath(string path) => path?.TrimEnd('/') is { Length: > 0 } page ? page : "/";

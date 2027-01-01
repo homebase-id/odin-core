@@ -447,12 +447,14 @@ public class PageTextPageTests : PublicPageFixture
         await UploadAsync(owner, broken, ChannelDefinitionFileType, "not json");
         await UploadOldPostAsync(owner, broken, """{"type":"Article","slug":"second","caption":"The second"}""", [], null, "second");
         // one for each address that looks for all channels, and one for the post in it
-        ExpectErrorLogEvent("Failed reading the definition of channel", count: 7);
-        ExpectErrorLogEvent("Failed to parse channel definition");
+        ExpectErrorLogEvent("Failed reading the definition of channel", count: 8);
         await CheckAsync();
         Assert.That(TextOf(await visitor.GetStringAsync($"/posts/{broken.Alias}/second")), Does.Contain("<h1>The second</h1>"));
-        // it may be the one that can't be read: not an address that doesn't exist
-        Assert.That(await visitor.GetStringAsync("/posts/broken"), Does.Contain("<meta name='robots' content='index, follow' />"));
+        // either may be of the one that can't be read, or of none
+        foreach (var address in new[] { "/posts/broken", "/posts/anything/at-all" })
+        {
+            Assert.That(await visitor.GetStringAsync(address), Does.Contain("<title>").And.Not.Contain("name='robots'").And.Not.Contain("<main"), address);
+        }
 
         async Task CheckAsync()
         {
@@ -461,7 +463,7 @@ public class PageTextPageTests : PublicPageFixture
                 Assert.That(TextOf(await visitor.GetStringAsync(address)), Does.Contain("A post of today").And.Contain("The first"), address);
             }
 
-            Assert.That(TextOf(await visitor.GetStringAsync("/posts/wordy")), Does.Contain("<h1>Wordy</h1>").And.Contain("The first"));
+            Assert.That(TextOf(await visitor.GetStringAsync("/posts/wordy")), Does.Contain("<h1>Wordy</h1>\n<p>On and on. ").And.Contain("The first"));
             Assert.That(await visitor.GetStringAsync("/sitemap.xml"), Does.Contain("/posts/news</loc>").And.Contain("/posts/wordy/first</loc>"));
             Assert.That(await visitor.GetStringAsync("/feed.xml"), Does.Contain("<title>The first</title>"));
         }
@@ -505,6 +507,55 @@ public class PageTextPageTests : PublicPageFixture
         await PublicSiteTheme.SetRawAsync(owner, "{ not json", theme);
         Assert.That(await visitor.GetStringAsync("/services"), Does.Contain("<title>").And.Not.Contain("name='robots'"));
         Assert.That(await visitor.GetStringAsync("/about"), Does.Contain("<meta name='robots' content='index, follow' />"));
+    }
+
+    [TestCase("about")]
+    [TestCase("start")]
+    public async Task TheHomePageOfASite_IsAtTheRoot_AlsoWhenItIsAskedForByItsAddress(string address)
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await SaveSettingsAsync(owner, Settings(new { home = address, pages = new[] { new { address = "services", title = "Services" }, new { address, title = "Me" } } }));
+        using var visitor = Visitor();
+        foreach (var (path, canonical) in new[] { ("/", "/"), ($"/{address}", "/"), ("/services", "/services"), ("/links", "/links") })
+        {
+            AssertCanonical(await visitor.GetStringAsync(path), canonical);
+        }
+
+        var sitemap = await visitor.GetStringAsync("/sitemap.xml");
+        Assert.That(sitemap, Does.Contain($"<loc>https://{Identities.Frodo}/</loc>").And.Contain("/services</loc>").And.Contain("/links</loc>").And.Not.Contain($"/{address}</loc>"));
+    }
+
+    [Test]
+    public async Task APost_HasOneAddress_HoweverItIsAskedFor()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await SaveSettingsAsync(owner, Settings(Bakery));
+        var channel = await CreateChannelAsync(owner, "News", "news");
+        var id = Guid.NewGuid();
+        await UploadOldPostAsync(owner, channel, $$"""{"type":"Article","id":"{{id:N}}","slug":"rugbrød & more","caption":"Rye"}""", [], id, "rugbrød & more");
+        var unnamed = Guid.NewGuid();
+        await UploadOldPostAsync(owner, channel, $$"""{"type":"Tweet","id":"{{unnamed:N}}","slug":"{{unnamed:N}}","caption":"No name"}""", [], unnamed, $"{unnamed:N}");
+
+        using var visitor = Visitor();
+        var sitemap = await visitor.GetStringAsync("/sitemap.xml");
+        foreach (var (key, own) in new[] { ("rugbr%C3%B8d%20%26%20more", "rugbr%C3%B8d%20%26%20more"), ($"{id:N}", "rugbr%C3%B8d%20%26%20more"), ($"{unnamed:D}", $"{unnamed:N}") })
+        {
+            foreach (var channelKey in new[] { "news", "NEWS", $"{channel.Alias}" })
+            {
+                var page = await visitor.GetStringAsync($"/posts/{channelKey}/{key}");
+                AssertCanonical(page, $"/posts/news/{own}");
+                AssertCanonical(await visitor.GetStringAsync($"/posts/{channelKey}/{key}/0"), $"/posts/news/{own}/0");
+            }
+
+            Assert.That(sitemap, Does.Contain($"<loc>https://{Identities.Frodo}/posts/news/{own}</loc>"));
+        }
+    }
+
+    private static void AssertCanonical(string page, string path)
+    {
+        Assert.That(page, Does.Contain($"<link rel='canonical' href='https://{Identities.Frodo}{path}' />"));
+        Assert.That(page, Does.Contain($"<meta property='og:url' content='https://{Identities.Frodo}{path}'/>"));
+        Assert.That(page, Does.Contain("<meta name='robots' content='index, follow' />"));
     }
 
     private static Task UploadOldPostAsync(OwnerSession owner, TargetDrive channel, string? header, string payload, Guid? tag, string? slug = null) =>
