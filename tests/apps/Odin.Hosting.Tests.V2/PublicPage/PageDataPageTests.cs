@@ -271,6 +271,31 @@ public class PageDataPageTests : PublicPageFixture
         Assert.That(answers, Is.EquivalentTo(new Dictionary<Guid, bool> { [news.Alias.Value] = true, [empty.Alias.Value] = false, [closed.Alias.Value] = false }));
     }
 
+    /// <summary>A list without one of its channels would be taken for all there is, so the app gets none and asks; the text has the rest</summary>
+    [Test]
+    public async Task WhenAChannelCannotBeRead_TheListsAreLeftForTheAppToAskFor()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await PageTextPageTests.SaveSettingsAsync(owner, new { themeId = PublicSiteTheme.VerticalPosts });
+        var news = await PageTextPageTests.CreateChannelAsync(owner, "News", "news");
+        await PageTextPageTests.PostAsync(owner, news, "A post");
+        using var visitor = Visitor();
+        Assert.That((await DataOfAsync(visitor, "/"))["posts"], Is.Not.Null, "arrange");
+
+        var broken = new TargetDrive { Alias = Guid.NewGuid(), Type = SystemDriveConstants.ChannelDriveType };
+        await owner.Admin.CreateDrive(broken, "Broken", allowAnonymousReads: true);
+        var saved = await owner.V1.Drive.UploadNewMetadata(broken, PageTextPageTests.Metadata(103, "not json"));
+        Assert.That(saved.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        ExpectErrorLogEvent("Failed reading the definition of channel");
+
+        var page = await visitor.GetStringAsync("/");
+        Assert.That(page, Does.Contain("A post</a>"));
+        var data = DataIn(page);
+        Assert.That(data["posts"], Is.Null);
+        Assert.That(data["channelPosts"], Is.Null);
+        Assert.That(data["siteData"], Is.Not.Null);
+    }
+
     /// <summary>A page that isn't drawn by the app from them has none: a free page, the placeholder of a site that is off, a card</summary>
     [Test]
     public async Task WhereThereIsNothingToDraw_ThereIsNoData()

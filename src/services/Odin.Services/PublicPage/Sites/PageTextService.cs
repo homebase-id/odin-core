@@ -156,7 +156,7 @@ public class PageTextService(
         var areAll = true;
         try
         {
-            channels = await channelContentService.GetChannels(visitor);
+            (channels, areAll) = await channelContentService.ReadChannels(visitor);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

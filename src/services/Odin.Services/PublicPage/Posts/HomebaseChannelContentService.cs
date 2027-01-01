@@ -78,7 +78,8 @@ public class HomebaseChannelContentService(
     /// <summary>The channels this caller may read; one whose definition can't be read is left out</summary>
     public async Task<List<ChannelDefinition>> GetChannels(IOdinContext odinContext) => (await ReadChannels(odinContext)).Channels;
 
-    private async Task<(List<ChannelDefinition> Channels, bool AreAll)> ReadChannels(IOdinContext odinContext)
+    /// <returns>As <see cref="GetChannels"/>, and whether none was left out</returns>
+    public async Task<(List<ChannelDefinition> Channels, bool AreAll)> ReadChannels(IOdinContext odinContext)
     {
         var channels = new List<ChannelDefinition>();
         var areAll = true;
