@@ -27,9 +27,9 @@ using Odin.Services.Drives;
 using Odin.Services.Drives.DriveCore.Query;
 using Odin.Services.Drives.DriveCore.Storage;
 using Odin.Services.Drives.FileSystem.Base.Upload;
-using Odin.Services.PublicPage.Profile;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Peer.Encryption;
+using Odin.Services.Profile;
 using Refit;
 using Odin.Services.Apps.Platform;
 
@@ -1621,7 +1621,7 @@ public class ContactTests : V2Fixture
     private static async Task SeedProfileAttributeAsync(OwnerSession identity, Guid type,
         Dictionary<string, object> data, int? priority = null)
     {
-        var attribute = new ProfileBlock
+        var attribute = new ProfileAttributeContent
         {
             Type = type.ToString(),
             Priority = priority,

@@ -279,14 +279,10 @@ namespace Odin.Hosting.Middleware
             }
 
             var authenticationService = httpContext.RequestServices.GetRequiredService<LinkPreviewAuthenticationService>();
-            var context = await authenticationService.GetDotYouContextAsync(odinContext);
-
-            if (context != null)
-            {
-                odinContext.Caller = context.Caller;
-                odinContext.SetPermissionContext(context.PermissionsContext);
-                odinContext.SetAuthContext(PeerAuthConstants.TransitCapiAuthScheme);
-            }
+            var context = await authenticationService.GetAnonymousContextAsync();
+            odinContext.Caller = context.Caller;
+            odinContext.SetPermissionContext(context.PermissionsContext);
+            odinContext.SetAuthContext(PeerAuthConstants.TransitCapiAuthScheme);
         }
     }
 }

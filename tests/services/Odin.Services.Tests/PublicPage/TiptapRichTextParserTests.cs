@@ -14,11 +14,7 @@ public class TiptapRichTextParserTests
     private static string Fixture(string name) =>
         File.ReadAllText(Path.Combine(TestContext.CurrentContext.TestDirectory, "PublicPage", "Fixtures", name));
 
-    private static string? Url(string key, string? fileId) =>
-        fileId == null ? $"https://x.test/payload?key={key}" : $"https://x.test/payload?fileId={fileId}&key={key}";
-
-    private static string? Render(string json, PayloadUrlResolver? url = null) =>
-        TiptapRichTextParser.Parse(JsonDocument.Parse(json).RootElement, url);
+    private static string? Render(string json) => TiptapRichTextParser.Parse(JsonDocument.Parse(json).RootElement);
 
     private static string? Excerpt(string json, int maxLength) =>
         TiptapRichTextParser.Excerpt(JsonDocument.Parse(json).RootElement, maxLength);
@@ -26,11 +22,11 @@ public class TiptapRichTextParserTests
     [Test]
     public void AllBlocks_RenderSemanticHtml()
     {
-        var html = Render(Fixture("tiptap-all-blocks.json"), Url)!;
+        var html = Render(Fixture("tiptap-all-blocks.json"))!;
 
         // one level down: the page's h1 is its title
-        Assert.That(html, Does.Contain("<h2 id=\"every-block\">Every block</h2>"));
-        Assert.That(html, Does.Contain("<h4 id=\"a-third-level-heading\">A third-level heading</h4>"));
+        Assert.That(html, Does.Contain("<h2>Every block</h2>"));
+        Assert.That(html, Does.Contain("<h4>A third-level heading</h4>"));
         Assert.That(html, Does.Not.Contain("<h1"));
         Assert.That(html, Does.Contain("<strong>bold</strong>"));
         Assert.That(html, Does.Contain("<u><em> italic</em></u>"));
@@ -40,44 +36,24 @@ public class TiptapRichTextParserTests
         Assert.That(html, Does.Contain("<sub>2</sub>"));
         Assert.That(html, Does.Contain("<a href=\"https://example.com\">a link</a>"));
         Assert.That(html, Does.Contain("<a href=\"https://frodo.dotyou.cloud\">@frodo.dotyou.cloud</a>"));
-        Assert.That(html, Does.Contain("<sup><a href=\"#fn_fn1\" id=\"fnref_fn1\">[1]</a></sup>"));
-        Assert.That(html, Does.Contain("<code class=\"math\">E = mc^2</code>"));
-        Assert.That(html, Does.Contain("<pre class=\"math\">\\int_0^1 x\\,dx</pre>"));
+        Assert.That(html, Does.Contain("<sup>[1]</sup>"));
+        Assert.That(html, Does.Contain("<code>E = mc^2</code>"));
+        Assert.That(html, Does.Contain("<pre>\\int_0^1 x\\,dx</pre>"));
         Assert.That(html, Does.Contain("<blockquote><p>A quote</p>"));
-        Assert.That(html, Does.Contain("<pre><code class=\"language-ts\">const a = 1;\nconst b = 2;</code></pre>"));
+        Assert.That(html, Does.Contain("<pre><code>const a = 1;\nconst b = 2;</code></pre>"));
         Assert.That(html, Does.Contain("<li><p>two</p>\n<ol><li>"));
         Assert.That(html, Does.Contain("<li><p>&#9745; done</p>"));
         Assert.That(html, Does.Contain("<li><p>&#9744; to do</p>"));
         Assert.That(html, Does.Contain("<th><p>Name</p>"));
         Assert.That(html, Does.Contain("<td><p>a</p>"));
-        Assert.That(html, Does.Contain("<aside class=\"callout callout-warning\" role=\"note\" aria-label=\"Warning\">"));
+        Assert.That(html, Does.Contain("<aside role=\"note\" aria-label=\"Warning\">"));
         Assert.That(html, Does.Contain("<details><summary>More</summary>"));
-        Assert.That(html, Does.Contain(
-            "<figure class=\"align-left\"><img src=\"https://x.test/payload?key=pst_rtei0\" alt=\"A photo\" width=\"320\" /><figcaption>Its caption</figcaption></figure>"));
-        Assert.That(html, Does.Contain("<div class=\"gallery\">"));
-        Assert.That(html, Does.Contain("key=pst_rtei2"));
+        Assert.That(html, Does.Contain("<figure><figcaption>Its caption</figcaption></figure>"));
+        Assert.That(html, Does.Not.Contain("<img").And.Not.Contain("pst_rtei").And.Not.Contain("<figure></figure>"));
         Assert.That(html, Does.Contain("<a href=\"https://example.com/post\">Example post</a><p>A description</p>"));
         Assert.That(html, Does.Contain("<hr/>"));
-        Assert.That(html, Does.Contain("<li id=\"fn_fn1\" value=\"1\"><p>The note</p>"));
+        Assert.That(html, Does.Contain("<li value=\"1\"><p>The note</p>"));
         Assert.That(html, Does.Not.Contain("<p><figure"));
-    }
-
-    [Test]
-    public void HeadingIds_AreDeduplicated_InLinearTime_SkippingLiteralSuffixes()
-    {
-        var h = """{"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"a"}]}""";
-        var literal = """{"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"A 2"}]}""";
-        var json = $$"""{"type":"doc","content":[{{literal}},{{string.Join(",", Enumerable.Repeat(h, 20000))}}]}""";
-
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        var html = Render(json)!;
-
-        Assert.That(watch.Elapsed.TotalSeconds, Is.LessThan(2)); // was 11.5 s when the suffix search restarted at 2
-        Assert.That(html, Does.Contain("<h3 id=\"a-2\">A 2</h3>"));
-        Assert.That(html, Does.Contain("<h3 id=\"a\">a</h3>"));
-        Assert.That(html, Does.Contain("<h3 id=\"a-3\">a</h3>"));
-        Assert.That(html, Does.Contain("<h3 id=\"a-20001\">a</h3>"));
-        Assert.That(html, Does.Not.Contain("id=\"a-2\">a</h2>"));
     }
 
     [Test]
@@ -106,38 +82,21 @@ public class TiptapRichTextParserTests
         Assert.That(html, Does.Contain("&lt;script&gt;"));
         Assert.That(html, Does.Not.Contain("javascript:"));
         Assert.That(html, Does.Contain("<a href=\"mailto:a@b.co\">mail</a>"));
-        Assert.That(html, Does.Contain("<a href=\"#notes\">anchor</a>"));
-        Assert.That(html, Does.Contain("<a href=\"/posts/blog/a?x=1\">path</a>"));
-        Assert.That(html, Does.Contain("<a href=\"../a.html\">rel</a>"));
-        Assert.That(html, Does.Contain("x1x2x3x4x5x6"));
+        Assert.That(html, Does.Contain("anchorpathrelx1x2x3x4x5x6"));
         Assert.That(html, Does.Contain("<p>kept</p>"));
     }
 
-    [TestCase("Héllo wörld — 日本語", "hello-world-日本語")]
-    [TestCase("日本語の見出し", "日本語の見出し")]
-    [TestCase("Привет, мир! №1", "привет-мир-no1")]
-    [TestCase("ﬁle ①", "file-1")]
-    [TestCase(" — !! ", "section")]
-    [TestCase("  --Already-Slugged--  ", "already-slugged")]
-    [TestCase("", "section")]
-    [TestCase("\uD800 lone", "lone")]
-    public void BaseSlug_MatchesTheViewer(string text, string expected)
-    {
-        Assert.That(TiptapRichTextParser.BaseSlug(text), Is.EqualTo(expected));
-    }
-
     [Test]
-    public void Image_WithFileId_ResolvesAgainstThatFile()
+    public void APicture_IsOnlyItsCaption_AndOneWithoutIsNothing()
     {
-        var json = """
-                   {"type":"doc","content":[{"type":"paragraph","content":[
-                     {"type":"image","attrs":{"fileKey":"own","fileId":null}},
-                     {"type":"image","attrs":{"fileKey":"copied","fileId":"f2"}}]}]}
-                   """;
-        var html = Render(json, Url)!;
+        string Doc(string attrs) => $$"""{"type":"doc","content":[{"type":"gallery","content":[{"type":"image","attrs":{{attrs}}}]}]}""";
 
-        Assert.That(html, Does.Contain("src=\"https://x.test/payload?key=own\""));
-        Assert.That(html, Does.Contain("src=\"https://x.test/payload?fileId=f2&amp;key=copied\""));
+        Assert.That(Render(Doc("""{"fileKey":"own","fileId":"f2","alt":"A cow","align":"left","width":320}""")),
+            Is.EqualTo("<div><figure><figcaption>A cow</figcaption></figure>\n</div>\n"));
+        foreach (var attrs in new[] { """{"fileKey":"own","caption":"","alt":"A cow"}""", """{"src":"https://x.test/a.jpg"}""", """{"src":"javascript:alert(1)","alt":"x"}""" })
+        {
+            Assert.That(Render(Doc(attrs)), Is.Empty, attrs);
+        }
     }
 
     [Test]
@@ -160,29 +119,40 @@ public class TiptapRichTextParserTests
     }
 
     [Test]
-    public void Footnotes_NeverShareAnAnchorWithAHeadingOrEachOther()
+    public void Footnotes_WithoutAnId_HaveANumberEach()
     {
-        var json = """
-                   {"type":"doc","content":[
-                     {"type":"heading","attrs":{"level":2},"content":[{"type":"text","text":"fn 1"}]},
-                     {"type":"paragraph","content":[
-                       {"type":"footnoteReference","attrs":{"id":"1"}},
-                       {"type":"footnoteReference","attrs":{}},
-                       {"type":"footnoteReference"}]},
-                     {"type":"footnotes","content":[
-                       {"type":"footnote","attrs":{"id":"1"}},
-                       {"type":"footnote"},
-                       {"type":"footnote","attrs":{"id":""}}]}]}
-                   """;
-        var html = Render(json)!;
+        var html = Render("""
+            {"type":"doc","content":[{"type":"paragraph","content":[
+              {"type":"footnoteReference","attrs":{"id":"1"}},{"type":"footnoteReference","attrs":{}},{"type":"footnoteReference"}]}]}
+            """)!;
+        Assert.That(html, Is.EqualTo("<p><sup>[1]</sup><sup>[2]</sup><sup>[3]</sup></p>\n"));
+    }
 
-        Assert.That(html, Does.Contain("<h3 id=\"fn-1\">"));
-        Assert.That(html, Does.Contain("<li id=\"fn_1\" value=\"1\">"));
-        Assert.That(html, Does.Contain("[1]"));
-        Assert.That(html, Does.Contain("[2]"));
-        Assert.That(html, Does.Contain("[3]"));
-        Assert.That(System.Text.RegularExpressions.Regex.Matches(html, "id=\"fn_noid\\.\\d\"").Count, Is.EqualTo(2));
-        Assert.That(System.Text.RegularExpressions.Regex.Matches(html, "id=\"fnref_noid\\.\\d\"").Count, Is.EqualTo(2));
+    /// <summary>
+    /// The text is in the same document as the browser app: an id, a class or a name would be taken for one of the app's own
+    /// </summary>
+    [TestCase("tiptap-all-blocks.json")]
+    [TestCase("journal-article.json")]
+    public void NoElement_HasAnIdAClassOrAName(string fixture)
+    {
+        AssertNothingToMistake(Render(Fixture(fixture))!);
+    }
+
+    [Test]
+    public void AHeadingCalledRoot_IsNotTheAppsRoot()
+    {
+        foreach (var text in new[] { "Root", "Page text" })
+        {
+            var html = Render($$"""{"type":"doc","content":[{"type":"heading","attrs":{"level":1},"content":[{"type":"text","text":"{{text}}"}]}]}""")!;
+            Assert.That(html, Is.EqualTo($"<h2>{text}</h2>\n"));
+        }
+    }
+
+    internal static void AssertNothingToMistake(string html)
+    {
+        var attributes = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html).Body!.QuerySelectorAll("*")
+            .SelectMany(element => element.Attributes.Select(attribute => attribute.Name)).Distinct();
+        Assert.That(attributes, Is.SubsetOf(new[] { "href", "src", "alt", "datetime", "open", "value", "start", "colspan", "rowspan", "role", "aria-label" }));
     }
 
     [Test]
@@ -201,11 +171,11 @@ public class TiptapRichTextParserTests
     [Test]
     public void JournalArticle_RendersEveryNodeAndAttr()
     {
-        var html = Render(Fixture("journal-article.json"), Url)!;
+        var html = Render(Fixture("journal-article.json"))!;
 
         // alignment and indent are presentation, left to the JS viewer
-        Assert.That(html, Does.Contain("<h2 id=\"field-notes\">Field notes</h2>"));
-        Assert.That(html, Does.Contain("<h3 id=\"indented-heading\">"));
+        Assert.That(html, Does.Contain("<h2>Field notes</h2>"));
+        Assert.That(html, Does.Contain("<h3>Indented heading</h3>"));
         Assert.That(html, Does.Contain("<p>Read "));
         Assert.That(html, Does.Not.Contain("style="));
 
@@ -219,11 +189,11 @@ public class TiptapRichTextParserTests
         Assert.That(html, Does.Contain("<s> or </s>"));
         Assert.That(html, Does.Contain("<code> or </code>"));
         Assert.That(html, Does.Contain("H<sub>2</sub>O and x<sup>2</sup>"));
-        Assert.That(html, Does.Contain("<code class=\"math\">a&lt;b &amp;&amp; &quot;c&quot;</code>"));
-        Assert.That(html, Does.Contain("<pre class=\"math\">\\frac{1}{2} &lt; x</pre>"));
+        Assert.That(html, Does.Contain("<code>a&lt;b &amp;&amp; &quot;c&quot;</code>"));
+        Assert.That(html, Does.Contain("<pre>\\frac{1}{2} &lt; x</pre>"));
 
         // nested task lists
-        Assert.That(html, Does.Contain("<li><p>&#9745; outer done</p>\n<ul class=\"task-list\"><li><p>&#9744; inner to do</p>"));
+        Assert.That(html, Does.Contain("<li><p>&#9745; outer done</p>\n<ul><li><p>&#9744; inner to do</p>"));
 
         // tables keep a real colspan and drop one that is not a number
         Assert.That(html, Does.Contain("<th colspan=\"2\"><p>Wide header</p>"));
@@ -231,32 +201,31 @@ public class TiptapRichTextParserTests
 
         // images: the paragraph that holds them is a div; caption null shows the alt, "" shows none
         Assert.That(html, Does.Contain(
-            "<div><figure class=\"align-right\"><img src=\"https://x.test/payload?key=pst_rtei0\" alt=\"Alt &quot;quoted&quot;\" width=\"240\" /><figcaption>Alt &quot;quoted&quot;</figcaption></figure>"));
-        Assert.That(html, Does.Contain("<figure><img src=\"https://x.test/payload?key=pst_rtei1\" alt=\"Hidden caption\" /></figure>"));
+            "<div><figure><figcaption>Alt &quot;quoted&quot;</figcaption></figure>"));
+        Assert.That(html, Does.Not.Contain("Hidden caption"));
         Assert.That(html, Does.Contain("<figcaption>&lt;script&gt;alert(1)&lt;/script&gt;</figcaption>"));
         Assert.That(html, Does.Not.Contain("bad src"));
 
-        // galleries keep their images; the layout is presentation, left to the JS viewer
-        Assert.That(html, Does.Contain("<div class=\"gallery\"><figure class=\"align-left\"><img src=\"https://x.test/payload?key=pst_rtei3\" alt=\"M1\" width=\"500\" />"));
-        Assert.That(html, Does.Contain("<div class=\"gallery\"><figure><img src=\"https://x.test/payload?key=pst_rtei7\""));
+        // galleries keep their captions; the layout is presentation, left to the JS viewer, and so are the pictures
+        Assert.That(html, Does.Contain("<div><figure><figcaption>M1</figcaption></figure>"));
+        Assert.That(html, Does.Not.Contain("<img").And.Not.Contain("pst_rtei").And.Not.Contain("<figure></figure>"));
         Assert.That(html, Does.Not.Contain("gallery-"));
 
         // link previews
         Assert.That(html, Does.Contain(
-            "<div class=\"link-preview\"><a href=\"https://journal.example/post\">A &quot;great&quot; &lt;post&gt;</a><p>&lt;img src=x onerror=alert(1)&gt;</p></div>"));
+            "<div><a href=\"https://journal.example/post\">A &quot;great&quot; &lt;post&gt;</a><p>&lt;img src=x onerror=alert(1)&gt;</p></div>"));
         Assert.That(html, Does.Contain("<a href=\"https://no-title.example/path\">no-title.example</a></div>"));
         Assert.That(html, Does.Not.Contain("Bad preview"));
 
         // toggles, callouts
         Assert.That(html, Does.Contain("<details><summary>Details</summary><p>toggle body</p>"));
         Assert.That(html, Does.Contain("<summary>&lt;/summary&gt;&lt;script&gt;alert(1)&lt;/script&gt;</summary>"));
-        Assert.That(html, Does.Contain("<aside class=\"callout callout-tip\" role=\"note\" aria-label=\"Tip\"><p>A tip</p>"));
-        Assert.That(html, Does.Contain("<aside class=\"callout callout-error\" role=\"note\" aria-label=\"Error\">"));
-        Assert.That(html, Does.Contain("<aside class=\"callout callout-info\" role=\"note\" aria-label=\"Info\"><p>Bad variant</p>"));
+        Assert.That(html, Does.Contain("<aside role=\"note\" aria-label=\"Tip\"><p>A tip</p>"));
+        Assert.That(html, Does.Contain("<aside role=\"note\" aria-label=\"Error\">"));
+        Assert.That(html, Does.Contain("<aside role=\"note\" aria-label=\"Info\"><p>Bad variant</p>"));
 
-        // footnotes: ids keep word characters and '-' only, like the viewer
-        Assert.That(html, Does.Contain("<sup><a href=\"#fn_n1onclickx\" id=\"fnref_n1onclickx\">[1]</a></sup>"));
-        Assert.That(html, Does.Contain("<li id=\"fn_n1onclickx\" value=\"1\"><p>The footnote</p>\n <a href=\"#fnref_n1onclickx\" aria-label=\"Back to reference\">&#8617;</a></li>"));
+        Assert.That(html, Does.Contain("<sup>[1]</sup>"));
+        Assert.That(html, Does.Contain("<li value=\"1\"><p>The footnote</p>\n</li>"));
 
         // nodes this renderer does not know keep their text
         Assert.That(html, Does.Contain("<p>future text kept</p>"));
@@ -264,32 +233,22 @@ public class TiptapRichTextParserTests
     }
 
     [Test]
-    public void JournalArticle_LiveBlocksRenderWithoutSource()
+    public void JournalArticle_LeavesItsLiveBlocksOut()
     {
-        var html = Render(Fixture("journal-article.json"), Url)!;
+        var html = Render(Fixture("journal-article.json"))!;
 
-        // html and react: a placeholder, and none of their source
-        Assert.That(html, Does.Contain("<p><em>Interactive block: open the page to view it.</em></p>"));
+        // the page draws them, and nothing says so here
+        Assert.That(html, Does.Not.Contain("open the page"));
         Assert.That(html, Does.Not.Contain("pwned"));
         Assert.That(html, Does.Not.Contain("export default"));
-        Assert.That(html, Does.Not.Contain("language-html"));
-        Assert.That(html, Does.Not.Contain("language-react"));
-        // mermaid: the server can't draw it
-        Assert.That(html, Does.Contain("<p><em>Diagram: open the page to view it.</em></p>"));
         Assert.That(html, Does.Not.Contain("graph TD"));
-        // svg: an img, which runs no script
-        Assert.That(html, Does.Contain(SvgImg("<svg onload=\"alert(1)\"><script>alert(2)</script></svg>")));
-        Assert.That(html, Does.Not.Contain("language-svg"));
+        Assert.That(html, Does.Not.Contain("alert(2)").And.Not.Contain("base64"));
         // the rest of the info string is not the language
         Assert.That(html, Does.Not.Contain("k3f9"));
         Assert.That(html, Does.Not.Contain("wide"));
-        // a hostile language is cut down to safe class characters
-        Assert.That(html, Does.Contain("<pre><code class=\"language-scriptalert1script\">evil language</code></pre>"));
+        Assert.That(html, Does.Contain("<pre><code>evil language</code></pre>"));
         Assert.That(html, Does.Contain("<pre><code>plain code</code></pre>"));
     }
-
-    private static string SvgImg(string svg) =>
-        $"<figure><img alt=\"Drawing\" src=\"data:image/svg+xml;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(svg))}\" /></figure>";
 
     private static string CodeBlock(string? language, string source) =>
         new JsonObject
@@ -305,53 +264,29 @@ public class TiptapRichTextParserTests
 
     private const string CommentedSource = "// don't reword\n/* secret note */\n<!-- hidden -->\nconst x = 1;";
 
-    [TestCase("react", "Interactive block")]
-    [TestCase("react id=k3f9", "Interactive block")]
-    [TestCase("react wide id=k3f9", "Interactive block")]
-    [TestCase("  React   wide ", "Interactive block")]
-    [TestCase("html", "Interactive block")]
-    [TestCase("html id=k3f9 wide", "Interactive block")]
-    [TestCase("HTML", "Interactive block")]
-    [TestCase("html!", "Interactive block")]
-    [TestCase("\"react\" wide", "Interactive block")]
-    [TestCase("mermaid", "Diagram")]
-    [TestCase("mermaid id=k3f9", "Diagram")]
-    [TestCase("Mermaid wide", "Diagram")]
-    public void LiveBlock_RendersPlaceholderOnly(string language, string kind)
-    {
-        Assert.That(Render(CodeBlock(language, CommentedSource)),
-            Is.EqualTo($"<p><em>{kind}: open the page to view it.</em></p>\n"));
-    }
-
+    [TestCase("react")]
+    [TestCase("react id=k3f9")]
+    [TestCase("react wide id=k3f9")]
+    [TestCase("  React   wide ")]
+    [TestCase("html")]
+    [TestCase("html id=k3f9 wide")]
+    [TestCase("HTML")]
+    [TestCase("html!")]
+    [TestCase("\"react\" wide")]
+    [TestCase("mermaid")]
+    [TestCase("mermaid id=k3f9")]
+    [TestCase("Mermaid wide")]
     [TestCase("svg")]
     [TestCase("svg id=k3f9")]
     [TestCase("SVG wide id=k3f9")]
-    public void SvgLiveBlock_RendersAsDataUriImage(string language)
+    public void ALiveBlock_IsLeftOut(string language)
     {
-        const string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><!-- don't reword --><circle r=\"4\"/></svg>";
-        Assert.That(Render(CodeBlock(language, svg)), Is.EqualTo(SvgImg(svg) + "\n"));
+        Assert.That(Render(CodeBlock(language, CommentedSource)), Is.Empty);
     }
 
-    [Test]
-    public void SvgLiveBlock_Blank_RendersNothing()
-    {
-        Assert.That(Render(CodeBlock("svg", " \n ")), Is.EqualTo(""));
-    }
-
-    [Test]
-    public void SvgLiveBlock_OverTheCap_RendersPlaceholder()
-    {
-        var atCap = "<svg>" + new string('x', HtmlSafe.MaxSvgBytes - 11) + "</svg>";
-        Assert.That(Encoding.UTF8.GetByteCount(atCap), Is.EqualTo(HtmlSafe.MaxSvgBytes));
-        Assert.That(Render(CodeBlock("svg", atCap)), Does.StartWith("<figure><img"));
-
-        Assert.That(Render(CodeBlock("svg", atCap + " ")),
-            Is.EqualTo("<p><em>Drawing: open the page to view it.</em></p>\n"));
-    }
-
-    [TestCase("ts", "<pre><code class=\"language-ts\">// keep &lt;b&gt;</code></pre>\n")]
-    [TestCase("sh id=k3f9", "<pre><code class=\"language-sh\">// keep &lt;b&gt;</code></pre>\n")]
-    [TestCase("reactive", "<pre><code class=\"language-reactive\">// keep &lt;b&gt;</code></pre>\n")]
+    [TestCase("ts", "<pre><code>// keep &lt;b&gt;</code></pre>\n")]
+    [TestCase("sh id=k3f9", "<pre><code>// keep &lt;b&gt;</code></pre>\n")]
+    [TestCase("reactive", "<pre><code>// keep &lt;b&gt;</code></pre>\n")]
     [TestCase(null, "<pre><code>// keep &lt;b&gt;</code></pre>\n")]
     public void OrdinaryCodeBlock_IsEscapedSource(string? language, string expected)
     {
@@ -361,7 +296,7 @@ public class TiptapRichTextParserTests
     [Test]
     public void JournalArticle_EmitsNoScriptOrUnsafeMarkup()
     {
-        var html = Render(Fixture("journal-article.json"), Url)!;
+        var html = Render(Fixture("journal-article.json"))!;
 
         Assert.That(html, Does.Not.Contain("<script"));
         Assert.That(html, Does.Not.Contain("<svg"));
@@ -435,9 +370,8 @@ public class TiptapRichTextParserTests
               {"type":"paragraph","content":[{"type":"text","text":"x"},{"type":"footnoteReference","attrs":{"id":"a"}},
                 {"type":"footnoteReference","attrs":{"id":"b"}}]}]}
             """)!;
-        Assert.That(html, Does.Contain("<li id=\"fn_b\" value=\"2\">"));
-        Assert.That(html, Does.Contain("<li id=\"fn_a\" value=\"1\">"));
-        Assert.That(html, Does.Contain("href=\"#fnref_b\""));
+        Assert.That(html, Does.Contain("<li value=\"2\"><p>B</p>"));
+        Assert.That(html, Does.Contain("<li value=\"1\"><p>A</p>"));
     }
 
     [Test]

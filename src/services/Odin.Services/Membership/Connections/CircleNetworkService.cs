@@ -499,6 +499,13 @@ namespace Odin.Services.Membership.Connections
             return await GetConnectionsInternalAsync(count, cursor, ConnectionStatus.Connected, odinContext);
         }
 
+        /// <summary>The identities of <see cref="GetConnectedIdentitiesAsync"/>, for who needs no more of them</summary>
+        public async Task<List<OdinId>> GetConnectedOdinIdsAsync(int count, IOdinContext odinContext)
+        {
+            odinContext.PermissionsContext.AssertHasPermission(PermissionKeys.ReadConnections);
+            return await circleNetworkStorage.GetIdentitiesAsync(count, ConnectionStatus.Connected);
+        }
+
         /// <summary>
         /// Unblocks the specified <see cref="OdinId"/> from your network
         /// </summary>

@@ -8,9 +8,7 @@ using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Autofac;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.FileProviders;
 using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Serialization;
@@ -34,14 +32,9 @@ namespace Odin.Hosting.Tests.V2.PublicPage;
 /// The homepage as a page of the owner's own making (#2433), from the save of the theme to what a visitor gets. Cleaning
 /// has its own tests (FreePageCleanerTests).
 /// </summary>
-/// <remarks>
-/// A development host hands "/" to a dev server, so this one maps its pages as production does, with a small client
-/// folder of its own.
-/// </remarks>
 [TestFixture]
-public class FreePageTests : V2Fixture
+public class FreePageTests : PublicPageFixture
 {
-    private const string Shell = "the browser app";
     private const string FilesPath = "/api/v2/drives/ec83345a-f6a7-47d4-404e-f8b0f8844caa/files/";
 
     private const string FarmPage =
@@ -49,23 +42,6 @@ public class FreePageTests : V2Fixture
         "<body><h1>Our farm</h1><img src=\"images/cow.jpg\" alt=\"Cow\"><img src=\"https://tracker.example/p.gif\"><script>alert(1)</script></body></html>";
 
     private static readonly byte[] Cow = [0xff, 0xd8, 1, 2, 3];
-
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "odin-tests-v2-client", Guid.NewGuid().ToString("N"));
-
-    protected override void ConfigureRootContainer(ContainerBuilder cb)
-    {
-        foreach (var app in new[] { "owner-app", "public-app", "provisioning-app", "apps/feed", "apps/chat", "apps/community", "apps/web-drop" })
-        {
-            var folder = Directory.CreateDirectory(Path.Combine(_root, "client", app));
-            File.WriteAllText(Path.Combine(folder.FullName, "index.html"),
-                $"<html><head><!-- @@identifier-content@@ --></head><body>{Shell}<!-- @@noscript-identifier-content@@ --></body></html>");
-        }
-
-        cb.RegisterInstance<IWebHostEnvironment>(new ProductionEnvironment(_root));
-    }
-
-    [OneTimeTearDown]
-    public void RemoveClientFolder() => Directory.Delete(_root, recursive: true);
 
     [Test]
     public async Task AVisitorGetsThePageTheOwnerMade()
@@ -165,7 +141,6 @@ public class FreePageTests : V2Fixture
             await AssertShellAsync(visitor, path);
         }
 
-        Assert.That(await visitor.GetStringAsync("/ssr/home"), Does.Not.Contain("Our farm"));
         Assert.That(await visitor.GetStringAsync("/?from=mail"), Does.Contain("Our farm"));
     }
 
@@ -529,14 +504,6 @@ public class FreePageTests : V2Fixture
 
     private static ExternalFileIdentifier FileOf(Guid page) => new() { FileId = page, TargetDrive = HomePageApp.HomePageConfigDrive };
 
-    /// <summary>A browser no one is signed in to: no header of ours</summary>
-    private HttpClient Visitor()
-    {
-        var client = Host.CreateClient();
-        client.BaseAddress = new Uri($"https://{Identities.Frodo}/");
-        return client;
-    }
-
     private static async Task AssertShellAsync(HttpClient visitor, string path)
     {
         var response = await visitor.GetAsync(path == "//" ? new Uri($"https://{Identities.Frodo}//") : new Uri(path, UriKind.Relative));
@@ -598,14 +565,4 @@ public class FreePageTests : V2Fixture
     /// <summary>One save of the homepage settings: a new theme file, or a new version of <paramref name="theme"/></summary>
     private static Task<UploadResult> SaveThemeAsync(OwnerSession owner, object data, UploadResult? theme = null) =>
         PublicSiteTheme.SetRawAsync(owner, OdinSystemSerializer.Serialize(new { data }), theme);
-
-    private sealed class ProductionEnvironment(string root) : IWebHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = "Production";
-        public string ApplicationName { get; set; } = "Odin.Hosting";
-        public string ContentRootPath { get; set; } = root;
-        public IFileProvider ContentRootFileProvider { get; set; } = new PhysicalFileProvider(root);
-        public string WebRootPath { get; set; } = root;
-        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
-    }
 }

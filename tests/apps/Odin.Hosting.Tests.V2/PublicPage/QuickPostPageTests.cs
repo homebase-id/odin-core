@@ -29,7 +29,7 @@ namespace Odin.Hosting.Tests.V2.PublicPage;
 
 /// <summary>
 /// A quick post, made the way the feed app makes it, is rendered on the server like an article: at the URL the
-/// sitemap lists, for the public page (humans and link previews) and the bot SSR route.
+/// sitemap lists.
 /// </summary>
 [TestFixture]
 public class QuickPostPageTests : V2Fixture
@@ -69,13 +69,6 @@ public class QuickPostPageTests : V2Fixture
         Assert.That(page, Does.Not.Contain("<p>nb</p>"));
         Assert.That(page, Does.Not.Contain("<p></p>"));
         Assert.That(page, Does.Not.Contain("BlogPosting"));
-
-        var ssr = await Get($"/ssr/posts/{ChannelSlug}/{key}");
-        AssertPostHead(ssr, $"{Identities.Frodo} | Leo counted the same cow four times.…", caption);
-        Assert.That(ssr, Does.Contain($"<h1>{Enc(caption)}</h1>"));
-        Assert.That(ssr, Does.Not.Contain("BlogPosting"));
-        Assert.That(ssr, Does.Not.Contain("<p>nb</p>"));
-        Assert.That(ssr, Does.Not.Contain("<p></p>"));
     }
 
     [Test]
@@ -89,11 +82,6 @@ public class QuickPostPageTests : V2Fixture
         AssertPostHead(page, caption, caption);
         Assert.That(page, Does.Match($"og:image' content='[^']*fileId={fileId}&amp;payloadKey={PhotoKey}&amp;width=400&amp;height=400"));
         AssertImageMeta(page, caption);
-
-        var ssr = await Get($"/ssr/posts/{ChannelSlug}/{key}");
-        AssertPostHead(ssr, $"{Identities.Frodo} | {caption}", caption);
-        Assert.That(ssr, Does.Match($"og:image' content='[^']*fileId={fileId}&amp;payloadKey={PhotoKey}&amp;width=400&amp;height=400"));
-        AssertImageMeta(ssr, caption);
     }
 
     private static void AssertImageMeta(string html, string alt)
@@ -119,11 +107,7 @@ public class QuickPostPageTests : V2Fixture
         AssertPostHead(page, "Our mountain week", "Seven days, one hut");
         AssertArticleHead(page);
 
-        var ssr = await Get($"/ssr/posts/{ChannelSlug}/our-mountain-week");
-        Assert.That(ssr, Does.Contain($"<title>{Identities.Frodo} | Our mountain week</title>"));
-        Assert.That(ssr, Does.Contain("<meta name='description' content='Seven days, one hut'/>"));
-        AssertArticleHead(ssr);
-        Assert.That(ssr, Does.Contain("<p>The body</p>"));
+        Assert.That(page, Does.Contain("<p>The body</p>"));
     }
 
     [Test]
@@ -156,7 +140,7 @@ public class QuickPostPageTests : V2Fixture
     }
 
     [Test]
-    public async Task Links_GoToTheRealPages_NotTheirSsrDuplicates()
+    public async Task Links_GoToTheRealPages()
     {
         await UploadQuickPost("Older", withPhoto: false);
         await UploadQuickPost("Newer", withPhoto: false);
@@ -164,32 +148,40 @@ public class QuickPostPageTests : V2Fixture
 
         foreach (var path in new[] { "/", "/about", "/links", "/connections", "/posts", $"/posts/{ChannelSlug}", $"/posts/{ChannelSlug}/{key}" })
         {
-            foreach (var html in new[] { await PublicPage(path), await Get($"/ssr{path}") })
-            {
-                Assert.That(html, Does.Not.Contain("/ssr"), path);
-                Assert.That(html, Does.Contain("<a href='/about'>About me</a>"), path);
-                Assert.That(html, Does.Contain($"<link rel='canonical' href='https://{Identities.Frodo}{path}' />"), path);
-            }
+            var html = await PublicPage(path);
+            Assert.That(html, Does.Not.Contain("/ssr"), path);
+            Assert.That(html, Does.Contain("<a href=\"/posts\">Posts</a>"), path);
+            Assert.That(html, Does.Contain($"<link rel='canonical' href='https://{Identities.Frodo}{path}' />"), path);
         }
 
-        Assert.That(await Get("/ssr/about"), Does.Contain("<link rel='alternate' type='application/rss+xml'"));
         Assert.That(await PublicPage($"/posts/{ChannelSlug}"), Does.Contain($"<a href=\"/posts/{ChannelSlug}/{key}\">"));
     }
 
+    /// <summary>As the browser draws them: under an article the channel's latest, and nothing under any other post</summary>
     [Test]
-    public async Task SeeMore_LeavesOutThePostItself()
+    public async Task LatestPosts_AreUnderAnArticle_WithoutThePostItself()
     {
-        await UploadQuickPost("Older", withPhoto: false);
-        await UploadQuickPost("Newer", withPhoto: false);
-        var keys = await SitemapKeys();
-        Assert.That(keys, Has.Count.EqualTo(2));
+        foreach (var slug in new[] { "first", "second", "third", "fourth", "fifth" })
+        {
+            await UploadArticle(slug);
+        }
 
-        // the newest post, the only one with another before it, comes first
-        var page = await PublicPage($"/posts/{ChannelSlug}/{keys[0]}");
-        Assert.That(page, Does.Contain("See More (1 posts)"));
-        Assert.That(page, Does.Contain($"/posts/{ChannelSlug}/{keys[1]}\">Older</a>"));
-        Assert.That(page, Does.Not.Contain($"/posts/{ChannelSlug}/{keys[0]}\">"));
+        await UploadQuickPost("Not an article", withPhoto: false);
+        var quickPost = await SitemapKey();
+
+        var page = await PublicPage($"/posts/{ChannelSlug}/fourth");
+        var latest = page[page.IndexOf("<h2>Latest posts</h2>", StringComparison.Ordinal)..];
+        Assert.That(Regex.Matches(latest, $"<a href=\"/posts/{ChannelSlug}/([a-z]+)\">").Select(m => m.Groups[1].Value),
+            Is.EqualTo(new[] { "fifth", "third", "second" }));
+        Assert.That(page, Does.Contain($"<nav><a href=\"/posts/{ChannelSlug}\">Public posts</a></nav>"));
+
+        page = await PublicPage($"/posts/{ChannelSlug}/{quickPost}");
+        Assert.That(page, Does.Not.Contain("Latest posts"));
+        Assert.That(page, Does.Contain($"<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a> <a href=\"/posts/{ChannelSlug}\">Public posts</a></nav>"));
     }
+
+    private Task<Guid> UploadArticle(string slug) => Upload(PostFileType, null, ToGuidId(slug),
+        OdinSystemSerializer.Serialize(new { id = Guid.NewGuid().ToString("N"), slug, type = "Article", caption = $"The {slug}" }), dataType: 300);
 
     [TestCase("/about", "?utm_source=x", "/about")]
     [TestCase("/about/", "", "/about")]
@@ -228,8 +220,7 @@ public class QuickPostPageTests : V2Fixture
             var page = await PublicPage(path, StatusCodes.Status404NotFound);
             Assert.That(page, Does.StartWith("<html><head>"), path);
             Assert.That(page, Does.Contain("<meta name='robots' content='noindex, nofollow' />"), path);
-
-            await Get($"/ssr{path}", HttpStatusCode.NotFound);
+            Assert.That(page, Does.Not.Contain("<main"), path);
         }
     }
 
@@ -242,10 +233,7 @@ public class QuickPostPageTests : V2Fixture
         {
             var page = await PublicPage($"/posts/{key}");
             Assert.That(page, Does.Contain("<title>Public posts</title>"), key);
-            foreach (var html in new[] { page, await Get($"/ssr/posts/{key}") })
-            {
-                Assert.That(html, Does.Contain("<h1>Public posts</h1>").And.Contain("A post that exists"), key);
-            }
+            Assert.That(page, Does.Contain("<h1>Public posts</h1>").And.Contain("A post that exists"), key);
         }
     }
 
@@ -267,22 +255,24 @@ public class QuickPostPageTests : V2Fixture
         _channelDrive = new TargetDrive { Alias = Guid.NewGuid(), Type = SystemDriveConstants.ChannelDriveType };
         await owner.Admin.CreateDrive(_channelDrive, "Broken", allowAnonymousReads: true);
         await Upload(ChannelDefinitionFileType, null, null, "not json");
-        ExpectErrorLogEvent("Failed loading the channels for the posts page", count: 2);
+        ExpectErrorLogEvent("Failed reading the definition of channel");
 
-        foreach (var html in new[] { await PublicPage("/posts"), await Get("/ssr/posts") })
-        {
-            Assert.That(html, Does.Contain($"<title>{Identities.Frodo} | Posts</title>"));
-        }
+        var html = await PublicPage("/posts");
+        Assert.That(html, Does.Contain($"<title>{Identities.Frodo} | Posts</title>"));
+        Assert.That(html, Does.Contain($"<h1>{Identities.Frodo}</h1>"), "the rest of the text stays");
     }
 
     [Test]
-    public async Task PostsPage_ListsTheChannels()
+    public async Task PostsPage_HasTheTenNewestPosts_AndNoPicture()
     {
-        foreach (var html in new[] { await PublicPage("/posts"), await Get("/ssr/posts") })
-        {
-            Assert.That(html, Does.Contain($"<title>{Identities.Frodo} | Posts</title>"));
-            Assert.That(html, Does.Contain($"<h1><a href='/posts/{ChannelSlug}'>Public posts</a></h1>"));
-        }
+        foreach (var number in Enumerable.Range(1, 12)) await UploadQuickPost($"Post number {number}.", withPhoto: number > 10);
+
+        var html = await PublicPage("/posts");
+        Assert.That(html, Does.Contain($"<title>{Identities.Frodo} | Posts</title>"));
+        Assert.That(Regex.Matches(html, $"<h2><a href=\"/posts/{ChannelSlug}/[0-9a-f]{{32}}\">(Post number [0-9]+\\.)</a></h2>").Select(m => m.Groups[1].Value),
+            Is.EqualTo(Enumerable.Range(3, 10).Reverse().Select(number => $"Post number {number}.")));
+        Assert.That(html, Does.Not.Contain("<img"));
+        Assert.That(await PublicPage($"/posts/{ChannelSlug}"), Does.Contain("Post number 12.").And.Not.Contain("<img"));
     }
 
     [Test]
@@ -291,10 +281,7 @@ public class QuickPostPageTests : V2Fixture
         await UploadQuickPost("", withPhoto: true);
         var key = await SitemapKey();
 
-        foreach (var html in new[] { await PublicPage($"/posts/{ChannelSlug}/{key}"), await Get($"/ssr/posts/{ChannelSlug}/{key}") })
-        {
-            Assert.That(html, Does.Contain($"<title>{Identities.Frodo} | Public posts</title>"));
-        }
+        Assert.That(await PublicPage($"/posts/{ChannelSlug}/{key}"), Does.Contain($"<title>{Identities.Frodo} | Public posts</title>"));
     }
 
     [Test]
@@ -320,9 +307,7 @@ public class QuickPostPageTests : V2Fixture
         {
             var page = await PublicPage(path, StatusCodes.Status404NotFound);
             Assert.That(page, Does.StartWith("<html><head>"), path);
-            Assert.That(page, Does.Contain("<noscript>"), path);
-
-            await Get($"/ssr{path}", HttpStatusCode.NotFound);
+            Assert.That(page, Does.Not.Contain("<main").And.Not.Contain("noscript"), path);
         }
     }
 
@@ -335,7 +320,6 @@ public class QuickPostPageTests : V2Fixture
             SecurityGroupType.Connected);
         const string unknown = $"{ChannelSlug}/no-such-post";
         var unknownPage = await PublicPage($"/posts/{unknown}", StatusCodes.Status404NotFound);
-        var unknownSsr = await Get($"/ssr/posts/{unknown}", HttpStatusCode.NotFound);
         Assert.That(unknownPage, Does.Contain("<meta name='robots' content='noindex, nofollow' />"));
 
         Assert.Multiple(async () =>
@@ -345,7 +329,6 @@ public class QuickPostPageTests : V2Fixture
             {
                 var page = await PublicPage($"/posts/{key}", StatusCodes.Status404NotFound);
                 Assert.That(page.Replace(key, unknown), Is.EqualTo(unknownPage), key);
-                Assert.That(await Get($"/ssr/posts/{key}", HttpStatusCode.NotFound), Is.EqualTo(unknownSsr), key);
             }
         });
     }
@@ -383,37 +366,8 @@ public class QuickPostPageTests : V2Fixture
         return keys;
     }
 
-    /// <summary>
-    /// The public page (the index the browser app and link previews get) for <paramref name="path"/>, written as the
-    /// host's catch-all does. Called directly: in Development the test host proxies that route to a dev server.
-    /// </summary>
-    private async Task<string> PublicPage(string path, int status = StatusCodes.Status200OK, HostString? host = null,
-        string query = "")
-    {
-        var indexFile = Path.Combine(TestContext.CurrentContext.WorkDirectory, $"{Guid.NewGuid():N}.html");
-        await File.WriteAllTextAsync(indexFile,
-            "<html><head><!-- @@identifier-content@@ --></head><body><noscript><!-- @@noscript-identifier-content@@ --></noscript></body></html>");
-
-        await using var scope = Host.GetTenantScope(Identities.Frodo).BeginLifetimeScope();
-        var http = new DefaultHttpContext { RequestServices = new AutofacServiceProvider(scope) };
-        http.Request.Scheme = "https";
-        http.Request.Host = host ?? new HostString(Identities.Frodo);
-        http.Request.Path = path;
-        http.Request.QueryString = new QueryString(query);
-        http.Response.Body = new MemoryStream();
-        scope.Resolve<IHttpContextAccessor>().HttpContext = http;
-
-        var odinContext = scope.Resolve<IOdinContext>();
-        var anonymous = await scope.Resolve<LinkPreviewAuthenticationService>().GetDotYouContextAsync(odinContext);
-        odinContext.Caller = anonymous.Caller;
-        odinContext.SetPermissionContext(anonymous.PermissionsContext);
-
-        await scope.Resolve<HomebasePublicPageService>().WriteIndexFileAsync(indexFile, odinContext);
-        File.Delete(indexFile);
-        var body = Encoding.UTF8.GetString(((MemoryStream)http.Response.Body).ToArray());
-        Assert.That(http.Response.StatusCode, Is.EqualTo(status), $"{path}: {body}");
-        return body;
-    }
+    private Task<string> PublicPage(string path, int status = StatusCodes.Status200OK, HostString? host = null, string query = "") =>
+        PublicPageCall.GetAsync(Host, Identities.Frodo, path, status, host, query);
 
     private async Task<string> Get(string path, HttpStatusCode status = HttpStatusCode.OK)
     {
@@ -453,9 +407,11 @@ public class QuickPostPageTests : V2Fixture
     }
 
     private async Task<Guid> Upload(int fileType, List<Guid>? tags, Guid? uniqueId, string content,
-        SecurityGroupType visibleTo = SecurityGroupType.Anonymous)
+        SecurityGroupType visibleTo = SecurityGroupType.Anonymous, int dataType = 0)
     {
-        var response = await _drive.UploadNewMetadata(_channelDrive, Metadata(fileType, tags, uniqueId, content, visibleTo));
+        var metadata = Metadata(fileType, tags, uniqueId, content, visibleTo);
+        metadata.AppData.DataType = dataType;
+        var response = await _drive.UploadNewMetadata(_channelDrive, metadata);
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         return response.Content!.File.FileId;
     }

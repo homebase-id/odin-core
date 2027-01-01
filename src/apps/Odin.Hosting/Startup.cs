@@ -221,11 +221,11 @@ public class Startup(IConfiguration configuration, IEnumerable<string> args)
 
         // Intentionally for dev and production since we don't need to proxy anything
         app.MapWhen(ctx => ctx.Request.Path.StartsWithSegments($"/{LinkPreviewDefaults.SsrPath}"),
-            ssrApp =>
+            ssrApp => ssrApp.Run(context =>
             {
-                ssrApp.UseRouting();
-                ssrApp.UseEndpoints(endpoints => { endpoints.MapControllers(); });
-            });
+                context.Response.Redirect(SsrUrlHelper.FromSsr(context.Request), permanent: true);
+                return Task.CompletedTask;
+            }));
 
         if (env.IsDevelopment())
         {
@@ -427,13 +427,12 @@ public class Startup(IConfiguration configuration, IEnumerable<string> args)
                         context.Response.Headers.ContentType = MediaTypeNames.Text.Html;
 
                         var svc = context.RequestServices.GetRequiredService<HomebasePublicPageService>();
-                        var odinContext = context.RequestServices.GetRequiredService<IOdinContext>();
 
                         var indexFile = Path.Combine(publicPath, "index.html");
 
                         try
                         {
-                            await svc.WriteIndexFileAsync(indexFile, odinContext);
+                            await svc.WriteIndexFileAsync(indexFile);
                         }
                         catch (Exception)
                         {

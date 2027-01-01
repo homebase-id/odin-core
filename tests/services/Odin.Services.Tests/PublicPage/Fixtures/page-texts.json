@@ -1,0 +1,3957 @@
+{
+  "identity": "sam.example",
+  "templates": {
+    "posts": {
+      "version": 1,
+      "style": {
+        "colors": "site",
+        "font": "montserrat",
+        "buttons": {
+          "fill": "solid",
+          "corners": "pill"
+        }
+      },
+      "top": [
+        {
+          "kind": "box",
+          "width": "full",
+          "height": "small",
+          "background": {
+            "picture": "banner"
+          },
+          "blocks": []
+        },
+        {
+          "kind": "row",
+          "width": "page",
+          "align": "center",
+          "blocks": [
+            {
+              "kind": "photo",
+              "size": "large",
+              "shape": "circle",
+              "overlap": "half"
+            },
+            {
+              "kind": "box",
+              "space": "small",
+              "blocks": [
+                {
+                  "kind": "name",
+                  "level": "title",
+                  "size": "huge"
+                },
+                {
+                  "kind": "status"
+                }
+              ]
+            },
+            {
+              "kind": "box",
+              "align": "end",
+              "share": "fit",
+              "space": "small",
+              "blocks": [
+                {
+                  "kind": "social",
+                  "look": "icons"
+                },
+                {
+                  "kind": "follow"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "menu",
+          "look": "text"
+        }
+      ],
+      "home": "posts",
+      "pages": [
+        {
+          "address": "posts",
+          "title": "Posts",
+          "blocks": [
+            {
+              "kind": "row",
+              "space": "large",
+              "reverse": true,
+              "blocks": [
+                {
+                  "kind": "box",
+                  "share": "narrow",
+                  "space": "medium",
+                  "blocks": [
+                    {
+                      "kind": "bio",
+                      "include": [
+                        "summary"
+                      ]
+                    },
+                    {
+                      "kind": "channels",
+                      "look": "list"
+                    }
+                  ]
+                },
+                {
+                  "kind": "posts",
+                  "look": "list",
+                  "share": "wide"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "address": "about",
+          "title": "About",
+          "blocks": [
+            {
+              "kind": "row",
+              "space": "large",
+              "blocks": [
+                {
+                  "kind": "heading",
+                  "level": "section",
+                  "size": "huge",
+                  "text": "About",
+                  "share": "narrow"
+                },
+                {
+                  "kind": "box",
+                  "space": "large",
+                  "blocks": [
+                    {
+                      "kind": "bio"
+                    },
+                    {
+                      "kind": "experience",
+                      "look": "list",
+                      "title": "Experience"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "address": "links",
+          "title": "Links",
+          "blocks": [
+            {
+              "kind": "box",
+              "width": "text",
+              "blocks": [
+                {
+                  "kind": "heading",
+                  "level": "section",
+                  "size": "huge",
+                  "text": "Links"
+                },
+                {
+                  "kind": "links",
+                  "look": "buttons",
+                  "columns": 1,
+                  "include": [
+                    "own",
+                    "social"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "address": "connections",
+          "title": "Connections",
+          "blocks": [
+            {
+              "kind": "connections",
+              "look": "cards",
+              "columns": 3
+            }
+          ]
+        }
+      ]
+    },
+    "channels": {
+      "version": 1,
+      "style": {
+        "colors": "site",
+        "headingFont": "montserrat",
+        "buttons": {
+          "fill": "solid",
+          "corners": "rounded"
+        }
+      },
+      "top": [
+        {
+          "kind": "box",
+          "width": "full",
+          "height": "small",
+          "background": {
+            "picture": "banner"
+          },
+          "blocks": []
+        },
+        {
+          "kind": "box",
+          "width": "page",
+          "align": "center",
+          "space": "medium",
+          "blocks": [
+            {
+              "kind": "photo",
+              "size": "large",
+              "shape": "circle",
+              "overlap": "half"
+            },
+            {
+              "kind": "box",
+              "align": "center",
+              "space": "small",
+              "blocks": [
+                {
+                  "kind": "name",
+                  "level": "title",
+                  "size": "huge"
+                },
+                {
+                  "kind": "status"
+                }
+              ]
+            },
+            {
+              "kind": "row",
+              "align": "center",
+              "space": "medium",
+              "blocks": [
+                {
+                  "kind": "follow"
+                },
+                {
+                  "kind": "social",
+                  "look": "icons"
+                }
+              ]
+            },
+            {
+              "kind": "menu",
+              "look": "text"
+            }
+          ]
+        }
+      ],
+      "home": "posts",
+      "pages": [
+        {
+          "address": "posts",
+          "title": "Posts",
+          "blocks": [
+            {
+              "kind": "posts",
+              "look": "rows"
+            }
+          ]
+        },
+        {
+          "address": "about",
+          "title": "About",
+          "blocks": [
+            {
+              "kind": "box",
+              "width": "text",
+              "align": "center",
+              "space": "large",
+              "blocks": [
+                {
+                  "kind": "heading",
+                  "level": "section",
+                  "size": "huge",
+                  "text": "About"
+                },
+                {
+                  "kind": "bio"
+                },
+                {
+                  "kind": "experience",
+                  "look": "cards"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "address": "links",
+          "title": "Links",
+          "blocks": [
+            {
+              "kind": "box",
+              "width": "text",
+              "align": "center",
+              "blocks": [
+                {
+                  "kind": "links",
+                  "look": "buttons",
+                  "columns": 1,
+                  "include": [
+                    "own",
+                    "social"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "address": "connections",
+          "title": "Connections",
+          "blocks": [
+            {
+              "kind": "connections",
+              "look": "cards",
+              "columns": 3
+            }
+          ]
+        }
+      ]
+    },
+    "profile": {
+      "version": 1,
+      "style": {
+        "colors": "site",
+        "font": "montserrat",
+        "headingFont": "newsreader",
+        "buttons": {
+          "fill": "solid",
+          "corners": "pill"
+        }
+      },
+      "home": "home",
+      "pages": [
+        {
+          "address": "home",
+          "title": "Home",
+          "blocks": [
+            {
+              "kind": "row",
+              "width": "page",
+              "height": "screen",
+              "space": "large",
+              "align": "center",
+              "blocks": [
+                {
+                  "kind": "photo",
+                  "size": "full",
+                  "shape": "rounded"
+                },
+                {
+                  "kind": "box",
+                  "space": "large",
+                  "blocks": [
+                    {
+                      "kind": "box",
+                      "space": "small",
+                      "blocks": [
+                        {
+                          "kind": "name",
+                          "level": "title",
+                          "size": "huge"
+                        },
+                        {
+                          "kind": "status"
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "bio"
+                    },
+                    {
+                      "kind": "row",
+                      "space": "medium",
+                      "blocks": [
+                        {
+                          "kind": "follow"
+                        },
+                        {
+                          "kind": "social",
+                          "look": "icons"
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "links",
+                      "look": "list"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "posts",
+              "look": "cards",
+              "title": "Latest",
+              "columns": 3,
+              "limit": 3
+            },
+            {
+              "kind": "channels",
+              "look": "cards",
+              "title": "Topics",
+              "columns": 3
+            }
+          ]
+        }
+      ]
+    },
+    "links": {
+      "version": 1,
+      "style": {
+        "colors": "site",
+        "font": "montserrat",
+        "buttons": {
+          "fill": "solid",
+          "corners": "pill",
+          "shadow": "soft"
+        }
+      },
+      "home": "home",
+      "pages": [
+        {
+          "address": "home",
+          "title": "Home",
+          "blocks": [
+            {
+              "kind": "box",
+              "width": "full",
+              "height": "screen",
+              "space": "large",
+              "align": "center",
+              "background": {
+                "gradient": "soft",
+                "direction": "glow"
+              },
+              "blocks": [
+                {
+                  "kind": "box",
+                  "width": "text",
+                  "align": "center",
+                  "space": "medium",
+                  "blocks": [
+                    {
+                      "kind": "photo",
+                      "size": "large",
+                      "shape": "circle"
+                    },
+                    {
+                      "kind": "box",
+                      "align": "center",
+                      "space": "small",
+                      "blocks": [
+                        {
+                          "kind": "name",
+                          "level": "title",
+                          "size": "huge"
+                        },
+                        {
+                          "kind": "status"
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "social",
+                      "look": "icons"
+                    },
+                    {
+                      "kind": "links",
+                      "look": "buttons",
+                      "columns": 1,
+                      "include": [
+                        "own"
+                      ]
+                    },
+                    {
+                      "kind": "follow"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "photographer": {
+      "version": 1,
+      "style": {
+        "colors": "site",
+        "font": "montserrat",
+        "headingFont": "archivo-black",
+        "buttons": {
+          "fill": "outline",
+          "corners": "square"
+        }
+      },
+      "top": [
+        {
+          "kind": "menu",
+          "look": "text"
+        }
+      ],
+      "home": "work",
+      "pages": [
+        {
+          "address": "work",
+          "title": "Work",
+          "blocks": [
+            {
+              "kind": "box",
+              "width": "full",
+              "height": "large",
+              "place": "bottom",
+              "space": "medium",
+              "background": {
+                "picture": "ridge",
+                "dim": "light"
+              },
+              "blocks": [
+                {
+                  "kind": "box",
+                  "width": "page",
+                  "blocks": [
+                    {
+                      "kind": "name",
+                      "level": "title",
+                      "size": "giant"
+                    },
+                    {
+                      "kind": "text",
+                      "size": "large",
+                      "markdown": "Light, weather and long walks."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "box",
+              "width": "full",
+              "space": "large",
+              "background": {
+                "picture": "noir"
+              },
+              "blocks": [
+                {
+                  "kind": "box",
+                  "width": "page",
+                  "space": "large",
+                  "blocks": [
+                    {
+                      "kind": "heading",
+                      "level": "section",
+                      "size": "huge",
+                      "text": "Every place looks different at five in the morning."
+                    },
+                    {
+                      "kind": "button",
+                      "label": "About the work",
+                      "link": "/about"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "row",
+              "width": "page",
+              "space": "large",
+              "blocks": [
+                {
+                  "kind": "box",
+                  "share": "wide",
+                  "space": "small",
+                  "blocks": [
+                    {
+                      "kind": "picture",
+                      "picture": "sunset",
+                      "shape": "square",
+                      "description": "An orange evening sky over the horizon"
+                    },
+                    {
+                      "kind": "text",
+                      "size": "small",
+                      "quiet": true,
+                      "markdown": "**01** The last light"
+                    }
+                  ]
+                },
+                {
+                  "kind": "box",
+                  "share": "narrow",
+                  "space": "large",
+                  "place": "bottom",
+                  "blocks": [
+                    {
+                      "kind": "heading",
+                      "level": "section",
+                      "text": "Selected work"
+                    },
+                    {
+                      "kind": "text",
+                      "quiet": true,
+                      "markdown": "A few favourites from the road. Prints are made in small numbers, on heavy cotton paper."
+                    },
+                    {
+                      "kind": "box",
+                      "space": "small",
+                      "blocks": [
+                        {
+                          "kind": "picture",
+                          "picture": "waves",
+                          "shape": "tall",
+                          "description": "A wave about to break over dark water"
+                        },
+                        {
+                          "kind": "text",
+                          "size": "small",
+                          "quiet": true,
+                          "markdown": "**02** Open water"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "grid",
+              "columns": 3,
+              "width": "full",
+              "space": "none",
+              "blocks": [
+                {
+                  "kind": "picture",
+                  "picture": "fern",
+                  "shape": "square",
+                  "description": "Fern leaves from close by"
+                },
+                {
+                  "kind": "picture",
+                  "picture": "bridge",
+                  "shape": "square",
+                  "description": "Lit frames over a walkway, one inside the other"
+                },
+                {
+                  "kind": "picture",
+                  "picture": "dunes",
+                  "shape": "square",
+                  "description": "The edge of a sand dune"
+                }
+              ]
+            },
+            {
+              "kind": "pictures",
+              "title": "Latest pictures",
+              "look": "rows",
+              "limit": 12
+            },
+            {
+              "kind": "box",
+              "space": "large",
+              "blocks": [
+                {
+                  "kind": "heading",
+                  "level": "section",
+                  "size": "giant",
+                  "text": "Come along."
+                },
+                {
+                  "kind": "row",
+                  "blocks": [
+                    {
+                      "kind": "follow"
+                    },
+                    {
+                      "kind": "social",
+                      "look": "icons"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "address": "about",
+          "title": "About",
+          "blocks": [
+            {
+              "kind": "row",
+              "space": "large",
+              "blocks": [
+                {
+                  "kind": "photo",
+                  "size": "full",
+                  "shape": "square",
+                  "share": "narrow"
+                },
+                {
+                  "kind": "box",
+                  "space": "large",
+                  "blocks": [
+                    {
+                      "kind": "heading",
+                      "level": "title",
+                      "text": "Behind the camera"
+                    },
+                    {
+                      "kind": "bio"
+                    },
+                    {
+                      "kind": "experience",
+                      "look": "list",
+                      "title": "Before this"
+                    },
+                    {
+                      "kind": "links",
+                      "look": "list",
+                      "title": "Elsewhere",
+                      "include": [
+                        "own"
+                      ]
+                    },
+                    {
+                      "kind": "follow"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "box",
+              "width": "full",
+              "height": "medium",
+              "background": {
+                "picture": "aurora"
+              },
+              "blocks": []
+            }
+          ]
+        }
+      ]
+    },
+    "business": {
+      "version": 1,
+      "style": {
+        "colors": "site",
+        "font": "montserrat",
+        "buttons": {
+          "fill": "solid",
+          "corners": "pill"
+        }
+      },
+      "top": [
+        {
+          "kind": "menu",
+          "look": "text"
+        }
+      ],
+      "home": "home",
+      "pages": [
+        {
+          "address": "home",
+          "title": "Home",
+          "blocks": [
+            {
+              "kind": "box",
+              "width": "full",
+              "height": "large",
+              "space": "huge",
+              "align": "center",
+              "background": {
+                "picture": "banner",
+                "dim": "medium"
+              },
+              "blocks": [
+                {
+                  "kind": "box",
+                  "width": "text",
+                  "align": "center",
+                  "blocks": [
+                    {
+                      "kind": "heading",
+                      "level": "title",
+                      "text": "Fresh bread every morning"
+                    },
+                    {
+                      "kind": "text",
+                      "size": "large",
+                      "markdown": "Baked on stone from seven, and gone by two."
+                    },
+                    {
+                      "kind": "row",
+                      "space": "small",
+                      "blocks": [
+                        {
+                          "kind": "button",
+                          "label": "See what we bake",
+                          "link": "/services"
+                        },
+                        {
+                          "kind": "button",
+                          "label": "Order for Saturday",
+                          "link": "mailto:hello@example.com",
+                          "outlined": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "grid",
+              "columns": 3,
+              "overlap": "half",
+              "blocks": [
+                {
+                  "kind": "box",
+                  "corners": "rounded",
+                  "shadow": "soft",
+                  "blocks": [
+                    {
+                      "kind": "icon",
+                      "name": "clock"
+                    },
+                    {
+                      "kind": "box",
+                      "space": "small",
+                      "blocks": [
+                        {
+                          "kind": "heading",
+                          "level": "small",
+                          "text": "Opening hours"
+                        },
+                        {
+                          "kind": "text",
+                          "quiet": true,
+                          "markdown": "Tuesday to Sunday, 7 to 14.\nClosed on Mondays."
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "kind": "box",
+                  "corners": "rounded",
+                  "shadow": "soft",
+                  "blocks": [
+                    {
+                      "kind": "icon",
+                      "name": "place"
+                    },
+                    {
+                      "kind": "box",
+                      "space": "small",
+                      "blocks": [
+                        {
+                          "kind": "heading",
+                          "level": "small",
+                          "text": "Find us"
+                        },
+                        {
+                          "kind": "text",
+                          "quiet": true,
+                          "markdown": "Mill Lane 4.\nThe green door behind the square."
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "kind": "box",
+                  "corners": "rounded",
+                  "shadow": "soft",
+                  "blocks": [
+                    {
+                      "kind": "icon",
+                      "name": "mail"
+                    },
+                    {
+                      "kind": "box",
+                      "space": "small",
+                      "blocks": [
+                        {
+                          "kind": "heading",
+                          "level": "small",
+                          "text": "Order"
+                        },
+                        {
+                          "kind": "text",
+                          "quiet": true,
+                          "markdown": "Two days ahead for cakes.\n[Write to us](mailto:hello@example.com) any time."
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "row",
+              "space": "large",
+              "align": "center",
+              "blocks": [
+                {
+                  "kind": "picture",
+                  "picture": "grass",
+                  "shape": "square",
+                  "corners": "rounded",
+                  "description": "Tall green grass, close by"
+                },
+                {
+                  "kind": "box",
+                  "blocks": [
+                    {
+                      "kind": "heading",
+                      "level": "section",
+                      "text": "Four things: flour, water, salt and time"
+                    },
+                    {
+                      "kind": "text",
+                      "size": "large",
+                      "quiet": true,
+                      "markdown": "Our dough rests for a full day before it meets the oven. It is the slow way round, and you can taste it.\n\n**Come early** for the seeded loaf."
+                    },
+                    {
+                      "kind": "button",
+                      "label": "What we bake",
+                      "link": "/services",
+                      "outlined": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "posts",
+              "title": "News",
+              "look": "cards",
+              "columns": 3,
+              "limit": 3
+            },
+            {
+              "kind": "box",
+              "width": "full",
+              "space": "large",
+              "align": "center",
+              "background": {
+                "gradient": "primary",
+                "direction": "diagonal"
+              },
+              "blocks": [
+                {
+                  "kind": "box",
+                  "width": "text",
+                  "align": "center",
+                  "blocks": [
+                    {
+                      "kind": "heading",
+                      "level": "section",
+                      "text": "See you at the counter"
+                    },
+                    {
+                      "kind": "text",
+                      "size": "large",
+                      "markdown": "Follow along to hear what comes out of the oven."
+                    },
+                    {
+                      "kind": "follow"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "address": "services",
+          "title": "Services",
+          "blocks": [
+            {
+              "kind": "box",
+              "width": "full",
+              "space": "large",
+              "background": {
+                "color": "soft",
+                "pattern": "waves"
+              },
+              "blocks": [
+                {
+                  "kind": "box",
+                  "width": "page",
+                  "blocks": [
+                    {
+                      "kind": "heading",
+                      "level": "title",
+                      "text": "What we bake"
+                    },
+                    {
+                      "kind": "box",
+                      "width": "text",
+                      "blocks": [
+                        {
+                          "kind": "text",
+                          "size": "large",
+                          "markdown": "Everything is made in the shop. Prices are the same all week."
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "grid",
+              "columns": 2,
+              "space": "medium",
+              "blocks": [
+                {
+                  "kind": "box",
+                  "corners": "rounded",
+                  "border": true,
+                  "background": {
+                    "color": "surface"
+                  },
+                  "blocks": [
+                    {
+                      "kind": "icon",
+                      "name": "sun"
+                    },
+                    {
+                      "kind": "heading",
+                      "level": "section",
+                      "size": "medium",
+                      "text": "Sourdough"
+                    },
+                    {
+                      "kind": "text",
+                      "quiet": true,
+                      "markdown": "Baked on stone, with a dark crust and an open crumb. Keeps for days."
+                    },
+                    {
+                      "kind": "text",
+                      "size": "large",
+                      "markdown": "**45 kr.**"
+                    }
+                  ]
+                },
+                {
+                  "kind": "box",
+                  "corners": "rounded",
+                  "border": true,
+                  "background": {
+                    "color": "surface"
+                  },
+                  "blocks": [
+                    {
+                      "kind": "icon",
+                      "name": "cake"
+                    },
+                    {
+                      "kind": "heading",
+                      "level": "section",
+                      "size": "medium",
+                      "text": "Cakes to order"
+                    },
+                    {
+                      "kind": "text",
+                      "quiet": true,
+                      "markdown": "For eight, twelve or twenty people. Two days' notice, please."
+                    },
+                    {
+                      "kind": "text",
+                      "size": "large",
+                      "markdown": "**From 250 kr.**"
+                    }
+                  ]
+                },
+                {
+                  "kind": "box",
+                  "corners": "rounded",
+                  "border": true,
+                  "background": {
+                    "color": "surface"
+                  },
+                  "blocks": [
+                    {
+                      "kind": "icon",
+                      "name": "coffee"
+                    },
+                    {
+                      "kind": "heading",
+                      "level": "section",
+                      "size": "medium",
+                      "text": "Breakfast"
+                    },
+                    {
+                      "kind": "text",
+                      "quiet": true,
+                      "markdown": "Two rolls, butter, jam, cheese and a pot of coffee, at the long table."
+                    },
+                    {
+                      "kind": "text",
+                      "size": "large",
+                      "markdown": "**85 kr.**"
+                    }
+                  ]
+                },
+                {
+                  "kind": "box",
+                  "corners": "rounded",
+                  "border": true,
+                  "background": {
+                    "color": "surface"
+                  },
+                  "blocks": [
+                    {
+                      "kind": "icon",
+                      "name": "people"
+                    },
+                    {
+                      "kind": "heading",
+                      "level": "section",
+                      "size": "medium",
+                      "text": "Baking evenings"
+                    },
+                    {
+                      "kind": "text",
+                      "quiet": true,
+                      "markdown": "Learn to keep a starter alive. Eight places, first Thursday of the month."
+                    },
+                    {
+                      "kind": "text",
+                      "size": "large",
+                      "markdown": "**350 kr.**"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "row",
+              "space": "large",
+              "blocks": [
+                {
+                  "kind": "box",
+                  "share": "narrow",
+                  "blocks": [
+                    {
+                      "kind": "heading",
+                      "level": "section",
+                      "text": "Good to know"
+                    },
+                    {
+                      "kind": "text",
+                      "quiet": true,
+                      "markdown": "Is your question not here? [Write to us](mailto:hello@example.com)."
+                    }
+                  ]
+                },
+                {
+                  "kind": "box",
+                  "space": "none",
+                  "blocks": [
+                    {
+                      "kind": "details",
+                      "title": "Do you deliver?",
+                      "blocks": [
+                        {
+                          "kind": "text",
+                          "markdown": "Within 10 km, on Saturdays."
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "details",
+                      "title": "What is in the bread?",
+                      "blocks": [
+                        {
+                          "kind": "text",
+                          "markdown": "- Flour, water and salt\n- Rye or wheat starter\n- **No nuts** in the shop, ever"
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "details",
+                      "title": "Can I come in and see the oven?",
+                      "blocks": [
+                        {
+                          "kind": "text",
+                          "markdown": "Yes. It is quietest after noon, see the [opening hours](/home)."
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "invitation": {
+      "version": 1,
+      "style": {
+        "colors": "site",
+        "font": "newsreader",
+        "buttons": {
+          "fill": "solid",
+          "corners": "square"
+        }
+      },
+      "home": "home",
+      "pages": [
+        {
+          "address": "home",
+          "title": "Invitation",
+          "blocks": [
+            {
+              "kind": "box",
+              "width": "full",
+              "height": "large",
+              "space": "large",
+              "align": "center",
+              "background": {
+                "picture": "pastel"
+              },
+              "blocks": [
+                {
+                  "kind": "text",
+                  "size": "large",
+                  "markdown": "*You are warmly invited to*"
+                },
+                {
+                  "kind": "heading",
+                  "level": "title",
+                  "size": "giant",
+                  "text": "Midsummer supper"
+                },
+                {
+                  "kind": "text",
+                  "size": "large",
+                  "markdown": "Saturday the 26th of June\nfrom six, until the light is gone"
+                },
+                {
+                  "kind": "button",
+                  "label": "Say you are coming",
+                  "link": "mailto:hello@example.com"
+                }
+              ]
+            },
+            {
+              "kind": "box",
+              "width": "full",
+              "space": "large",
+              "align": "center",
+              "background": {
+                "color": "surface"
+              },
+              "blocks": [
+                {
+                  "kind": "box",
+                  "width": "text",
+                  "align": "center",
+                  "space": "large",
+                  "blocks": [
+                    {
+                      "kind": "photo",
+                      "size": "medium",
+                      "shape": "circle"
+                    },
+                    {
+                      "kind": "text",
+                      "size": "large",
+                      "markdown": "One long table in the garden, everyone we like around it, and nothing to do the day after."
+                    },
+                    {
+                      "kind": "name",
+                      "level": "small",
+                      "size": "medium"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "box",
+              "width": "full",
+              "space": "large",
+              "align": "center",
+              "background": {
+                "picture": "noir"
+              },
+              "blocks": [
+                {
+                  "kind": "heading",
+                  "level": "section",
+                  "size": "huge",
+                  "text": "The evening"
+                },
+                {
+                  "kind": "box",
+                  "width": "text",
+                  "align": "center",
+                  "space": "medium",
+                  "blocks": [
+                    {
+                      "kind": "box",
+                      "space": "none",
+                      "blocks": [
+                        {
+                          "kind": "heading",
+                          "level": "small",
+                          "size": "large",
+                          "text": "18.00"
+                        },
+                        {
+                          "kind": "text",
+                          "size": "large",
+                          "quiet": true,
+                          "markdown": "Welcome, with something cold"
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "line"
+                    },
+                    {
+                      "kind": "box",
+                      "space": "none",
+                      "blocks": [
+                        {
+                          "kind": "heading",
+                          "level": "small",
+                          "size": "large",
+                          "text": "19.00"
+                        },
+                        {
+                          "kind": "text",
+                          "size": "large",
+                          "quiet": true,
+                          "markdown": "Dinner at the long table"
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "line"
+                    },
+                    {
+                      "kind": "box",
+                      "space": "none",
+                      "blocks": [
+                        {
+                          "kind": "heading",
+                          "level": "small",
+                          "size": "large",
+                          "text": "22.00"
+                        },
+                        {
+                          "kind": "text",
+                          "size": "large",
+                          "quiet": true,
+                          "markdown": "Music, a bonfire and coffee"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "grid",
+              "columns": 3,
+              "space": "large",
+              "align": "center",
+              "blocks": [
+                {
+                  "kind": "box",
+                  "align": "center",
+                  "space": "small",
+                  "blocks": [
+                    {
+                      "kind": "icon",
+                      "name": "place"
+                    },
+                    {
+                      "kind": "heading",
+                      "level": "section",
+                      "size": "medium",
+                      "text": "Where"
+                    },
+                    {
+                      "kind": "text",
+                      "quiet": true,
+                      "size": "large",
+                      "markdown": "The old orchard, Mill Lane 4"
+                    }
+                  ]
+                },
+                {
+                  "kind": "box",
+                  "align": "center",
+                  "space": "small",
+                  "blocks": [
+                    {
+                      "kind": "icon",
+                      "name": "gift"
+                    },
+                    {
+                      "kind": "heading",
+                      "level": "section",
+                      "size": "medium",
+                      "text": "Bring"
+                    },
+                    {
+                      "kind": "text",
+                      "quiet": true,
+                      "size": "large",
+                      "markdown": "A warm jumper and a song you know by heart"
+                    }
+                  ]
+                },
+                {
+                  "kind": "box",
+                  "align": "center",
+                  "space": "small",
+                  "blocks": [
+                    {
+                      "kind": "icon",
+                      "name": "home"
+                    },
+                    {
+                      "kind": "heading",
+                      "level": "section",
+                      "size": "medium",
+                      "text": "Stay"
+                    },
+                    {
+                      "kind": "text",
+                      "quiet": true,
+                      "size": "large",
+                      "markdown": "There is room for tents behind the barn"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "kind": "box",
+              "width": "full",
+              "height": "medium",
+              "space": "large",
+              "align": "center",
+              "background": {
+                "picture": "dusk"
+              },
+              "blocks": [
+                {
+                  "kind": "heading",
+                  "level": "section",
+                  "size": "huge",
+                  "text": "Answer before the first of June"
+                },
+                {
+                  "kind": "button",
+                  "label": "Say you are coming",
+                  "link": "mailto:hello@example.com"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "siteData": {
+    "name": [
+      {
+        "data": {
+          "displayName": "Sam Rivers",
+          "givenName": "Sam",
+          "surname": "Rivers"
+        },
+        "priority": 1000
+      }
+    ],
+    "photo": [
+      {
+        "data": {
+          "profileImageKey": "pfp"
+        },
+        "priority": 1000
+      }
+    ],
+    "status": [
+      {
+        "data": {
+          "status": "Out walking most mornings"
+        },
+        "priority": 1000
+      }
+    ],
+    "short-bio-summary": [
+      {
+        "data": {
+          "short_bio": "The second summary"
+        },
+        "priority": 2000
+      },
+      {
+        "data": {
+          "short_bio": "Gardener & walker"
+        },
+        "priority": 1000
+      }
+    ],
+    "short-bio": [
+      {
+        "data": {
+          "short_bio": [
+            {
+              "type": "p",
+              "children": [
+                {
+                  "text": "I grow "
+                },
+                {
+                  "text": "potatoes",
+                  "bold": true
+                },
+                {
+                  "text": " and write about "
+                },
+                {
+                  "type": "a",
+                  "url": "https://walks.example/",
+                  "children": [
+                    {
+                      "text": "walks"
+                    }
+                  ]
+                },
+                {
+                  "text": "."
+                }
+              ]
+            },
+            {
+              "type": "ul",
+              "children": [
+                {
+                  "type": "li",
+                  "children": [
+                    {
+                      "type": "lic",
+                      "children": [
+                        {
+                          "text": "Early mornings"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "li",
+                  "children": [
+                    {
+                      "type": "lic",
+                      "children": [
+                        {
+                          "text": "Late suppers"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "priority": 1000
+      }
+    ],
+    "long-bio": [
+      {
+        "data": {
+          "short_bio": "Kept a diary",
+          "full_bio": "Every day, in ink"
+        },
+        "priority": 2000
+      },
+      {
+        "data": {
+          "short_bio": "Head gardener",
+          "full_bio": [
+            {
+              "type": "p",
+              "children": [
+                {
+                  "text": "Ten years of hedges"
+                }
+              ]
+            }
+          ],
+          "experience_link": "https://garden.example/"
+        },
+        "priority": 1000
+      }
+    ],
+    "link": [
+      {
+        "data": {
+          "link_text": "My garden shop",
+          "link_target": "https://shop.example/?a=1&b=2"
+        },
+        "priority": 3000
+      },
+      {
+        "data": {
+          "link_text": "Write to me",
+          "link_target": "mailto:sam@example.com"
+        },
+        "priority": 1000
+      }
+    ],
+    "socials": [
+      {
+        "data": {
+          "twitter": "samrivers"
+        },
+        "priority": 2000
+      },
+      {
+        "data": {
+          "minecraft": "SamDigs"
+        },
+        "priority": 2500
+      },
+      {
+        "data": {
+          "tiktok": "samrivers.walks"
+        },
+        "priority": 2600
+      }
+    ]
+  },
+  "channels": [
+    {
+      "alias": "a1000000-0000-4000-8000-000000000001",
+      "definition": {
+        "name": "Mountains",
+        "slug": "mountains",
+        "description": "Up and down again",
+        "showOnHomePage": true
+      },
+      "posts": [
+        {
+          "fileId": "c0000001-0000-4000-8000-000000000000",
+          "userDate": 1797996400000,
+          "content": {
+            "id": "b0000001000040008000000000000000",
+            "channelId": "a1000000000040008000000000000001",
+            "type": "Article",
+            "slug": "evening-at-the-lake",
+            "caption": "Evening at the lake",
+            "abstract": "Two hours of rain, and then this."
+          }
+        },
+        {
+          "fileId": "c0000002-0000-4000-8000-000000000000",
+          "userDate": 1797992800000,
+          "content": {
+            "id": "b0000002000040008000000000000000",
+            "channelId": "a1000000000040008000000000000001",
+            "type": "Tweet",
+            "caption": "Found the path again",
+            "primaryMediaFile": {
+              "fileKey": "pst_mdi0",
+              "type": "image/jpeg"
+            },
+            "slug": "b0000002000040008000000000000000"
+          }
+        },
+        {
+          "fileId": "c0000003-0000-4000-8000-000000000000",
+          "userDate": 1797989200000,
+          "content": {
+            "id": "b0000003000040008000000000000000",
+            "channelId": "a1000000000040008000000000000001",
+            "type": "Tweet",
+            "caption": "",
+            "primaryMediaFile": {
+              "fileKey": "pst_mdi0",
+              "type": "image/jpeg"
+            },
+            "slug": "b0000003000040008000000000000000"
+          }
+        },
+        {
+          "fileId": "c0000004-0000-4000-8000-000000000000",
+          "userDate": 1797985600000,
+          "content": {
+            "id": "b0000004000040008000000000000000",
+            "channelId": "a1000000000040008000000000000001",
+            "type": "Tweet",
+            "caption": "Walk number 4 & counting",
+            "slug": "b0000004000040008000000000000000"
+          }
+        },
+        {
+          "fileId": "c0000005-0000-4000-8000-000000000000",
+          "userDate": 1797982000000,
+          "content": {
+            "id": "b0000005000040008000000000000000",
+            "channelId": "a1000000000040008000000000000001",
+            "type": "Tweet",
+            "caption": "Walk number 5 & counting",
+            "slug": "b0000005000040008000000000000000"
+          }
+        },
+        {
+          "fileId": "c0000006-0000-4000-8000-000000000000",
+          "userDate": 1797978400000,
+          "content": {
+            "id": "b0000006000040008000000000000000",
+            "channelId": "a1000000000040008000000000000001",
+            "type": "Tweet",
+            "caption": "Walk number 6 & counting",
+            "slug": "b0000006000040008000000000000000"
+          }
+        },
+        {
+          "fileId": "c0000007-0000-4000-8000-000000000000",
+          "userDate": 1797974800000,
+          "content": {
+            "id": "b0000007000040008000000000000000",
+            "channelId": "a1000000000040008000000000000001",
+            "type": "Tweet",
+            "caption": "Walk number 7 & counting",
+            "slug": "b0000007000040008000000000000000"
+          }
+        },
+        {
+          "fileId": "c0000008-0000-4000-8000-000000000000",
+          "userDate": 1797971200000,
+          "content": {
+            "id": "b0000008000040008000000000000000",
+            "channelId": "a1000000000040008000000000000001",
+            "type": "Tweet",
+            "caption": "Walk number 8 & counting",
+            "slug": "b0000008000040008000000000000000"
+          }
+        },
+        {
+          "fileId": "c0000009-0000-4000-8000-000000000000",
+          "userDate": 1797967600000,
+          "content": {
+            "id": "b0000009000040008000000000000000",
+            "channelId": "a1000000000040008000000000000001",
+            "type": "Tweet",
+            "caption": "Walk number 9 & counting",
+            "slug": "b0000009000040008000000000000000"
+          }
+        },
+        {
+          "fileId": "c000000a-0000-4000-8000-000000000000",
+          "userDate": 1797964000000,
+          "content": {
+            "id": "b000000a000040008000000000000000",
+            "channelId": "a1000000000040008000000000000001",
+            "type": "Tweet",
+            "caption": "Walk number 10 & counting",
+            "slug": "b000000a000040008000000000000000"
+          }
+        },
+        {
+          "fileId": "c000000b-0000-4000-8000-000000000000",
+          "userDate": 1797960400000,
+          "content": {
+            "id": "b000000b000040008000000000000000",
+            "channelId": "a1000000000040008000000000000001",
+            "type": "Tweet",
+            "caption": "Walk number 11 & counting",
+            "slug": "b000000b000040008000000000000000"
+          }
+        },
+        {
+          "fileId": "c000000c-0000-4000-8000-000000000000",
+          "userDate": 1797956800000,
+          "content": {
+            "id": "b000000c000040008000000000000000",
+            "channelId": "a1000000000040008000000000000001",
+            "type": "Tweet",
+            "caption": "Walk number 12 & counting",
+            "slug": "b000000c000040008000000000000000"
+          }
+        },
+        {
+          "fileId": "c000000d-0000-4000-8000-000000000000",
+          "userDate": 1797953200000,
+          "content": {
+            "id": "b000000d000040008000000000000000",
+            "channelId": "a1000000000040008000000000000001",
+            "type": "Tweet",
+            "caption": "Walk number 13 & counting",
+            "slug": "b000000d000040008000000000000000"
+          }
+        }
+      ]
+    },
+    {
+      "alias": "a1000000-0000-4000-8000-000000000002",
+      "definition": {
+        "name": "Kitchen",
+        "slug": "kitchen",
+        "description": "",
+        "showOnHomePage": true
+      },
+      "posts": [
+        {
+          "fileId": "c0000014-0000-4000-8000-000000000000",
+          "userDate": 1797928000000,
+          "content": {
+            "id": "b0000014000040008000000000000000",
+            "channelId": "a1000000000040008000000000000002",
+            "type": "Article",
+            "slug": "bread",
+            "caption": "Bread, the slow way",
+            "abstract": "Flour, water, salt and time."
+          },
+          "payloads": {
+            "pst_text": {
+              "body": [
+                {
+                  "type": "h1",
+                  "children": [
+                    {
+                      "text": "Root"
+                    }
+                  ]
+                },
+                {
+                  "type": "p",
+                  "children": [
+                    {
+                      "text": "Mix everything and wait."
+                    }
+                  ]
+                }
+              ],
+              "bodyDoc": {
+                "format": "tiptap-v1",
+                "doc": {
+                  "type": "doc",
+                  "content": [
+                    {
+                      "type": "heading",
+                      "attrs": {
+                        "level": 1
+                      },
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "Root"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "Mix "
+                        },
+                        {
+                          "type": "text",
+                          "text": "everything",
+                          "marks": [
+                            {
+                              "type": "bold"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "text": " and wait. See "
+                        },
+                        {
+                          "type": "text",
+                          "text": "the mill",
+                          "marks": [
+                            {
+                              "type": "link",
+                              "attrs": {
+                                "href": "https://mill.example/"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "text": " or "
+                        },
+                        {
+                          "type": "text",
+                          "text": "the page text",
+                          "marks": [
+                            {
+                              "type": "link",
+                              "attrs": {
+                                "href": "#page-text"
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "text": "."
+                        },
+                        {
+                          "type": "footnoteReference",
+                          "attrs": {
+                            "id": "fn1"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "type": "heading",
+                      "attrs": {
+                        "level": 2
+                      },
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "Page text"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "bulletList",
+                      "content": [
+                        {
+                          "type": "listItem",
+                          "content": [
+                            {
+                              "type": "paragraph",
+                              "content": [
+                                {
+                                  "type": "text",
+                                  "text": "Flour"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "listItem",
+                          "content": [
+                            {
+                              "type": "paragraph",
+                              "content": [
+                                {
+                                  "type": "text",
+                                  "text": "Water"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "blockquote",
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "type": "text",
+                              "text": "Bread is patience"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "codeBlock",
+                      "attrs": {
+                        "language": "ts"
+                      },
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "const salt = 10;"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "codeBlock",
+                      "attrs": {
+                        "language": "mermaid id=k3f9"
+                      },
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "graph TD; Flour-->Bread"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "codeBlock",
+                      "attrs": {
+                        "language": "html"
+                      },
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "<p>an oven</p>"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "callout",
+                      "attrs": {
+                        "variant": "tip"
+                      },
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "type": "text",
+                              "text": "Use a hot oven"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "toggle",
+                      "attrs": {
+                        "summary": "How hot?"
+                      },
+                      "content": [
+                        {
+                          "type": "paragraph",
+                          "content": [
+                            {
+                              "type": "text",
+                              "text": "As hot as it goes"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "table",
+                      "content": [
+                        {
+                          "type": "tableRow",
+                          "content": [
+                            {
+                              "type": "tableHeader",
+                              "content": [
+                                {
+                                  "type": "paragraph",
+                                  "content": [
+                                    {
+                                      "type": "text",
+                                      "text": "Part"
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "type": "tableCell",
+                              "content": [
+                                {
+                                  "type": "paragraph",
+                                  "content": [
+                                    {
+                                      "type": "text",
+                                      "text": "Grams"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "image",
+                      "attrs": {
+                        "fileKey": "pst_rtei0",
+                        "alt": "A loaf",
+                        "caption": "The first loaf"
+                      }
+                    },
+                    {
+                      "type": "linkPreview",
+                      "attrs": {
+                        "url": "https://oven.example/post",
+                        "title": "About ovens",
+                        "description": "All of them"
+                      }
+                    },
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "mention",
+                          "attrs": {
+                            "id": "frodo.example"
+                          }
+                        },
+                        {
+                          "type": "text",
+                          "text": " ate it"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "footnotes",
+                      "content": [
+                        {
+                          "type": "footnote",
+                          "attrs": {
+                            "id": "fn1"
+                          },
+                          "content": [
+                            {
+                              "type": "paragraph",
+                              "content": [
+                                {
+                                  "type": "text",
+                                  "text": "Twelve hours at least"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "slateHash": "3925189a0f72d18dfa6386d6120e87a30c5324ac91deb2d5ddba9ad5928fbb5b"
+              }
+            }
+          },
+          "comments": [
+            {
+              "odinId": "frodo.example",
+              "content": "{\"body\":\"Saved me a slice?\"}"
+            }
+          ]
+        },
+        {
+          "fileId": "c0000015-0000-4000-8000-000000000000",
+          "userDate": 1797924400000,
+          "content": {
+            "id": "b0000015000040008000000000000000",
+            "channelId": "a1000000000040008000000000000002",
+            "type": "Article",
+            "slug": "soup",
+            "caption": "Soup for a week",
+            "abstract": "One pot."
+          }
+        }
+      ]
+    },
+    {
+      "alias": "a1000000-0000-4000-8000-000000000003",
+      "definition": {
+        "name": "Sketches",
+        "slug": "sketches",
+        "description": "Not on the homepage",
+        "showOnHomePage": false
+      },
+      "posts": [
+        {
+          "fileId": "c0000000-0000-4000-8000-000000000000",
+          "userDate": 1798000000000,
+          "content": {
+            "id": "b0000000000040008000000000000000",
+            "channelId": "a1000000000040008000000000000003",
+            "type": "Tweet",
+            "caption": "A sketch from the hidden channel",
+            "slug": "b0000000000040008000000000000000"
+          }
+        }
+      ]
+    },
+    {
+      "alias": "a1000000-0000-4000-8000-000000000004",
+      "definition": {
+        "name": "Nothing yet",
+        "slug": "nothing-yet",
+        "description": "Still empty",
+        "showOnHomePage": true
+      },
+      "posts": []
+    }
+  ],
+  "connections": [
+    "frodo.example",
+    "merry.example",
+    "pippin.example"
+  ],
+  "following": [
+    "gandalf.example"
+  ],
+  "pages": [
+    {
+      "name": "Latest posts: Posts",
+      "template": "posts",
+      "path": "/",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"https://twitter.com/samrivers\">twitter</a></li><li><a href=\"https://tiktok.com/@samrivers.walks\">tiktok</a></li></ul>",
+        "<nav><a href=\"/\">Posts</a> <a href=\"/about\">About</a> <a href=\"/links\">Links</a> <a href=\"/connections\">Connections</a></nav>",
+        "<p>Gardener &amp; walker</p>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<article><h2><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h2><p>Two hours of rain, and then this.</p></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000005000040008000000000000000\">Walk number 5 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000006000040008000000000000000\">Walk number 6 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000007000040008000000000000000\">Walk number 7 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000008000040008000000000000000\">Walk number 8 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000009000040008000000000000000\">Walk number 9 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b000000b000040008000000000000000\">Walk number 11 &amp; counting</a></h2></article>"
+      ]
+    },
+    {
+      "name": "Latest posts: About",
+      "template": "posts",
+      "path": "/about",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"https://twitter.com/samrivers\">twitter</a></li><li><a href=\"https://tiktok.com/@samrivers.walks\">tiktok</a></li></ul>",
+        "<nav><a href=\"/\">Posts</a> <a href=\"/about\">About</a> <a href=\"/links\">Links</a> <a href=\"/connections\">Connections</a></nav>",
+        "<h2>About</h2>",
+        "<p>Gardener &amp; walker</p>",
+        "<p>I grow <strong>potatoes</strong> and write about <a href=\"https://walks.example/\">walks</a>.</p>",
+        "<ul><li>Early mornings</li>",
+        "<li>Late suppers</li>",
+        "</ul>",
+        "<h2>Experience</h2>",
+        "<h3>Head gardener</h3>",
+        "<p>Ten years of hedges</p>",
+        "<p><a href=\"https://garden.example/\">Link</a></p>",
+        "<h3>Kept a diary</h3>",
+        "<p>Every day, in ink</p>"
+      ]
+    },
+    {
+      "name": "Latest posts: Links",
+      "template": "posts",
+      "path": "/links",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"https://twitter.com/samrivers\">twitter</a></li><li><a href=\"https://tiktok.com/@samrivers.walks\">tiktok</a></li></ul>",
+        "<nav><a href=\"/\">Posts</a> <a href=\"/about\">About</a> <a href=\"/links\">Links</a> <a href=\"/connections\">Connections</a></nav>",
+        "<h2>Links</h2>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Latest posts: Connections",
+      "template": "posts",
+      "path": "/connections",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"https://twitter.com/samrivers\">twitter</a></li><li><a href=\"https://tiktok.com/@samrivers.walks\">tiktok</a></li></ul>",
+        "<nav><a href=\"/\">Posts</a> <a href=\"/about\">About</a> <a href=\"/links\">Links</a> <a href=\"/connections\">Connections</a></nav>",
+        "<h2>Connections</h2>",
+        "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
+        "<h2>Following</h2>",
+        "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
+      ]
+    },
+    {
+      "name": "By topic: Posts",
+      "template": "channels",
+      "path": "/",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"https://twitter.com/samrivers\">twitter</a></li><li><a href=\"https://tiktok.com/@samrivers.walks\">tiktok</a></li></ul>",
+        "<nav><a href=\"/\">Posts</a> <a href=\"/about\">About</a> <a href=\"/links\">Links</a> <a href=\"/connections\">Connections</a></nav>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<article><h3><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h3><p>Two hours of rain, and then this.</p></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000005000040008000000000000000\">Walk number 5 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000006000040008000000000000000\">Walk number 6 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000007000040008000000000000000\">Walk number 7 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000008000040008000000000000000\">Walk number 8 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000009000040008000000000000000\">Walk number 9 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h3></article>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<article><h3><a href=\"/posts/sketches/b0000000000040008000000000000000\">A sketch from the hidden channel</a></h3></article>"
+      ]
+    },
+    {
+      "name": "By topic: About",
+      "template": "channels",
+      "path": "/about",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"https://twitter.com/samrivers\">twitter</a></li><li><a href=\"https://tiktok.com/@samrivers.walks\">tiktok</a></li></ul>",
+        "<nav><a href=\"/\">Posts</a> <a href=\"/about\">About</a> <a href=\"/links\">Links</a> <a href=\"/connections\">Connections</a></nav>",
+        "<h2>About</h2>",
+        "<p>Gardener &amp; walker</p>",
+        "<p>I grow <strong>potatoes</strong> and write about <a href=\"https://walks.example/\">walks</a>.</p>",
+        "<ul><li>Early mornings</li>",
+        "<li>Late suppers</li>",
+        "</ul>",
+        "<h3>Head gardener</h3>",
+        "<p>Ten years of hedges</p>",
+        "<p><a href=\"https://garden.example/\">Link</a></p>",
+        "<h3>Kept a diary</h3>",
+        "<p>Every day, in ink</p>"
+      ]
+    },
+    {
+      "name": "By topic: Links",
+      "template": "channels",
+      "path": "/links",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"https://twitter.com/samrivers\">twitter</a></li><li><a href=\"https://tiktok.com/@samrivers.walks\">tiktok</a></li></ul>",
+        "<nav><a href=\"/\">Posts</a> <a href=\"/about\">About</a> <a href=\"/links\">Links</a> <a href=\"/connections\">Connections</a></nav>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "By topic: Connections",
+      "template": "channels",
+      "path": "/connections",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"https://twitter.com/samrivers\">twitter</a></li><li><a href=\"https://tiktok.com/@samrivers.walks\">tiktok</a></li></ul>",
+        "<nav><a href=\"/\">Posts</a> <a href=\"/about\">About</a> <a href=\"/links\">Links</a> <a href=\"/connections\">Connections</a></nav>",
+        "<h2>Connections</h2>",
+        "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
+        "<h2>Following</h2>",
+        "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Profile: Home",
+      "template": "profile",
+      "path": "/",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<p>Gardener &amp; walker</p>",
+        "<p>I grow <strong>potatoes</strong> and write about <a href=\"https://walks.example/\">walks</a>.</p>",
+        "<ul><li>Early mornings</li>",
+        "<li>Late suppers</li>",
+        "</ul>",
+        "<ul><li><a href=\"https://twitter.com/samrivers\">twitter</a></li><li><a href=\"https://tiktok.com/@samrivers.walks\">tiktok</a></li></ul>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<h2>Latest</h2>",
+        "<article><h3><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h3><p>Two hours of rain, and then this.</p></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h3></article>",
+        "<h2>Topics</h2>",
+        "<h3><a href=\"/posts/mountains\">Mountains</a></h3>",
+        "<p>Up and down again</p>",
+        "<h3><a href=\"/posts/kitchen\">Kitchen</a></h3>",
+        "<h3><a href=\"/posts/sketches\">Sketches</a></h3>",
+        "<p>Not on the homepage</p>"
+      ]
+    },
+    {
+      "name": "Links: Home",
+      "template": "links",
+      "path": "/",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"https://twitter.com/samrivers\">twitter</a></li><li><a href=\"https://tiktok.com/@samrivers.walks\">tiktok</a></li></ul>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Photographer: Work",
+      "template": "photographer",
+      "path": "/",
+      "text": [
+        "<nav><a href=\"/\">Work</a> <a href=\"/about\">About</a></nav>",
+        "<h1>Sam Rivers</h1>",
+        "<p>Light, weather and long walks.</p>",
+        "<h2>Every place looks different at five in the morning.</h2>",
+        "<p><a href=\"/about\">About the work</a></p>",
+        "<p>01 The last light</p>",
+        "<h2>Selected work</h2>",
+        "<p>A few favourites from the road. Prints are made in small numbers, on heavy cotton paper.</p>",
+        "<p>02 Open water</p>",
+        "<h2>Latest pictures</h2>",
+        "<ul><li><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></li></ul>",
+        "<h2>Come along.</h2>",
+        "<ul><li><a href=\"https://twitter.com/samrivers\">twitter</a></li><li><a href=\"https://tiktok.com/@samrivers.walks\">tiktok</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Photographer: About",
+      "template": "photographer",
+      "path": "/about",
+      "text": [
+        "<nav><a href=\"/\">Work</a> <a href=\"/about\">About</a></nav>",
+        "<h1>Behind the camera</h1>",
+        "<p>Gardener &amp; walker</p>",
+        "<p>I grow <strong>potatoes</strong> and write about <a href=\"https://walks.example/\">walks</a>.</p>",
+        "<ul><li>Early mornings</li>",
+        "<li>Late suppers</li>",
+        "</ul>",
+        "<h2>Before this</h2>",
+        "<h3>Head gardener</h3>",
+        "<p>Ten years of hedges</p>",
+        "<p><a href=\"https://garden.example/\">Link</a></p>",
+        "<h3>Kept a diary</h3>",
+        "<p>Every day, in ink</p>",
+        "<h2>Elsewhere</h2>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Small business: Home",
+      "template": "business",
+      "path": "/",
+      "text": [
+        "<nav><a href=\"/\">Home</a> <a href=\"/services\">Services</a></nav>",
+        "<h1>Fresh bread every morning</h1>",
+        "<p>Baked on stone from seven, and gone by two.</p>",
+        "<p><a href=\"/services\">See what we bake</a></p>",
+        "<p><a href=\"mailto:hello@example.com\">Order for Saturday</a></p>",
+        "<h2>Opening hours</h2>",
+        "<p>Tuesday to Sunday, 7 to 14.</p>",
+        "<p>Closed on Mondays.</p>",
+        "<h2>Find us</h2>",
+        "<p>Mill Lane 4.</p>",
+        "<p>The green door behind the square.</p>",
+        "<h2>Order</h2>",
+        "<p>Two days ahead for cakes.</p>",
+        "<p><a href=\"mailto:hello@example.com\">Write to us</a> any time.</p>",
+        "<h2>Four things: flour, water, salt and time</h2>",
+        "<p>Our dough rests for a full day before it meets the oven. It is the slow way round, and you can taste it.</p>",
+        "<p>Come early for the seeded loaf.</p>",
+        "<p><a href=\"/services\">What we bake</a></p>",
+        "<h2>News</h2>",
+        "<article><h3><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h3><p>Two hours of rain, and then this.</p></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h3></article>",
+        "<h2>See you at the counter</h2>",
+        "<p>Follow along to hear what comes out of the oven.</p>"
+      ]
+    },
+    {
+      "name": "Small business: Services",
+      "template": "business",
+      "path": "/services",
+      "text": [
+        "<nav><a href=\"/\">Home</a> <a href=\"/services\">Services</a></nav>",
+        "<h1>What we bake</h1>",
+        "<p>Everything is made in the shop. Prices are the same all week.</p>",
+        "<h2>Sourdough</h2>",
+        "<p>Baked on stone, with a dark crust and an open crumb. Keeps for days.</p>",
+        "<p>45 kr.</p>",
+        "<h2>Cakes to order</h2>",
+        "<p>For eight, twelve or twenty people. Two days&#39; notice, please.</p>",
+        "<p>From 250 kr.</p>",
+        "<h2>Breakfast</h2>",
+        "<p>Two rolls, butter, jam, cheese and a pot of coffee, at the long table.</p>",
+        "<p>85 kr.</p>",
+        "<h2>Baking evenings</h2>",
+        "<p>Learn to keep a starter alive. Eight places, first Thursday of the month.</p>",
+        "<p>350 kr.</p>",
+        "<h2>Good to know</h2>",
+        "<p>Is your question not here? <a href=\"mailto:hello@example.com\">Write to us</a>.</p>",
+        "<details open><summary>Do you deliver?</summary>",
+        "<p>Within 10 km, on Saturdays.</p>",
+        "</details>",
+        "<details open><summary>What is in the bread?</summary>",
+        "<p>Flour, water and salt</p>",
+        "<p>Rye or wheat starter</p>",
+        "<p>No nuts in the shop, ever</p>",
+        "</details>",
+        "<details open><summary>Can I come in and see the oven?</summary>",
+        "<p>Yes. It is quietest after noon, see the <a href=\"/\">opening hours</a>.</p>",
+        "</details>"
+      ]
+    },
+    {
+      "name": "Invitation: Invitation",
+      "template": "invitation",
+      "path": "/",
+      "text": [
+        "<p>You are warmly invited to</p>",
+        "<h1>Midsummer supper</h1>",
+        "<p>Saturday the 26th of June</p>",
+        "<p>from six, until the light is gone</p>",
+        "<p><a href=\"mailto:hello@example.com\">Say you are coming</a></p>",
+        "<p>One long table in the garden, everyone we like around it, and nothing to do the day after.</p>",
+        "<p>Sam Rivers</p>",
+        "<h2>The evening</h2>",
+        "<h3>18.00</h3>",
+        "<p>Welcome, with something cold</p>",
+        "<h3>19.00</h3>",
+        "<p>Dinner at the long table</p>",
+        "<h3>22.00</h3>",
+        "<p>Music, a bonfire and coffee</p>",
+        "<h2>Where</h2>",
+        "<p>The old orchard, Mill Lane 4</p>",
+        "<h2>Bring</h2>",
+        "<p>A warm jumper and a song you know by heart</p>",
+        "<h2>Stay</h2>",
+        "<p>There is room for tents behind the barn</p>",
+        "<h2>Answer before the first of June</h2>",
+        "<p><a href=\"mailto:hello@example.com\">Say you are coming</a></p>"
+      ]
+    },
+    {
+      "name": "Every block",
+      "settings": {
+        "themeId": "222",
+        "site": {
+          "home": "all",
+          "top": [
+            {
+              "kind": "menu"
+            }
+          ],
+          "pages": [
+            {
+              "address": "all",
+              "title": "Everything",
+              "blocks": [
+                {
+                  "kind": "heading",
+                  "level": "title",
+                  "text": "Every block"
+                },
+                {
+                  "kind": "text",
+                  "from": "about"
+                },
+                {
+                  "kind": "details",
+                  "title": "Do you deliver?",
+                  "blocks": [
+                    {
+                      "kind": "text",
+                      "markdown": "Within **10 km**, see [the other page](/other) or [write](mailto:hello@example.com).\n\n- On Saturdays\n- Not in [June](/nowhere)"
+                    }
+                  ]
+                },
+                {
+                  "kind": "button",
+                  "label": "The other page",
+                  "link": "/other"
+                },
+                {
+                  "kind": "button",
+                  "label": "Nowhere",
+                  "link": "/nowhere"
+                },
+                {
+                  "kind": "name",
+                  "level": "small"
+                },
+                {
+                  "kind": "grid",
+                  "blocks": [
+                    {
+                      "kind": "social",
+                      "look": "icons"
+                    },
+                    {
+                      "kind": "social",
+                      "look": "buttons",
+                      "limit": 1,
+                      "title": "Elsewhere"
+                    }
+                  ]
+                },
+                {
+                  "kind": "links",
+                  "look": "list",
+                  "include": [
+                    "own",
+                    "social"
+                  ],
+                  "limit": 3,
+                  "title": "Links"
+                },
+                {
+                  "kind": "posts",
+                  "look": "rows",
+                  "limit": 2,
+                  "title": "By channel"
+                },
+                {
+                  "kind": "posts",
+                  "look": "cards",
+                  "include": [
+                    "kitchen"
+                  ],
+                  "title": "From the kitchen"
+                },
+                {
+                  "kind": "posts",
+                  "look": "cards",
+                  "include": [
+                    "kitchen",
+                    "mountains"
+                  ],
+                  "limit": 4
+                },
+                {
+                  "kind": "posts",
+                  "look": "cards",
+                  "include": [
+                    "nothing-yet"
+                  ],
+                  "title": "Left out with its title"
+                },
+                {
+                  "kind": "channels",
+                  "look": "buttons",
+                  "title": "Topics"
+                },
+                {
+                  "kind": "channels",
+                  "look": "cards",
+                  "include": [
+                    "mountains"
+                  ]
+                },
+                {
+                  "kind": "pictures",
+                  "look": "cards",
+                  "title": "Pictures"
+                },
+                {
+                  "kind": "connections",
+                  "limit": 2,
+                  "title": "People"
+                }
+              ]
+            },
+            {
+              "address": "other",
+              "title": "Other",
+              "blocks": [
+                {
+                  "kind": "heading",
+                  "text": "The other page"
+                },
+                {
+                  "kind": "experience",
+                  "look": "list",
+                  "limit": 1,
+                  "title": "Before this"
+                }
+              ]
+            }
+          ]
+        },
+        "leadText": [
+          {
+            "type": "p",
+            "children": [
+              {
+                "text": "About the garden, from the settings"
+              }
+            ]
+          }
+        ]
+      },
+      "path": "/",
+      "text": [
+        "<nav><a href=\"/\">Everything</a> <a href=\"/other\">Other</a></nav>",
+        "<h1>Every block</h1>",
+        "<p>About the garden, from the settings</p>",
+        "<details open><summary>Do you deliver?</summary>",
+        "<p>Within 10 km, see <a href=\"/other\">the other page</a> or <a href=\"mailto:hello@example.com\">write</a>.</p>",
+        "<p>On Saturdays</p>",
+        "<p>Not in June</p>",
+        "</details>",
+        "<p><a href=\"/other\">The other page</a></p>",
+        "<p>Sam Rivers</p>",
+        "<ul><li><a href=\"https://twitter.com/samrivers\">twitter</a></li><li><a href=\"https://tiktok.com/@samrivers.walks\">tiktok</a></li></ul>",
+        "<h2>Elsewhere</h2>",
+        "<ul><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li></ul>",
+        "<h2>Links</h2>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li></ul>",
+        "<h2>By channel</h2>",
+        "<h3><a href=\"/posts/mountains\">Mountains</a></h3>",
+        "<article><h4><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h4><p>Two hours of rain, and then this.</p></article>",
+        "<article><h4><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h4></article>",
+        "<h3><a href=\"/posts/kitchen\">Kitchen</a></h3>",
+        "<article><h4><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></h4><p>Flour, water, salt and time.</p></article>",
+        "<article><h4><a href=\"/posts/kitchen/soup\">Soup for a week</a></h4><p>One pot.</p></article>",
+        "<h3><a href=\"/posts/sketches\">Sketches</a></h3>",
+        "<article><h4><a href=\"/posts/sketches/b0000000000040008000000000000000\">A sketch from the hidden channel</a></h4></article>",
+        "<h2>From the kitchen</h2>",
+        "<article><h3><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></h3><p>Flour, water, salt and time.</p></article>",
+        "<article><h3><a href=\"/posts/kitchen/soup\">Soup for a week</a></h3><p>One pot.</p></article>",
+        "<article><h3><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h3><p>Two hours of rain, and then this.</p></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h3></article>",
+        "<h2>Topics</h2>",
+        "<p><a href=\"/posts/mountains\">Mountains</a></p>",
+        "<p><a href=\"/posts/kitchen\">Kitchen</a></p>",
+        "<p><a href=\"/posts/sketches\">Sketches</a></p>",
+        "<h3><a href=\"/posts/mountains\">Mountains</a></h3>",
+        "<p>Up and down again</p>",
+        "<h2>Pictures</h2>",
+        "<ul><li><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></li></ul>",
+        "<h2>People</h2>",
+        "<h2>Connections</h2>",
+        "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li></ul>",
+        "<h2>Following</h2>",
+        "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Every block: the other page",
+      "settings": {
+        "themeId": "222",
+        "site": {
+          "home": "all",
+          "top": [
+            {
+              "kind": "menu"
+            }
+          ],
+          "pages": [
+            {
+              "address": "all",
+              "title": "Everything",
+              "blocks": [
+                {
+                  "kind": "heading",
+                  "level": "title",
+                  "text": "Every block"
+                },
+                {
+                  "kind": "text",
+                  "from": "about"
+                },
+                {
+                  "kind": "details",
+                  "title": "Do you deliver?",
+                  "blocks": [
+                    {
+                      "kind": "text",
+                      "markdown": "Within **10 km**, see [the other page](/other) or [write](mailto:hello@example.com).\n\n- On Saturdays\n- Not in [June](/nowhere)"
+                    }
+                  ]
+                },
+                {
+                  "kind": "button",
+                  "label": "The other page",
+                  "link": "/other"
+                },
+                {
+                  "kind": "button",
+                  "label": "Nowhere",
+                  "link": "/nowhere"
+                },
+                {
+                  "kind": "name",
+                  "level": "small"
+                },
+                {
+                  "kind": "grid",
+                  "blocks": [
+                    {
+                      "kind": "social",
+                      "look": "icons"
+                    },
+                    {
+                      "kind": "social",
+                      "look": "buttons",
+                      "limit": 1,
+                      "title": "Elsewhere"
+                    }
+                  ]
+                },
+                {
+                  "kind": "links",
+                  "look": "list",
+                  "include": [
+                    "own",
+                    "social"
+                  ],
+                  "limit": 3,
+                  "title": "Links"
+                },
+                {
+                  "kind": "posts",
+                  "look": "rows",
+                  "limit": 2,
+                  "title": "By channel"
+                },
+                {
+                  "kind": "posts",
+                  "look": "cards",
+                  "include": [
+                    "kitchen"
+                  ],
+                  "title": "From the kitchen"
+                },
+                {
+                  "kind": "posts",
+                  "look": "cards",
+                  "include": [
+                    "kitchen",
+                    "mountains"
+                  ],
+                  "limit": 4
+                },
+                {
+                  "kind": "posts",
+                  "look": "cards",
+                  "include": [
+                    "nothing-yet"
+                  ],
+                  "title": "Left out with its title"
+                },
+                {
+                  "kind": "channels",
+                  "look": "buttons",
+                  "title": "Topics"
+                },
+                {
+                  "kind": "channels",
+                  "look": "cards",
+                  "include": [
+                    "mountains"
+                  ]
+                },
+                {
+                  "kind": "pictures",
+                  "look": "cards",
+                  "title": "Pictures"
+                },
+                {
+                  "kind": "connections",
+                  "limit": 2,
+                  "title": "People"
+                }
+              ]
+            },
+            {
+              "address": "other",
+              "title": "Other",
+              "blocks": [
+                {
+                  "kind": "heading",
+                  "text": "The other page"
+                },
+                {
+                  "kind": "experience",
+                  "look": "list",
+                  "limit": 1,
+                  "title": "Before this"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "path": "/other",
+      "text": [
+        "<nav><a href=\"/\">Everything</a> <a href=\"/other\">Other</a></nav>",
+        "<h2>The other page</h2>",
+        "<h2>Before this</h2>",
+        "<h3>Head gardener</h3>",
+        "<p>Ten years of hedges</p>",
+        "<p><a href=\"https://garden.example/\">Link</a></p>"
+      ]
+    },
+    {
+      "name": "Cover: /",
+      "settings": {
+        "themeId": "111",
+        "tagLine": "Mud on both boots",
+        "leadText": [
+          {
+            "type": "p",
+            "children": [
+              {
+                "text": "I walk, and then I write."
+              }
+            ]
+          }
+        ]
+      },
+      "path": "/",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<h2>Mud on both boots</h2>",
+        "<p>I walk, and then I write.</p>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Cover: /about",
+      "settings": {
+        "themeId": "111",
+        "tagLine": "Mud on both boots",
+        "leadText": [
+          {
+            "type": "p",
+            "children": [
+              {
+                "text": "I walk, and then I write."
+              }
+            ]
+          }
+        ]
+      },
+      "path": "/about",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<h2>Mud on both boots</h2>",
+        "<p>I walk, and then I write.</p>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Cover: /links",
+      "settings": {
+        "themeId": "111",
+        "tagLine": "Mud on both boots",
+        "leadText": [
+          {
+            "type": "p",
+            "children": [
+              {
+                "text": "I walk, and then I write."
+              }
+            ]
+          }
+        ]
+      },
+      "path": "/links",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<h2>Mud on both boots</h2>",
+        "<p>I walk, and then I write.</p>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Cover: /posts",
+      "settings": {
+        "themeId": "111",
+        "tagLine": "Mud on both boots",
+        "leadText": [
+          {
+            "type": "p",
+            "children": [
+              {
+                "text": "I walk, and then I write."
+              }
+            ]
+          }
+        ]
+      },
+      "path": "/posts",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<h2>Mud on both boots</h2>",
+        "<p>I walk, and then I write.</p>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Cover: /connections",
+      "settings": {
+        "themeId": "111",
+        "tagLine": "Mud on both boots",
+        "leadText": [
+          {
+            "type": "p",
+            "children": [
+              {
+                "text": "I walk, and then I write."
+              }
+            ]
+          }
+        ]
+      },
+      "path": "/connections",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<h2>Mud on both boots</h2>",
+        "<p>I walk, and then I write.</p>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Vertical posts: /",
+      "settings": {
+        "themeId": "222"
+      },
+      "path": "/",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<nav><a href=\"/posts\">Posts</a> <a href=\"/links\">Links</a> <a href=\"/about\">About</a> <a href=\"/connections\">Connections</a></nav>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<article><h2><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h2><p>Two hours of rain, and then this.</p></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000005000040008000000000000000\">Walk number 5 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000006000040008000000000000000\">Walk number 6 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000007000040008000000000000000\">Walk number 7 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000008000040008000000000000000\">Walk number 8 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000009000040008000000000000000\">Walk number 9 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b000000b000040008000000000000000\">Walk number 11 &amp; counting</a></h2></article>"
+      ]
+    },
+    {
+      "name": "Vertical posts: /about",
+      "settings": {
+        "themeId": "222"
+      },
+      "path": "/about",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<nav><a href=\"/posts\">Posts</a> <a href=\"/links\">Links</a> <a href=\"/about\">About</a> <a href=\"/connections\">Connections</a></nav>",
+        "<p>Gardener &amp; walker</p>",
+        "<p>I grow <strong>potatoes</strong> and write about <a href=\"https://walks.example/\">walks</a>.</p>",
+        "<ul><li>Early mornings</li>",
+        "<li>Late suppers</li>",
+        "</ul>",
+        "<h2>Head gardener</h2>",
+        "<p>Ten years of hedges</p>",
+        "<p><a href=\"https://garden.example/\">Link</a></p>",
+        "<h2>Kept a diary</h2>",
+        "<p>Every day, in ink</p>"
+      ]
+    },
+    {
+      "name": "Vertical posts: /links",
+      "settings": {
+        "themeId": "222"
+      },
+      "path": "/links",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<nav><a href=\"/posts\">Posts</a> <a href=\"/links\">Links</a> <a href=\"/about\">About</a> <a href=\"/connections\">Connections</a></nav>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Vertical posts: /posts",
+      "settings": {
+        "themeId": "222"
+      },
+      "path": "/posts",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<nav><a href=\"/posts\">Posts</a> <a href=\"/links\">Links</a> <a href=\"/about\">About</a> <a href=\"/connections\">Connections</a></nav>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<article><h2><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h2><p>Two hours of rain, and then this.</p></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000005000040008000000000000000\">Walk number 5 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000006000040008000000000000000\">Walk number 6 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000007000040008000000000000000\">Walk number 7 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000008000040008000000000000000\">Walk number 8 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000009000040008000000000000000\">Walk number 9 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b000000b000040008000000000000000\">Walk number 11 &amp; counting</a></h2></article>"
+      ]
+    },
+    {
+      "name": "Vertical posts: /connections",
+      "settings": {
+        "themeId": "222"
+      },
+      "path": "/connections",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<nav><a href=\"/posts\">Posts</a> <a href=\"/links\">Links</a> <a href=\"/about\">About</a> <a href=\"/connections\">Connections</a></nav>",
+        "<h2>Connections</h2>",
+        "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
+        "<h2>Following</h2>",
+        "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Vertical posts without tabs: /",
+      "settings": {
+        "themeId": "222",
+        "tabs": "false"
+      },
+      "path": "/",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<p>Gardener &amp; walker</p>",
+        "<p>I grow <strong>potatoes</strong> and write about <a href=\"https://walks.example/\">walks</a>.</p>",
+        "<ul><li>Early mornings</li>",
+        "<li>Late suppers</li>",
+        "</ul>",
+        "<h2>Head gardener</h2>",
+        "<p>Ten years of hedges</p>",
+        "<p><a href=\"https://garden.example/\">Link</a></p>",
+        "<h2>Kept a diary</h2>",
+        "<p>Every day, in ink</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<h2>Connections</h2>",
+        "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
+        "<h2>Following</h2>",
+        "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Vertical posts without tabs: /about",
+      "settings": {
+        "themeId": "222",
+        "tabs": "false"
+      },
+      "path": "/about",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<p>Gardener &amp; walker</p>",
+        "<p>I grow <strong>potatoes</strong> and write about <a href=\"https://walks.example/\">walks</a>.</p>",
+        "<ul><li>Early mornings</li>",
+        "<li>Late suppers</li>",
+        "</ul>",
+        "<h2>Head gardener</h2>",
+        "<p>Ten years of hedges</p>",
+        "<p><a href=\"https://garden.example/\">Link</a></p>",
+        "<h2>Kept a diary</h2>",
+        "<p>Every day, in ink</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<h2>Connections</h2>",
+        "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
+        "<h2>Following</h2>",
+        "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Vertical posts without tabs: /links",
+      "settings": {
+        "themeId": "222",
+        "tabs": "false"
+      },
+      "path": "/links",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<p>Gardener &amp; walker</p>",
+        "<p>I grow <strong>potatoes</strong> and write about <a href=\"https://walks.example/\">walks</a>.</p>",
+        "<ul><li>Early mornings</li>",
+        "<li>Late suppers</li>",
+        "</ul>",
+        "<h2>Head gardener</h2>",
+        "<p>Ten years of hedges</p>",
+        "<p><a href=\"https://garden.example/\">Link</a></p>",
+        "<h2>Kept a diary</h2>",
+        "<p>Every day, in ink</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<h2>Connections</h2>",
+        "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
+        "<h2>Following</h2>",
+        "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Vertical posts without tabs: /posts",
+      "settings": {
+        "themeId": "222",
+        "tabs": "false"
+      },
+      "path": "/posts",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<p>Gardener &amp; walker</p>",
+        "<p>I grow <strong>potatoes</strong> and write about <a href=\"https://walks.example/\">walks</a>.</p>",
+        "<ul><li>Early mornings</li>",
+        "<li>Late suppers</li>",
+        "</ul>",
+        "<h2>Head gardener</h2>",
+        "<p>Ten years of hedges</p>",
+        "<p><a href=\"https://garden.example/\">Link</a></p>",
+        "<h2>Kept a diary</h2>",
+        "<p>Every day, in ink</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<h2>Connections</h2>",
+        "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
+        "<h2>Following</h2>",
+        "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Vertical posts without tabs: /connections",
+      "settings": {
+        "themeId": "222",
+        "tabs": "false"
+      },
+      "path": "/connections",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<p>Gardener &amp; walker</p>",
+        "<p>I grow <strong>potatoes</strong> and write about <a href=\"https://walks.example/\">walks</a>.</p>",
+        "<ul><li>Early mornings</li>",
+        "<li>Late suppers</li>",
+        "</ul>",
+        "<h2>Head gardener</h2>",
+        "<p>Ten years of hedges</p>",
+        "<p><a href=\"https://garden.example/\">Link</a></p>",
+        "<h2>Kept a diary</h2>",
+        "<p>Every day, in ink</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<h2>Connections</h2>",
+        "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
+        "<h2>Following</h2>",
+        "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Horizontal posts: /",
+      "settings": {
+        "themeId": "333",
+        "tabs": "true",
+        "tabsOrder": [
+          "About",
+          "Posts",
+          "Connections"
+        ]
+      },
+      "path": "/",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<nav><a href=\"/about\">About</a> <a href=\"/posts\">Posts</a> <a href=\"/connections\">Connections</a></nav>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<article><h3><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000005000040008000000000000000\">Walk number 5 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000006000040008000000000000000\">Walk number 6 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000007000040008000000000000000\">Walk number 7 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000008000040008000000000000000\">Walk number 8 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000009000040008000000000000000\">Walk number 9 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h3></article>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<article><h3><a href=\"/posts/sketches/b0000000000040008000000000000000\">A sketch from the hidden channel</a></h3></article>"
+      ]
+    },
+    {
+      "name": "Horizontal posts: /about",
+      "settings": {
+        "themeId": "333",
+        "tabs": "true",
+        "tabsOrder": [
+          "About",
+          "Posts",
+          "Connections"
+        ]
+      },
+      "path": "/about",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<nav><a href=\"/about\">About</a> <a href=\"/posts\">Posts</a> <a href=\"/connections\">Connections</a></nav>",
+        "<p>Gardener &amp; walker</p>",
+        "<p>I grow <strong>potatoes</strong> and write about <a href=\"https://walks.example/\">walks</a>.</p>",
+        "<ul><li>Early mornings</li>",
+        "<li>Late suppers</li>",
+        "</ul>",
+        "<h2>Head gardener</h2>",
+        "<p>Ten years of hedges</p>",
+        "<p><a href=\"https://garden.example/\">Link</a></p>",
+        "<h2>Kept a diary</h2>",
+        "<p>Every day, in ink</p>"
+      ]
+    },
+    {
+      "name": "Horizontal posts: /links",
+      "settings": {
+        "themeId": "333",
+        "tabs": "true",
+        "tabsOrder": [
+          "About",
+          "Posts",
+          "Connections"
+        ]
+      },
+      "path": "/links",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<nav><a href=\"/about\">About</a> <a href=\"/posts\">Posts</a> <a href=\"/connections\">Connections</a></nav>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Horizontal posts: /posts",
+      "settings": {
+        "themeId": "333",
+        "tabs": "true",
+        "tabsOrder": [
+          "About",
+          "Posts",
+          "Connections"
+        ]
+      },
+      "path": "/posts",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<nav><a href=\"/about\">About</a> <a href=\"/posts\">Posts</a> <a href=\"/connections\">Connections</a></nav>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<article><h3><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000005000040008000000000000000\">Walk number 5 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000006000040008000000000000000\">Walk number 6 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000007000040008000000000000000\">Walk number 7 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000008000040008000000000000000\">Walk number 8 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000009000040008000000000000000\">Walk number 9 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h3></article>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<article><h3><a href=\"/posts/sketches/b0000000000040008000000000000000\">A sketch from the hidden channel</a></h3></article>"
+      ]
+    },
+    {
+      "name": "Horizontal posts: /connections",
+      "settings": {
+        "themeId": "333",
+        "tabs": "true",
+        "tabsOrder": [
+          "About",
+          "Posts",
+          "Connections"
+        ]
+      },
+      "path": "/connections",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<nav><a href=\"/about\">About</a> <a href=\"/posts\">Posts</a> <a href=\"/connections\">Connections</a></nav>",
+        "<h2>Connections</h2>",
+        "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
+        "<h2>Following</h2>",
+        "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Horizontal posts without tabs: /",
+      "settings": {
+        "themeId": "333",
+        "tabs": "false"
+      },
+      "path": "/",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<p>Gardener &amp; walker</p>",
+        "<p>I grow <strong>potatoes</strong> and write about <a href=\"https://walks.example/\">walks</a>.</p>",
+        "<ul><li>Early mornings</li>",
+        "<li>Late suppers</li>",
+        "</ul>",
+        "<h2>Head gardener</h2>",
+        "<p>Ten years of hedges</p>",
+        "<p><a href=\"https://garden.example/\">Link</a></p>",
+        "<h2>Kept a diary</h2>",
+        "<p>Every day, in ink</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<h2>Connections</h2>",
+        "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
+        "<h2>Following</h2>",
+        "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Horizontal posts without tabs: /about",
+      "settings": {
+        "themeId": "333",
+        "tabs": "false"
+      },
+      "path": "/about",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<p>Gardener &amp; walker</p>",
+        "<p>I grow <strong>potatoes</strong> and write about <a href=\"https://walks.example/\">walks</a>.</p>",
+        "<ul><li>Early mornings</li>",
+        "<li>Late suppers</li>",
+        "</ul>",
+        "<h2>Head gardener</h2>",
+        "<p>Ten years of hedges</p>",
+        "<p><a href=\"https://garden.example/\">Link</a></p>",
+        "<h2>Kept a diary</h2>",
+        "<p>Every day, in ink</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<h2>Connections</h2>",
+        "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
+        "<h2>Following</h2>",
+        "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Horizontal posts without tabs: /links",
+      "settings": {
+        "themeId": "333",
+        "tabs": "false"
+      },
+      "path": "/links",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<p>Gardener &amp; walker</p>",
+        "<p>I grow <strong>potatoes</strong> and write about <a href=\"https://walks.example/\">walks</a>.</p>",
+        "<ul><li>Early mornings</li>",
+        "<li>Late suppers</li>",
+        "</ul>",
+        "<h2>Head gardener</h2>",
+        "<p>Ten years of hedges</p>",
+        "<p><a href=\"https://garden.example/\">Link</a></p>",
+        "<h2>Kept a diary</h2>",
+        "<p>Every day, in ink</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<h2>Connections</h2>",
+        "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
+        "<h2>Following</h2>",
+        "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Horizontal posts without tabs: /posts",
+      "settings": {
+        "themeId": "333",
+        "tabs": "false"
+      },
+      "path": "/posts",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<p>Gardener &amp; walker</p>",
+        "<p>I grow <strong>potatoes</strong> and write about <a href=\"https://walks.example/\">walks</a>.</p>",
+        "<ul><li>Early mornings</li>",
+        "<li>Late suppers</li>",
+        "</ul>",
+        "<h2>Head gardener</h2>",
+        "<p>Ten years of hedges</p>",
+        "<p><a href=\"https://garden.example/\">Link</a></p>",
+        "<h2>Kept a diary</h2>",
+        "<p>Every day, in ink</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<h2>Connections</h2>",
+        "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
+        "<h2>Following</h2>",
+        "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Horizontal posts without tabs: /connections",
+      "settings": {
+        "themeId": "333",
+        "tabs": "false"
+      },
+      "path": "/connections",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<p>Gardener &amp; walker</p>",
+        "<p>I grow <strong>potatoes</strong> and write about <a href=\"https://walks.example/\">walks</a>.</p>",
+        "<ul><li>Early mornings</li>",
+        "<li>Late suppers</li>",
+        "</ul>",
+        "<h2>Head gardener</h2>",
+        "<p>Ten years of hedges</p>",
+        "<p><a href=\"https://garden.example/\">Link</a></p>",
+        "<h2>Kept a diary</h2>",
+        "<p>Every day, in ink</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>",
+        "<h2>Connections</h2>",
+        "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
+        "<h2>Following</h2>",
+        "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Links: /",
+      "settings": {
+        "themeId": "444"
+      },
+      "path": "/",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Links: /about",
+      "settings": {
+        "themeId": "444"
+      },
+      "path": "/about",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Links: /links",
+      "settings": {
+        "themeId": "444"
+      },
+      "path": "/links",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Links: /posts",
+      "settings": {
+        "themeId": "444"
+      },
+      "path": "/posts",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Links: /connections",
+      "settings": {
+        "themeId": "444"
+      },
+      "path": "/connections",
+      "text": [
+        "<h1>Sam Rivers</h1>",
+        "<p>Out walking most mornings</p>",
+        "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://twitter.com/samrivers\">samrivers</a></li><li>@SamDigs (minecraft)</li><li><a href=\"https://tiktok.com/@samrivers.walks\">samrivers.walks</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Channel",
+      "path": "/posts/mountains",
+      "settings": {
+        "themeId": "222"
+      },
+      "text": [
+        "<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a></nav>",
+        "<h1>Mountains</h1>",
+        "<p>Up and down again</p>",
+        "<article><h2><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h2><p>Two hours of rain, and then this.</p></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000005000040008000000000000000\">Walk number 5 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000006000040008000000000000000\">Walk number 6 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000007000040008000000000000000\">Walk number 7 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000008000040008000000000000000\">Walk number 8 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000009000040008000000000000000\">Walk number 9 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h2></article>"
+      ]
+    },
+    {
+      "name": "Short post",
+      "path": "/posts/mountains/b0000004000040008000000000000000",
+      "settings": {
+        "themeId": "222"
+      },
+      "text": [
+        "<h1>Walk number 4 &amp; counting</h1>",
+        "<p><time datetime='2026-12-23T00:26:40Z'>2026-12-23</time></p>",
+        "<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a> <a href=\"/posts/mountains\">Mountains</a></nav>"
+      ]
+    },
+    {
+      "name": "Picture of a post",
+      "path": "/posts/mountains/b0000002000040008000000000000000/0",
+      "settings": {
+        "themeId": "222"
+      },
+      "text": [
+        "<h1>Found the path again</h1>",
+        "<p><time datetime='2026-12-23T02:26:40Z'>2026-12-23</time></p>",
+        "<nav><a href=\"/posts/mountains\">Mountains</a></nav>"
+      ]
+    },
+    {
+      "name": "Post without a caption",
+      "path": "/posts/mountains/b0000003000040008000000000000000",
+      "settings": {
+        "themeId": "222"
+      },
+      "text": [
+        "<p><time datetime='2026-12-23T01:26:40Z'>2026-12-23</time></p>",
+        "<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a> <a href=\"/posts/mountains\">Mountains</a></nav>"
+      ]
+    },
+    {
+      "name": "Article",
+      "path": "/posts/kitchen/bread",
+      "settings": {
+        "themeId": "222"
+      },
+      "text": [
+        "<h1>Bread, the slow way</h1>",
+        "<p>Flour, water, salt and time.</p>",
+        "<p><time datetime='2026-12-22T08:26:40Z'>2026-12-22</time></p>",
+        "<div><h2>Root</h2>",
+        "<p>Mix <strong>everything</strong> and wait. See <a href=\"https://mill.example/\">the mill</a> or the page text.<sup>[1]</sup></p>",
+        "<h3>Page text</h3>",
+        "<ul><li><p>Flour</p>",
+        "</li>",
+        "<li><p>Water</p>",
+        "</li>",
+        "</ul>",
+        "<blockquote><p>Bread is patience</p>",
+        "</blockquote>",
+        "<pre><code>const salt = 10;</code></pre>",
+        "<aside role=\"note\" aria-label=\"Tip\"><p>Use a hot oven</p>",
+        "</aside>",
+        "<details><summary>How hot?</summary><p>As hot as it goes</p>",
+        "</details>",
+        "<table><tbody><tr><th><p>Part</p>",
+        "</th><td><p>Grams</p>",
+        "</td></tr>",
+        "</tbody></table>",
+        "<figure><figcaption>The first loaf</figcaption></figure>",
+        "<div><a href=\"https://oven.example/post\">About ovens</a><p>All of them</p></div>",
+        "<p><a href=\"https://frodo.example\">@frodo.example</a> ate it</p>",
+        "<hr/>",
+        "<ol><li value=\"1\"><p>Twelve hours at least</p>",
+        "</li>",
+        "</ol>",
+        "</div>",
+        "<nav><a href=\"/posts/kitchen\">Kitchen</a></nav>",
+        "<h2>Latest posts</h2>",
+        "<ul><li><a href=\"/posts/kitchen/soup\">Soup for a week</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Old post",
+      "path": "/posts/kitchen/long-ago",
+      "settings": {
+        "themeId": "222"
+      },
+      "post": {
+        "fileId": "c0000028-0000-4000-8000-000000000000",
+        "userDate": 1797856000000,
+        "content": {
+          "channelId": "a1000000000040008000000000000002",
+          "type": "Article"
+        },
+        "payloads": {
+          "dflt_key": {
+            "id": "b0000028000040008000000000000000",
+            "channelId": "a1000000000040008000000000000002",
+            "type": "Article",
+            "slug": "long-ago",
+            "caption": "Long ago",
+            "abstract": "Before the headers had a text.",
+            "body": [
+              {
+                "type": "h2",
+                "children": [
+                  {
+                    "text": "Root"
+                  }
+                ]
+              },
+              {
+                "type": "p",
+                "children": [
+                  {
+                    "text": "All of it is in "
+                  },
+                  {
+                    "text": "a payload",
+                    "bold": true
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "text": [
+        "<h1>Long ago</h1>",
+        "<p>Before the headers had a text.</p>",
+        "<p><time datetime='2026-12-21T12:26:40Z'>2026-12-21</time></p>",
+        "<div><h3>Root</h3>",
+        "<p>All of it is in <strong>a payload</strong></p>",
+        "</div>",
+        "<nav><a href=\"/posts/kitchen\">Kitchen</a></nav>",
+        "<h2>Latest posts</h2>",
+        "<ul><li><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></li><li><a href=\"/posts/kitchen/soup\">Soup for a week</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Long post",
+      "path": "/posts/kitchen/long",
+      "settings": {
+        "themeId": "222"
+      },
+      "post": {
+        "fileId": "c0000029-0000-4000-8000-000000000000",
+        "userDate": 1797852400000,
+        "content": {
+          "id": "b0000029000040008000000000000000",
+          "channelId": "a1000000000040008000000000000002",
+          "type": "Tweet",
+          "slug": "long",
+          "caption": "We walked until..."
+        },
+        "payloads": {
+          "pst_text": {
+            "type": "Tweet",
+            "caption": "We walked until the lamps were lit"
+          }
+        }
+      },
+      "text": [
+        "<h1>We walked until the lamps were lit</h1>",
+        "<p><time datetime='2026-12-21T11:26:40Z'>2026-12-21</time></p>",
+        "<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a> <a href=\"/posts/kitchen\">Kitchen</a></nav>"
+      ]
+    },
+    {
+      "name": "Article with a long abstract",
+      "path": "/posts/kitchen/stew",
+      "settings": {
+        "themeId": "222"
+      },
+      "post": {
+        "fileId": "c000002a-0000-4000-8000-000000000000",
+        "userDate": 1797848800000,
+        "content": {
+          "id": "b000002a000040008000000000000000",
+          "channelId": "a1000000000040008000000000000002",
+          "type": "Article",
+          "slug": "stew",
+          "caption": "A stew",
+          "abstract": "Start with...",
+          "body": [
+            {
+              "type": "p",
+              "children": [
+                {
+                  "text": "The whole recipe"
+                }
+              ]
+            }
+          ]
+        },
+        "payloads": {
+          "pst_text": {
+            "type": "Article",
+            "abstract": "Start with the onions"
+          }
+        }
+      },
+      "text": [
+        "<h1>A stew</h1>",
+        "<p>Start with the onions</p>",
+        "<p><time datetime='2026-12-21T10:26:40Z'>2026-12-21</time></p>",
+        "<div><p>The whole recipe</p>",
+        "</div>",
+        "<nav><a href=\"/posts/kitchen\">Kitchen</a></nav>",
+        "<h2>Latest posts</h2>",
+        "<ul><li><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></li><li><a href=\"/posts/kitchen/soup\">Soup for a week</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Old post with two payloads",
+      "path": "/posts/kitchen/pie",
+      "settings": {
+        "themeId": "222"
+      },
+      "post": {
+        "fileId": "c000002b-0000-4000-8000-000000000000",
+        "userDate": 1797845200000,
+        "content": {
+          "channelId": "a1000000000040008000000000000002",
+          "type": "Article"
+        },
+        "payloads": {
+          "dflt_key": {
+            "id": "b000002b000040008000000000000000",
+            "type": "Article",
+            "slug": "pie",
+            "caption": "A pie",
+            "abstract": "Start with...",
+            "body": [
+              {
+                "type": "p",
+                "children": [
+                  {
+                    "text": "The whole recipe"
+                  }
+                ]
+              }
+            ]
+          },
+          "pst_text": {
+            "type": "Article",
+            "abstract": "Start with the crust"
+          }
+        }
+      },
+      "text": [
+        "<h1>A pie</h1>",
+        "<p>Start with the crust</p>",
+        "<p><time datetime='2026-12-21T09:26:40Z'>2026-12-21</time></p>",
+        "<div><p>The whole recipe</p>",
+        "</div>",
+        "<nav><a href=\"/posts/kitchen\">Kitchen</a></nav>",
+        "<h2>Latest posts</h2>",
+        "<ul><li><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></li><li><a href=\"/posts/kitchen/soup\">Soup for a week</a></li></ul>"
+      ]
+    }
+  ]
+}

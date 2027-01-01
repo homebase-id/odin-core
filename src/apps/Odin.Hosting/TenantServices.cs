@@ -78,6 +78,7 @@ using Odin.Services.Drives.FileSystem.Base;
 using Odin.Services.Drives.FileSystem.Base.Ttl;
 using Odin.Services.PublicPage.Posts;
 using Odin.Services.PublicPage.Profile;
+using Odin.Services.PublicPage.Sites;
 using Odin.Core.Storage.Database.Identity;
 using Odin.Services.Authorization;
 using Odin.Core.Storage.PubSub;
@@ -492,6 +493,7 @@ public static class TenantServices
         cb.RegisterType<HomebaseProfileContentService>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<HomebaseChannelContentService>().AsSelf().InstancePerLifetimeScope();
         cb.RegisterType<HomebaseSsrService>().AsSelf().InstancePerLifetimeScope();
+        cb.RegisterType<PageTextService>().AsSelf().InstancePerLifetimeScope();
 
         cb.RegisterType<Defragmenter>().AsSelf().InstancePerDependency();
 

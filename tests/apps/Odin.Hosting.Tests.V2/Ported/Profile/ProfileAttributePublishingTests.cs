@@ -221,8 +221,8 @@ public class ProfileAttributePublishingTests : V2Fixture
 
         async Task AssertHomePageShowsTheBio()
         {
-            var html = await client.GetStringAsync("/ssr/home");
-            Assert.That(html, Does.Contain("<p>Bio: Born in Bag End. Fond of mushrooms.</p>"));
+            var html = await PublicPageCall.GetAsync(Host, Identities.Frodo, "/about");
+            Assert.That(html, Does.Contain("<p>Born in Bag End.</p>\n<p>Fond of mushrooms.</p>"));
             Assert.That(html, Does.Contain("\"description\":\"Born in Bag End. Fond of mushrooms.\""));
             Assert.That(html, Does.Not.Contain("children"));
         }
@@ -239,7 +239,7 @@ public class ProfileAttributePublishingTests : V2Fixture
 
         // on either side of the one with text, whichever the publisher reads first
         await SetBio(new[] { new { type = "p", children = new[] { new { text = "" } } } });
-        Assert.That(await client.GetStringAsync("/ssr/home"), Does.Not.Contain("Bio:"));
+        Assert.That(await PublicPageCall.GetAsync(Host, Identities.Frodo, "/about"), Does.Contain("<main").And.Not.Contain("<p></p>"));
 
         await SetBio("A hobbit of the Shire.");
         await SetBio(new[] { new { type = "p", children = new[] { new { text = "" } } } });

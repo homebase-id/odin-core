@@ -33,7 +33,7 @@ namespace Odin.Hosting.Tests.V2.Ported.PublicPage;
 /// </list>
 /// </remarks>
 [TestFixture]
-public class HomebaseChannelSoftDeletedPostTests : V2Fixture
+public class HomebaseChannelSoftDeletedPostTests : PublicPageFixture
 {
     private const int PostFileType = 101;
     private const int ChannelDefinitionFileType = 103;
@@ -57,7 +57,7 @@ public class HomebaseChannelSoftDeletedPostTests : V2Fixture
         await UploadAnonymousFile(owner.V1.Drive, channelDrive, PostFileType, [livePostTag], new UnixTimeUtc(now),
             OdinSystemSerializer.Serialize(new { id = livePostTag.ToString("N"), caption = "Live post", slug = "live-post", type = "Article" }));
 
-        // Older than the live post, so it also lands in the live post's "See More" list
+        // Older than the live post, so it would also be one of the latest posts under the live post
         var deletedPostTag = Guid.NewGuid();
         var deletedPost = await UploadAnonymousFile(owner.V1.Drive, channelDrive, PostFileType, [deletedPostTag],
             new UnixTimeUtc(now - 60_000),
@@ -70,24 +70,24 @@ public class HomebaseChannelSoftDeletedPostTests : V2Fixture
 
         // Server-rendered channel page
         {
-            var response = await client.GetAsync($"/ssr/posts/{channelSlug}");
+            var response = await client.GetAsync($"/posts/{channelSlug}");
             var body = await response.Content.ReadAsStringAsync();
             Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), body);
             Assert.That(body, Does.Contain("Live post"));
             Assert.That(body, Does.Not.Contain("Deleted post"));
         }
 
-        // Server-rendered post page; the tombstone would be in the "See More" list
+        // Server-rendered post page; the tombstone would be among the latest posts
         {
-            var response = await client.GetAsync($"/ssr/posts/{channelSlug}/{livePostTag}");
+            var response = await client.GetAsync($"/posts/{channelSlug}/{livePostTag}");
             var body = await response.Content.ReadAsStringAsync();
             Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), body);
-            Assert.That(body, Does.Contain("Live post"));
+            Assert.That(body, Does.Contain("Live post").And.Not.Contain("Deleted post"));
         }
 
         // Addressing the deleted post directly by its tag is a not-found, not a server error
         {
-            var response = await client.GetAsync($"/ssr/posts/{channelSlug}/{deletedPostTag}");
+            var response = await client.GetAsync($"/posts/{channelSlug}/{deletedPostTag}");
             Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound));
         }
 

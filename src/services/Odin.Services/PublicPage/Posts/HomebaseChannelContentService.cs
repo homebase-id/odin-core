@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
@@ -24,6 +25,9 @@ using Odin.Services.Drives.Management;
 
 namespace Odin.Services.PublicPage.Posts;
 
+/// <summary>No channel has the key that was asked for, but there is one that can't be read, and it may be that</summary>
+public class UnreadableChannelException() : OdinSystemException("The channel is unknown or can't be read");
+
 /// <summary>
 /// Loads content from the /home app for channels, posts, articles. (duplicates logic from the Frontend,
 /// so we can work w/ the content server side)
@@ -42,7 +46,7 @@ public class HomebaseChannelContentService(
     private const int ChannelDefinitionFileType = 103;
     private const string PostFullTextPayloadKey = "pst_text";
 
-    // A post's JSON is parsed whole, and clients set no bound on it
+    // The JSON of a post or a channel is parsed whole, and clients set no bound on it
     private const Int64 MaxPostPayloadBytes = 1024 * 1024;
 
     public async Task<ChannelPost> GetPost(
@@ -58,64 +62,203 @@ public class HomebaseChannelContentService(
             return null;
         }
 
-        var post = await ParsePostFile(postFile, targetDrive, PayloadUrlBase(targetDrive), odinContext, cancellationToken);
-        var channelFile = await QueryBatchFirstFile(targetDrive, odinContext, fileType: ChannelDefinitionFileType);
-        post.ChannelName = channelFile == null
-            ? null
-            : OdinSystemSerializer.Deserialize<ChannelDefinition>(channelFile.FileMetadata.AppData.Content)?.Name;
+        var post = await ParsePostFile(postFile, targetDrive, odinContext, cancellationToken, readsPayload: true);
+        try
+        {
+            var channel = await ReadDefinition(targetDrive, odinContext);
+            post.ChannelName = channel?.Name;
+            post.ChannelSlug = channel?.Slug;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            LogUnreadable(e, targetDrive);
+        }
+
         return post;
     }
 
-    /// <summary>
-    /// Gets a list of channels
-    /// </summary>
-    public async Task<List<ChannelDefinition>> GetChannels(IOdinContext odinContext)
+    /// <summary>The channels this caller may read; one whose definition can't be read is left out</summary>
+    public async Task<List<ChannelDefinition>> GetChannels(IOdinContext odinContext) => (await ReadChannels(odinContext)).Channels;
+
+    private async Task<(List<ChannelDefinition> Channels, bool AreAll)> ReadChannels(IOdinContext odinContext)
     {
-        // get all channels drives
-        var permissibleChannels = await GetPermissibleChannelDrives(odinContext);
-
-        var results = new List<ChannelDefinition>();
-
-        foreach (var channel in permissibleChannels)
+        var channels = new List<ChannelDefinition>();
+        var areAll = true;
+        foreach (var drive in await GetPermissibleChannelDrives(odinContext))
         {
-            var targetDrive = channel.TargetDriveInfo;
-            var file = await QueryBatchFirstFile(targetDrive, odinContext, fileType: ChannelDefinitionFileType);
-            if (null != file)
+            try
             {
-                var definition = OdinSystemSerializer.Deserialize<ChannelDefinition>(file.FileMetadata.AppData.Content);
-                definition.DriveAlias = targetDrive.Alias;
-                results.Add(definition);
+                if (await ReadDefinition(drive.TargetDriveInfo, odinContext) is { } definition)
+                {
+                    channels.Add(definition);
+                }
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                LogUnreadable(e, drive.TargetDriveInfo);
+                areAll = false;
             }
         }
 
-        return results;
+        return (channels, areAll);
     }
 
-    /// <summary>The channel with this slug or drive alias, as <see cref="GetPost"/> takes them; null when there is none</summary>
+    private void LogUnreadable(Exception e, TargetDrive channelDrive) =>
+        logger.LogError(e, "Failed reading the definition of channel {DriveAlias}; the channel is left out", channelDrive.Alias);
+
+    /// <summary>A channel's definition, from its payload when it is too long for the header; null when there is none</summary>
+    private async Task<ChannelDefinition> ReadDefinition(TargetDrive targetDrive, IOdinContext odinContext)
+    {
+        var file = await QueryBatchFirstFile(targetDrive, odinContext, fileType: ChannelDefinitionFileType);
+        if (file == null)
+        {
+            return null;
+        }
+
+        var definition = file.FileMetadata.Payloads?.Any(p => p.KeyEquals(DefaultPayloadKey)) == true
+            ? await LoadPayload<ChannelDefinition>(targetDrive, file.FileId, DefaultPayloadKey, odinContext)
+            : OdinSystemSerializer.DeserializeOrThrow<ChannelDefinition>(file.FileMetadata.AppData.Content);
+        definition.DriveAlias = targetDrive.Alias;
+        return definition;
+    }
+
+    /// <summary>
+    /// The channel with this slug or drive alias, as <see cref="GetPost"/> takes them; null when there is none. Throws
+    /// <see cref="UnreadableChannelException"/> when it may be one that can't be read, so that its page isn't taken for one
+    /// that doesn't exist.
+    /// </summary>
     public async Task<ChannelDefinition> GetChannel(string channelKey, IOdinContext odinContext)
     {
-        var channels = await GetChannels(odinContext);
-        return Guid.TryParse(channelKey, out var driveAlias)
+        var (channels, areAll) = await ReadChannels(odinContext);
+        var channel = Guid.TryParse(channelKey, out var driveAlias)
             ? channels.FirstOrDefault(c => c.DriveAlias == driveAlias)
             : channels.FirstOrDefault(c => string.Equals(c.Slug, channelKey, StringComparison.InvariantCultureIgnoreCase));
+        return channel == null && !areAll
+            ? throw new UnreadableChannelException()
+            : channel;
     }
 
+    /// <summary>
+    /// The channel's newest posts, newest first, as their headers have them: no payload is read, so a long one is without
+    /// its full text, and an old one can be without any (<see cref="ChannelPost.IsWithoutText"/>). One that can't be read is
+    /// left out.
+    /// </summary>
     /// <param name="dataType">Only posts with this appData.dataType, e.g. <see cref="ArticleDataType"/>; null for all</param>
-    /// <param name="includePayloadBody">
-    /// When true, each post's full-text body is loaded from its payload (an extra storage read per post).
-    /// List/preview callers that only render header fields (caption, slug, abstract, date) should pass false.
-    /// </param>
-    public async Task<(List<ChannelPost> channelPosts, string cursor)> GetChannelPosts(
-        string channelKey,
+    /// <param name="readsOldPosts">Reads the payload of an old post after all, for a list that can't do without its text</param>
+    public async Task<List<ChannelPost>> GetChannelPosts(
+        Guid driveAlias,
         IOdinContext odinContext,
-        UnixTimeUtc? fromTimestamp = null,
         int maxPosts = 10,
-        bool includePayloadBody = true,
         CancellationToken cancellationToken = default,
-        int? dataType = null)
+        int? dataType = null,
+        bool readsOldPosts = false)
     {
-        var targetDrive = await GetChannelDrive(channelKey, odinContext);
+        var targetDrive = GetReadableChannelDrive(driveAlias, odinContext);
 
+        var channelPosts = new List<ChannelPost>();
+        foreach (var sr in await QueryNewestPosts(targetDrive, maxPosts, dataType, odinContext))
+        {
+            try
+            {
+                var isOld = HasItsTextInAPayload(sr, out var key);
+                if (!isOld || readsOldPosts)
+                {
+                    channelPosts.Add(await ParsePostFile(sr, targetDrive, odinContext, cancellationToken, readsPayload: isOld));
+                }
+                else if (key != null)
+                {
+                    channelPosts.Add(new ChannelPost
+                    {
+                        FileId = sr.FileId,
+                        DriveAlias = driveAlias,
+                        IsWithoutText = true,
+                        Content = new PostContent { Id = key, UserDate = sr.FileMetadata.AppData.UserDate },
+                        Created = sr.FileMetadata.Created,
+                        Modified = sr.FileMetadata.Updated
+                    });
+                }
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                logger.LogError(e, "Failed reading post {FileId}; it is left out of its channel's list", sr.FileId);
+            }
+        }
+
+        return channelPosts;
+    }
+
+    public async Task<List<(string id, UnixTimeUtc modified)>> GetChannelPostIds(Guid driveAlias, IOdinContext odinContext, int maxPosts)
+    {
+        var targetDrive = GetReadableChannelDrive(driveAlias, odinContext);
+
+        logger.LogDebug("Processing posts for channel: [{ck}]", driveAlias);
+
+        var list = new List<(string, UnixTimeUtc Updated)>();
+        foreach (var postHeader in await QueryNewestPosts(targetDrive, maxPosts, dataType: null, odinContext))
+        {
+            // logger.LogDebug("Raw post content for fileId:{fid} [{pc}]", postHeader.FileId, content);
+            string id;
+            try
+            {
+                if (!HasItsTextInAPayload(postHeader, out id))
+                {
+                    id = OdinSystemSerializer.Deserialize<PostContent>(postHeader.FileMetadata.AppData.Content)?.UrlKey;
+                }
+            }
+            catch (Exception e) when (e is JsonException or ArgumentNullException)
+            {
+                logger.LogError(e, "Failed reading post {FileId}; it is left out of its channel's list", postHeader.FileId);
+                continue;
+            }
+
+            if (string.IsNullOrEmpty(id))
+            {
+                continue;
+            }
+
+            logger.LogDebug("For fileId: {fix}; using Id:{id} ", postHeader.FileId, id);
+            list.Add((id, postHeader.FileMetadata.Updated));
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// Whether this is a post as older versions of the app saved a long one: all of it in the default payload, and in the
+    /// header its channel at most
+    /// </summary>
+    /// <param name="urlKey">The key in such a post's URL: its id, which the file is tagged with; null when it isn't</param>
+    private static bool HasItsTextInAPayload(SharedSecretEncryptedFileHeader post, out string urlKey)
+    {
+        urlKey = null;
+        if (post.FileMetadata.Payloads?.Any(p => p.KeyEquals(DefaultPayloadKey)) != true)
+        {
+            return false;
+        }
+
+        PostContent header = null;
+        try
+        {
+            var content = post.FileMetadata.AppData.Content;
+            header = string.IsNullOrWhiteSpace(content) ? null : OdinSystemSerializer.Deserialize<PostContent>(content);
+        }
+        catch (JsonException)
+        {
+            // as one with nothing in it
+        }
+
+        if (!string.IsNullOrWhiteSpace(header?.Caption))
+        {
+            return false;
+        }
+
+        urlKey = header?.UrlKey ?? post.FileMetadata.AppData.Tags?.Select(tag => tag.ToString("N")).FirstOrDefault();
+        return true;
+    }
+
+    private async Task<IEnumerable<SharedSecretEncryptedFileHeader>> QueryNewestPosts(TargetDrive targetDrive, int maxPosts, int? dataType,
+        IOdinContext odinContext)
+    {
         var qp = new FileQueryParamsV1
         {
             TargetDrive = targetDrive,
@@ -133,86 +276,10 @@ public class HomebaseChannelContentService(
             ExcludeServerMetaData = true,
             IncludeTransferHistory = false,
             Sorting = QueryBatchSortField.UserDate,
-            Ordering = QueryBatchSortOrder.NewestFirst,
-            Cursor = fromTimestamp == null ? null : QueryBatchCursor.FromStartPoint(fromTimestamp.GetValueOrDefault())
+            Ordering = QueryBatchSortOrder.NewestFirst
         };
 
-        var batch = await fileSystem.Query.GetBatch(driveId: targetDrive.Alias, qp, options, odinContext);
-
-        var payloadUrlBase = PayloadUrlBase(targetDrive);
-        var channelPosts = new List<ChannelPost>();
-        foreach (var sr in batch.SearchResults)
-        {
-            // logger.LogDebug("The DSR content: [{c}]", sr.FileMetadata.AppData.Content);
-            try
-            {
-                channelPosts.Add(await ParsePostFile(sr, targetDrive, payloadUrlBase, odinContext, cancellationToken, includePayloadBody));
-            }
-            catch (OdinPayloadTooLargeException)
-            {
-                // Logged in ParsePostFile; one post over the cap must not take the whole listing down
-            }
-        }
-
-        return (channelPosts, batch.Cursor?.pagingCursor?.Time.milliseconds.ToString() ?? "");
-    }
-
-    public async Task<(List<(string id, UnixTimeUtc modified)> channelPosts, string cursor)> GetChannelPostIds(
-        string channelKey,
-        IOdinContext odinContext,
-        int maxPosts,
-        CancellationToken cancellationToken = default)
-    {
-        var targetDrive = await GetChannelDrive(channelKey, odinContext);
-
-        var qp = new FileQueryParamsV1
-        {
-            TargetDrive = targetDrive,
-            FileType = [PostFileType],
-            // a soft-deleted post leaves a tombstone (empty content, null payloads) that still matches the file type
-            FileState = [FileState.Active]
-        };
-
-        var options = new QueryBatchResultOptions
-        {
-            MaxRecords = maxPosts,
-            IncludeHeaderContent = true,
-            ExcludePreviewThumbnail = true,
-            ExcludeServerMetaData = true,
-            IncludeTransferHistory = false,
-            Sorting = QueryBatchSortField.UserDate,
-            Ordering = QueryBatchSortOrder.NewestFirst,
-            Cursor = null
-        };
-
-        var batch = await fileSystem.Query.GetBatch(driveId: targetDrive.Alias, qp, options, odinContext);
-
-        logger.LogDebug("Processing posts for channel: [{ck}]", channelKey);
-
-        var list = new List<(string, UnixTimeUtc Updated)>();
-        foreach (var postHeader in batch.SearchResults)
-        {
-            var content = postHeader.FileMetadata.AppData.Content;
-            var pc = OdinSystemSerializer.Deserialize<PostContent>(content);
-
-            // logger.LogDebug("Raw post content for fileId:{fid} [{pc}]", postHeader.FileId, content);
-
-            var id = pc?.UrlKey;
-            if (string.IsNullOrEmpty(id))
-            {
-                continue;
-            }
-
-            logger.LogDebug("For fileId: {fix}; using Id:{id} ", postHeader.FileId, id);
-            list.Add(
-                (
-                    id,
-                    postHeader.FileMetadata.Updated
-                )
-            );
-        }
-
-        return (list, batch.Cursor?.pagingCursor?.Time.milliseconds.ToString() ?? "");
+        return (await fileSystem.Query.GetBatch(driveId: targetDrive.Alias, qp, options, odinContext)).SearchResults;
     }
 
     private async Task<SharedSecretEncryptedFileHeader> QueryBatchFirstFile(TargetDrive targetDrive, IOdinContext odinContext,
@@ -272,48 +339,20 @@ public class HomebaseChannelContentService(
 
     private async Task<TargetDrive> GetChannelDrive(string channelKey, IOdinContext odinContext)
     {
-        TargetDrive targetDrive = null;
         if (Guid.TryParse(channelKey, out var channelId))
         {
-            odinContext.PermissionsContext.AssertHasDrivePermission(channelId, DrivePermission.Read);
-
-            // fetch by id; use the channelId directly as drive alias
-            targetDrive = new TargetDrive()
-            {
-                Alias = channelId,
-                Type = SystemDriveConstants.ChannelDriveType
-            };
-            return targetDrive;
+            return GetReadableChannelDrive(channelId, odinContext);
         }
 
-        //look up slug
-        // get the channel drive on all drives of type SystemDriveConstants.ChannelDriveType
-        //chnl.fileMetadata.appData.content.slug === channelKey
+        var channel = await GetChannel(channelKey, odinContext) ??
+                      throw new OdinClientException($"Could not find drive by channel key ({channelKey})");
+        return GetReadableChannelDrive(channel.DriveAlias, odinContext);
+    }
 
-        var channelDrivesPage = await driveManager.GetDrivesAsync(
-            SystemDriveConstants.ChannelDriveType, PageOptions.All, odinContext);
-
-        foreach (var drive in channelDrivesPage.Results)
-        {
-            var file = await QueryBatchFirstFile(drive.TargetDriveInfo, odinContext, fileType: ChannelDefinitionFileType);
-            if (null != file)
-            {
-                var postContent = OdinSystemSerializer.Deserialize<PostContent>(file.FileMetadata.AppData.Content);
-                if (channelKey!.Equals(postContent.Slug, StringComparison.InvariantCultureIgnoreCase))
-                {
-                    targetDrive = file.TargetDrive;
-                    break;
-                }
-            }
-        }
-
-        // slug was not found
-        if (targetDrive == null)
-        {
-            throw new OdinClientException($"Could not find drive by channel key ({channelKey})");
-        }
-
-        return targetDrive;
+    private static TargetDrive GetReadableChannelDrive(Guid driveAlias, IOdinContext odinContext)
+    {
+        odinContext.PermissionsContext.AssertHasDrivePermission(driveAlias, DrivePermission.Read);
+        return new TargetDrive { Alias = driveAlias, Type = SystemDriveConstants.ChannelDriveType };
     }
 
     private async Task<IEnumerable<StorageDrive>> GetPermissibleChannelDrives(IOdinContext odinContext)
@@ -326,104 +365,43 @@ public class HomebaseChannelContentService(
         return permissibleChannels;
     }
 
-    /// <summary>Guest payload URL on the channel drive, without the fileId and payload key; null outside a request</summary>
-    private string PayloadUrlBase(TargetDrive channelDrive)
-    {
-        var request = httpContextAccessor.HttpContext?.Request;
-        // Host with its port, so the URL also works off the default port
-        return request == null
-            ? null
-            : $"{request.Scheme}://{request.Host.ToUriComponent()}/api/guest/v1/drive/files/payload" +
-              $"?alias={channelDrive.Alias}&type={channelDrive.Type}";
-    }
-
     private async Task<ChannelPost> ParsePostFile(
         SharedSecretEncryptedFileHeader postFile,
         TargetDrive channelDrive,
-        string payloadUrlBase,
         IOdinContext odinContext,
         CancellationToken cancellationToken,
-        bool includePayloadBody = true)
+        bool readsPayload)
     {
-        async Task<PostContent> LoadPayload(InternalDriveFileId fileId, string key)
-        {
-            using var payloadStream = await fileSystem.Storage.GetPayloadStreamAsync(fileId, key, null, odinContext);
-            payloadStream.AssertAtMost(MaxPostPayloadBytes);
-            return await OdinSystemSerializer.DeserializeOrThrow<PostContent>(payloadStream.Stream, cancellationToken);
-        }
-
-        // Not a parse failure: a payload over MaxPostPayloadBytes
-        void LogTooLarge(OdinPayloadTooLargeException e) =>
-            logger.LogError("Post {FileId}: payload not loaded, it is over the cap: {Message}", postFile.FileId, e.Message);
-
-        var fileId = new InternalDriveFileId()
-        {
-            DriveId = channelDrive.Alias,
-            FileId = postFile.FileId
-        };
-
         PostContent content = null;
         var payloads = postFile.FileMetadata.Payloads ?? [];
-        var payloadHeader = payloads.SingleOrDefault(k => k.KeyEquals(DefaultPayloadKey));
+        var header = postFile.FileMetadata.AppData.Content;
 
         try
         {
-            content = OdinSystemSerializer.Deserialize<PostContent>(postFile.FileMetadata.AppData.Content);
-
-            if (content == null)
-            {
-                logger.LogDebug("Failed deserializing post content from header.  Will try loading from default key({key}). json: [{json}]",
-                    DefaultPayloadKey,
-                    postFile.FileMetadata.AppData.Content);
-
-                content = await LoadPayload(fileId, DefaultPayloadKey);
-            }
-            else
-            {
-                if (includePayloadBody && payloads.Any(p => p.KeyEquals(PostFullTextPayloadKey)))
-                {
-                    var bodyFromPayload = await LoadPayload(fileId, PostFullTextPayloadKey);
-                    content.Body = bodyFromPayload.Body;
-                    // bodyDoc travels with body: its hash only matches the body it was written with
-                    content.BodyDoc = bodyFromPayload.BodyDoc;
-                }
-            }
+            content = string.IsNullOrWhiteSpace(header) ? null : OdinSystemSerializer.Deserialize<PostContent>(header);
         }
-        catch (OperationCanceledException)
+        catch (JsonException e)
         {
-            // Client disconnected (or the request timed out) mid-read; not a failure, don't try to recover.
-            throw;
+            logger.LogError(e, "Failed deserializing post content from header. json: [{json}]", header);
         }
-        catch (OdinPayloadTooLargeException e)
-        {
-            // Whatever the header holds is served; with nothing, the caller is told why, so a listing can skip just this post
-            LogTooLarge(e);
-            if (content == null)
-            {
-                throw;
-            }
-        }
-        catch (Exception e)
-        {
-            // if incomplete and there is a payload try parsing that
-            logger.LogError(e, "Failed deserializing post content from header. json: [{json}]", postFile.FileMetadata.AppData.Content);
 
-            if (payloadHeader != null)
+        foreach (var key in readsPayload ? [DefaultPayloadKey, PostFullTextPayloadKey] : Array.Empty<string>())
+        {
+            if (!payloads.Any(p => p.KeyEquals(key)))
             {
-                // if there is a default payload, then all content is there;
-                // logger.LogDebug("Post content used from payload with key {pk}", DefaultPayloadKey);
-                try
-                {
-                    content = await LoadPayload(fileId, DefaultPayloadKey);
-                }
-                catch (OdinPayloadTooLargeException tooLarge)
-                {
-                    LogTooLarge(tooLarge);
-                    if (content == null)
-                    {
-                        throw;
-                    }
-                }
+                continue;
+            }
+
+            // without the default payload there is next to nothing of such a post, and the caller is told
+            var isLostWithout = content == null || (key == DefaultPayloadKey && string.IsNullOrWhiteSpace(content.Caption));
+            try
+            {
+                var payload = await LoadPayload<Dictionary<string, JsonElement>>(channelDrive, postFile.FileId, key, odinContext, cancellationToken);
+                (header, content) = Merge(content == null ? null : header, payload);
+            }
+            catch (Exception e) when (e is not OperationCanceledException && !isLostWithout)
+            {
+                logger.LogError(e, "Failed reading payload {Key} of post {FileId}", key, postFile.FileId);
             }
         }
 
@@ -481,8 +459,8 @@ public class HomebaseChannelContentService(
 
         var post = new ChannelPost()
         {
-            FileId = fileId.FileId,
-            PayloadUrlBase = payloadUrlBase,
+            FileId = postFile.FileId,
+            DriveAlias = channelDrive.Alias,
             Content = content,
             ImageUrl = imageUrl,
             ImageWidth = imageUrl == null ? null : theThumbnail.PixelWidth,
@@ -493,6 +471,32 @@ public class HomebaseChannelContentService(
         };
 
         return post;
+    }
+
+    /// <summary>
+    /// A post with what one of its payloads has, in the place of what its header has: as odin-js
+    /// getPostFileFromHeaderOrPayload, and then hydratePostWithFullTextIfAvailable
+    /// </summary>
+    internal static (string Json, PostContent Content) Merge(string post, Dictionary<string, JsonElement> payload)
+    {
+        var merged = post == null ? [] : OdinSystemSerializer.DeserializeOrThrow<Dictionary<string, JsonElement>>(post);
+        foreach (var (name, value) in payload)
+        {
+            merged[name] = value;
+        }
+
+        // each value as it was written: the hash of a bodyDoc is of the very characters of its body
+        var json = $"{{{string.Join(',', merged.Select(p => $"{JsonSerializer.Serialize(p.Key)}:{p.Value.GetRawText()}"))}}}";
+        return (json, OdinSystemSerializer.DeserializeOrThrow<PostContent>(json));
+    }
+
+    private async Task<T> LoadPayload<T>(TargetDrive drive, Guid fileId, string key, IOdinContext odinContext,
+        CancellationToken cancellationToken = default)
+    {
+        var file = new InternalDriveFileId { DriveId = drive.Alias, FileId = fileId };
+        using var payloadStream = await fileSystem.Storage.GetPayloadStreamAsync(file, key, null, odinContext);
+        payloadStream.AssertAtMost(MaxPostPayloadBytes);
+        return await OdinSystemSerializer.DeserializeOrThrow<T>(payloadStream.Stream, cancellationToken);
     }
 
     private static Guid ToGuidId(string input)

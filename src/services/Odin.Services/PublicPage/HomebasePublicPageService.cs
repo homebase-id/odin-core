@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Mime;
@@ -22,6 +21,8 @@ using Odin.Services.PublicPage.PersonMetadata.SchemaDotOrg;
 using Odin.Services.PublicPage.Posts;
 using Odin.Services.PublicPage.Profile;
 using Odin.Services.PublicPage.Seo;
+using Odin.Services.PublicPage.Sites;
+using static Odin.Services.Profile.ProfilePublishService;
 
 namespace Odin.Services.PublicPage;
 
@@ -33,6 +34,8 @@ public class HomebasePublicPageService(
     IHttpContextAccessor httpContextAccessor,
     HomebaseSsrService ssrService,
     PublicSiteSwitch publicSiteSwitch,
+    PageTextService pageTextService,
+    LinkPreviewAuthenticationService authenticationService,
     FreePageStore freePageStore,
     ILogger<HomebasePublicPageService> logger)
 {
@@ -44,7 +47,7 @@ public class HomebasePublicPageService(
     private const string SignInQuery = "youauth-logon";
 
     const string IndexPlaceholder = "<!-- @@identifier-content@@ -->";
-    const string NoScriptPlaceholder = "<!-- @@noscript-identifier-content@@ -->";
+    const string TextPlaceholder = "<!-- @@page-text@@ -->";
 
     public const string NoWebPresenceHtml =
         "<!DOCTYPE html>" +
@@ -58,11 +61,11 @@ public class HomebasePublicPageService(
         "<body><p>This is a Homebase ID.</p></body>" +
         "</html>";
 
-    public async Task WriteIndexFileAsync(string indexFilePath, IOdinContext odinContext)
+    public async Task WriteIndexFileAsync(string indexFilePath)
     {
         try
         {
-            var (state, freePageFileId) = await publicSiteSwitch.GetStateAsync();
+            var (state, site) = await publicSiteSwitch.GetStateAsync();
             switch (state)
             {
                 case PublicSiteState.NotAllowed:
@@ -78,13 +81,14 @@ public class HomebasePublicPageService(
             }
 
             var request = httpContextAccessor.HttpContext.Request;
-            if (freePageFileId != null && request.Path == "/" && !request.Query.ContainsKey(SignInQuery) &&
-                await TryWriteFreePageAsync(freePageFileId.Value))
+            if (site?.FreePageFileId is { } freePageFileId && request.Path == "/" && !request.Query.ContainsKey(SignInQuery) &&
+                await TryWriteFreePageAsync(freePageFileId))
             {
                 return;
             }
 
-            await WriteEnhancedIndexAsync(indexFilePath, odinContext);
+            // the page is what anyone may see, whoever asks for it
+            await WriteEnhancedIndexAsync(indexFilePath, site, await authenticationService.GetAnonymousContextAsync());
         }
         catch (OperationCanceledException)
         {
@@ -130,19 +134,25 @@ public class HomebasePublicPageService(
         return true;
     }
 
-    private async Task WriteEnhancedIndexAsync(string indexFilePath, IOdinContext odinContext)
+    private async Task WriteEnhancedIndexAsync(string indexFilePath, PublishedSite site, IOdinContext odinContext)
     {
-        if (await TryWritePostPreview(indexFilePath, odinContext))
+        var isKnown = true;
+        try
         {
-            return;
+            if (await TryWritePostPreview(indexFilePath, site, odinContext) ||
+                await TryWriteChannelPreview(indexFilePath, site, odinContext))
+            {
+                return;
+            }
+        }
+        catch (UnreadableChannelException e)
+        {
+            // that a channel can't be read is logged where it is read; this address is anyone's guess
+            logger.LogDebug(e, "No channel for {Path}", httpContextAccessor.HttpContext.Request.Path);
+            isKnown = false;
         }
 
-        if (await TryWriteChannelPreview(indexFilePath, odinContext))
-        {
-            return;
-        }
-
-        await WriteGenericPreview(indexFilePath, odinContext);
+        await WriteGenericPreview(indexFilePath, site, odinContext, isKnown);
     }
 
     private bool IsPostPath()
@@ -156,11 +166,11 @@ public class HomebasePublicPageService(
         return context.Request.Path.StartsWithSegments(path);
     }
 
-    private async Task<bool> TryWriteChannelPreview(string indexFilePath, IOdinContext odinContext)
+    private async Task<bool> TryWriteChannelPreview(string indexFilePath, PublishedSite site, IOdinContext odinContext)
     {
         try
         {
-            var (success, channelKey, thisChannel, posts) = await TryGetChannelData(odinContext);
+            var (success, thisChannel, text) = await TryGetChannelData(odinContext);
 
             if (!success)
             {
@@ -172,9 +182,6 @@ public class HomebasePublicPageService(
             var title = thisChannel.Name;
             var description = thisChannel.Description ?? LinkPreviewDefaults.DefaultDescription;
 
-            StringBuilder noScriptContentBuilder = new StringBuilder();
-            ssrService.WriteChannelPostListBody(channelKey, thisChannel, noScriptContentBuilder, posts);
-
             var content = await PrepareIndexHtml(indexFilePath,
                 title,
                 ProfileImage(person),
@@ -182,8 +189,8 @@ public class HomebasePublicPageService(
                 person,
                 siteType: "website",
                 robotsTag: "index, follow",
-                noScriptContent: noScriptContentBuilder.ToString(),
-                odinContext);
+                PageTextLook.Main(text),
+                site);
 
             await WriteAsync(content);
             return true;
@@ -198,14 +205,14 @@ public class HomebasePublicPageService(
             // Client disconnected (or the request was aborted) mid-render; not a failure.
             throw;
         }
-        catch (Exception e)
+        catch (Exception e) when (e is not UnreadableChannelException)
         {
             logger.LogError(e, "Failed to parse channel definition");
             return false;
         }
     }
 
-    private async Task<bool> TryWritePostPreview(string indexFilePath, IOdinContext odinContext)
+    private async Task<bool> TryWritePostPreview(string indexFilePath, PublishedSite site, IOdinContext odinContext)
     {
         try
         {
@@ -234,18 +241,23 @@ public class HomebasePublicPageService(
                 description = LinkPreviewDefaults.DefaultDescription;
             }
 
-            StringBuilder noScriptContentBuilder = new StringBuilder();
-
-            await ssrService.WritePostBodyContent(channelKey, postContent, noScriptContentBuilder, odinContext, context.RequestAborted);
+            var text = new StringBuilder();
+            var segments = context.Request.Path.Value!.TrimEnd('/').Split('/');
+            // one more segment is the page of one of its pictures
+            var isPicture = segments.Length > 4;
+            await ssrService.WritePostBodyContent(channelKey, postContent, text, odinContext, isPicture, context.RequestAborted);
 
             var content = await PrepareIndexHtml(indexFilePath, title, image,
                 description,
                 person,
                 siteType: "article",
                 robotsTag: "index, follow",
-                noScriptContent: noScriptContentBuilder.ToString(),
-                odinContext,
-                ArticleSeo.From(postContent, person, odinId));
+                PageTextLook.Main(text.ToString()),
+                site,
+                ArticleSeo.From(postContent, person, odinId),
+                // one address for a post that opens at several: by its id, by its channel's
+                canonicalPath: HomebaseSsrService.PostLink(postContent.ChannelSlug ?? channelKey, postContent.Content.UrlKey ?? segments[3]) +
+                               string.Concat(segments.Skip(4).Select(segment => "/" + Uri.EscapeDataString(segment))));
 
             await WriteAsync(content);
             return true;
@@ -264,19 +276,19 @@ public class HomebasePublicPageService(
             httpContextAccessor.HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
             return false;
         }
-        catch (Exception e)
+        catch (Exception e) when (e is not UnreadableChannelException)
         {
             logger.LogError(e, "Failed to parse post");
             return false;
         }
     }
 
-    private async Task<(bool, string channelKey, ChannelDefinition thisChannel, List<ChannelPost> posts)>
+    private async Task<(bool, ChannelDefinition thisChannel, string text)>
         TryGetChannelData(IOdinContext odinContext)
     {
         if (!IsPostPath())
         {
-            return (false, null, null, null);
+            return (false, null, null);
         }
 
         var context = httpContextAccessor.HttpContext;
@@ -291,17 +303,16 @@ public class HomebasePublicPageService(
                 // as an unknown post: the app shell is still served
                 logger.LogDebug("No channel [{ChannelKey}]", channelKey);
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
-                return (false, null, null, null);
+                return (false, null, null);
             }
 
-            // by drive alias, as a slug would scan every channel drive again
-            var (posts, _) = await channelContentService.GetChannelPosts(
-                thisChannel.DriveAlias.ToString(), odinContext, includePayloadBody: false);
+            var text = new StringBuilder();
+            ssrService.WriteChannelPostListBody(thisChannel, text, await channelContentService.GetChannelPosts(thisChannel.DriveAlias, odinContext));
 
-            return (true, channelKey, thisChannel, posts);
+            return (true, thisChannel, text.ToString());
         }
 
-        return (false, null, null, null);
+        return (false, null, null);
     }
 
     private async Task<(bool success, string description, string imageUrl, string title, string channelKey, ChannelPost content)>
@@ -355,9 +366,9 @@ public class HomebasePublicPageService(
         return (true, MarkdownText.ToTitle(content.Caption), imageUrl, ArticleBodyRenderer.Description(content), post);
     }
 
-    private async Task WriteGenericPreview(string indexFilePath, IOdinContext odinContext)
+    private async Task WriteGenericPreview(string indexFilePath, PublishedSite site, IOdinContext odinContext, bool isKnown)
     {
-        var data = await PrepareGenericPreview(indexFilePath, odinContext);
+        var data = await PrepareGenericPreview(indexFilePath, site, odinContext, isKnown);
         await WriteAsync(data);
     }
 
@@ -385,7 +396,7 @@ public class HomebasePublicPageService(
         }
 
         var markup = PrepareHeadBuilder(LinkPreviewDefaults.DefaultTitle, LinkPreviewDefaults.DefaultDescription, "website",
-            LinkPreviewDefaults.DefaultTitle, image: null, article: null);
+            LinkPreviewDefaults.DefaultTitle, SsrUrlHelper.CanonicalUrl(httpContextAccessor.HttpContext.Request), image: null, article: null);
         if (noIndex)
         {
             markup.Append("<meta name='robots' content='noindex, nofollow'/>\n");
@@ -395,14 +406,14 @@ public class HomebasePublicPageService(
         return updatedContent;
     }
 
-    private StringBuilder PrepareHeadBuilder(string title, string description, string siteType, string siteName, PageImage image,
+    private StringBuilder PrepareHeadBuilder(string title, string description, string siteType, string siteName, string url, PageImage image,
         ArticleSeo article)
     {
-        return new StringBuilder(PageSeo.BuildMetaTags(title, description, siteName, siteType,
-            SsrUrlHelper.CanonicalUrl(httpContextAccessor.HttpContext.Request), image, article));
+        return new StringBuilder(PageSeo.BuildMetaTags(title, description, siteName, siteType, url, image, article));
     }
 
-    private async Task<string> PrepareGenericPreview(string indexFilePath, IOdinContext odinContext)
+    /// <param name="isKnown">False when it can't be told whether there is such a page</param>
+    private async Task<string> PrepareGenericPreview(string indexFilePath, PublishedSite site, IOdinContext odinContext, bool isKnown)
     {
         var context = httpContextAccessor.HttpContext;
         string odinId = context.Request.Host.Host;
@@ -413,52 +424,63 @@ public class HomebasePublicPageService(
         string siteType = "profile";
         // the browser app owns every other path, so it is served there too, but it isn't a page to index
         var path = SsrUrlHelper.CanonicalPath(context.Request.Path.Value);
+        var page = site?.Site?.PageAt(path);
         // a post or channel that isn't a 404 is a real page that failed to render: noindex would drop it from the index
         var isFailedPost = IsPostPath() && context.Response.StatusCode != StatusCodes.Status404NotFound;
-        string robotsTag = isFailedPost || IndexedPages.Contains(path, StringComparer.OrdinalIgnoreCase)
-            ? "index, follow"
-            : "noindex, nofollow";
+        string robotsTag = !isKnown ? null
+            : isFailedPost || page != null || PageOutline.IndexedPaths(site?.Site).Contains(path, StringComparer.OrdinalIgnoreCase) ? "index, follow"
+            // without the settings it may be a page of the owner's site
+            : site == null ? null : "noindex, nofollow";
         var description = DataOrNull(person?.BioSummary) ?? DataOrNull(person?.Bio) ?? LinkPreviewDefaults.DefaultDescription;
-
-        StringBuilder noScriptContentBuilder = new StringBuilder();
-        if (IsPath("/"))
-        {
-            ssrService.WriteHomeBodyContent(noScriptContentBuilder, person, odinContext);
-        }
 
         if (IsPath("/links"))
         {
             suffix = "Links";
-            await ssrService.WriteLinksBodyContent(noScriptContentBuilder, person);
         }
 
         if (IsPath("/about"))
         {
             suffix = "About";
-            await ssrService.WriteAboutBodyContent(noScriptContentBuilder, person, odinContext);
         }
 
         if (IsPath("/connections"))
         {
             suffix = "Connections";
-            await ssrService.WriteConnectionsBodyContent(noScriptContentBuilder, person, odinContext);
         }
 
         if (path.Equals("/posts", StringComparison.OrdinalIgnoreCase))
         {
             suffix = "Posts";
-            await ssrService.WriteChannelListBody(noScriptContentBuilder, odinContext);
+        }
+
+        var isHome = page != null && page.Address == site.Site.Home;
+        if (page != null)
+        {
+            // as odin-js ActiveSite
+            suffix = isHome ? LinkPreviewDefaults.DefaultTitle : page.Title;
         }
 
         var title = $"{person?.Name ?? odinId} | {suffix}";
-        noScriptContentBuilder.AppendLine($"<a href='{HttpUtility.HtmlEncode(SsrUrlHelper.CanonicalUrl(context.Request))}'>");
-        noScriptContentBuilder.AppendLine(HttpUtility.HtmlEncode(title));
-        noScriptContentBuilder.AppendLine("</a>");
 
         return await PrepareIndexHtml(indexFilePath, title, ProfileImage(person), description, person, siteType,
             robotsTag,
-            noScriptContent: noScriptContentBuilder.ToString(),
-            odinContext);
+            PageTextLook.Main(await TryWriteTextAsync(site, path, odinContext), page == null ? null : site.Site),
+            site,
+            canonicalPath: isHome ? "/" : null);
+    }
+
+    /// <summary>Without its text the page is still the browser app's</summary>
+    private async Task<string> TryWriteTextAsync(PublishedSite site, string path, IOdinContext odinContext)
+    {
+        try
+        {
+            return site == null ? null : await pageTextService.WriteAsync(site, path, odinContext);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            logger.LogError(e, "Failed to write the text of {Path}", path);
+            return null;
+        }
     }
 
     private string DataOrNull(string data)
@@ -470,15 +492,23 @@ public class HomebasePublicPageService(
     private PageImage ProfileImage(PersonSchema person) => new(profileContentService.GetPublicImageUrl(), Alt: person?.Name);
 
     private async Task<string> PrepareIndexHtml(string indexFilePath, string title, PageImage image, string description,
-        PersonSchema person, string siteType, string robotsTag, string noScriptContent, IOdinContext odinContext,
-        ArticleSeo article = null)
+        PersonSchema person, string siteType, string robotsTag, string main, PublishedSite site, ArticleSeo article = null,
+        string canonicalPath = null)
     {
+        var canonicalUrl = SsrUrlHelper.CanonicalUrl(httpContextAccessor.HttpContext.Request, canonicalPath);
         var siteName = DataOrNull(person?.Name) ?? httpContextAccessor.HttpContext.Request.Host.Host;
-        var builder = PrepareHeadBuilder(title, description, siteType, siteName, image, article);
-        builder.Append($"<link rel='canonical' href='{HttpUtility.HtmlEncode(SsrUrlHelper.CanonicalUrl(httpContextAccessor.HttpContext.Request))}' />\n");
-        builder.AppendLine($"<meta name='robots' content='{robotsTag}' />");
+        var builder = PrepareHeadBuilder(title, description, siteType, siteName, canonicalUrl, image, article);
+        builder.Append($"<link rel='canonical' href='{HttpUtility.HtmlEncode(canonicalUrl)}' />\n");
+        if (robotsTag != null)
+        {
+            builder.AppendLine($"<meta name='robots' content='{robotsTag}' />");
+        }
 
         builder.Append(PrepareIdentityContent(person));
+        if (site != null)
+        {
+            builder.Append(PageTextLook.Colors(site.Settings));
+        }
 
         var indexTemplate = await globalCache.GetOrSetAsync(
             IndexFileKey,
@@ -486,7 +516,7 @@ public class HomebasePublicPageService(
             TimeSpan.FromSeconds(30));
 
         var updatedContent = indexTemplate.Replace(IndexPlaceholder, builder.ToString())
-            .Replace(NoScriptPlaceholder, noScriptContent);
+            .Replace(TextPlaceholder, main);
 
         return updatedContent;
     }
@@ -545,39 +575,9 @@ public class HomebasePublicPageService(
         }
     }
 
-    /// <summary>The pages without a post or channel of their own that belong in a search index</summary>
-    private static readonly string[] IndexedPages = ["/", "/about", "/links", "/posts", "/connections"];
-
-    private static readonly string[] AllowedPaths =
-    [
-        $"/{LinkPreviewDefaults.SsrPath}",
-        "/posts",
-        "/connections",
-        "/links",
-        "/about",
-        "/sitemap.xml",
-        "/feed.xml"
-    ];
-
     /// <summary>
-    /// Static so callers can test the path without first resolving this service (its dependency graph
-    /// is expensive to build, and on most requests the answer is false).
+    /// The routes outside this service that answer with what anyone may see, and so need an anonymous visitor's permissions
     /// </summary>
-    public static bool IsAllowedPath(PathString path)
-    {
-        foreach (var allowed in AllowedPaths)
-        {
-            if (path.StartsWithSegments(allowed))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    public bool IsAllowedPath()
-    {
-        return IsAllowedPath(httpContextAccessor.HttpContext.Request.Path);
-    }
+    public static bool IsAllowedPath(PathString path) =>
+        path.StartsWithSegments("/sitemap.xml") || path.StartsWithSegments("/feed.xml");
 }
