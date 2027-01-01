@@ -12,7 +12,7 @@ namespace Odin.Services.PublicPage.Sites;
 /// </summary>
 internal static class OlderLayouts
 {
-    internal static readonly string[] Paths = ["/", "/about", "/links", "/posts", "/connections"];
+    internal static readonly string[] Paths = ["/", "/connections", "/links", "/about", "/posts"];
 
     private static readonly string[] DefaultTabs = ["Posts", "Links", "About", "Connections"];
 
@@ -42,7 +42,7 @@ internal static class OlderLayouts
                 var tagLine = String(settings, "tagLine");
                 return ([
                     Name, .. string.IsNullOrWhiteSpace(tagLine) ? [] : new[] { new SiteBlock("heading") { Text = tagLine, Level = "small" } },
-                    new("text") { From = "about" }, Channels, OwnLinks
+                    new("text"), Channels, OwnLinks
                 ], []);
         }
     }

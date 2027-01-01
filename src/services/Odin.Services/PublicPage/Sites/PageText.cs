@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Odin.Services.PublicPage.Posts;
 using Odin.Services.PublicPage.Seo;
@@ -52,7 +53,6 @@ internal sealed class PageText
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(100);
     private static readonly Regex ScriptLink = new(@"^\s*(javascript|data|vbscript):", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex AnyScheme = new(@"^([a-z][a-z\d+-]*:|/)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex Picture = new("<img [^>]*>", RegexOptions.CultureInvariant);
 
     // A link in Markdown keeps its place as three characters no font or keyboard has, while the rest loses its marks
     private static readonly Regex MarkdownLink = new(@"\[([^\[\]\n]+)\]\(([^()\s]+)\)", RegexOptions.CultureInvariant, RegexTimeout);
@@ -96,12 +96,6 @@ internal sealed class PageText
 
         html.Append("</article>\n");
     }
-
-    /// <summary>
-    /// Formatted text without its pictures, which a browser would load. The renderers encode every value, so a &gt; only
-    /// ends a tag.
-    /// </summary>
-    internal static string WithoutPictures(string? html) => Picture.Replace(html ?? "", "");
 
     private static string Cut(string text) => PageSeo.Cut(text, MaxListText);
 
@@ -212,7 +206,7 @@ internal sealed class PageText
         else if (stored.ValueKind == JsonValueKind.Array)
         {
             // a text that was emptied is stored as an empty paragraph
-            _html.Append(WithoutPictures(PlateRichTextParser.Parse(ParseJson(stored.GetRawText()))).Replace("<p></p>\n", ""));
+            _html.Append(PlateRichTextParser.Parse(JsonArray.Create(stored))?.Replace("<p></p>\n", ""));
         }
     }
 

@@ -12,13 +12,10 @@ using System.Web;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Net.Http.Headers;
-using Odin.Core;
 using Odin.Core.Exceptions;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Cache;
-using Odin.Services.Authorization;
 using Odin.Services.Base;
-using Odin.Services.Drives.Management;
 using Odin.Services.PublicPage.FreePage;
 using Odin.Services.PublicPage.PersonMetadata.SchemaDotOrg;
 using Odin.Services.PublicPage.Posts;
@@ -38,8 +35,7 @@ public class HomebasePublicPageService(
     HomebaseSsrService ssrService,
     PublicSiteSwitch publicSiteSwitch,
     PageTextService pageTextService,
-    IDriveManager driveManager,
-    TenantContext tenantContext,
+    LinkPreviewAuthenticationService authenticationService,
     FreePageStore freePageStore,
     ILogger<HomebasePublicPageService> logger)
 {
@@ -65,7 +61,7 @@ public class HomebasePublicPageService(
         "<body><p>This is a Homebase ID.</p></body>" +
         "</html>";
 
-    public async Task WriteIndexFileAsync(string indexFilePath, IOdinContext odinContext)
+    public async Task WriteIndexFileAsync(string indexFilePath)
     {
         try
         {
@@ -91,7 +87,8 @@ public class HomebasePublicPageService(
                 return;
             }
 
-            await WriteEnhancedIndexAsync(indexFilePath, site, await AnonymousContextAsync(odinContext));
+            // the page is what anyone may see, whoever asks for it
+            await WriteEnhancedIndexAsync(indexFilePath, site, await authenticationService.GetAnonymousContextAsync());
         }
         catch (OperationCanceledException)
         {
@@ -135,15 +132,6 @@ public class HomebasePublicPageService(
         response.ContentType = "text/html; charset=utf-8";
         await response.Body.WriteAsync(page);
         return true;
-    }
-
-    /// <summary>The page is what anyone may see, whoever asks for it</summary>
-    private async Task<IOdinContext> AnonymousContextAsync(IOdinContext odinContext)
-    {
-        var drives = await driveManager.GetAnonymousDrivesAsync(PageOptions.All, odinContext);
-        var anonymous = new OdinContext { Tenant = tenantContext.HostOdinId, Caller = AnonymousPermissions.Caller() };
-        anonymous.SetPermissionContext(AnonymousPermissions.Create(drives.Results, tenantContext.Settings, useTransitRead: false));
-        return anonymous;
     }
 
     private async Task WriteEnhancedIndexAsync(string indexFilePath, PublishedSite site, IOdinContext odinContext)
@@ -311,13 +299,11 @@ public class HomebasePublicPageService(
             // the drive's own address, so a channel has one text whichever of its addresses was asked for
             var text = await tenantCache.GetOrSetAsync($"channel:{thisChannel.DriveAlias}:{thisChannel.Slug}:{thisChannel.Name}", async _ =>
             {
-                // by drive alias, as a slug would scan every channel drive again
-                var (posts, _) = await channelContentService.GetChannelPosts(
-                    thisChannel.DriveAlias.ToString(), odinContext, includePayloadBody: false);
+                var posts = await channelContentService.GetChannelPosts(thisChannel.DriveAlias, odinContext);
                 var builder = new StringBuilder();
                 ssrService.WriteChannelPostListBody(thisChannel, builder, posts);
                 return builder.ToString();
-            }, PageTextService.PostsAreKept);
+            }, PageTextService.PostsAreKept, PageTextService.SizeOf);
 
             return (true, thisChannel, text);
         }
@@ -436,10 +422,7 @@ public class HomebasePublicPageService(
         var path = SsrUrlHelper.CanonicalPath(context.Request.Path.Value);
         // a post or channel that isn't a 404 is a real page that failed to render: noindex would drop it from the index
         var isFailedPost = IsPostPath() && context.Response.StatusCode != StatusCodes.Status404NotFound;
-        var sitePage = site?.Site?.PageAt(path);
-        string robotsTag = isFailedPost || OlderLayouts.Paths.Contains(path, StringComparer.OrdinalIgnoreCase) ||
-                           // the home page has its own address too; the one at / is the page to index
-                           (sitePage != null && sitePage.Address != site.Site.Home)
+        string robotsTag = isFailedPost || PageOutline.IndexedPaths(site?.Site).Contains(path, StringComparer.OrdinalIgnoreCase)
             ? "index, follow"
             : "noindex, nofollow";
         var description = DataOrNull(person?.BioSummary) ?? DataOrNull(person?.Bio) ?? LinkPreviewDefaults.DefaultDescription;
@@ -468,7 +451,7 @@ public class HomebasePublicPageService(
 
         return await PrepareIndexHtml(indexFilePath, title, ProfileImage(person), description, person, siteType,
             robotsTag,
-            PageTextLook.Main(await TryWriteTextAsync(site, path, odinContext), sitePage == null ? null : site.Site),
+            PageTextLook.Main(await TryWriteTextAsync(site, path, odinContext), site?.Site?.PageAt(path) == null ? null : site.Site),
             site);
     }
 
@@ -573,35 +556,9 @@ public class HomebasePublicPageService(
         }
     }
 
-    private static readonly string[] AllowedPaths =
-    [
-        "/posts",
-        "/connections",
-        "/links",
-        "/about",
-        "/sitemap.xml",
-        "/feed.xml"
-    ];
-
     /// <summary>
-    /// Static so callers can test the path without first resolving this service (its dependency graph
-    /// is expensive to build, and on most requests the answer is false).
+    /// The routes outside this service that answer with what anyone may see, and so need an anonymous visitor's permissions
     /// </summary>
-    public static bool IsAllowedPath(PathString path)
-    {
-        foreach (var allowed in AllowedPaths)
-        {
-            if (path.StartsWithSegments(allowed))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    public bool IsAllowedPath()
-    {
-        return IsAllowedPath(httpContextAccessor.HttpContext.Request.Path);
-    }
+    public static bool IsAllowedPath(PathString path) =>
+        path.StartsWithSegments("/sitemap.xml") || path.StartsWithSegments("/feed.xml");
 }

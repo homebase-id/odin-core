@@ -203,15 +203,12 @@ public class PageSeoTests
         Assert.That(content.WordCount, Is.Null);
     }
 
-    [TestCase("/ssr/posts/blog/ssr-tips", "/posts/blog/ssr-tips")]
-    [TestCase("/SSR/about", "/about")]
-    [TestCase("/ssr", "/")]
-    [TestCase("/ssr/home", "/")]
     [TestCase("/posts/blog/", "/posts/blog")]
     [TestCase("/", "/")]
-    [TestCase("/ssrx/a", "/ssrx/a")]
+    [TestCase("", "/")]
+    [TestCase(null, "/")]
     [TestCase("/posts/ssr", "/posts/ssr")]
-    public void CanonicalPath_StripsOnlyALeadingSsrSegmentAndATrailingSlash(string path, string expected)
+    public void CanonicalPath_HasNoTrailingSlash(string path, string expected)
     {
         Assert.That(Odin.Services.PublicPage.SsrUrlHelper.CanonicalPath(path), Is.EqualTo(expected));
     }
@@ -219,7 +216,10 @@ public class PageSeoTests
     [TestCase("/ssr", "", "/")]
     [TestCase("/ssr/", "", "/")]
     [TestCase("/ssr/home", "", "/")]
+    [TestCase("/ssr/home/", "?a=1", "/?a=1")]
+    [TestCase("/SSR/about", "", "/about")]
     [TestCase("/ssr/about", "?a=1&b=x", "/about?a=1&b=x")]
+    [TestCase("/ssr/posts/blog/ssr-tips/", "", "/posts/blog/ssr-tips")]
     [TestCase("/ssr/posts/x/y", "", "/posts/x/y")]
     [TestCase("/ssr/posts/x/a b", "", "/posts/x/a%20b")]
     [TestCase("/ssr//evil.example", "", "/evil.example")]
@@ -235,10 +235,12 @@ public class PageSeoTests
 
     // Like the sitemap, the feed is served to anonymous callers; without this the
     // request runs with no permissions context and the feed comes back empty.
-    [TestCase("/feed.xml")]
-    [TestCase("/sitemap.xml")]
-    public void SeoFiles_AreAllowedPublicPaths(string path)
+    [TestCase("/feed.xml", true)]
+    [TestCase("/sitemap.xml", true)]
+    [TestCase("/posts", false)]
+    [TestCase("/api/v2/drives", false)]
+    public void SeoFiles_AreAllowedPublicPaths(string path, bool isAllowed)
     {
-        Assert.That(Odin.Services.PublicPage.HomebasePublicPageService.IsAllowedPath(path), Is.True);
+        Assert.That(Odin.Services.PublicPage.HomebasePublicPageService.IsAllowedPath(path), Is.EqualTo(isAllowed));
     }
 }

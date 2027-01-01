@@ -23,11 +23,8 @@ public sealed record SitePage(string Address, string Title, IReadOnlyList<SiteBl
 /// <summary>A block with the settings that say what text it has; how it looks is the browser's</summary>
 public sealed record SiteBlock(string Kind)
 {
-    /// <summary>What is written on a heading, a text (Markdown) or a button</summary>
+    /// <summary>What is written on a heading, a text (Markdown) or a button; null on a text for the About text of the settings</summary>
     public string? Text { get; init; }
-
-    /// <summary>A text from the homepage settings in place of a written one: "about"</summary>
-    public string? From { get; init; }
 
     public string? Link { get; init; }
     public string? Level { get; init; }

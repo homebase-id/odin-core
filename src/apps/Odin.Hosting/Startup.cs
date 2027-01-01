@@ -427,13 +427,12 @@ public class Startup(IConfiguration configuration, IEnumerable<string> args)
                         context.Response.Headers.ContentType = MediaTypeNames.Text.Html;
 
                         var svc = context.RequestServices.GetRequiredService<HomebasePublicPageService>();
-                        var odinContext = context.RequestServices.GetRequiredService<IOdinContext>();
 
                         var indexFile = Path.Combine(publicPath, "index.html");
 
                         try
                         {
-                            await svc.WriteIndexFileAsync(indexFile, odinContext);
+                            await svc.WriteIndexFileAsync(indexFile);
                         }
                         catch (Exception)
                         {

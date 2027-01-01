@@ -14,7 +14,6 @@ namespace Odin.Services.Tests.PublicPage;
 public class HomebaseSsrServiceTests
 {
     private static readonly Guid PostFileId = Guid.Parse("11111111-1111-1111-1111-111111111111");
-    private const string PayloadBase = "https://frodo.test/api/guest/v1/drive/files/payload?alias=a&type=t";
 
     private static string Article(ChannelPost post)
     {
@@ -86,7 +85,7 @@ public class HomebaseSsrServiceTests
     {
         var post = new ChannelPost
         {
-            FileId = PostFileId, PayloadUrlBase = PayloadBase, ImageUrl = "https://x.test/main.jpg",
+            FileId = PostFileId, ImageUrl = "https://x.test/main.jpg",
             Content = new PostContent
             {
                 Type = "Article", Caption = "c", Abstract = "summary",
@@ -146,17 +145,6 @@ public class HomebaseSsrServiceTests
         var created = new UnixTimeUtc(new DateTimeOffset(2026, 3, 1, 10, 0, 0, TimeSpan.Zero));
         var html = Article(new ChannelPost { Created = created, Content = new PostContent { Caption = "c" } });
         Assert.That(html, Does.Contain("<p><time datetime='2026-03-01T10:00:00Z'>2026-03-01</time></p>"));
-    }
-
-    [Test]
-    public void PayloadUrl_EscapesTheKey_UsesAGuidFileId_AndNeedsABase()
-    {
-        var other = Guid.Parse("22222222-2222-2222-2222-222222222222");
-        var post = new ChannelPost { FileId = PostFileId, PayloadUrlBase = PayloadBase };
-        Assert.That(post.PayloadUrl("a b&c"), Is.EqualTo($"{PayloadBase}&fileId={PostFileId}&key=a%20b%26c"));
-        Assert.That(post.PayloadUrl("k", other.ToString()), Is.EqualTo($"{PayloadBase}&fileId={other}&key=k"));
-        Assert.That(post.PayloadUrl("k", "not-a-guid"), Is.EqualTo($"{PayloadBase}&fileId={PostFileId}&key=k"));
-        Assert.That(new ChannelPost { FileId = PostFileId }.PayloadUrl("k"), Is.Null);
     }
 
     [Test]

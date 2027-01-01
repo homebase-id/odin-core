@@ -11,16 +11,12 @@ public class PlateRichTextParserTests
     private static string Fixture(string name) =>
         File.ReadAllText(Path.Combine(TestContext.CurrentContext.TestDirectory, "PublicPage", "Fixtures", name));
 
-    private static string? Render(string json, PayloadUrlResolver? url = null) =>
-        PlateRichTextParser.Parse(JsonNode.Parse(json), url);
-
-    private static string? Url(string key, string? fileId) =>
-        fileId == null ? $"https://x.test/payload?key={key}" : $"https://x.test/payload?fileId={fileId}&key={key}";
+    private static string? Render(string json) => PlateRichTextParser.Parse(JsonNode.Parse(json));
 
     [Test]
     public void EditorArticle_RendersAllKnownNodes()
     {
-        var html = Render(Fixture("editor-article.json"), Url)!;
+        var html = Render(Fixture("editor-article.json"))!;
 
         // one level down: the page's h1 is its title
         Assert.That(html, Does.Contain("<h2>Trip notes</h2>"));
@@ -39,7 +35,7 @@ public class PlateRichTextParserTests
         Assert.That(html, Does.Contain("<li>Boots</li>"));
         Assert.That(html, Does.Contain("<blockquote>Not all those who wander are lost.</blockquote>"));
         Assert.That(html, Does.Contain("<pre><code>const pack = [&#39;boots&#39;];\n\npack.push(&#39;food&#39;);</code></pre>"));
-        Assert.That(html, Does.Contain("<img src=\"https://x.test/payload?key=pst_rtei0\""));
+        Assert.That(html, Does.Not.Contain("<img").And.Not.Contain("pst_rtei0"));
         Assert.That(html, Does.Contain("<p>The end.</p>"));
         Assert.That(html, Does.Contain("Second line."));
     }
@@ -47,34 +43,27 @@ public class PlateRichTextParserTests
     [Test]
     public void ImporterArticle_DoesNotThrowAndKeepsText()
     {
-        var html = Render(Fixture("importer-article.json"), Url)!;
+        var html = Render(Fixture("importer-article.json"))!;
 
         Assert.That(html, Does.Contain("<a href=\"https://blog.example.com/post\">https://blog.example.com/post</a>"));
         Assert.That(html, Does.Contain("<a href=\"https://sam.dotyou.cloud\">@sam.dotyou.cloud</a>"));
         Assert.That(html, Does.Contain("<strong>bold</strong>"));
         Assert.That(html, Does.Contain("<em><strong>bold italic</strong></em>"));
         Assert.That(html, Does.Contain("<h4>A third-level heading</h4>"));
-        Assert.That(html, Does.Contain("<figcaption>A caption</figcaption>"));
-        Assert.That(html, Does.Contain("<img src=\"https://blog.example.com/remote.jpg\" alt=\"\" />"));
+        Assert.That(html, Does.Contain("<figure><figcaption>A caption</figcaption>"));
+        Assert.That(html, Does.Not.Contain("<img").And.Not.Contain("remote.jpg"));
         Assert.That(html, Does.Contain("Inside a div"));
         Assert.That(html, Does.Contain("<blockquote><p>Quoted paragraph</p>"));
         Assert.That(html, Does.Contain("<a href=\"https://blog.example.com/post\">Read the original</a>"));
         Assert.That(html, Does.Contain("unknown tag text"));
     }
 
-    [Test]
-    public void LocalImage_WithoutPayloadUrl_RendersNothing()
+    [TestCase("""{"type":"local_image","fileKey":"k","fileId":"f1","children":[{"text":""}]}""")]
+    [TestCase("""{"type":"image","url":"https://x.test/a.jpg","children":[{"text":""}]}""")]
+    public void APicture_RendersNothing_AndLeavesNoEmptyFigure(string picture)
     {
-        var html = Render("""[{"type":"local_image","fileKey":"k","children":[{"text":""}]}]""");
-        Assert.That(html, Is.EqualTo(""));
-    }
-
-    [Test]
-    public void LocalImage_WithFileId_PassesItToThePayloadUrl()
-    {
-        var html = Render(
-            """[{"type":"local_image","fileKey":"k","fileId":"f1","children":[{"text":""}]}]""", Url);
-        Assert.That(html, Is.EqualTo("<img src=\"https://x.test/payload?fileId=f1&amp;key=k\" alt=\"\" />\n"));
+        Assert.That(Render($"[{picture}]"), Is.Empty);
+        Assert.That(Render($$"""[{"type":"figure","children":[{{picture}}]}]"""), Is.Empty);
     }
 
     [Test]
@@ -142,12 +131,9 @@ public class PlateRichTextParserTests
     }
 
     [Test]
-    public void SvgCodeBlock_RendersAsDataUriImage()
+    public void SvgCodeBlock_IsAPicture_SoNothing()
     {
-        var html = Render(CodeBlock("svg", "<svg onload=\"alert(1)\">", "<!-- don't reword --></svg>"));
-        var src = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("<svg onload=\"alert(1)\">\n<!-- don't reword --></svg>"));
-
-        Assert.That(html, Is.EqualTo($"<figure><img alt=\"Drawing\" src=\"data:image/svg+xml;base64,{src}\" /></figure>\n"));
+        Assert.That(Render(CodeBlock("svg", "<svg onload=\"alert(1)\">", "<!-- don't reword --></svg>")), Is.Empty);
     }
 
     [TestCase("javascript")]

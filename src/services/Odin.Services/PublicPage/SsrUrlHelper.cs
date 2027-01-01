@@ -10,24 +10,23 @@ public static class SsrUrlHelper
     public static string CanonicalUrl(HttpRequest request) =>
         new UriBuilder(request.Scheme, request.Host.Host) { Path = CanonicalPath(request.Path.Value) }.ToString();
 
+    /// <summary>The path without a trailing slash: /posts/blog/ is /posts/blog</summary>
+    public static string CanonicalPath(string path) => path?.TrimEnd('/') is { Length: > 0 } page ? page : "/";
+
     /// <summary>
-    /// The path without a leading /ssr segment or a trailing slash: /ssr/posts/blog/ssr-tips/ is /posts/blog/ssr-tips.
-    /// Under /ssr were the pages without scripts, before the pages themselves had their text.
+    /// Where an old /ssr address redirects to: the same page of this host. Under /ssr were the pages without scripts, before
+    /// the pages themselves had their text.
     /// </summary>
-    public static string CanonicalPath(string path)
+    public static string FromSsr(HttpRequest request)
     {
-        path = (path ?? "").TrimEnd('/');
-        if (new PathString(path).StartsWithSegments("/" + LinkPreviewDefaults.SsrPath, out var page))
+        request.Path.StartsWithSegments("/" + LinkPreviewDefaults.SsrPath, out var page);
+        // one slash at the start: with two a browser takes what follows for another host
+        page = "/" + CanonicalPath(page.Value).TrimStart('/');
+        if (page == "/home")
         {
-            // /ssr/home is the home page too
-            path = page == "/home" ? "" : page.Value;
+            page = "/";
         }
 
-        return string.IsNullOrEmpty(path) ? "/" : path;
+        return page.ToUriComponent() + request.QueryString.ToUriComponent();
     }
-
-    /// <summary>Where an old /ssr address redirects to: the same page of this host</summary>
-    public static string FromSsr(HttpRequest request) =>
-        // one slash at the start: with two a browser takes what follows for another host
-        new PathString("/" + CanonicalPath(request.Path.Value).TrimStart('/')).ToUriComponent() + request.QueryString.ToUriComponent();
 }

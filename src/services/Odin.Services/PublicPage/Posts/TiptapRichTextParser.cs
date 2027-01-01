@@ -33,10 +33,9 @@ public static class TiptapRichTextParser
     };
 
     /// <param name="doc">The Tiptap doc</param>
-    /// <param name="payloadUrl">Resolves an image's fileKey and fileId to a URL</param>
     /// <returns>The HTML, or null when the JSON is not a document this can read</returns>
-    public static string? Parse(JsonElement doc, PayloadUrlResolver? payloadUrl = null) =>
-        Guard(() => new Renderer(payloadUrl).Render(JsonObject.Create(doc)));
+    public static string? Parse(JsonElement doc) =>
+        Guard(() => new Renderer().Render(JsonObject.Create(doc)));
 
     /// <summary>
     /// The document's prose as one line of plain text, cut at a word boundary to at most maxLength characters
@@ -114,7 +113,7 @@ public static class TiptapRichTextParser
     private static bool IsInline(string? type) =>
         type is "text" or "noteLink" or "mention" or "footnoteReference" or "inlineMath" or "image" or "hardBreak";
 
-    private sealed class Renderer(PayloadUrlResolver? payloadUrl)
+    private sealed class Renderer
     {
         private readonly HashSet<string> _usedSlugs = [];
         private readonly Dictionary<string, int> _nextSuffix = [];
@@ -186,7 +185,7 @@ public static class TiptapRichTextParser
                 case "image":
                     return RenderImage(attrs);
                 case "gallery":
-                    return $"<div class=\"gallery\">{Kids(obj)}</div>\n";
+                    return Kids(obj) is { Length: > 0 } captions ? $"<div class=\"gallery\">{captions}</div>\n" : "";
                 case "callout":
                 {
                     var variant = Str(attrs?["variant"]) is { } v && CalloutLabels.ContainsKey(v) ? v : "info";
@@ -240,7 +239,7 @@ public static class TiptapRichTextParser
         {
             var source = PlainText(obj, "content");
             var lang = CodeLanguage(Str(attrs?["language"]));
-            if (LiveBlock(lang, source) is { } live) return live;
+            if (LiveBlock(lang) is { } live) return live;
 
             if (lang.Length > 32) lang = lang[..32];
 
@@ -301,25 +300,15 @@ public static class TiptapRichTextParser
             return sb.ToString();
         }
 
-        private string RenderImage(JsonObject? attrs)
+        /// <summary>What is written with a picture; the picture itself is the browser's</summary>
+        private static string RenderImage(JsonObject? attrs)
         {
-            var key = Str(attrs?["fileKey"]);
-            // an image copied from another post keeps pointing at that post's file
-            var src = key == null ? null : payloadUrl?.Invoke(key, Str(attrs?["fileId"]));
-            src ??= SafeUrl(Str(attrs?["src"]));
-            // No resolvable URL: render nothing rather than a broken image
-            if (src == null) return "";
+            // a picture the browser can't show either
+            if (Str(attrs?["fileKey"]) == null && SafeUrl(Str(attrs?["src"])) == null) return "";
 
-            var alt = Str(attrs?["alt"]);
             // Journal: a null caption shows the alt text, "" shows none, anything else replaces the alt text
-            var caption = attrs?["caption"] is null ? alt : Str(attrs["caption"]);
-            var captionHtml = string.IsNullOrWhiteSpace(caption) ? "" : $"<figcaption>{Enc(caption)}</figcaption>";
-
-            var width = Int(attrs?["width"]);
-            var widthAttr = width is > 0 and <= 10000 ? $" width=\"{width}\"" : "";
-            var align = Str(attrs?["align"]);
-            var cls = align is "left" or "right" or "center" ? $" class=\"align-{align}\"" : "";
-            return $"<figure{cls}><img src=\"{Enc(src)}\" alt=\"{Enc(alt)}\"{widthAttr} />{captionHtml}</figure>\n";
+            var caption = attrs?["caption"] is null ? Str(attrs?["alt"]) : Str(attrs["caption"]);
+            return string.IsNullOrWhiteSpace(caption) ? "" : $"<figure><figcaption>{Enc(caption)}</figcaption></figure>\n";
         }
 
         /// <summary>

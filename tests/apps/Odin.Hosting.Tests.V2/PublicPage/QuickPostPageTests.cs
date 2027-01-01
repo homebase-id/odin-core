@@ -255,7 +255,7 @@ public class QuickPostPageTests : V2Fixture
         _channelDrive = new TargetDrive { Alias = Guid.NewGuid(), Type = SystemDriveConstants.ChannelDriveType };
         await owner.Admin.CreateDrive(_channelDrive, "Broken", allowAnonymousReads: true);
         await Upload(ChannelDefinitionFileType, null, null, "not json");
-        ExpectErrorLogEvent("Failed loading the posts for the text of");
+        ExpectErrorLogEvent("Failed loading the channels for the text of a page");
 
         var html = await PublicPage("/posts");
         Assert.That(html, Does.Contain($"<title>{Identities.Frodo} | Posts</title>"));

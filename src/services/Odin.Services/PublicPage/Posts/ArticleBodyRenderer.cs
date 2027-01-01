@@ -18,11 +18,10 @@ public static class ArticleBodyRenderer
     /// </summary>
     /// <param name="bodyJson">Raw JSON text of the stored body</param>
     /// <param name="bodyDoc">The post's bodyDoc as stored, in whatever shape</param>
-    /// <param name="payloadUrl">Resolves an image's payload key and fileId (null for the post's own file) to a URL</param>
-    public static string? Render(string bodyJson, JsonElement? bodyDoc, PayloadUrlResolver? payloadUrl = null)
+    public static string? Render(string bodyJson, JsonElement? bodyDoc)
     {
-        if (TiptapDoc(bodyDoc, bodyJson) is { } doc && TiptapRichTextParser.Parse(doc, payloadUrl) is { } html) return html;
-        return PlateRichTextParser.Parse(HtmlSafe.ParseJson(bodyJson), payloadUrl);
+        if (TiptapDoc(bodyDoc, bodyJson) is { } doc && TiptapRichTextParser.Parse(doc) is { } html) return html;
+        return PlateRichTextParser.Parse(HtmlSafe.ParseJson(bodyJson));
     }
 
     /// <summary>

@@ -107,7 +107,7 @@ internal static class SiteReader
             case "text":
                 var markdown = Words(raw, "markdown");
                 return markdown != null || String(raw, "from") == "about"
-                    ? new SiteBlock(kind) { Text = markdown, From = markdown == null ? "about" : null }
+                    ? new SiteBlock(kind) { Text = markdown }
                     : null;
             case "button":
                 return Words(raw, "label") is { } label && Link(String(raw, "link"), addresses) is { } link

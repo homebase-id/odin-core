@@ -121,7 +121,7 @@ public class ProfilePublishService(
 
         if (attributeType == null || SiteDataTriggerTypes.Value.Contains(attributeType.Value))
         {
-            await TryRunAsync(() => RepublishSiteDataAsync(publishContext), "sitedata.json");
+            await TryRunAsync(() => RepublishSiteDataAsync(publishContext), StaticFileConstants.SiteDataFileName);
         }
 
         if (attributeType == null || attributeType == ThemeAttributeType)
@@ -284,7 +284,7 @@ public class ProfilePublishService(
         sections.AddRange(await BuildChannelSectionsAsync(publishContext));
 
         var config = new StaticFileConfiguration { CrossOriginBehavior = CrossOriginBehavior.Default };
-        await staticFileContentService.PublishAsync("sitedata.json", config, sections, publishContext);
+        await staticFileContentService.PublishAsync(StaticFileConstants.SiteDataFileName, config, sections, publishContext);
 
         await mediator.Publish(new PublicProfileContentPublishedNotification
         {
@@ -875,8 +875,10 @@ public class ProfilePublishService(
     /// <param name="Version">Another one for every save of the settings</param>
     public sealed record PublishedSite(Guid? FreePageFileId, JsonElement Settings, Guid? Version)
     {
+        private readonly Lazy<Site> _site = new(() => Settings.TryGetProperty("site", out var site) ? SiteReader.Read(site) : null);
+
         /// <summary>The site in the block format, or null when the homepage is a free page or an older layout</summary>
-        public Site Site { get; } = Settings.TryGetProperty("site", out var site) ? SiteReader.Read(site) : null;
+        public Site Site => _site.Value;
     }
 
     private ProfileAttributeContent DeserializeAttributeContent(string content)

@@ -20,7 +20,7 @@ namespace Odin.Hosting.Tests.V2.PublicPage;
 public static class PublicPageCall
 {
     public static async Task<string> GetAsync(OdinHost odinHost, string identity, string path, int status = StatusCodes.Status200OK,
-        HostString? host = null, string query = "")
+        HostString? host = null, string query = "", CallerContext? caller = null)
     {
         var indexFile = Path.Combine(TestContext.CurrentContext.WorkDirectory, $"{Guid.NewGuid():N}.html");
         await File.WriteAllTextAsync(indexFile,
@@ -35,7 +35,8 @@ public static class PublicPageCall
         http.Response.Body = new MemoryStream();
         scope.Resolve<IHttpContextAccessor>().HttpContext = http;
 
-        await scope.Resolve<HomebasePublicPageService>().WriteIndexFileAsync(indexFile, scope.Resolve<IOdinContext>());
+        scope.Resolve<IOdinContext>().Caller = caller;
+        await scope.Resolve<HomebasePublicPageService>().WriteIndexFileAsync(indexFile);
         File.Delete(indexFile);
         var body = Encoding.UTF8.GetString(((MemoryStream)http.Response.Body).ToArray());
         Assert.That(http.Response.StatusCode, Is.EqualTo(status), $"{path}: {body}");

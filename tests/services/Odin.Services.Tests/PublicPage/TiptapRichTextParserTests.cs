@@ -14,11 +14,7 @@ public class TiptapRichTextParserTests
     private static string Fixture(string name) =>
         File.ReadAllText(Path.Combine(TestContext.CurrentContext.TestDirectory, "PublicPage", "Fixtures", name));
 
-    private static string? Url(string key, string? fileId) =>
-        fileId == null ? $"https://x.test/payload?key={key}" : $"https://x.test/payload?fileId={fileId}&key={key}";
-
-    private static string? Render(string json, PayloadUrlResolver? url = null) =>
-        TiptapRichTextParser.Parse(JsonDocument.Parse(json).RootElement, url);
+    private static string? Render(string json) => TiptapRichTextParser.Parse(JsonDocument.Parse(json).RootElement);
 
     private static string? Excerpt(string json, int maxLength) =>
         TiptapRichTextParser.Excerpt(JsonDocument.Parse(json).RootElement, maxLength);
@@ -26,7 +22,7 @@ public class TiptapRichTextParserTests
     [Test]
     public void AllBlocks_RenderSemanticHtml()
     {
-        var html = Render(Fixture("tiptap-all-blocks.json"), Url)!;
+        var html = Render(Fixture("tiptap-all-blocks.json"))!;
 
         // one level down: the page's h1 is its title
         Assert.That(html, Does.Contain("<h2 id=\"every-block\">Every block</h2>"));
@@ -52,10 +48,8 @@ public class TiptapRichTextParserTests
         Assert.That(html, Does.Contain("<td><p>a</p>"));
         Assert.That(html, Does.Contain("<aside class=\"callout callout-warning\" role=\"note\" aria-label=\"Warning\">"));
         Assert.That(html, Does.Contain("<details><summary>More</summary>"));
-        Assert.That(html, Does.Contain(
-            "<figure class=\"align-left\"><img src=\"https://x.test/payload?key=pst_rtei0\" alt=\"A photo\" width=\"320\" /><figcaption>Its caption</figcaption></figure>"));
-        Assert.That(html, Does.Contain("<div class=\"gallery\">"));
-        Assert.That(html, Does.Contain("key=pst_rtei2"));
+        Assert.That(html, Does.Contain("<figure><figcaption>Its caption</figcaption></figure>"));
+        Assert.That(html, Does.Not.Contain("<img").And.Not.Contain("pst_rtei").And.Not.Contain("<figure></figure>"));
         Assert.That(html, Does.Contain("<a href=\"https://example.com/post\">Example post</a><p>A description</p>"));
         Assert.That(html, Does.Contain("<hr/>"));
         Assert.That(html, Does.Contain("<li id=\"fn_fn1\" value=\"1\"><p>The note</p>"));
@@ -127,17 +121,16 @@ public class TiptapRichTextParserTests
     }
 
     [Test]
-    public void Image_WithFileId_ResolvesAgainstThatFile()
+    public void APicture_IsOnlyItsCaption_AndOneWithoutIsNothing()
     {
-        var json = """
-                   {"type":"doc","content":[{"type":"paragraph","content":[
-                     {"type":"image","attrs":{"fileKey":"own","fileId":null}},
-                     {"type":"image","attrs":{"fileKey":"copied","fileId":"f2"}}]}]}
-                   """;
-        var html = Render(json, Url)!;
+        string Doc(string attrs) => $$"""{"type":"doc","content":[{"type":"gallery","content":[{"type":"image","attrs":{{attrs}}}]}]}""";
 
-        Assert.That(html, Does.Contain("src=\"https://x.test/payload?key=own\""));
-        Assert.That(html, Does.Contain("src=\"https://x.test/payload?fileId=f2&amp;key=copied\""));
+        Assert.That(Render(Doc("""{"fileKey":"own","fileId":"f2","alt":"A cow","align":"left","width":320}""")),
+            Is.EqualTo("<div class=\"gallery\"><figure><figcaption>A cow</figcaption></figure>\n</div>\n"));
+        foreach (var attrs in new[] { """{"fileKey":"own","caption":"","alt":"A cow"}""", """{"src":"https://x.test/a.jpg"}""", """{"src":"javascript:alert(1)","alt":"x"}""" })
+        {
+            Assert.That(Render(Doc(attrs)), Is.Empty, attrs);
+        }
     }
 
     [Test]
@@ -201,7 +194,7 @@ public class TiptapRichTextParserTests
     [Test]
     public void JournalArticle_RendersEveryNodeAndAttr()
     {
-        var html = Render(Fixture("journal-article.json"), Url)!;
+        var html = Render(Fixture("journal-article.json"))!;
 
         // alignment and indent are presentation, left to the JS viewer
         Assert.That(html, Does.Contain("<h2 id=\"field-notes\">Field notes</h2>"));
@@ -231,14 +224,14 @@ public class TiptapRichTextParserTests
 
         // images: the paragraph that holds them is a div; caption null shows the alt, "" shows none
         Assert.That(html, Does.Contain(
-            "<div><figure class=\"align-right\"><img src=\"https://x.test/payload?key=pst_rtei0\" alt=\"Alt &quot;quoted&quot;\" width=\"240\" /><figcaption>Alt &quot;quoted&quot;</figcaption></figure>"));
-        Assert.That(html, Does.Contain("<figure><img src=\"https://x.test/payload?key=pst_rtei1\" alt=\"Hidden caption\" /></figure>"));
+            "<div><figure><figcaption>Alt &quot;quoted&quot;</figcaption></figure>"));
+        Assert.That(html, Does.Not.Contain("Hidden caption"));
         Assert.That(html, Does.Contain("<figcaption>&lt;script&gt;alert(1)&lt;/script&gt;</figcaption>"));
         Assert.That(html, Does.Not.Contain("bad src"));
 
-        // galleries keep their images; the layout is presentation, left to the JS viewer
-        Assert.That(html, Does.Contain("<div class=\"gallery\"><figure class=\"align-left\"><img src=\"https://x.test/payload?key=pst_rtei3\" alt=\"M1\" width=\"500\" />"));
-        Assert.That(html, Does.Contain("<div class=\"gallery\"><figure><img src=\"https://x.test/payload?key=pst_rtei7\""));
+        // galleries keep their captions; the layout is presentation, left to the JS viewer, and so are the pictures
+        Assert.That(html, Does.Contain("<div class=\"gallery\"><figure><figcaption>M1</figcaption></figure>"));
+        Assert.That(html, Does.Not.Contain("<img").And.Not.Contain("pst_rtei").And.Not.Contain("<figure></figure>"));
         Assert.That(html, Does.Not.Contain("gallery-"));
 
         // link previews
@@ -266,7 +259,7 @@ public class TiptapRichTextParserTests
     [Test]
     public void JournalArticle_LiveBlocksRenderWithoutSource()
     {
-        var html = Render(Fixture("journal-article.json"), Url)!;
+        var html = Render(Fixture("journal-article.json"))!;
 
         // html and react: a placeholder, and none of their source
         Assert.That(html, Does.Contain("<p><em>Interactive block: open the page to view it.</em></p>"));
@@ -277,8 +270,8 @@ public class TiptapRichTextParserTests
         // mermaid: the server can't draw it
         Assert.That(html, Does.Contain("<p><em>Diagram: open the page to view it.</em></p>"));
         Assert.That(html, Does.Not.Contain("graph TD"));
-        // svg: an img, which runs no script
-        Assert.That(html, Does.Contain(SvgImg("<svg onload=\"alert(1)\"><script>alert(2)</script></svg>")));
+        // svg: a picture, so nothing
+        Assert.That(html, Does.Not.Contain("alert(2)").And.Not.Contain("base64"));
         Assert.That(html, Does.Not.Contain("language-svg"));
         // the rest of the info string is not the language
         Assert.That(html, Does.Not.Contain("k3f9"));
@@ -287,9 +280,6 @@ public class TiptapRichTextParserTests
         Assert.That(html, Does.Contain("<pre><code class=\"language-scriptalert1script\">evil language</code></pre>"));
         Assert.That(html, Does.Contain("<pre><code>plain code</code></pre>"));
     }
-
-    private static string SvgImg(string svg) =>
-        $"<figure><img alt=\"Drawing\" src=\"data:image/svg+xml;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(svg))}\" /></figure>";
 
     private static string CodeBlock(string? language, string source) =>
         new JsonObject
@@ -326,27 +316,9 @@ public class TiptapRichTextParserTests
     [TestCase("svg")]
     [TestCase("svg id=k3f9")]
     [TestCase("SVG wide id=k3f9")]
-    public void SvgLiveBlock_RendersAsDataUriImage(string language)
+    public void SvgLiveBlock_IsAPicture_SoNothing(string language)
     {
-        const string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><!-- don't reword --><circle r=\"4\"/></svg>";
-        Assert.That(Render(CodeBlock(language, svg)), Is.EqualTo(SvgImg(svg) + "\n"));
-    }
-
-    [Test]
-    public void SvgLiveBlock_Blank_RendersNothing()
-    {
-        Assert.That(Render(CodeBlock("svg", " \n ")), Is.EqualTo(""));
-    }
-
-    [Test]
-    public void SvgLiveBlock_OverTheCap_RendersPlaceholder()
-    {
-        var atCap = "<svg>" + new string('x', HtmlSafe.MaxSvgBytes - 11) + "</svg>";
-        Assert.That(Encoding.UTF8.GetByteCount(atCap), Is.EqualTo(HtmlSafe.MaxSvgBytes));
-        Assert.That(Render(CodeBlock("svg", atCap)), Does.StartWith("<figure><img"));
-
-        Assert.That(Render(CodeBlock("svg", atCap + " ")),
-            Is.EqualTo("<p><em>Drawing: open the page to view it.</em></p>\n"));
+        Assert.That(Render(CodeBlock(language, "<svg xmlns=\"http://www.w3.org/2000/svg\"><circle r=\"4\"/></svg>")), Is.Empty);
     }
 
     [TestCase("ts", "<pre><code class=\"language-ts\">// keep &lt;b&gt;</code></pre>\n")]
@@ -361,7 +333,7 @@ public class TiptapRichTextParserTests
     [Test]
     public void JournalArticle_EmitsNoScriptOrUnsafeMarkup()
     {
-        var html = Render(Fixture("journal-article.json"), Url)!;
+        var html = Render(Fixture("journal-article.json"))!;
 
         Assert.That(html, Does.Not.Contain("<script"));
         Assert.That(html, Does.Not.Contain("<svg"));

@@ -14,6 +14,13 @@ internal sealed record MenuItem(string Title, string Href);
 /// <param name="Site">The site the page is of, or null for an older layout</param>
 internal sealed record PageOutline(string Key, IReadOnlyList<SiteBlock> Blocks, IReadOnlyList<MenuItem> Menu, Site? Site)
 {
+    /// <summary>
+    /// The addresses to index, each once: the site's home page is at /, also when it has an address of its own. A channel
+    /// and a post have theirs besides these.
+    /// </summary>
+    internal static IEnumerable<string> IndexedPaths(Site? site) => OlderLayouts.Paths.Concat(
+        (site?.Pages ?? []).Where(page => page.Address != site!.Home).Select(page => $"/{page.Address}")).Distinct();
+
     /// <param name="settings">The homepage settings</param>
     /// <param name="site">The active site, when it is one in the block format</param>
     /// <param name="path">The address, without a trailing slash</param>

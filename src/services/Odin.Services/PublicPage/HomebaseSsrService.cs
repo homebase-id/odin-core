@@ -46,9 +46,7 @@ public class HomebaseSsrService(
             // one bad channel must not take the others with it
             try
             {
-                // by drive alias, as a slug would scan every channel drive again
-                var (posts, _) = await channelContentService.GetChannelPosts(
-                    channel.DriveAlias.ToString(), odinContext, maxPosts: MaxFeedItems, includePayloadBody: false,
+                var posts = await channelContentService.GetChannelPosts(channel.DriveAlias, odinContext, maxPosts: MaxFeedItems,
                     cancellationToken: cancellationToken, dataType: HomebaseChannelContentService.ArticleDataType);
 
                 foreach (var post in posts.Where(p => p.Content.IsArticle))
@@ -106,7 +104,7 @@ public class HomebaseSsrService(
             foreach (var channel in channels)
             {
                 var channelKey = channel.Slug;
-                var (idList, _) = await channelContentService.GetChannelPostIds(channelKey, odinContext, 1000);
+                var idList = await channelContentService.GetChannelPostIds(channel.DriveAlias, odinContext, 1000);
                 DateTime? channelLatest = idList.Count == 0 ? null : idList.Max(p => p.modified.ToDateTime());
                 latestPost = new[] { latestPost, channelLatest }.Max();
                 channelEntries.AppendLine(Template(Page(ChannelPath(channelKey)), channelLatest));
@@ -126,14 +124,9 @@ public class HomebaseSsrService(
             logger.LogError(e, "Failed rendering posts in sitemap");
         }
 
-        contentBuilder.AppendLine(Template(Page("/"), latestPost));
-        contentBuilder.AppendLine(Template(Page("/connections")));
-        contentBuilder.AppendLine(Template(Page("/links")));
-        contentBuilder.AppendLine(Template(Page("/about")));
-        contentBuilder.AppendLine(Template(Page("/posts"), latestPost));
-        foreach (var page in (site?.Pages ?? []).Where(page => page.Address != site!.Home && !OlderLayouts.Paths.Contains($"/{page.Address}")))
+        foreach (var path in PageOutline.IndexedPaths(site))
         {
-            contentBuilder.AppendLine(Template(Page($"/{page.Address}")));
+            contentBuilder.AppendLine(Template(Page(path), path is "/" or "/posts" ? latestPost : null));
         }
 
         contentBuilder.Append(channelEntries);
@@ -175,13 +168,8 @@ public class HomebaseSsrService(
         }
 
         // as odin-js RelatedArticles: of the channel's newest four articles the first three that aren't this one
-        var (posts, _) = await channelContentService.GetChannelPosts(
-            channelKey,
-            odinContext,
-            maxPosts: 4,
-            includePayloadBody: false,
-            cancellationToken: cancellationToken,
-            dataType: HomebaseChannelContentService.ArticleDataType);
+        var posts = await channelContentService.GetChannelPosts(post.DriveAlias, odinContext, maxPosts: 4,
+            cancellationToken: cancellationToken, dataType: HomebaseChannelContentService.ArticleDataType);
 
         var items = posts.Where(p => p.FileId != post.FileId).Take(3)
             .Select(p => (p.Content.UrlKey, Title: MarkdownText.ToTitle(p.Content.Caption)))
@@ -236,7 +224,7 @@ public class HomebaseSsrService(
             var bodyJson = Convert.ToString(post.Content.Body) ?? string.Empty;
             if (!string.IsNullOrEmpty(bodyJson))
             {
-                contentBuilder.AppendLine($"<div>{PageText.WithoutPictures(ArticleBodyRenderer.Render(bodyJson, post.Content.BodyDoc))}</div>");
+                contentBuilder.AppendLine($"<div>{ArticleBodyRenderer.Render(bodyJson, post.Content.BodyDoc)}</div>");
             }
         }
         catch (Exception e)

@@ -58,7 +58,7 @@ public class HomebaseChannelContentService(
             return null;
         }
 
-        var post = await ParsePostFile(postFile, targetDrive, PayloadUrlBase(targetDrive), odinContext, cancellationToken);
+        var post = await ParsePostFile(postFile, targetDrive, odinContext, cancellationToken, includePayloadBody: true);
         var channelFile = await QueryBatchFirstFile(targetDrive, odinContext, fileType: ChannelDefinitionFileType);
         var channel = channelFile == null
             ? null
@@ -102,22 +102,64 @@ public class HomebaseChannelContentService(
             : channels.FirstOrDefault(c => string.Equals(c.Slug, channelKey, StringComparison.InvariantCultureIgnoreCase));
     }
 
+    /// <summary>The channel's newest posts, newest first, without the full text a long one has in a payload</summary>
     /// <param name="dataType">Only posts with this appData.dataType, e.g. <see cref="ArticleDataType"/>; null for all</param>
-    /// <param name="includePayloadBody">
-    /// When true, each post's full-text body is loaded from its payload (an extra storage read per post).
-    /// List/preview callers that only render header fields (caption, slug, abstract, date) should pass false.
-    /// </param>
-    public async Task<(List<ChannelPost> channelPosts, string cursor)> GetChannelPosts(
-        string channelKey,
+    public async Task<List<ChannelPost>> GetChannelPosts(
+        Guid driveAlias,
         IOdinContext odinContext,
-        UnixTimeUtc? fromTimestamp = null,
         int maxPosts = 10,
-        bool includePayloadBody = true,
         CancellationToken cancellationToken = default,
         int? dataType = null)
     {
-        var targetDrive = await GetChannelDrive(channelKey, odinContext);
+        var targetDrive = GetReadableChannelDrive(driveAlias, odinContext);
 
+        var channelPosts = new List<ChannelPost>();
+        foreach (var sr in await QueryNewestPosts(targetDrive, maxPosts, dataType, odinContext))
+        {
+            // logger.LogDebug("The DSR content: [{c}]", sr.FileMetadata.AppData.Content);
+            try
+            {
+                channelPosts.Add(await ParsePostFile(sr, targetDrive, odinContext, cancellationToken, includePayloadBody: false));
+            }
+            catch (OdinPayloadTooLargeException)
+            {
+                // Logged in ParsePostFile; one post over the cap must not take the whole listing down
+            }
+        }
+
+        return channelPosts;
+    }
+
+    public async Task<List<(string id, UnixTimeUtc modified)>> GetChannelPostIds(Guid driveAlias, IOdinContext odinContext, int maxPosts)
+    {
+        var targetDrive = GetReadableChannelDrive(driveAlias, odinContext);
+
+        logger.LogDebug("Processing posts for channel: [{ck}]", driveAlias);
+
+        var list = new List<(string, UnixTimeUtc Updated)>();
+        foreach (var postHeader in await QueryNewestPosts(targetDrive, maxPosts, dataType: null, odinContext))
+        {
+            var content = postHeader.FileMetadata.AppData.Content;
+            var pc = OdinSystemSerializer.Deserialize<PostContent>(content);
+
+            // logger.LogDebug("Raw post content for fileId:{fid} [{pc}]", postHeader.FileId, content);
+
+            var id = pc?.UrlKey;
+            if (string.IsNullOrEmpty(id))
+            {
+                continue;
+            }
+
+            logger.LogDebug("For fileId: {fix}; using Id:{id} ", postHeader.FileId, id);
+            list.Add((id, postHeader.FileMetadata.Updated));
+        }
+
+        return list;
+    }
+
+    private async Task<IEnumerable<SharedSecretEncryptedFileHeader>> QueryNewestPosts(TargetDrive targetDrive, int maxPosts, int? dataType,
+        IOdinContext odinContext)
+    {
         var qp = new FileQueryParamsV1
         {
             TargetDrive = targetDrive,
@@ -135,86 +177,10 @@ public class HomebaseChannelContentService(
             ExcludeServerMetaData = true,
             IncludeTransferHistory = false,
             Sorting = QueryBatchSortField.UserDate,
-            Ordering = QueryBatchSortOrder.NewestFirst,
-            Cursor = fromTimestamp == null ? null : QueryBatchCursor.FromStartPoint(fromTimestamp.GetValueOrDefault())
+            Ordering = QueryBatchSortOrder.NewestFirst
         };
 
-        var batch = await fileSystem.Query.GetBatch(driveId: targetDrive.Alias, qp, options, odinContext);
-
-        var payloadUrlBase = PayloadUrlBase(targetDrive);
-        var channelPosts = new List<ChannelPost>();
-        foreach (var sr in batch.SearchResults)
-        {
-            // logger.LogDebug("The DSR content: [{c}]", sr.FileMetadata.AppData.Content);
-            try
-            {
-                channelPosts.Add(await ParsePostFile(sr, targetDrive, payloadUrlBase, odinContext, cancellationToken, includePayloadBody));
-            }
-            catch (OdinPayloadTooLargeException)
-            {
-                // Logged in ParsePostFile; one post over the cap must not take the whole listing down
-            }
-        }
-
-        return (channelPosts, batch.Cursor?.pagingCursor?.Time.milliseconds.ToString() ?? "");
-    }
-
-    public async Task<(List<(string id, UnixTimeUtc modified)> channelPosts, string cursor)> GetChannelPostIds(
-        string channelKey,
-        IOdinContext odinContext,
-        int maxPosts,
-        CancellationToken cancellationToken = default)
-    {
-        var targetDrive = await GetChannelDrive(channelKey, odinContext);
-
-        var qp = new FileQueryParamsV1
-        {
-            TargetDrive = targetDrive,
-            FileType = [PostFileType],
-            // a soft-deleted post leaves a tombstone (empty content, null payloads) that still matches the file type
-            FileState = [FileState.Active]
-        };
-
-        var options = new QueryBatchResultOptions
-        {
-            MaxRecords = maxPosts,
-            IncludeHeaderContent = true,
-            ExcludePreviewThumbnail = true,
-            ExcludeServerMetaData = true,
-            IncludeTransferHistory = false,
-            Sorting = QueryBatchSortField.UserDate,
-            Ordering = QueryBatchSortOrder.NewestFirst,
-            Cursor = null
-        };
-
-        var batch = await fileSystem.Query.GetBatch(driveId: targetDrive.Alias, qp, options, odinContext);
-
-        logger.LogDebug("Processing posts for channel: [{ck}]", channelKey);
-
-        var list = new List<(string, UnixTimeUtc Updated)>();
-        foreach (var postHeader in batch.SearchResults)
-        {
-            var content = postHeader.FileMetadata.AppData.Content;
-            var pc = OdinSystemSerializer.Deserialize<PostContent>(content);
-
-            // logger.LogDebug("Raw post content for fileId:{fid} [{pc}]", postHeader.FileId, content);
-
-            var id = pc?.UrlKey;
-            if (string.IsNullOrEmpty(id))
-            {
-                continue;
-            }
-
-            logger.LogDebug("For fileId: {fix}; using Id:{id} ", postHeader.FileId, id);
-            list.Add(
-                (
-                    id,
-                    postHeader.FileMetadata.Updated
-                )
-            );
-        }
-
-        return (list, batch.Cursor?.pagingCursor?.Time.milliseconds.ToString() ?? "");
+        return (await fileSystem.Query.GetBatch(driveId: targetDrive.Alias, qp, options, odinContext)).SearchResults;
     }
 
     private async Task<SharedSecretEncryptedFileHeader> QueryBatchFirstFile(TargetDrive targetDrive, IOdinContext odinContext,
@@ -277,15 +243,7 @@ public class HomebaseChannelContentService(
         TargetDrive targetDrive = null;
         if (Guid.TryParse(channelKey, out var channelId))
         {
-            odinContext.PermissionsContext.AssertHasDrivePermission(channelId, DrivePermission.Read);
-
-            // fetch by id; use the channelId directly as drive alias
-            targetDrive = new TargetDrive()
-            {
-                Alias = channelId,
-                Type = SystemDriveConstants.ChannelDriveType
-            };
-            return targetDrive;
+            return GetReadableChannelDrive(channelId, odinContext);
         }
 
         //look up slug
@@ -318,6 +276,12 @@ public class HomebaseChannelContentService(
         return targetDrive;
     }
 
+    private static TargetDrive GetReadableChannelDrive(Guid driveAlias, IOdinContext odinContext)
+    {
+        odinContext.PermissionsContext.AssertHasDrivePermission(driveAlias, DrivePermission.Read);
+        return new TargetDrive { Alias = driveAlias, Type = SystemDriveConstants.ChannelDriveType };
+    }
+
     private async Task<IEnumerable<StorageDrive>> GetPermissibleChannelDrives(IOdinContext odinContext)
     {
         var channelDrivesPage = await driveManager.GetDrivesAsync(
@@ -328,24 +292,12 @@ public class HomebaseChannelContentService(
         return permissibleChannels;
     }
 
-    /// <summary>Guest payload URL on the channel drive, without the fileId and payload key; null outside a request</summary>
-    private string PayloadUrlBase(TargetDrive channelDrive)
-    {
-        var request = httpContextAccessor.HttpContext?.Request;
-        // Host with its port, so the URL also works off the default port
-        return request == null
-            ? null
-            : $"{request.Scheme}://{request.Host.ToUriComponent()}/api/guest/v1/drive/files/payload" +
-              $"?alias={channelDrive.Alias}&type={channelDrive.Type}";
-    }
-
     private async Task<ChannelPost> ParsePostFile(
         SharedSecretEncryptedFileHeader postFile,
         TargetDrive channelDrive,
-        string payloadUrlBase,
         IOdinContext odinContext,
         CancellationToken cancellationToken,
-        bool includePayloadBody = true)
+        bool includePayloadBody)
     {
         async Task<PostContent> LoadPayload(InternalDriveFileId fileId, string key)
         {
@@ -484,7 +436,7 @@ public class HomebaseChannelContentService(
         var post = new ChannelPost()
         {
             FileId = fileId.FileId,
-            PayloadUrlBase = payloadUrlBase,
+            DriveAlias = channelDrive.Alias,
             Content = content,
             ImageUrl = imageUrl,
             ImageWidth = imageUrl == null ? null : theThumbnail.PixelWidth,

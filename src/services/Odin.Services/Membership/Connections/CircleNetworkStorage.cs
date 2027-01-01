@@ -183,6 +183,13 @@ public class CircleNetworkStorage
         return (mappedRecords, nextCursor);
     }
 
+    /// <summary>Who <see cref="GetListAsync"/> lists, without the record and grants of each</summary>
+    public async Task<List<OdinId>> GetIdentitiesAsync(ConnectionStatus connectionStatus)
+    {
+        var (records, _) = await _db.ConnectionsCached.PagingByCreatedAsync(int.MaxValue, (int)connectionStatus, null);
+        return records.Select(record => record.identity).ToList();
+    }
+
     /// <summary>
     /// Creates a new icr key; fails if one already exists
     /// </summary>

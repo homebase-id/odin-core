@@ -4,8 +4,11 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
+using Autofac;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using Odin.Core;
+using Odin.Core.Cryptography;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Database;
 using Odin.Core.Time;
@@ -22,6 +25,7 @@ using Odin.Services.Contacts;
 using Odin.Services.Drives;
 using Odin.Services.Drives.FileSystem.Base.Upload;
 using Odin.Services.Profile;
+using Odin.Services.PublicPage;
 
 namespace Odin.Hosting.Tests.V2.PublicPage;
 
@@ -160,6 +164,35 @@ public class PageTextPageTests : PublicPageFixture
         }
     }
 
+    /// <summary>The owner console lists archived drives, to its owner; a page is an anonymous visitor's all the same</summary>
+    [Test]
+    public async Task AnArchivedChannel_IsNowhere_AlsoWhenTheOwnerWithTheMasterKeyAsks()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await SaveSettingsAsync(owner, Settings(Bakery));
+        var channel = await CreateChannelAsync(owner, "Old news", "old-news");
+        var id = Guid.NewGuid();
+        await UploadAsync(owner, channel, PostFileType,
+            OdinSystemSerializer.Serialize(new { type = "Tweet", caption = "An archived post", id = id.ToString("N") }), tag: id);
+        var master = new CallerContext(owner.Identity, Guid.NewGuid().ToByteArray().ToSensitiveByteArray(), SecurityGroupType.Owner);
+        string[] addresses = ["/posts/old-news", $"/posts/{channel.Alias}", $"/posts/old-news/{id:N}", $"/posts/{channel.Alias}/{id:N}"];
+        foreach (var address in addresses)
+        {
+            Assert.That(await PublicPageCall.GetAsync(Host, Identities.Frodo, address, caller: master), Does.Contain("An archived post"), address);
+        }
+
+        Assert.That((await owner.Admin.SetArchiveFlag(channel, archived: true)).IsSuccessStatusCode, Is.True);
+        await using var scope = Host.GetTenantScope(Identities.Frodo).BeginLifetimeScope();
+        var visitor = await scope.Resolve<LinkPreviewAuthenticationService>().GetAnonymousContextAsync();
+        Assert.That(visitor.PermissionsContext.HasDrivePermission(channel.Alias, DrivePermission.Read), Is.False);
+        foreach (var address in addresses)
+        {
+            Assert.That(await PublicPageCall.GetAsync(Host, Identities.Frodo, address, status: 404, caller: master), Does.Not.Contain("rchived post"), address);
+        }
+
+        Assert.That(await PublicPageCall.GetAsync(Host, Identities.Frodo, "/posts", caller: master), Does.Contain("<main").And.Not.Contain("Old news"));
+    }
+
     [Test]
     public async Task Connections_AreLinks_WhenTheOwnerLetsAnyoneSeeThem_AndNotOneIsOtherwise()
     {
@@ -235,8 +268,8 @@ public class PageTextPageTests : PublicPageFixture
         await PostAsync(owner, await CreateChannelAsync(owner, "News", "news"), "A good post");
         var broken = await CreateChannelAsync(owner, "Broken", "broken");
         await UploadAsync(owner, broken, PostFileType, "not json");
-        ExpectErrorLogEvent("Failed deserializing post content from header", count: 4);
-        ExpectErrorLogEvent("Failed loading the posts for the text of", count: 2);
+        ExpectErrorLogEvent("Failed deserializing post content from header", count: 2);
+        ExpectErrorLogEvent("Failed loading the posts of channel", count: 2);
 
         using var visitor = Visitor();
         for (var visit = 0; visit < 2; visit++)
