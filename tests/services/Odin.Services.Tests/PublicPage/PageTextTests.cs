@@ -37,6 +37,7 @@ public class PageTextTests
             var html = TextOf(fixture, page!).ReplaceLineEndings("\n");
             TiptapRichTextParserTests.AssertNothingToMistake(html);
             page!["text"] = new JsonArray(html.TrimEnd().Split('\n').Select(line => (JsonNode)line).ToArray());
+            if (FirstPostsOf(fixture, page) is { } first) page["first"] = first;
         }
 
         var actual = Path.Combine(TestContext.CurrentContext.WorkDirectory, Fixture);
@@ -47,6 +48,7 @@ public class PageTextTests
         foreach (var (was, now) in expected["pages"]!.AsArray().Zip(fixture["pages"]!.AsArray()))
         {
             Assert.That(now!["text"]!.ToJsonString(), Is.EqualTo(was!["text"]?.ToJsonString()), $"{now["name"]}: the new texts are in {actual}");
+            Assert.That(now["first"]?.ToJsonString(), Is.EqualTo(was["first"]?.ToJsonString()), $"{now["name"]}: the new ones are in {actual}");
         }
     }
 
@@ -54,19 +56,42 @@ public class PageTextTests
     {
         if (page["path"]!.GetValue<string>().Split('/') is ["", "posts", var slug, .. var post]) return PostTextOf(fixture, page, slug, post);
 
-        var settings = page["template"] is { } template
-            ? new JsonObject { ["themeId"] = "222", ["site"] = fixture["templates"]![template.GetValue<string>()]!.DeepClone() }
-            : page["settings"]!;
-        return Write(settings.ToJsonString(), page["path"]!.GetValue<string>(), new PageData
+        return Write(SettingsOf(fixture, page), page["path"]!.GetValue<string>(), new PageData
         {
             Identity = fixture["identity"]!.GetValue<string>(),
             Profile = ProfileOf(fixture["siteData"]!.AsObject()),
-            Channels = fixture["channels"]!.AsArray().Select(channel => new ChannelPosts(
-                OdinSystemSerializer.Deserialize<ChannelDefinition>(channel!["definition"]!.ToJsonString())!,
-                PostsOf(channel))).ToList(),
+            Channels = ChannelsOf(fixture),
             Connections = fixture["connections"]!.AsArray().Select(c => c!.GetValue<string>()).ToList(),
             Following = fixture["following"]!.AsArray().Select(c => c!.GetValue<string>()).ToList()
         }) ?? "";
+    }
+
+    private static string SettingsOf(JsonNode fixture, JsonNode page) => (page["template"] is { } template
+        ? new JsonObject { ["themeId"] = "222", ["site"] = fixture["templates"]![template.GetValue<string>()]!.DeepClone() }
+        : page["settings"]!).ToJsonString();
+
+    private static List<ChannelPosts> ChannelsOf(JsonNode fixture) => fixture["channels"]!.AsArray().Select(channel =>
+    {
+        var definition = OdinSystemSerializer.Deserialize<ChannelDefinition>(channel!["definition"]!.ToJsonString())!;
+        definition.DriveAlias = channel["alias"]!.GetValue<Guid>();
+        return new ChannelPosts(definition, PostsOf(channel));
+    }).ToList();
+
+    /// <summary>How many posts of each channel the page's data has; null for a page without lists of posts</summary>
+    private static JsonObject? FirstPostsOf(JsonNode fixture, JsonNode page)
+    {
+        using var settings = JsonDocument.Parse(SettingsOf(fixture, page));
+        var site = settings.RootElement.TryGetProperty("site", out var value) ? SiteReader.Read(value) : null;
+        if (PageOutline.At(settings.RootElement, site, page["path"]!.GetValue<string>()) is not { } outline) return null;
+
+        var channels = ChannelsOf(fixture);
+        var (together, perChannel) = new PagePosts(channels).DrawnFirst(outline.AllBlocks);
+        JsonObject Counts(Dictionary<Guid, ChannelPost?> last) => new(last.Select(l => KeyValuePair.Create(l.Key.ToString(),
+            (JsonNode?)(channels.First(c => c.Channel.DriveAlias == l.Key).Posts.ToList().IndexOf(l.Value!) + 1))));
+        var first = new JsonObject();
+        if (together != null) first["posts"] = Counts(together);
+        if (perChannel.Count > 0) first["channelPosts"] = Counts(perChannel);
+        return first.Count > 0 ? first : null;
     }
 
     /// <summary>The text of a channel's page, of a post's, or of one of its pictures'</summary>
@@ -90,7 +115,7 @@ public class PageTextTests
         {
             if (opened["payloads"]?[key] is { } payload)
             {
-                content = HomebaseChannelContentService.Merge(content, payload.Deserialize<Dictionary<string, JsonElement>>()!).Json;
+                content = HomebaseChannelContentService.Merge(content, payload.Deserialize<JsonElement>()).Json;
             }
         }
 

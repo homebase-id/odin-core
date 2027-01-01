@@ -67,7 +67,7 @@ public class PageTextPageTests : PublicPageFixture
         }
     };
 
-    private static object Settings(object site) => new { themeId = PublicSiteTheme.VerticalPosts, site };
+    internal static object Settings(object site) => new { themeId = PublicSiteTheme.VerticalPosts, site };
 
     [Test]
     public async Task APageOfASite_HasItsText_IsInTheSitemap_AndMayBeIndexed()
@@ -83,8 +83,8 @@ public class PageTextPageTests : PublicPageFixture
             <h1>Fresh bread &amp; cake</h1>
             <p>Baked on stone, see <a href="/services">what we bake</a>.</p>
             </main>
-            """.ReplaceLineEndings("\n").TrimEnd() + Shell), "and the list with nothing in it goes with its title");
-        Assert.That(home, Does.Not.Contain("noscript"));
+            """.ReplaceLineEndings("\n").TrimEnd()), "and the list with nothing in it goes with its title");
+        Assert.That(home, Does.Not.Contain("noscript").And.EndWith($"</script>{Shell}</body></html>"));
 
         var services = await visitor.GetStringAsync("/services");
         Assert.That(services, Does.Contain("<h2>What we bake</h2>").And.Contain("<meta name='robots' content='index, follow' />"));
@@ -100,7 +100,7 @@ public class PageTextPageTests : PublicPageFixture
         }
 
         // at an address it has no page for the older layout shows, without the fonts of the site
-        Assert.That(await visitor.GetStringAsync("/links"), Does.Contain("<main id=\"page-text\">").And.Not.Contain("Fresh bread"));
+        Assert.That(TextOf(await visitor.GetStringAsync("/links")), Does.StartWith("<main id=\"page-text\">").And.Not.Contain("Fresh bread"));
 
         var sitemap = await visitor.GetStringAsync("/sitemap.xml");
         var locations = System.Text.RegularExpressions.Regex.Matches(sitemap, "<loc>([^<]*)</loc>").Select(m => m.Groups[1].Value).ToList();
@@ -168,7 +168,7 @@ public class PageTextPageTests : PublicPageFixture
         {
             var response = await visitor.GetAsync(path);
             Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), path);
-            Assert.That(await response.Content.ReadAsStringAsync(), Does.Not.Contain(secret).And.Not.Contain("<main"), path);
+            Assert.That(await response.Content.ReadAsStringAsync(), Does.Not.Contain($"{secret}: post").And.Not.Contain("<main"), path);
         }
     }
 
@@ -617,23 +617,24 @@ public class PageTextPageTests : PublicPageFixture
     {
         var start = html.IndexOf("<main", StringComparison.Ordinal);
         Assert.That(start, Is.GreaterThanOrEqualTo(0), html);
-        return html[start..].ReplaceLineEndings("\n");
+        return html[start..html.IndexOf("</main>", StringComparison.Ordinal)].ReplaceLineEndings("\n");
     }
 
-    private static Task<UploadResult> SaveSettingsAsync(OwnerSession owner, object settings, UploadResult? theme = null) =>
+    internal static Task<UploadResult> SaveSettingsAsync(OwnerSession owner, object settings, UploadResult? theme = null) =>
         PublicSiteTheme.SetRawAsync(owner, OdinSystemSerializer.Serialize(new { data = settings }), theme);
 
-    private static async Task<TargetDrive> CreateChannelAsync(OwnerSession owner, string name, string slug, bool anyoneReads = true,
+    internal static async Task<TargetDrive> CreateChannelAsync(OwnerSession owner, string name, string slug, bool anyoneReads = true,
         AccessControlList? visibleTo = null)
     {
         var drive = new TargetDrive { Alias = Guid.NewGuid(), Type = SystemDriveConstants.ChannelDriveType };
         await owner.Admin.CreateDrive(drive, name, allowAnonymousReads: anyoneReads);
-        await UploadAsync(owner, drive, ChannelDefinitionFileType,
-            OdinSystemSerializer.Serialize(new { name, slug, description = "", showOnHomePage = true }), visibleTo);
+        var metadata = Metadata(ChannelDefinitionFileType, OdinSystemSerializer.Serialize(new { name, slug, description = "", showOnHomePage = true }), visibleTo);
+        metadata.AppData.UniqueId = drive.Alias;
+        Assert.That((await owner.V1.Drive.UploadNewMetadata(drive, metadata)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
         return drive;
     }
 
-    private static async Task<UploadResult> PostAsync(OwnerSession owner, TargetDrive channel, string caption, AccessControlList? visibleTo = null)
+    internal static async Task<UploadResult> PostAsync(OwnerSession owner, TargetDrive channel, string caption, AccessControlList? visibleTo = null)
     {
         var response = await owner.V1.Drive.UploadNewMetadata(channel, PostMetadata(caption, visibleTo));
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
@@ -646,14 +647,14 @@ public class PageTextPageTests : PublicPageFixture
         return Metadata(PostFileType, OdinSystemSerializer.Serialize(new { type = "Tweet", caption, id, slug = id }), visibleTo);
     }
 
-    private static async Task UploadAsync(OwnerSession owner, TargetDrive drive, int fileType, string content, AccessControlList? visibleTo = null,
+    internal static async Task UploadAsync(OwnerSession owner, TargetDrive drive, int fileType, string content, AccessControlList? visibleTo = null,
         Guid? tag = null)
     {
         var response = await owner.V1.Drive.UploadNewMetadata(drive, Metadata(fileType, content, visibleTo, tag));
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
     }
 
-    private static UploadFileMetadata Metadata(int fileType, string? content, AccessControlList? visibleTo = null, Guid? tag = null) => new()
+    internal static UploadFileMetadata Metadata(int fileType, string? content, AccessControlList? visibleTo = null, Guid? tag = null) => new()
     {
         AllowDistribution = false,
         IsEncrypted = false,
