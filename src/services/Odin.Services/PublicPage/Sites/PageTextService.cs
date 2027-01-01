@@ -25,6 +25,9 @@ public class PageTextService(
     ITenantLevel1Cache<PageTextService> cache,
     ILogger<PageTextService> logger)
 {
+    /// <summary>At most so many connections are in a text, and as many that the owner follows</summary>
+    internal const int MaxIdentities = 500;
+
     /// <param name="settings">The homepage settings</param>
     /// <param name="path">The address, without a trailing slash</param>
     /// <param name="visitor">An anonymous visitor, whoever asks</param>
@@ -46,10 +49,10 @@ public class PageTextService(
                 : page.Has("channels") ? await LoadPostsAsync(1, visitor)
                 : [],
             Connections = showsConnections
-                ? (await circleNetworkService.GetConnectedOdinIdsAsync(visitor)).Select(odinId => odinId.DomainName).ToList()
+                ? (await circleNetworkService.GetConnectedOdinIdsAsync(MaxIdentities, visitor)).Select(odinId => odinId.DomainName).ToList()
                 : [],
             Following = showsFollowing
-                ? (await followerService.GetIdentitiesIFollowAsync(int.MaxValue, null, visitor)).Results.ToList()
+                ? (await followerService.GetIdentitiesIFollowAsync(MaxIdentities, null, visitor)).Results.ToList()
                 : []
         });
     }

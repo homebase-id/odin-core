@@ -3818,6 +3818,128 @@
         "<h2>Latest posts</h2>",
         "<ul><li><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></li><li><a href=\"/posts/kitchen/soup\">Soup for a week</a></li></ul>"
       ]
+    },
+    {
+      "name": "Long post",
+      "path": "/posts/kitchen/long",
+      "settings": {
+        "themeId": "222"
+      },
+      "post": {
+        "fileId": "c0000029-0000-4000-8000-000000000000",
+        "userDate": 1797852400000,
+        "content": {
+          "id": "b0000029000040008000000000000000",
+          "channelId": "a1000000000040008000000000000002",
+          "type": "Tweet",
+          "slug": "long",
+          "caption": "We walked until..."
+        },
+        "payloads": {
+          "pst_text": {
+            "type": "Tweet",
+            "caption": "We walked until the lamps were lit"
+          }
+        }
+      },
+      "text": [
+        "<h1>We walked until the lamps were lit</h1>",
+        "<p><time datetime='2026-12-21T11:26:40Z'>2026-12-21</time></p>",
+        "<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a> <a href=\"/posts/kitchen\">Kitchen</a></nav>"
+      ]
+    },
+    {
+      "name": "Article with a long abstract",
+      "path": "/posts/kitchen/stew",
+      "settings": {
+        "themeId": "222"
+      },
+      "post": {
+        "fileId": "c000002a-0000-4000-8000-000000000000",
+        "userDate": 1797848800000,
+        "content": {
+          "id": "b000002a000040008000000000000000",
+          "channelId": "a1000000000040008000000000000002",
+          "type": "Article",
+          "slug": "stew",
+          "caption": "A stew",
+          "abstract": "Start with...",
+          "body": [
+            {
+              "type": "p",
+              "children": [
+                {
+                  "text": "The whole recipe"
+                }
+              ]
+            }
+          ]
+        },
+        "payloads": {
+          "pst_text": {
+            "type": "Article",
+            "abstract": "Start with the onions"
+          }
+        }
+      },
+      "text": [
+        "<h1>A stew</h1>",
+        "<p>Start with the onions</p>",
+        "<p><time datetime='2026-12-21T10:26:40Z'>2026-12-21</time></p>",
+        "<div><p>The whole recipe</p>",
+        "</div>",
+        "<nav><a href=\"/posts/kitchen\">Kitchen</a></nav>",
+        "<h2>Latest posts</h2>",
+        "<ul><li><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></li><li><a href=\"/posts/kitchen/soup\">Soup for a week</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Old post with two payloads",
+      "path": "/posts/kitchen/pie",
+      "settings": {
+        "themeId": "222"
+      },
+      "post": {
+        "fileId": "c000002b-0000-4000-8000-000000000000",
+        "userDate": 1797845200000,
+        "content": {
+          "channelId": "a1000000000040008000000000000002",
+          "type": "Article"
+        },
+        "payloads": {
+          "dflt_key": {
+            "id": "b000002b000040008000000000000000",
+            "type": "Article",
+            "slug": "pie",
+            "caption": "A pie",
+            "abstract": "Start with...",
+            "body": [
+              {
+                "type": "p",
+                "children": [
+                  {
+                    "text": "The whole recipe"
+                  }
+                ]
+              }
+            ]
+          },
+          "pst_text": {
+            "type": "Article",
+            "abstract": "Start with the crust"
+          }
+        }
+      },
+      "text": [
+        "<h1>A pie</h1>",
+        "<p>Start with the crust</p>",
+        "<p><time datetime='2026-12-21T09:26:40Z'>2026-12-21</time></p>",
+        "<div><p>The whole recipe</p>",
+        "</div>",
+        "<nav><a href=\"/posts/kitchen\">Kitchen</a></nav>",
+        "<h2>Latest posts</h2>",
+        "<ul><li><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></li><li><a href=\"/posts/kitchen/soup\">Soup for a week</a></li></ul>"
+      ]
     }
   ]
 }

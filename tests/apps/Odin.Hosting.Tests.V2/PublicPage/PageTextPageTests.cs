@@ -9,9 +9,11 @@ using Autofac;
 using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Cryptography;
+using Odin.Core.Identity;
 using Odin.Core.Serialization;
 using Odin.Core.Storage;
 using Odin.Core.Storage.Database.Identity;
+using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Time;
 using Odin.Hosting.Tests.OwnerApi.ApiClient.Drive;
 using Odin.Hosting.Tests.V2.Api;
@@ -24,6 +26,7 @@ using Odin.Services.Configuration;
 using Odin.Services.Contacts;
 using Odin.Services.Drives;
 using Odin.Services.Drives.FileSystem.Base.Upload;
+using Odin.Services.Membership.Connections;
 using Odin.Services.Optimization.Cdn;
 using Odin.Services.Profile;
 using Odin.Services.PublicPage;
@@ -378,14 +381,148 @@ public class PageTextPageTests : PublicPageFixture
         Assert.That(System.Text.RegularExpressions.Regex.Matches(feed, "<description>And far away</description>"), Has.Count.EqualTo(2), feed);
     }
 
-    private static async Task UploadOldPostAsync(OwnerSession owner, TargetDrive channel, string? header, string payload, Guid? tag, string? slug = null)
+    /// <summary>
+    /// As the app opens it: what its payloads have goes before what its header has, the default one first. A long caption or
+    /// abstract is cut off in the header, and so is a body left out of it.
+    /// </summary>
+    [Test]
+    public async Task APostThatIsOpened_HasAllThatItsPayloadsHave()
     {
-        var text = new TestPayloadDefinition { Key = "dflt_key", ContentType = "application/json", Content = payload.ToUtf8ByteArray() };
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await SaveSettingsAsync(owner, Settings(Bakery));
+        var channel = await CreateChannelAsync(owner, "News", "news");
+        const string body = """[{"type":"p","children":[{"text":"Smørrebrød 🥖 & more"}]}]""";
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(body.ToUtf8ByteArray())).ToLowerInvariant();
+        var bodyDoc = $$"""{"format":"tiptap-v1","slateHash":"{{hash}}","doc":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"From the document"}]}]} }""";
+
+        foreach (var (slug, header, payloads, texts) in new[]
+                 {
+                     ("caption", """{"type":"Tweet","slug":"caption","caption":"The start..."}""",
+                         new[] { ("pst_text", """{"type":"Tweet","caption":"The start and the end"}""") }, new[] { "<h1>The start and the end</h1>" }),
+                     ("abstract", $$"""{"type":"Article","slug":"abstract","caption":"A title","abstract":"The start...","body":{{body}} }""",
+                         [("pst_text", """{"type":"Article","abstract":"The start and the end"}""")], ["<p>The start and the end</p>", "<p>Sm&#248;rrebr&#248;d &#129366; &amp; more</p>"]),
+                     ("both", """{"type":"Article"}""",
+                         [("dflt_key", $$"""{"type":"Article","slug":"both","caption":"A title","abstract":"The start...","body":{{body}} }"""), ("pst_text", """{"type":"Article","abstract":"The start and the end"}""")],
+                         ["<h1>A title</h1>", "<p>The start and the end</p>", "<p>Sm&#248;rrebr&#248;d &#129366; &amp; more</p>"]),
+                     ("document", """{"type":"Article","slug":"document","caption":"A title"}""",
+                         [("pst_text", $$"""{"type":"Article","body":{{body}},"bodyDoc":{{bodyDoc}} }""")], ["<p>From the document</p>"]),
+                     ("old-document", """{"type":"Article"}""",
+                         [("dflt_key", $$"""{"type":"Article","slug":"old-document","caption":"A title","body":{{body}},"bodyDoc":{{bodyDoc}} }""")], ["<p>From the document</p>"])
+                 })
+        {
+            await UploadOldPostAsync(owner, channel, header, payloads, Guid.NewGuid(), slug);
+            using var visitor = Visitor();
+            var page = TextOf(await visitor.GetStringAsync($"/posts/news/{slug}"));
+            foreach (var text in texts) Assert.That(page, Does.Contain(text), slug);
+            Assert.That(page[..page.IndexOf("<nav>", StringComparison.Ordinal)], Does.Not.Contain("..."), slug);
+        }
+    }
+
+    /// <summary>A long description puts a channel's definition in a payload; that, and one that can't be read, cost no other channel</summary>
+    [Test]
+    public async Task AChannelWithALongDescription_IsThere_AndOneThatCannotBeRead_LeavesTheRest()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await SaveSettingsAsync(owner, Settings(new { pages = new[] { new { address = "home", blocks = new[] { new { kind = "channels" }, new { kind = "posts" } } } } }));
+        await PostAsync(owner, await CreateChannelAsync(owner, "News", "news"), "A post of today");
+
+        var wordy = new TargetDrive { Alias = Guid.NewGuid(), Type = SystemDriveConstants.ChannelDriveType };
+        await owner.Admin.CreateDrive(wordy, "Wordy", allowAnonymousReads: true);
+        var definition = new TestPayloadDefinition
+        {
+            Key = "dflt_key", ContentType = "application/json",
+            Content = OdinSystemSerializer.Serialize(new { name = "Wordy", slug = "wordy", description = string.Concat(Enumerable.Repeat("On and on. ", 900)), showOnHomePage = true }).ToUtf8ByteArray()
+        };
+        var saved = await owner.V1.Drive.UploadNewFile(wordy, Metadata(ChannelDefinitionFileType, null),
+            new UploadManifest { PayloadDescriptors = [definition.ToPayloadDescriptor()] }, [definition]);
+        Assert.That(saved.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        await UploadOldPostAsync(owner, wordy, """{"type":"Article","slug":"first","caption":"The first"}""", [], null, "first");
+
+        using var visitor = Visitor();
+        await CheckAsync();
+        Assert.That(TextOf(await visitor.GetStringAsync("/posts/wordy/first")), Does.Contain("<h1>The first</h1>").And.Contain("<a href=\"/posts/wordy\">Wordy</a>"));
+
+        var broken = new TargetDrive { Alias = Guid.NewGuid(), Type = SystemDriveConstants.ChannelDriveType };
+        await owner.Admin.CreateDrive(broken, "Broken", allowAnonymousReads: true);
+        await UploadAsync(owner, broken, ChannelDefinitionFileType, "not json");
+        await UploadOldPostAsync(owner, broken, """{"type":"Article","slug":"second","caption":"The second"}""", [], null, "second");
+        // one for each address that looks for all channels, and one for the post in it
+        ExpectErrorLogEvent("Failed reading the definition of channel", count: 7);
+        ExpectErrorLogEvent("Failed to parse channel definition");
+        await CheckAsync();
+        Assert.That(TextOf(await visitor.GetStringAsync($"/posts/{broken.Alias}/second")), Does.Contain("<h1>The second</h1>"));
+        // it may be the one that can't be read: not an address that doesn't exist
+        Assert.That(await visitor.GetStringAsync("/posts/broken"), Does.Contain("<meta name='robots' content='index, follow' />"));
+
+        async Task CheckAsync()
+        {
+            foreach (var address in new[] { "/", "/posts" })
+            {
+                Assert.That(TextOf(await visitor.GetStringAsync(address)), Does.Contain("A post of today").And.Contain("The first"), address);
+            }
+
+            Assert.That(TextOf(await visitor.GetStringAsync("/posts/wordy")), Does.Contain("<h1>Wordy</h1>").And.Contain("The first"));
+            Assert.That(await visitor.GetStringAsync("/sitemap.xml"), Does.Contain("/posts/news</loc>").And.Contain("/posts/wordy/first</loc>"));
+            Assert.That(await visitor.GetStringAsync("/feed.xml"), Does.Contain("<title>The first</title>"));
+        }
+    }
+
+    [Test]
+    public async Task AtMost500Connections_AndAsManyTheOwnerFollows_AreInIt()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await SaveSettingsAsync(owner, new { themeId = PublicSiteTheme.VerticalPosts });
+        await using var scope = Host.GetTenantScope(Identities.Frodo).BeginLifetimeScope();
+        var database = scope.Resolve<IdentityDatabase>();
+        for (var i = 0; i < 510; i++)
+        {
+            await database.ConnectionsCached.InsertAsync(new ConnectionsRecord
+            {
+                identity = (OdinId)$"c{i}.example", displayName = "", status = (int)ConnectionStatus.Connected, data = []
+            });
+            await database.ImFollowingCached.InsertAsync(new ImFollowingRecord { identity = (OdinId)$"f{i}.example", driveId = Guid.Empty });
+        }
+
+        await owner.Admin.UpdateTenantSettingsFlag(TenantConfigFlagNames.AnonymousVisitorsCanViewConnections, bool.TrueString);
+        await owner.Admin.UpdateTenantSettingsFlag(TenantConfigFlagNames.AnonymousVisitorsCanViewWhoIFollow, bool.TrueString);
+        using var visitor = Visitor();
+        var page = TextOf(await visitor.GetStringAsync("/connections"));
+        foreach (var kind in new[] { "c", "f" })
+        {
+            Assert.That(System.Text.RegularExpressions.Regex.Matches(page, $"https://{kind}[0-9]+\\.example"), Has.Count.EqualTo(500), kind);
+        }
+    }
+
+    /// <summary>Then any address may be a page of the owner's site, which a noindex would take out of a search engine</summary>
+    [Test]
+    public async Task WithoutTheSettings_AnUnknownAddress_HasNoRobotsTag()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        var theme = await SaveSettingsAsync(owner, Settings(Bakery));
+        using var visitor = Visitor();
+        Assert.That(await visitor.GetStringAsync("/nowhere"), Does.Contain("<meta name='robots' content='noindex, nofollow' />"));
+
+        await PublicSiteTheme.SetRawAsync(owner, "{ not json", theme);
+        Assert.That(await visitor.GetStringAsync("/services"), Does.Contain("<title>").And.Not.Contain("name='robots'"));
+        Assert.That(await visitor.GetStringAsync("/about"), Does.Contain("<meta name='robots' content='index, follow' />"));
+    }
+
+    private static Task UploadOldPostAsync(OwnerSession owner, TargetDrive channel, string? header, string payload, Guid? tag, string? slug = null) =>
+        UploadOldPostAsync(owner, channel, header, [("dflt_key", payload)], tag, slug);
+
+    private static async Task UploadOldPostAsync(OwnerSession owner, TargetDrive channel, string? header, (string Key, string Json)[] payloads,
+        Guid? tag, string? slug)
+    {
+        var files = payloads.Select(payload => new TestPayloadDefinition
+        {
+            Key = payload.Key, ContentType = "application/json", Content = payload.Json.ToUtf8ByteArray()
+        }).ToList();
         var metadata = Metadata(PostFileType, header, tag: tag);
         metadata.AppData.DataType = 300;
         // as js-lib's toGuidId, by which a post is found at its slug
         if (slug != null) metadata.AppData.UniqueId = new Guid(Convert.ToHexString(System.Security.Cryptography.MD5.HashData(slug.ToUtf8ByteArray())));
-        var saved = await owner.V1.Drive.UploadNewFile(channel, metadata, new UploadManifest { PayloadDescriptors = [text.ToPayloadDescriptor()] }, [text]);
+        var saved = await owner.V1.Drive.UploadNewFile(channel, metadata,
+            new UploadManifest { PayloadDescriptors = files.Select(file => file.ToPayloadDescriptor()).ToList() }, files);
         Assert.That(saved.StatusCode, Is.EqualTo(HttpStatusCode.OK));
     }
 
@@ -401,9 +538,10 @@ public class PageTextPageTests : PublicPageFixture
         await UploadAsync(owner, broken, PostFileType, "not json");
         await PostAsync(owner, broken, "A newer one");
         ExpectErrorLogEvent("Failed deserializing post content from header", count: 2);
-        ExpectErrorLogEvent("Failed reading post", count: 2);
+        ExpectErrorLogEvent("Failed reading post", count: 3);
 
         using var visitor = Visitor();
+        Assert.That(System.Text.RegularExpressions.Regex.Matches(await visitor.GetStringAsync("/sitemap.xml"), "<loc>[^<]*/posts/(news|broken)/[^<]+</loc>"), Has.Count.EqualTo(3));
         Assert.That(await visitor.GetStringAsync("/"),
             Does.Contain("<h1>Fresh bread &amp; cake</h1>").And.Contain("A good post").And.Contain("An older one").And.Contain("A newer one"));
         Assert.That(await visitor.GetStringAsync("/posts/broken"), Does.Contain("An older one").And.Contain("A newer one"));

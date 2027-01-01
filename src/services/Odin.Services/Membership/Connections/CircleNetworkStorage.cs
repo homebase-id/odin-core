@@ -184,9 +184,9 @@ public class CircleNetworkStorage
     }
 
     /// <summary>Who <see cref="GetListAsync"/> lists, without the record and grants of each</summary>
-    public async Task<List<OdinId>> GetIdentitiesAsync(ConnectionStatus connectionStatus)
+    public async Task<List<OdinId>> GetIdentitiesAsync(int count, ConnectionStatus connectionStatus)
     {
-        var (records, _) = await _db.ConnectionsCached.PagingByCreatedAsync(int.MaxValue, (int)connectionStatus, null);
+        var (records, _) = await _db.ConnectionsCached.PagingByCreatedAsync(count, (int)connectionStatus, null);
         return records.Select(record => record.identity).ToList();
     }
 

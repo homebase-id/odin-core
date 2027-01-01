@@ -85,10 +85,17 @@ public class PageTextTests
 
         var index = posts.FindIndex(p => p.Content.UrlKey == post[0]);
         var opened = page["post"] ?? channel["posts"]![index]!;
-        var content = (JsonObject)opened["content"]!.DeepClone();
-        foreach (var (name, value) in opened["payloads"]?.AsObject().SelectMany(payload => payload.Value!.AsObject()) ?? []) content[name] = value!.DeepClone();
+        var content = opened["content"]!.ToJsonString();
+        foreach (var key in new[] { "dflt_key", "pst_text" })
+        {
+            if (opened["payloads"]?[key] is { } payload)
+            {
+                content = HomebaseChannelContentService.Merge(content, payload.Deserialize<Dictionary<string, JsonElement>>()!).Json;
+            }
+        }
+
         var isPicture = post.Length > 1;
-        var written = PostOf(content.ToJsonString(), opened["userDate"]!.GetValue<long>(), definition);
+        var written = PostOf(content, opened["userDate"]!.GetValue<long>(), definition);
         service.WritePost(slug, written, html,
             written.Content.IsArticle && !isPicture ? posts.Where((p, i) => i != index && p.Content.IsArticle).Take(3) : [], isPicture);
         return html.ToString();

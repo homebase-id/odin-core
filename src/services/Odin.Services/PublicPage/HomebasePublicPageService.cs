@@ -418,7 +418,8 @@ public class HomebasePublicPageService(
         var isFailedPost = IsPostPath() && context.Response.StatusCode != StatusCodes.Status404NotFound;
         string robotsTag = isFailedPost || PageOutline.IndexedPaths(site?.Site).Contains(path, StringComparer.OrdinalIgnoreCase)
             ? "index, follow"
-            : "noindex, nofollow";
+            // without the settings it may be a page of the owner's site
+            : site == null ? null : "noindex, nofollow";
         var description = DataOrNull(person?.BioSummary) ?? DataOrNull(person?.Bio) ?? LinkPreviewDefaults.DefaultDescription;
 
         if (IsPath("/links"))
@@ -484,7 +485,10 @@ public class HomebasePublicPageService(
         var siteName = DataOrNull(person?.Name) ?? httpContextAccessor.HttpContext.Request.Host.Host;
         var builder = PrepareHeadBuilder(title, description, siteType, siteName, image, article);
         builder.Append($"<link rel='canonical' href='{HttpUtility.HtmlEncode(SsrUrlHelper.CanonicalUrl(httpContextAccessor.HttpContext.Request))}' />\n");
-        builder.AppendLine($"<meta name='robots' content='{robotsTag}' />");
+        if (robotsTag != null)
+        {
+            builder.AppendLine($"<meta name='robots' content='{robotsTag}' />");
+        }
 
         builder.Append(PrepareIdentityContent(person));
         if (site != null)
