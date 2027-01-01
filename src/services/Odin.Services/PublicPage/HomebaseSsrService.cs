@@ -142,7 +142,7 @@ public class HomebaseSsrService(
 
         foreach (var post in posts)
         {
-            PageText.WriteListedPost(contentBuilder, thisChannel.Slug, post.Content, rank: 2);
+            PageText.WriteListedPost(contentBuilder, thisChannel.Slug, post, rank: 2);
         }
     }
 

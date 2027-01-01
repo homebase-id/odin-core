@@ -17,6 +17,13 @@ public class ChannelPost
     /// <summary>The drive of the post's channel</summary>
     public Guid DriveAlias { get; init; }
     public PostContent Content { get; init; }
+
+    /// <summary>
+    /// Set in a list, on an old post whose text is only in a payload: a list doesn't read one for each post, so of this one
+    /// it has the address alone. Loaded alone a post always has its text.
+    /// </summary>
+    public bool IsWithoutText { get; init; }
+
     public UnixTimeUtc Created { get; init; }
     public UnixTimeUtc Modified { get; set; }
 

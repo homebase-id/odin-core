@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
@@ -58,7 +59,7 @@ public class HomebaseChannelContentService(
             return null;
         }
 
-        var post = await ParsePostFile(postFile, targetDrive, odinContext, cancellationToken, includePayloadBody: true);
+        var post = await ParsePostFile(postFile, targetDrive, odinContext, cancellationToken, isListed: false);
         var channelFile = await QueryBatchFirstFile(targetDrive, odinContext, fileType: ChannelDefinitionFileType);
         var channel = channelFile == null
             ? null
@@ -102,7 +103,10 @@ public class HomebaseChannelContentService(
             : channels.FirstOrDefault(c => string.Equals(c.Slug, channelKey, StringComparison.InvariantCultureIgnoreCase));
     }
 
-    /// <summary>The channel's newest posts, newest first, without the full text a long one has in a payload</summary>
+    /// <summary>
+    /// The channel's newest posts, newest first, as their headers have them: no payload is read, so a long one is without
+    /// its full text, and an old one can be without any (<see cref="ChannelPost.IsWithoutText"/>)
+    /// </summary>
     /// <param name="dataType">Only posts with this appData.dataType, e.g. <see cref="ArticleDataType"/>; null for all</param>
     public async Task<List<ChannelPost>> GetChannelPosts(
         Guid driveAlias,
@@ -117,13 +121,21 @@ public class HomebaseChannelContentService(
         foreach (var sr in await QueryNewestPosts(targetDrive, maxPosts, dataType, odinContext))
         {
             // logger.LogDebug("The DSR content: [{c}]", sr.FileMetadata.AppData.Content);
-            try
+            if (!HasItsTextInAPayload(sr, out var key))
             {
-                channelPosts.Add(await ParsePostFile(sr, targetDrive, odinContext, cancellationToken, includePayloadBody: false));
+                channelPosts.Add(await ParsePostFile(sr, targetDrive, odinContext, cancellationToken, isListed: true));
             }
-            catch (OdinPayloadTooLargeException)
+            else if (key != null)
             {
-                // Logged in ParsePostFile; one post over the cap must not take the whole listing down
+                channelPosts.Add(new ChannelPost
+                {
+                    FileId = sr.FileId,
+                    DriveAlias = driveAlias,
+                    IsWithoutText = true,
+                    Content = new PostContent { Id = key, UserDate = sr.FileMetadata.AppData.UserDate },
+                    Created = sr.FileMetadata.Created,
+                    Modified = sr.FileMetadata.Updated
+                });
             }
         }
 
@@ -139,12 +151,12 @@ public class HomebaseChannelContentService(
         var list = new List<(string, UnixTimeUtc Updated)>();
         foreach (var postHeader in await QueryNewestPosts(targetDrive, maxPosts, dataType: null, odinContext))
         {
-            var content = postHeader.FileMetadata.AppData.Content;
-            var pc = OdinSystemSerializer.Deserialize<PostContent>(content);
-
             // logger.LogDebug("Raw post content for fileId:{fid} [{pc}]", postHeader.FileId, content);
+            if (!HasItsTextInAPayload(postHeader, out var id))
+            {
+                id = OdinSystemSerializer.Deserialize<PostContent>(postHeader.FileMetadata.AppData.Content)?.UrlKey;
+            }
 
-            var id = pc?.UrlKey;
             if (string.IsNullOrEmpty(id))
             {
                 continue;
@@ -155,6 +167,39 @@ public class HomebaseChannelContentService(
         }
 
         return list;
+    }
+
+    /// <summary>
+    /// Whether this is a post as older versions of the app saved a long one: all of it in the default payload, and in the
+    /// header its channel at most
+    /// </summary>
+    /// <param name="urlKey">The key in such a post's URL: its id, which the file is tagged with; null when it isn't</param>
+    private static bool HasItsTextInAPayload(SharedSecretEncryptedFileHeader post, out string urlKey)
+    {
+        urlKey = null;
+        if (post.FileMetadata.Payloads?.Any(p => p.KeyEquals(DefaultPayloadKey)) != true)
+        {
+            return false;
+        }
+
+        PostContent header = null;
+        try
+        {
+            var content = post.FileMetadata.AppData.Content;
+            header = string.IsNullOrWhiteSpace(content) ? null : OdinSystemSerializer.Deserialize<PostContent>(content);
+        }
+        catch (JsonException)
+        {
+            // as one with nothing in it
+        }
+
+        if (!string.IsNullOrWhiteSpace(header?.Caption))
+        {
+            return false;
+        }
+
+        urlKey = header?.UrlKey ?? post.FileMetadata.AppData.Tags?.Select(tag => tag.ToString("N")).FirstOrDefault();
+        return true;
     }
 
     private async Task<IEnumerable<SharedSecretEncryptedFileHeader>> QueryNewestPosts(TargetDrive targetDrive, int maxPosts, int? dataType,
@@ -297,7 +342,7 @@ public class HomebaseChannelContentService(
         TargetDrive channelDrive,
         IOdinContext odinContext,
         CancellationToken cancellationToken,
-        bool includePayloadBody)
+        bool isListed)
     {
         async Task<PostContent> LoadPayload(InternalDriveFileId fileId, string key)
         {
@@ -324,7 +369,8 @@ public class HomebaseChannelContentService(
         {
             content = OdinSystemSerializer.Deserialize<PostContent>(postFile.FileMetadata.AppData.Content);
 
-            if (content == null)
+            // no payload is read for a list
+            if (content == null && !isListed)
             {
                 logger.LogDebug("Failed deserializing post content from header.  Will try loading from default key({key}). json: [{json}]",
                     DefaultPayloadKey,
@@ -332,15 +378,12 @@ public class HomebaseChannelContentService(
 
                 content = await LoadPayload(fileId, DefaultPayloadKey);
             }
-            else
+            else if (!isListed && payloads.Any(p => p.KeyEquals(PostFullTextPayloadKey)))
             {
-                if (includePayloadBody && payloads.Any(p => p.KeyEquals(PostFullTextPayloadKey)))
-                {
-                    var bodyFromPayload = await LoadPayload(fileId, PostFullTextPayloadKey);
-                    content.Body = bodyFromPayload.Body;
-                    // bodyDoc travels with body: its hash only matches the body it was written with
-                    content.BodyDoc = bodyFromPayload.BodyDoc;
-                }
+                var bodyFromPayload = await LoadPayload(fileId, PostFullTextPayloadKey);
+                content.Body = bodyFromPayload.Body;
+                // bodyDoc travels with body: its hash only matches the body it was written with
+                content.BodyDoc = bodyFromPayload.BodyDoc;
             }
         }
         catch (OperationCanceledException)
@@ -362,7 +405,7 @@ public class HomebaseChannelContentService(
             // if incomplete and there is a payload try parsing that
             logger.LogError(e, "Failed deserializing post content from header. json: [{json}]", postFile.FileMetadata.AppData.Content);
 
-            if (payloadHeader != null)
+            if (payloadHeader != null && !isListed)
             {
                 // if there is a default payload, then all content is there;
                 // logger.LogDebug("Post content used from payload with key {pk}", DefaultPayloadKey);

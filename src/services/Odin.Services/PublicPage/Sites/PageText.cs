@@ -47,6 +47,8 @@ internal sealed class PageText
     /// <summary>As many as the browser has before it asks for more</summary>
     internal const int LoadedPosts = 30;
 
+    private const string WithoutText = "This old post needs to be updated. Open it to read it.";
+
     /// <summary>The browser cuts a long text in a list too, later than this</summary>
     private const int MaxListText = 300;
 
@@ -82,13 +84,23 @@ internal sealed class PageText
         return text._html.ToString();
     }
 
-    /// <summary>A post in a list: its title as a link, and the summary of an article</summary>
-    internal static void WriteListedPost(StringBuilder html, string channelSlug, PostContent content, int rank, bool withSummary = true)
+    /// <summary>
+    /// A post in a list: its title as a link, and the summary of an article; one that has no text here
+    /// (<see cref="ChannelPost.IsWithoutText"/>) says so, with a link to it
+    /// </summary>
+    internal static void WriteListedPost(StringBuilder html, string channelSlug, ChannelPost post, int rank, bool withSummary = true)
     {
-        var title = Cut(MarkdownText.ToTitle(content.Caption));
-        if (title.Length == 0) return;
+        if (!HasText(post)) return;
 
-        html.Append($"<article><h{rank}><a href=\"{Enc(HomebaseSsrService.PostLink(channelSlug, content.UrlKey))}\">{Enc(title)}</a></h{rank}>");
+        var content = post.Content;
+        var href = HomebaseSsrService.PostLink(channelSlug, content.UrlKey);
+        if (post.IsWithoutText)
+        {
+            html.Append($"<article><p>{Anchor(href, WithoutText)}</p></article>\n");
+            return;
+        }
+
+        html.Append($"<article><h{rank}>{Anchor(href, Cut(MarkdownText.ToTitle(content.Caption)))}</h{rank}>");
         if (withSummary && content.IsArticle && !string.IsNullOrWhiteSpace(content.Abstract))
         {
             html.Append($"<p>{Enc(Cut(content.Abstract))}</p>");
@@ -290,22 +302,22 @@ internal sealed class PageText
                 // a row for each channel; of their posts only the newest, wherever they are
                 var rows = ChannelsOf(block).Select(c => (c.Channel, Posts: Limited(c.Posts.Where(HasContent), block).ToList()))
                     .Where(row => row.Posts.Count > 0).ToList();
-                var newest = rows.SelectMany(row => row.Posts).Where(HasTitle).OrderByDescending(DateOf).Take(MaxPosts).ToHashSet();
+                var newest = rows.SelectMany(row => row.Posts).Where(HasText).OrderByDescending(DateOf).Take(MaxPosts).ToHashSet();
                 foreach (var (channel, posts) in rows)
                 {
                     Heading(rank, Anchor(HomebaseSsrService.ChannelPath(channel.Slug), channel.Name ?? ""));
                     foreach (var post in posts.Where(newest.Contains))
                     {
-                        WriteListedPost(_html, channel.Slug, post.Content, rank + 1, withSummary: block.Look == "rows");
+                        WriteListedPost(_html, channel.Slug, post, rank + 1, withSummary: block.Look == "rows");
                     }
                 }
 
                 break;
             default:
                 foreach (var (channel, post) in PostsOf(block).Take(block.Limit ?? (block.Look == "cards" ? 6 : LoadedPosts))
-                             .Where(p => HasTitle(p.Post)).Take(MaxPosts))
+                             .Where(p => HasText(p.Post)).Take(MaxPosts))
                 {
-                    WriteListedPost(_html, channel.Slug, post.Content, rank);
+                    WriteListedPost(_html, channel.Slug, post, rank);
                 }
 
                 break;
@@ -327,10 +339,10 @@ internal sealed class PageText
 
     private static long DateOf(ChannelPost post) => post.PublishedDate.milliseconds;
 
-    private static bool HasContent(ChannelPost post) => !string.IsNullOrWhiteSpace(post.Content.Caption) || MediaOf(post) != null;
+    private static bool HasContent(ChannelPost post) => post.IsWithoutText || !string.IsNullOrWhiteSpace(post.Content.Caption) || MediaOf(post) != null;
 
-    /// <summary>A post without one is only a picture, and there is none in a list's text</summary>
-    private static bool HasTitle(ChannelPost post) => MarkdownText.ToTitle(post.Content.Caption).Length > 0;
+    /// <summary>A post without any is only a picture, and there is none in a list's text</summary>
+    private static bool HasText(ChannelPost post) => post.IsWithoutText || MarkdownText.ToTitle(post.Content.Caption).Length > 0;
 
     /// <summary>The type of the post's picture or video, as odin-js cards/parts/posts.ts postImage</summary>
     private static string? MediaOf(ChannelPost post) =>
@@ -362,7 +374,7 @@ internal sealed class PageText
 
     private void Pictures(SiteBlock block) =>
         Items(PostsOf(block).Where(p => MediaOf(p.Post)?.StartsWith("image", StringComparison.Ordinal) == true)
-            .Take(block.Limit ?? 12).Where(p => HasTitle(p.Post)).Take(MaxPosts)
+            .Take(block.Limit ?? 12).Where(p => HasText(p.Post)).Take(MaxPosts)
             .Select(p => Anchor(HomebaseSsrService.PostLink(p.Channel.Slug, p.Post.Content.UrlKey), MarkdownText.ToTitle(p.Post.Content.Caption))));
 
     private void Connections(SiteBlock block)

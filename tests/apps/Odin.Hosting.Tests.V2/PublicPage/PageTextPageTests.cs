@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -289,6 +290,61 @@ public class PageTextPageTests : PublicPageFixture
         Assert.That(await visitor.GetStringAsync("/about"), Does.Contain("<p>After</p>"));
     }
 
+    /// <summary>
+    /// As older versions of the app saved a long one: its text in a payload, and next to nothing in the header. Reading the
+    /// payload of one of these is an error in the log, which fails a test.
+    /// </summary>
+    [Test]
+    public async Task AnOldPostWithoutTextInItsHeader_IsListedAsThat_WithoutReadingItsPayload()
+    {
+        const string words = "This old post needs to be updated. Open it to read it.";
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await SaveSettingsAsync(owner, Settings(new { pages = new[] { new { address = "home", blocks = new object[]
+        {
+            new { kind = "posts", title = "News" }, new { kind = "posts", look = "rows" }, new { kind = "channels" }, new { kind = "pictures" }
+        } } } }));
+        var channel = await CreateChannelAsync(owner, "News", "news");
+        await PostAsync(owner, channel, "A post of today");
+        var ids = new List<string>();
+        foreach (var header in new[] { null, "{}", """{"channelId":"x","type":"Article"}""", "{cut off" })
+        {
+            var id = Guid.NewGuid();
+            ids.Add(id.ToString("N"));
+            await OldPostAsync(header, "not json", id);
+        }
+
+        var readable = Guid.NewGuid();
+        await OldPostAsync(null, OdinSystemSerializer.Serialize(new { type = "Article", id = readable.ToString("N"), slug = "long-ago", caption = "Long ago" }), readable);
+        ids.Add(readable.ToString("N"));
+        await OldPostAsync(null, "not json", tag: null);
+
+        using var visitor = Visitor();
+        foreach (var address in new[] { "/", "/posts", "/posts/news" })
+        {
+            var text = TextOf(await visitor.GetStringAsync(address));
+            Assert.That(text, Does.Contain("A post of today"), address);
+            foreach (var id in ids) Assert.That(text, Does.Contain($"<article><p><a href=\"/posts/news/{id}\">{words}</a></p></article>"), address);
+            // the one without an address is left out
+            Assert.That(text.Split(words), Has.Length.EqualTo((address == "/" ? 2 : 1) * ids.Count + 1), address);
+        }
+
+        Assert.That(await visitor.GetStringAsync("/feed.xml"), Does.Contain("<rss").And.Not.Contain("<item>"));
+        var sitemap = await visitor.GetStringAsync("/sitemap.xml");
+        foreach (var id in ids) Assert.That(sitemap, Does.Contain($"/posts/news/{id}</loc>"));
+
+        // opened, it is read; that the header had nothing is an error in the log, as it was
+        ExpectErrorLogEvent("Failed deserializing post content from header");
+        Assert.That(TextOf(await visitor.GetStringAsync($"/posts/news/{readable:N}")), Does.Contain("<h1>Long ago</h1>"));
+
+        async Task OldPostAsync(string? header, string payload, Guid? tag)
+        {
+            var text = new TestPayloadDefinition { Key = "dflt_key", ContentType = "application/json", Content = payload.ToUtf8ByteArray() };
+            var saved = await owner.V1.Drive.UploadNewFile(channel, Metadata(PostFileType, header, tag: tag),
+                new UploadManifest { PayloadDescriptors = [text.ToPayloadDescriptor()] }, [text]);
+            Assert.That(saved.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        }
+    }
+
     /// <summary>One channel that can't be read doesn't empty the page, and isn't kept: the next visit has what is there by then</summary>
     [Test]
     public async Task APostThatCannotBeRead_LeavesTheRest()
@@ -363,7 +419,7 @@ public class PageTextPageTests : PublicPageFixture
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
     }
 
-    private static UploadFileMetadata Metadata(int fileType, string content, AccessControlList? visibleTo = null, Guid? tag = null) => new()
+    private static UploadFileMetadata Metadata(int fileType, string? content, AccessControlList? visibleTo = null, Guid? tag = null) => new()
     {
         AllowDistribution = false,
         IsEncrypted = false,
