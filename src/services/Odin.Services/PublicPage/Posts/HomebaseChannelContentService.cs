@@ -60,9 +60,11 @@ public class HomebaseChannelContentService(
 
         var post = await ParsePostFile(postFile, targetDrive, PayloadUrlBase(targetDrive), odinContext, cancellationToken);
         var channelFile = await QueryBatchFirstFile(targetDrive, odinContext, fileType: ChannelDefinitionFileType);
-        post.ChannelName = channelFile == null
+        var channel = channelFile == null
             ? null
-            : OdinSystemSerializer.Deserialize<ChannelDefinition>(channelFile.FileMetadata.AppData.Content)?.Name;
+            : OdinSystemSerializer.Deserialize<ChannelDefinition>(channelFile.FileMetadata.AppData.Content);
+        post.ChannelName = channel?.Name;
+        post.ChannelSlug = channel?.Slug;
         return post;
     }
 

@@ -27,6 +27,7 @@ using Odin.Services.Drives.Management;
 using Odin.Services.PublicPage.FreePage;
 using Odin.Services.PublicPage.PersonMetadata;
 using Odin.Services.PublicPage.Posts;
+using Odin.Services.PublicPage.Sites;
 using Odin.Services.Mediator;
 using Odin.Services.Optimization.Cdn;
 using Odin.Services.Apps.Platform;
@@ -725,7 +726,7 @@ public class ProfilePublishService(
     private static readonly HashSet<string> UnlinkableSocialTypes = new(StringComparer.OrdinalIgnoreCase)
         { "minecraft", "steam", "discord", "riot games", "epic games", "stackoverflow" };
 
-    private static string GetSocialLink(string type, string value)
+    internal static string GetSocialLink(string type, string value)
     {
         if (string.IsNullOrWhiteSpace(type) || string.IsNullOrWhiteSpace(value) || UnlinkableSocialTypes.Contains(type))
         {
@@ -857,7 +858,7 @@ public class ProfilePublishService(
         return new PublishedSite(isFreePage && site.TryGetProperty("fileId", out var id) && id.ValueKind == JsonValueKind.String &&
                                  Guid.TryParse(id.GetString(), out var fileId)
             ? fileId
-            : null);
+            : null, data.Clone(), theme.FileMetadata.VersionTag);
 
         // a value the browser takes as false, or the one "Disable public site" saves
         static bool IsOff(JsonElement themeId) => themeId.ValueKind switch
@@ -870,7 +871,13 @@ public class ProfilePublishService(
     }
 
     /// <param name="FreePageFileId">The file of the homepage when it is a free page (<see cref="FreePages"/>)</param>
-    internal sealed record PublishedSite(Guid? FreePageFileId);
+    /// <param name="Settings">The homepage settings, the theme's data</param>
+    /// <param name="Version">Another one for every save of the settings</param>
+    public sealed record PublishedSite(Guid? FreePageFileId, JsonElement Settings, Guid? Version)
+    {
+        /// <summary>The site in the block format, or null when the homepage is a free page or an older layout</summary>
+        public Site Site { get; } = Settings.TryGetProperty("site", out var site) ? SiteReader.Read(site) : null;
+    }
 
     private ProfileAttributeContent DeserializeAttributeContent(string content)
     {

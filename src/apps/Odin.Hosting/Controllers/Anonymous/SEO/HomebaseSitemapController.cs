@@ -16,14 +16,15 @@ public class HomebaseSitemapController(HomebaseSsrService ssrService, PublicSite
     [HttpGet("sitemap.xml")]
     public async Task RenderSiteMap()
     {
-        if (!await publicSiteSwitch.IsShownAsync())
+        var (state, site) = await publicSiteSwitch.GetStateAsync();
+        if (state != PublicSiteState.Shown)
         {
             Response.StatusCode = StatusCodes.Status404NotFound;
             return;
         }
 
         var contentBuilder = new StringBuilder();
-        await ssrService.WriteSitemap(contentBuilder, WebOdinContext);
+        await ssrService.WriteSitemap(contentBuilder, site?.Site, WebOdinContext);
         Response.ContentType = "text/xml; charset=utf-8";
 
         var seconds = TimeSpan.FromDays(7).TotalSeconds;

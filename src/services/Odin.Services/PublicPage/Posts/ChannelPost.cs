@@ -12,6 +12,8 @@ public class ChannelPost
     public int? ImageHeight { get; init; }
     /// <summary>The name of the post's channel; set only where the post is loaded alone</summary>
     public string ChannelName { get; set; }
+    /// <summary>As <see cref="ChannelName"/></summary>
+    public string ChannelSlug { get; set; }
     /// <summary>Guest payload URL on the post's channel drive, without the fileId and payload key</summary>
     public string PayloadUrlBase { get; init; }
     public PostContent Content { get; init; }

@@ -34,11 +34,8 @@ public class PublicSiteSwitch(
 {
     public async Task<bool> IsShownAsync() => (await GetStateAsync()).State == PublicSiteState.Shown;
 
-    /// <summary>
-    /// Whether the site is shown, and the file of its homepage when that is a free page
-    /// (<see cref="FreePage.FreePages"/>)
-    /// </summary>
-    public async Task<(PublicSiteState State, Guid? FreePageFileId)> GetStateAsync()
+    /// <summary>Whether the site is shown, and the site, or null when its settings couldn't be read</summary>
+    public async Task<(PublicSiteState State, ProfilePublishService.PublishedSite Site)> GetStateAsync()
     {
         if (!tenantContext.EnablePublicWebPresence)
         {
@@ -48,7 +45,7 @@ public class PublicSiteSwitch(
         try
         {
             var site = await profilePublishService.GetPublishedSiteAsync(tenantContext.HostOdinId);
-            return site == null ? (PublicSiteState.Disabled, null) : (PublicSiteState.Shown, site.FreePageFileId);
+            return site == null ? (PublicSiteState.Disabled, null) : (PublicSiteState.Shown, site);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
