@@ -179,7 +179,7 @@ public class HomebaseChannelContentService(
                         FileId = sr.FileId,
                         DriveAlias = driveAlias,
                         IsWithoutText = true,
-                        HasPicture = sr.FileMetadata.Payloads.Any(p => p.ContentType?.StartsWith("image", StringComparison.Ordinal) == true),
+                        HasPicture = IsPictureFirst(sr.FileMetadata.Payloads),
                         Content = new PostContent { Id = key, UserDate = sr.FileMetadata.AppData.UserDate },
                         Created = sr.FileMetadata.Created,
                         Modified = sr.FileMetadata.Updated
@@ -194,6 +194,12 @@ public class HomebaseChannelContentService(
 
         return new ChannelPage(driveAlias, result, channelPosts);
     }
+
+    /// <summary>Whether a picture comes before any video, as js-lib dsrToListedPostFile takes the first of them</summary>
+    private static bool IsPictureFirst(IEnumerable<PayloadDescriptor> payloads) => payloads
+        .Select(p => p.ContentType ?? "")
+        .FirstOrDefault(type => type.StartsWith("image/", StringComparison.Ordinal) || type.StartsWith("video/", StringComparison.Ordinal))
+        ?.StartsWith("image/", StringComparison.Ordinal) == true;
 
     public async Task<List<(string id, UnixTimeUtc modified)>> GetChannelPostIds(Guid driveAlias, IOdinContext odinContext, int maxPosts)
     {

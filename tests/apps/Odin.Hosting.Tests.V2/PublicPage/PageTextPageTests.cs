@@ -356,6 +356,30 @@ public class PageTextPageTests : PublicPageFixture
         Task OldPostAsync(string? header, string payload, Guid? tag, string? slug = null) => UploadOldPostAsync(owner, channel, header, payload, tag, slug);
     }
 
+    /// <summary>The app draws an old post by the first picture or video it has, so one that starts with a video is no picture</summary>
+    [Test]
+    public async Task AnOldPost_IsAmongThePictures_WhenItStartsWithOne()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await SaveSettingsAsync(owner, Settings(new { pages = new[] { new { address = "home", blocks = new[] { new { kind = "pictures" } } } } }));
+        var channel = await CreateChannelAsync(owner, "News", "news");
+        var (picture, video) = (Guid.NewGuid(), Guid.NewGuid());
+        await UploadAsync(picture, "image/jpeg", "video/mp4");
+        await UploadAsync(video, "video/mp4", "image/jpeg");
+
+        using var visitor = Visitor();
+        Assert.That(TextOf(await visitor.GetStringAsync("/")), Does.Contain($"/posts/news/{picture:N}").And.Not.Contain($"{video:N}"));
+
+        async Task UploadAsync(Guid id, params string[] types)
+        {
+            var files = types.Select((type, i) => new TestPayloadDefinition { Key = $"pst_mdi{i}", ContentType = type, Content = [1] })
+                .Prepend(new TestPayloadDefinition { Key = "dflt_key", ContentType = "application/json", Content = "{}"u8.ToArray() }).ToList();
+            var saved = await owner.V1.Drive.UploadNewFile(channel, Metadata(PostFileType, null, tag: id),
+                new UploadManifest { PayloadDescriptors = files.Select(file => file.ToPayloadDescriptor()).ToList() }, files);
+            Assert.That(saved.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        }
+    }
+
     /// <summary>A reader of the feed has nothing of the page, so there an old article is read; of two that can't be, the rest stays</summary>
     [Test]
     public async Task TheFeed_HasOldArticlesWithTheirText()

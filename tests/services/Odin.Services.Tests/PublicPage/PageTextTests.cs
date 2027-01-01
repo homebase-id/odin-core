@@ -68,7 +68,7 @@ public class PageTextTests
     }
 
     private static string SettingsOf(JsonNode fixture, JsonNode page) => (page["template"] is { } template
-        ? new JsonObject { ["themeId"] = "222", ["site"] = fixture["templates"]![template.GetValue<string>()]!.DeepClone() }
+        ? new JsonObject { ["themeId"] = "222", ["site"] = (fixture["templates"]![template.GetValue<string>()] ?? fixture["sites"]![template.GetValue<string>()])!.DeepClone() }
         : page["settings"]!).ToJsonString();
 
     private static List<ChannelPosts> ChannelsOf(JsonNode fixture) => fixture["channels"]!.AsArray().Select(channel =>
