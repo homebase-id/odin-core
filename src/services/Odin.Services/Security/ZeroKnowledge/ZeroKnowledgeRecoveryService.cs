@@ -55,7 +55,7 @@ public class ZeroKnowledgeRecoveryService(
             HasPasswordCopy = keys?.PhrasePublicKeyEncryptedPassword != null,
             ShamirPublicKeyJwk = keys?.HasShamirCopies() == true ? keys.ShamirPublicKeyJwk : null,
             HasShamirPasswordCopy = keys?.ShamirPublicKeyEncryptedPassword != null,
-            DealNeedsDealing = await DealNeedsDealingAsync(keys, odinContext),
+            DealNeedsDealing = await DealNeedsDealingAsync(odinContext),
             SigningPublicKeyJwk = signingKey?.SigningPublicKeyJwk,
             ZkMasterKeyEncryptedSigningPrivateKey = signingKey?.ZkMasterKeyEncryptedSigningPrivateKey
         };
@@ -69,40 +69,15 @@ public class ZeroKnowledgeRecoveryService(
     /// which its automatic holders now refuse.
     /// </summary>
     /// <remarks>A server-made deal has no copies either: the server forgets them when it deals.</remarks>
-    public async Task<bool> DealNeedsDealingAsync(IOdinContext odinContext) =>
-        await DealNeedsDealingAsync(await zeroKnowledgeKeyService.GetKeysAsync(odinContext), odinContext);
-
-    private async Task<bool> DealNeedsDealingAsync(ZkKeyRecord keys, IOdinContext odinContext)
+    public async Task<bool> DealNeedsDealingAsync(IOdinContext odinContext)
     {
+        odinContext.Caller.AssertHasMasterKey();
+
         // Best effort: the login's key steps read this status, and must not fail over a deal
         try
         {
             var package = await shamirConfigurationService.GetDealerShardPackage(odinContext);
-            if (package == null)
-            {
-                return false;
-            }
-
-            if (package.UsesAutomatedRecovery)
-            {
-                // Only a deal the browser can deal again: without this host's automated identities the
-                // flag would stay up for a login that deals nothing
-                if (shamirConfigurationService.GetAutomatedRecoveryPlayers() == null)
-                {
-                    return false;
-                }
-
-                if (keys?.HasShamirCopies() != true)
-                {
-                    return true;
-                }
-            }
-
-            // A deal from before deals recorded the hash can't tell: a server-made automated one is
-            // caught above, a server-made friend one is removed, and any other recovers as it is
-            var email = await passwordKeyRecoveryService.GetRecoveryEmailAsync();
-            return email != null && package.RecoveryEmailHash != null &&
-                   package.RecoveryEmailHash != PasswordKeyRecoveryService.HashRecoveryEmail(email);
+            return package != null && await DealNeedsDealingAsync(package, await passwordKeyRecoveryService.GetRecoveryEmailAsync());
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -111,6 +86,30 @@ public class ZeroKnowledgeRecoveryService(
             logger.LogError(e, "Could not read the dealer package for the zero-knowledge status");
             return false;
         }
+    }
+
+    /// <summary>The same, of a deal and a recovery email the caller already read.</summary>
+    public async Task<bool> DealNeedsDealingAsync(DealerShardPackage package, string recoveryEmail)
+    {
+        if (package.UsesAutomatedRecovery)
+        {
+            // Only a deal the browser can deal again: without this host's automated identities the
+            // flag would stay up for a login that deals nothing
+            if (shamirConfigurationService.GetAutomatedRecoveryPlayers() == null)
+            {
+                return false;
+            }
+
+            if (!await zeroKnowledgeKeyService.HasShamirCopiesAsync())
+            {
+                return true;
+            }
+        }
+
+        // A deal from before deals recorded the hash can't tell: a server-made automated one is
+        // caught above, a server-made friend one is removed, and any other recovers as it is
+        return recoveryEmail != null && package.RecoveryEmailHash != null &&
+               package.RecoveryEmailHash != PasswordKeyRecoveryService.HashRecoveryEmail(recoveryEmail);
     }
 
     /// <summary>

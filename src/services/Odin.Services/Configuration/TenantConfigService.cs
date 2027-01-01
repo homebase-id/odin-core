@@ -20,6 +20,7 @@ using Odin.Services.Membership.CircleMembership;
 using Odin.Services.Membership.Circles;
 using Odin.Services.Membership.Connections;
 using Odin.Services.Registry;
+using Odin.Services.Security;
 using Odin.Services.Security.PasswordRecovery.RecoveryPhrase;
 using Odin.Services.Security.PasswordRecovery.Shamir;
 using Odin.Services.Util;
@@ -270,8 +271,7 @@ public class TenantConfigService(
             throw new OdinClientException("Invalid flag name", OdinClientErrorCode.InvalidFlagName);
         }
 
-        var cfg = await ConfigStorage.GetAsync<TenantSettings>(identityDatabase.KeyValueCached, TenantSettings.ConfigKey) ??
-                  new TenantSettings();
+        var cfg = await LoadTenantSettingsForChangeAsync();
 
         switch (flag)
         {
@@ -342,6 +342,28 @@ public class TenantConfigService(
                 throw new OdinClientException("Flag name is valid but not handled", OdinClientErrorCode.UnknownFlagName);
         }
 
+        await SaveTenantSettingsAsync(cfg);
+    }
+
+    /// <summary>
+    /// The one flag the Chat app may change, so no master key is asserted; every other goes through
+    /// <see cref="UpdateSystemFlagAsync"/>.
+    /// </summary>
+    public async Task UpdateMonthlySecurityHealthReportAsync(bool enabled, IOdinContext odinContext)
+    {
+        SecurityStatusCaller.Assert(odinContext);
+
+        var cfg = await LoadTenantSettingsForChangeAsync();
+        cfg.SendMonthlySecurityHealthReport = enabled;
+        await SaveTenantSettingsAsync(cfg);
+    }
+
+    // Never TenantSettings.Default, which every tenant shares
+    private async Task<TenantSettings> LoadTenantSettingsForChangeAsync() =>
+        await ConfigStorage.GetAsync<TenantSettings>(identityDatabase.KeyValueCached, TenantSettings.ConfigKey) ?? new TenantSettings();
+
+    private async Task SaveTenantSettingsAsync(TenantSettings cfg)
+    {
         await ConfigStorage.UpsertAsync(identityDatabase.KeyValueCached, TenantSettings.ConfigKey, cfg);
 
         //TODO: eww, use mediator instead

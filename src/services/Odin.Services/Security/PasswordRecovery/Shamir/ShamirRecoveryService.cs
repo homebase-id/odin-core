@@ -677,8 +677,8 @@ public class ShamirRecoveryService
 
     public async Task<List<ShardApprovalRequest>> GetShardRequestList(IOdinContext odinContext)
     {
-        odinContext.Caller.AssertCallerIsOwner();
-        var requests = await _approvalCollector.GetRequests(odinContext);
+        var requests = await _approvalCollector.GetRequests(
+            SecurityStatusCaller.WithRecoveryDrive(odinContext, DrivePermission.Read));
         return requests.ToList();
     }
 
@@ -768,7 +768,7 @@ public class ShamirRecoveryService
 
     public async Task RejectShardRequest(Guid shardId, OdinId odinId, IOdinContext odinContext)
     {
-        odinContext.Caller.AssertCallerIsOwner();
+        odinContext = SecurityStatusCaller.WithRecoveryDrive(odinContext, DrivePermission.ReadWrite);
 
         var request = await _approvalCollector.GetRequest(shardId, odinContext);
         if (null == request)
