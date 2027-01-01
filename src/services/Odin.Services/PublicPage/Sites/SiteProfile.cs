@@ -23,7 +23,11 @@ internal sealed record SiteProfile(
     IReadOnlyList<ProfileLink> Links,
     IReadOnlyList<ProfileSocial> Socials)
 {
+    /// <summary>The channels the browser lists, by their drive</summary>
+    public IReadOnlyList<Guid> Channels { get; init; } = [];
+
     private const string DefaultPayloadKey = "dflt_key";
+    private const int ChannelDefinitionFileType = 103;
 
     internal static readonly SiteProfile Empty = new(null, null, null, null, [], [], []);
 
@@ -31,6 +35,7 @@ internal sealed record SiteProfile(
     {
         using var json = JsonDocument.Parse(siteData);
         var sections = new Dictionary<string, List<JsonElement>>();
+        var channels = new List<Guid>();
         if (json.RootElement.ValueKind == JsonValueKind.Array)
         {
             foreach (var section in json.RootElement.EnumerateArray())
@@ -39,6 +44,7 @@ internal sealed record SiteProfile(
                     files.ValueKind == JsonValueKind.Array)
                 {
                     sections[name] = files.EnumerateArray().Select(AttributeOf).OfType<JsonElement>().ToList();
+                    channels.AddRange(files.EnumerateArray().Select(ChannelOf).OfType<Guid>());
                 }
             }
         }
@@ -59,18 +65,30 @@ internal sealed record SiteProfile(
             // as the browser has them, before it puts links and socials in one order: links last one first
             Section("link").OrderByDescending(Priority).Select(attribute => new ProfileLink(
                 Text(attribute, ProfileAttributeFields.LinkText), Text(attribute, ProfileAttributeFields.LinkTarget), Priority(attribute))).ToList(),
-            Section("socials").OrderBy(Priority).Select(SocialOf).OfType<ProfileSocial>().ToList());
+            Section("socials").OrderBy(Priority).Select(SocialOf).OfType<ProfileSocial>().ToList())
+        {
+            Channels = channels
+        };
 
         JsonElement? First(string name) => Section(name).OrderBy(Priority).Select(a => (JsonElement?)DataOf(a)).FirstOrDefault();
     }
 
+    private static JsonElement? AppDataOf(JsonElement file) =>
+        file.TryGetProperty("header", out var header) && header.TryGetProperty("fileMetadata", out var metadata) &&
+        metadata.TryGetProperty("appData", out var appData)
+            ? appData
+            : null;
+
+    private static Guid? ChannelOf(JsonElement file) =>
+        AppDataOf(file) is { } appData && appData.TryGetProperty("fileType", out var type) && type.ValueKind == JsonValueKind.Number &&
+        type.GetInt32() == ChannelDefinitionFileType && Guid.TryParse(SiteReader.String(appData, "uniqueId"), out var id)
+            ? id
+            : null;
+
     /// <summary>The attribute in a published file, with its data: in the header, or in the payload when there is one</summary>
     private static JsonElement? AttributeOf(JsonElement file)
     {
-        var content = file.TryGetProperty("header", out var header) && header.TryGetProperty("fileMetadata", out var metadata) &&
-                      metadata.TryGetProperty("appData", out var appData)
-            ? SiteReader.String(appData, "content")
-            : null;
+        var content = AppDataOf(file) is { } appData ? SiteReader.String(appData, "content") : null;
         if (file.TryGetProperty("payloads", out var payloads) && payloads.ValueKind == JsonValueKind.Array)
         {
             foreach (var payload in payloads.EnumerateArray())

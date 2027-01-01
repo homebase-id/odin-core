@@ -49,7 +49,7 @@ public class HomebaseSsrService(
                 var posts = await channelContentService.GetChannelPosts(channel.DriveAlias, odinContext, maxPosts: MaxFeedItems,
                     cancellationToken: cancellationToken, dataType: HomebaseChannelContentService.ArticleDataType, readsOldPosts: true);
 
-                foreach (var post in posts.Where(p => p.Content.IsArticle))
+                foreach (var post in posts.Posts.Where(p => p.Content.IsArticle))
                 {
                     items.Add(new RssItem(MarkdownText.ToTitle(post.Content.Caption), RssFeed.PostUrl(tenant, channel.Slug, post.Content.UrlKey),
                         post.FileId.ToString(), ArticleBodyRenderer.Description(post.Content), post.PublishedDate.ToDateTimeOffset()));
@@ -144,7 +144,7 @@ public class HomebaseSsrService(
     }
 
     /// <summary>The text of a channel's page: its posts, and the links the page has above them</summary>
-    public void WriteChannelPostListBody(ChannelDefinition thisChannel, StringBuilder contentBuilder, List<ChannelPost> posts)
+    public void WriteChannelPostListBody(ChannelDefinition thisChannel, StringBuilder contentBuilder, IReadOnlyList<ChannelPost> posts)
     {
         contentBuilder.AppendLine("<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a></nav>");
         contentBuilder.AppendLine($"<h1>{E(thisChannel.Name ?? "")}</h1>");
@@ -161,18 +161,20 @@ public class HomebaseSsrService(
 
     /// <summary>The text of a post's page, with the links that page has: to its channel, and under an article to the latest ones</summary>
     /// <param name="isPicture">For the page of one of its pictures, which has the caption and not the whole post</param>
-    public async Task WritePostBodyContent(string channelKey, ChannelPost post,
+    /// <returns>The newest articles of the post's channel, when the page has the latest under it</returns>
+    public async Task<ChannelPage> WritePostBodyContent(string channelKey, ChannelPost post,
         StringBuilder contentBuilder,
         IOdinContext odinContext,
         bool isPicture,
         CancellationToken cancellationToken)
     {
         // as odin-js RelatedArticles: of the channel's newest four articles the first three that aren't this one
-        List<ChannelPost> latest = post.Content.IsArticle && !isPicture
+        var latest = post.Content.IsArticle && !isPicture
             ? await channelContentService.GetChannelPosts(post.DriveAlias, odinContext, maxPosts: 4,
                 cancellationToken: cancellationToken, dataType: HomebaseChannelContentService.ArticleDataType)
-            : [];
-        WritePost(channelKey, post, contentBuilder, latest.Where(p => p.FileId != post.FileId).Take(3), isPicture);
+            : null;
+        WritePost(channelKey, post, contentBuilder, latest?.Posts.Where(p => p.FileId != post.FileId).Take(3) ?? [], isPicture);
+        return latest;
     }
 
     /// <param name="latest">The posts that are linked under it</param>

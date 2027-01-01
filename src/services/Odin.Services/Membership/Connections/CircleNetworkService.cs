@@ -500,10 +500,11 @@ namespace Odin.Services.Membership.Connections
         }
 
         /// <summary>The identities of <see cref="GetConnectedIdentitiesAsync"/>, for who needs no more of them</summary>
-        public async Task<List<OdinId>> GetConnectedOdinIdsAsync(int count, IOdinContext odinContext)
+        public async Task<CursoredResult<OdinId>> GetConnectedOdinIdsAsync(int count, IOdinContext odinContext)
         {
             odinContext.PermissionsContext.AssertHasPermission(PermissionKeys.ReadConnections);
-            return await circleNetworkStorage.GetIdentitiesAsync(count, ConnectionStatus.Connected);
+            var (identities, cursor) = await circleNetworkStorage.GetIdentitiesAsync(count, ConnectionStatus.Connected);
+            return new CursoredResult<OdinId> { Cursor = cursor, Results = identities };
         }
 
         /// <summary>

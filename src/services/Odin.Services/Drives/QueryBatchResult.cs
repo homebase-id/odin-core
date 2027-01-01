@@ -34,4 +34,10 @@ public class QueryBatchResult
     public IEnumerable<FileRef> FileRefs { get; set; }
 
     public bool HasMoreRows { get; set; }
+
+    /// <summary>
+    /// The row each file of <see cref="SearchResults"/> was read from, for a <see cref="Cursor"/> that goes on after
+    /// another than the last
+    /// </summary>
+    internal IReadOnlyDictionary<System.Guid, long> RowIds { get; init; }
 }

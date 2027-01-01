@@ -39,8 +39,11 @@ internal sealed record PageOutline(IReadOnlyList<SiteBlock> Blocks, IReadOnlyLis
     }
 
     /// <summary>Whether one of these blocks is on the page, in a container or not</summary>
-    internal bool Has(params string[] kinds) => Has(Blocks, kinds);
+    internal bool Has(params string[] kinds) => AllBlocks.Any(block => kinds.Contains(block.Kind));
 
-    private static bool Has(IEnumerable<SiteBlock> blocks, string[] kinds) =>
-        blocks.Any(block => kinds.Contains(block.Kind) || Has(block.Blocks, kinds));
+    /// <summary>Those in a container too</summary>
+    internal IEnumerable<SiteBlock> AllBlocks => WithInner(Blocks);
+
+    private static IEnumerable<SiteBlock> WithInner(IEnumerable<SiteBlock> blocks) =>
+        blocks.SelectMany(block => WithInner(block.Blocks).Prepend(block));
 }
