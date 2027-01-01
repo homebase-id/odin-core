@@ -140,7 +140,7 @@ public class ProfilePublishService(
     }
 
     public Task Handle(DriveFileAddedNotification notification, CancellationToken cancellationToken) =>
-        HandleDriveEventAsync(notification.File, notification.ServerFileHeader, notification.OdinContext);
+        IsFileOfAFreePage(notification.ServerFileHeader) ? Task.CompletedTask : HandleDriveEventAsync(notification.File, notification.ServerFileHeader, notification.OdinContext);
 
     public Task Handle(DriveFileChangedNotification notification, CancellationToken cancellationToken) =>
         HandleDriveEventAsync(notification.File, notification.ServerFileHeader, notification.OdinContext);
@@ -148,7 +148,14 @@ public class ProfilePublishService(
     public Task Handle(DriveFileDeletedNotification notification, CancellationToken cancellationToken) =>
         // The live header's content/tags are already cleared by the delete; PreviousServerFileHeader still
         // carries the attribute's type tag, which is all PublishAsync needs.
-        HandleDriveEventAsync(notification.File, notification.PreviousServerFileHeader, notification.OdinContext);
+        IsFileOfAFreePage(notification.PreviousServerFileHeader) ? Task.CompletedTask : HandleDriveEventAsync(notification.File, notification.PreviousServerFileHeader, notification.OdinContext);
+
+    /// <summary>
+    /// Nothing is published for one of a page's pictures, and hundreds can come and go in a row. Only for a file that is
+    /// new or gone: one that changed can have been the page itself before.
+    /// </summary>
+    private static bool IsFileOfAFreePage(ServerFileHeader header) =>
+        header?.FileMetadata?.AppData?.FileType is FreePages.SavedAssetFileType or FreePages.AssetFileType;
 
     /// <summary>
     /// Common entry point for all three drive-write notifications: only profile-attribute files on the
@@ -173,10 +180,8 @@ public class ProfilePublishService(
             }
         }
 
-        // Whatever became of the active free page's file: also when it is gone, or no longer a page. A picture of a page is
-        // never that, and there can be hundreds of those in a row.
-        if (file.DriveId == HomePageConfigDrive.Alias &&
-            header?.FileMetadata?.AppData?.FileType is not (FreePages.SavedAssetFileType or FreePages.AssetFileType))
+        // Whatever became of the active free page's file: also when it is gone, or no longer a page
+        if (file.DriveId == HomePageConfigDrive.Alias)
         {
             var publishContext = BuildSystemContext(odinContext.Tenant);
             await TryRunAsync(() => RepublishFreePageAsync(publishContext, changedFileId: file.FileId), "the free page");

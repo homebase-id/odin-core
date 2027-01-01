@@ -347,7 +347,7 @@ public class FreePageTests : V2Fixture
     }
 
     [Test]
-    public async Task APageThatIsNoLongerPublicIsTakenDown([Values("private", "another type", "deleted", "deleted for good")] string change)
+    public async Task APageThatIsNoLongerPublicIsTakenDown([Values("private", "another type", "a picture", "deleted", "deleted for good")] string change)
     {
         var owner = await LoginAsOwner(Identities.Frodo);
         var former = await UploadPageAsync(owner, "<h1>Before</h1>");
@@ -375,7 +375,12 @@ public class FreePageTests : V2Fixture
         else
         {
             var isPrivate = change == "private";
-            var version = await UpdateAsync(isPrivate ? AccessControlList.OwnerOnly : AccessControlList.Anonymous, isPrivate ? FreePages.FileType : 7310);
+            var version = await UpdateAsync(isPrivate ? AccessControlList.OwnerOnly : AccessControlList.Anonymous, change switch
+            {
+                "private" => FreePages.FileType,
+                "a picture" => FreePages.AssetFileType,
+                _ => 7310
+            });
             await AssertShellAsync(visitor, "/");
 
             // and back
