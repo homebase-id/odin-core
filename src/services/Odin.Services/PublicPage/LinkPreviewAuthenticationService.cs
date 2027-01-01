@@ -17,8 +17,6 @@ public class LinkPreviewAuthenticationService(IDriveManager driveManager, Tenant
         var anonymous = new OdinContext { Tenant = tenantContext.HostOdinId, Caller = AnonymousPermissions.Caller() };
         var drives = await driveManager.GetAnonymousDrivesAsync(PageOptions.All, anonymous);
         anonymous.SetPermissionContext(AnonymousPermissions.Create(drives.Results, tenantContext.Settings, useTransitRead: false));
-        // the files in a page's data are answered as the browser app would get them, which asks V2
-        anonymous.SetApiVersion(2);
         return anonymous;
     }
 }

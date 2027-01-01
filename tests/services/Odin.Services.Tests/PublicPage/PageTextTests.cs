@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using Odin.Core.Serialization;
 using Odin.Core.Time;
+using Odin.Services.Drives;
 using Odin.Services.PublicPage;
 using Odin.Services.PublicPage.Posts;
 using Odin.Services.PublicPage.Sites;
@@ -60,7 +61,7 @@ public class PageTextTests
         {
             Identity = fixture["identity"]!.GetValue<string>(),
             Profile = ProfileOf(fixture["siteData"]!.AsObject()),
-            Channels = ChannelsOf(fixture),
+            Posts = new PagePosts(ChannelsOf(fixture)),
             Connections = fixture["connections"]!.AsArray().Select(c => c!.GetValue<string>()).ToList(),
             Following = fixture["following"]!.AsArray().Select(c => c!.GetValue<string>()).ToList()
         }) ?? "";
@@ -74,7 +75,7 @@ public class PageTextTests
     {
         var definition = OdinSystemSerializer.Deserialize<ChannelDefinition>(channel!["definition"]!.ToJsonString())!;
         definition.DriveAlias = channel["alias"]!.GetValue<Guid>();
-        return new ChannelPosts(definition, PostsOf(channel));
+        return new ChannelPosts(definition, PageOf(PostsOf(channel)));
     }).ToList();
 
     /// <summary>How many posts of each channel the page's data has; null for a page without lists of posts</summary>
@@ -84,10 +85,9 @@ public class PageTextTests
         var site = settings.RootElement.TryGetProperty("site", out var value) ? SiteReader.Read(value) : null;
         if (PageOutline.At(settings.RootElement, site, page["path"]!.GetValue<string>()) is not { } outline) return null;
 
-        var channels = ChannelsOf(fixture);
-        var (together, perChannel) = new PagePosts(channels).DrawnFirst(outline.AllBlocks);
-        JsonObject Counts(Dictionary<Guid, ChannelPost?> last) => new(last.Select(l => KeyValuePair.Create(l.Key.ToString(),
-            (JsonNode?)(channels.First(c => c.Channel.DriveAlias == l.Key).Posts.ToList().IndexOf(l.Value!) + 1))));
+        var (together, perChannel) = new PagePosts(ChannelsOf(fixture)).DrawnFirst(outline.AllBlocks);
+        JsonObject Counts(Dictionary<ChannelPosts, int> first) =>
+            new(first.Select(f => KeyValuePair.Create(f.Key.Channel.DriveAlias.ToString(), (JsonNode?)f.Value)));
         var first = new JsonObject();
         if (together != null) first["posts"] = Counts(together);
         if (perChannel.Count > 0) first["channelPosts"] = Counts(perChannel);
@@ -126,6 +126,8 @@ public class PageTextTests
         return html.ToString();
     }
 
+    internal static ChannelPage PageOf(IReadOnlyList<ChannelPost> posts) => new(Guid.Empty, new QueryBatchResult(), posts);
+
     private static List<ChannelPost> PostsOf(JsonNode channel) =>
         channel["posts"]!.AsArray().Select(post => PostOf(post!["content"]!.ToJsonString(), post["userDate"]!.GetValue<long>())).ToList();
 
@@ -147,7 +149,7 @@ public class PageTextTests
     {
         var post = OdinSystemSerializer.Deserialize<PostContent>(content)!;
         post.UserDate = new UnixTimeUtc(userDate);
-        return new ChannelPost { FileId = Guid.NewGuid(), Content = post, ChannelName = channel?.Name, ChannelSlug = channel?.Slug };
+        return new ChannelPost { FileId = Guid.NewGuid(), Content = post, Channel = channel };
     }
 
     /// <summary>As sitedata.json has it: sections of files, whose headers have the attributes as JSON</summary>
@@ -186,8 +188,8 @@ public class PageTextTests
                 ["socials"] = new object[] { new { data = new Dictionary<string, string> { [Script] = Script } }, new { data = new { minecraft = Script } } }
             }),
             LeadText = JsonSerializer.SerializeToElement(Script),
-            Channels = [new ChannelPosts(new ChannelDefinition { Name = Script, Slug = Script, Description = Script, ShowOnHomePage = true },
-                posts.Select(post => PostOf(JsonSerializer.Serialize(post))).ToList())],
+            Posts = new PagePosts([new ChannelPosts(new ChannelDefinition { Name = Script, Slug = Script, Description = Script, ShowOnHomePage = true },
+                PageOf(posts.Select(post => PostOf(JsonSerializer.Serialize(post))).ToList()))]),
             Connections = [Script],
             Following = [Script]
         };

@@ -180,10 +180,10 @@ public class HomebaseSsrService(
     /// <param name="latest">The posts that are linked under it</param>
     internal void WritePost(string channelKey, ChannelPost post, StringBuilder contentBuilder, IEnumerable<ChannelPost> latest, bool isPicture)
     {
-        var channelSlug = post.ChannelSlug ?? channelKey;
+        var channelSlug = post.Channel?.Slug ?? channelKey;
         WritePostArticle(channelSlug, post, contentBuilder, isPicture);
 
-        var channelLink = $"<a href=\"{E(ChannelPath(channelSlug))}\">{E(post.ChannelName ?? channelSlug)}</a>";
+        var channelLink = $"<a href=\"{E(ChannelPath(channelSlug))}\">{E(post.Channel?.Name ?? channelSlug)}</a>";
         contentBuilder.AppendLine(post.Content.IsArticle || isPicture
             ? $"<nav>{channelLink}</nav>"
             : $"<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a> {channelLink}</nav>");

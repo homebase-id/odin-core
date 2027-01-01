@@ -182,7 +182,7 @@ public class HomebasePublicPageService(
             var person = await GeneratePersonSchema();
             var answers = await pageTextService.GetAnswersAsync();
             answers.Channel = thisChannel.File;
-            answers.ChannelPosts = PageAnswers.CollectionOf([page.AnswerUntil(page.Posts.LastOrDefault())]);
+            answers.ChannelPosts = PageAnswers.CollectionOf([page.Answer()]);
 
             var title = thisChannel.Name;
             var description = thisChannel.Description ?? LinkPreviewDefaults.DefaultDescription;
@@ -235,7 +235,7 @@ public class HomebasePublicPageService(
 
             if (string.IsNullOrEmpty(title))
             {
-                title = $"{person?.Name ?? odinId} | {DataOrNull(postContent.ChannelName) ?? "Posts"}";
+                title = $"{person?.Name ?? odinId} | {DataOrNull(postContent.Channel?.Name) ?? "Posts"}";
             }
 
             var image = string.IsNullOrEmpty(imageUrl)
@@ -254,9 +254,9 @@ public class HomebasePublicPageService(
             var latest = await ssrService.WritePostBodyContent(channelKey, postContent, text, odinContext, isPicture, context.RequestAborted);
 
             var answers = await pageTextService.GetAnswersAsync();
-            answers.Channel = postContent.ChannelFile;
+            answers.Channel = postContent.Channel?.File;
             answers.Post = postContent.File;
-            answers.LatestArticles = latest?.AnswerUntil(latest.Posts.LastOrDefault());
+            answers.LatestArticles = latest?.Answer();
 
             var content = await PrepareIndexHtml(indexFilePath, title, image,
                 description,
@@ -268,7 +268,7 @@ public class HomebasePublicPageService(
                 answers,
                 ArticleSeo.From(postContent, person, odinId),
                 // one address for a post that opens at several: by its id, by its channel's
-                canonicalPath: HomebaseSsrService.PostLink(postContent.ChannelSlug ?? channelKey, postContent.Content.UrlKey ?? segments[3]) +
+                canonicalPath: HomebaseSsrService.PostLink(postContent.Channel?.Slug ?? channelKey, postContent.Content.UrlKey ?? segments[3]) +
                                string.Concat(segments.Skip(4).Select(segment => "/" + Uri.EscapeDataString(segment))));
 
             await WriteAsync(content);

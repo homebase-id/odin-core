@@ -40,7 +40,7 @@ public class PageDataPageTests : PublicPageFixture
     private static Task SaveSiteAsync(OwnerSession owner, string site) =>
         PageTextPageTests.SaveSettingsAsync(owner, new { themeId = PublicSiteTheme.VerticalPosts, site = JsonNode.Parse(site) });
 
-    private static JsonNode DataIn(string html)
+    internal static JsonNode DataIn(string html)
     {
         var element = Regex.Match(html, "<script type=\"application/json\" id=\"page-data\">(.*?)</script>", RegexOptions.Singleline);
         Assert.That(element.Success, Is.True, html);
@@ -81,10 +81,10 @@ public class PageDataPageTests : PublicPageFixture
     private static List<string> CaptionsOf(JsonNode answer) => answer["searchResults"]!.AsArray()
         .Select(file => JsonNode.Parse(file!["fileMetadata"]!["appData"]!["content"]!.GetValue<string>())!["caption"]!.GetValue<string>()).ToList();
 
-    /// <summary>Without what the API says null of, which the page leaves out</summary>
+    /// <summary>Without what the API says null of, which the page leaves out, and the one thing of a file that only V2 answers and no web app reads</summary>
     private static JsonNode? WithoutNulls(JsonNode? node) => node switch
     {
-        JsonObject o => new JsonObject(o.Where(p => p.Value != null).Select(p => KeyValuePair.Create(p.Key, WithoutNulls(p.Value)))),
+        JsonObject o => new JsonObject(o.Where(p => p.Value != null && p.Key != "versionUpdated").Select(p => KeyValuePair.Create(p.Key, WithoutNulls(p.Value)))),
         JsonArray a => new JsonArray(a.Select(WithoutNulls).ToArray()),
         _ => node?.DeepClone()
     };
@@ -202,7 +202,9 @@ public class PageDataPageTests : PublicPageFixture
         // of the rest the app shows nothing
         foreach (var identity in connected["results"]!.AsArray()) identity!.AsObject().Remove("originalContactData");
         AssertSame(open["connections"], connected, "connections");
-        AssertSame(open["following"], JsonNode.Parse(await visitor.GetStringAsync("/api/v2/followers/identities-i-follow?count=30")), "who the owner follows");
+        var followed = JsonNode.Parse(await visitor.GetStringAsync("/api/v2/followers/identities-i-follow?count=30"))!;
+        foreach (var identity in followed["results"]!.AsArray()) identity!.AsObject().Remove("followedAt");
+        AssertSame(open["following"], followed, "who the owner follows");
         Assert.That(open["connections"]!["results"]!.AsArray(), Has.Count.EqualTo(1));
     }
 

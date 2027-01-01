@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -28,7 +29,7 @@ public sealed class PageAnswers
     };
 
     /// <summary>sitedata.json, as it is published</summary>
-    [JsonIgnore]
+    [JsonConverter(typeof(AsItIs))]
     public byte[]? SiteData { get; init; }
 
     /// <summary>The newest posts of the channels on the homepage, as far as the page shows them first; each goes on from its own cursor</summary>
@@ -57,13 +58,18 @@ public sealed class PageAnswers
     public string ToScript()
     {
         var json = new StringBuilder(JsonSerializer.Serialize(this, Options));
-        if (SiteData != null)
-        {
-            json.Insert(1, $"\"siteData\":{Encoding.UTF8.GetString(SiteData)}{(json.Length > 2 ? "," : "")}");
-        }
 
         // these are only ever inside a string of the JSON
         json.Replace("<", "\\u003C").Replace(">", "\\u003E").Replace("&", "\\u0026").Replace("\u2028", "\\u2028").Replace("\u2029", "\\u2029");
         return $"<script type=\"application/json\" id=\"page-data\">{json}</script>";
+    }
+
+    /// <summary>JSON that is written already</summary>
+    private sealed class AsItIs : JsonConverter<byte[]>
+    {
+        public override byte[] Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, byte[] value, JsonSerializerOptions options) =>
+            writer.WriteRawValue(value, skipInputValidation: true);
     }
 }

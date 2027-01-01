@@ -57,7 +57,8 @@ public class PageTextService(
         // whether a channel has posts is all a list of channels needs to know
         var maxPosts = page.Has("posts", "pictures") ? PagePosts.Loaded : page.Has("channels") ? 1 : 0;
         var (channels, areAll) = maxPosts > 0 ? await LoadPostsAsync(maxPosts, visitor) : ([], true);
-        if (maxPosts > 0) AnswerPosts(page, channels, areAll, profile, answers);
+        var posts = new PagePosts(channels);
+        if (maxPosts > 0) AnswerPosts(page, posts, channels, areAll, profile, answers);
 
         List<string> connections = [], following = [];
         if (page.Has("connections"))
@@ -71,26 +72,27 @@ public class PageTextService(
             Identity = visitor.Tenant.DomainName,
             Profile = profile,
             LeadText = settings.Settings.TryGetProperty("leadText", out var leadText) ? leadText : null,
-            Channels = channels,
+            Posts = posts,
             Connections = connections,
             Following = following
         });
     }
 
-    private static void AnswerPosts(PageOutline page, List<ChannelPosts> channels, bool areAll, SiteProfile profile, PageAnswers answers)
+    private static void AnswerPosts(PageOutline page, PagePosts posts, List<ChannelPosts> channels, bool areAll, SiteProfile profile,
+        PageAnswers answers)
     {
-        var (together, perChannel) = new PagePosts(channels).DrawnFirst(page.AllBlocks);
-        QueryBatchResponse Answer(KeyValuePair<Guid, ChannelPost?> last) =>
-            channels.First(c => c.Channel.DriveAlias == last.Key).Page!.AnswerUntil(last.Value);
-
         // without one of its channels the list isn't that of the homepage, and the browser asks for it
         if (!areAll) return;
+        var (together, perChannel) = posts.DrawnFirst(page.AllBlocks);
         if (together != null) answers.Posts = PageAnswers.CollectionOf(together.Select(Answer));
         if (perChannel.Count == 0) return;
 
         // the browser goes by the published list, and has to know of each channel in it whether there is anything to show
         var others = profile.Channels.Except(channels.Select(c => c.Channel.DriveAlias)).Select(id => QueryBatchResponse.FromInvalidDrive(id.ToString("N")));
         answers.ChannelPosts = PageAnswers.CollectionOf(perChannel.Select(Answer).Concat(others));
+
+        static QueryBatchResponse Answer(KeyValuePair<ChannelPosts, int> first) =>
+            first.Key.Page.AnswerUntil(first.Value == 0 ? null : first.Key.Posts[first.Value - 1]);
     }
 
     /// <summary>
@@ -123,11 +125,15 @@ public class PageTextService(
             return (new CursoredResult<FollowEntry> { Results = [] }, []);
         }
 
-        var first = await followerService.GetIdentitiesIFollowWithDatesAsync(IdentitiesOnPage, null, visitor);
-        var all = first.Results.Count() < IdentitiesOnPage
-            ? first.Results.Select(entry => entry.OdinId)
-            : (await followerService.GetIdentitiesIFollowAsync(MaxIdentities, null, visitor)).Results;
-        return (first, all.ToList());
+        var all = (await followerService.GetIdentitiesIFollowAsync(MaxIdentities, null, visitor)).Results.ToList();
+        var first = new CursoredResult<FollowEntry>
+        {
+            // as the page of a query: the last of it, when there are more
+            Cursor = all.Count > IdentitiesOnPage ? all[IdentitiesOnPage - 1] : null,
+            // not when each was followed, which the page doesn't show and takes another lookup
+            Results = all.Take(IdentitiesOnPage).Select(odinId => new FollowEntry { OdinId = odinId }).ToList()
+        };
+        return (first, all);
     }
 
     /// <summary>
@@ -164,7 +170,7 @@ public class PageTextService(
             try
             {
                 var page = await channelContentService.GetChannelPosts(channel.DriveAlias, visitor, maxPosts);
-                loaded.Add(new ChannelPosts(channel, page.Posts, page));
+                loaded.Add(new ChannelPosts(channel, page));
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

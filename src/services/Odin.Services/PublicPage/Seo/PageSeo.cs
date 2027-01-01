@@ -41,7 +41,7 @@ public class ArticleSeo
             AuthorSameAs = person?.SameAs,
             WordCount = post.Content.WordCount,
             MinutesToRead = post.Content.ReadingMinutes,
-            Section = post.ChannelName
+            Section = post.Channel?.Name
         };
     }
 }

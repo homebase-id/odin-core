@@ -618,7 +618,7 @@ namespace Odin.Services.Drives.FileSystem.Base
                 IncludeMetadataHeader = options.IncludeHeaderContent,
                 Cursor = cursor,
                 HasMoreRows = hasMoreRows,
-                RowIds = records.ToDictionary(record => record.fileId, record => record.rowId)
+                Records = records
             };
 
             if (options.ResultShape == FileResultShape.Minimal)

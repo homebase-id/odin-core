@@ -55,7 +55,7 @@ public class HomebaseChannelContentService(
         IOdinContext odinContext,
         CancellationToken cancellationToken)
     {
-        var targetDrive = await GetChannelDrive(channelKey, odinContext);
+        var (targetDrive, channel) = await GetChannelDrive(channelKey, odinContext);
         var postFile = await FindPostFile(postKey, odinContext, targetDrive);
         if (null == postFile)
         {
@@ -65,10 +65,7 @@ public class HomebaseChannelContentService(
         var post = await ParsePostFile(postFile, targetDrive, odinContext, cancellationToken, readsPayload: true);
         try
         {
-            var channel = await ReadDefinition(targetDrive, odinContext);
-            post.ChannelName = channel?.Name;
-            post.ChannelSlug = channel?.Slug;
-            post.ChannelFile = channel?.File;
+            post.Channel = channel ?? await ReadDefinition(targetDrive, odinContext);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -347,16 +344,17 @@ public class HomebaseChannelContentService(
         return postFile;
     }
 
-    private async Task<TargetDrive> GetChannelDrive(string channelKey, IOdinContext odinContext)
+    /// <returns>With the channel's definition, when the drive was found by it</returns>
+    private async Task<(TargetDrive, ChannelDefinition)> GetChannelDrive(string channelKey, IOdinContext odinContext)
     {
         if (Guid.TryParse(channelKey, out var channelId))
         {
-            return GetReadableChannelDrive(channelId, odinContext);
+            return (GetReadableChannelDrive(channelId, odinContext), null);
         }
 
         var channel = await GetChannel(channelKey, odinContext) ??
                       throw new OdinClientException($"Could not find drive by channel key ({channelKey})");
-        return GetReadableChannelDrive(channel.DriveAlias, odinContext);
+        return (GetReadableChannelDrive(channel.DriveAlias, odinContext), channel);
     }
 
     private static TargetDrive GetReadableChannelDrive(Guid driveAlias, IOdinContext odinContext)

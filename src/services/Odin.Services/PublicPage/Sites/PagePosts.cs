@@ -21,12 +21,24 @@ internal sealed class PagePosts(IReadOnlyList<ChannelPosts> channels)
     /// <summary>The first of a row that goes on while the visitor scrolls sideways: as many as fit beside each other</summary>
     internal const int FirstOfRow = 6;
 
-    /// <summary>The posts of the block's channels, newest first: of those on the homepage, or of the one it names</summary>
-    internal IEnumerable<(ChannelDefinition Channel, ChannelPost Post)> Of(SiteBlock block) => Newest(block)
-        .Where(p => HasContent(p.Post) && (block.Include == null || block.Includes(p.Channel.Slug)));
+    private readonly Lazy<IReadOnlyList<(ChannelPosts Channel, ChannelPost Post)>> _ofHomepage =
+        new(() => Newest(channels.Where(c => c.Channel.ShowOnHomePage)));
 
-    internal IEnumerable<ChannelPosts> ChannelsOf(SiteBlock block) =>
-        channels.Where(c => block.Include == null || block.Includes(c.Channel.Slug));
+    /// <summary>The posts of the block's channels, newest first: of those on the homepage, or of the one it names</summary>
+    internal IEnumerable<(ChannelDefinition Channel, ChannelPost Post)> Of(SiteBlock block) =>
+        (IsOfOne(block) ? Newest(ChannelsOf(block)) : _ofHomepage.Value)
+        .Where(p => HasContent(p.Post) && IsIn(block, p.Channel)).Select(p => (p.Channel.Channel, p.Post));
+
+    internal IEnumerable<ChannelPosts> ChannelsOf(SiteBlock block) => channels.Where(channel => IsIn(block, channel));
+
+    /// <summary>How many posts the block shows first, of each channel for rows, and which it can show</summary>
+    internal static (int Count, Func<ChannelPost, bool> Draws) FirstOf(SiteBlock block) => block switch
+    {
+        { Kind: "pictures" } => (block.Limit ?? 12, HasPicture),
+        { Look: "cards" } => (block.Limit ?? 6, HasContent),
+        { Look: "rows" or "titles" } => (Math.Min(block.Limit ?? FirstOfRow, FirstOfRow), HasContent),
+        _ => (Math.Min(block.Limit ?? FirstOfList, FirstOfList), HasContent)
+    };
 
     internal static bool HasContent(ChannelPost post) =>
         post.IsWithoutText || !string.IsNullOrWhiteSpace(post.Content.Caption) || MediaOf(post) != null;
@@ -34,81 +46,64 @@ internal sealed class PagePosts(IReadOnlyList<ChannelPosts> channels)
     internal static bool HasPicture(ChannelPost post) => post.HasPicture || MediaOf(post)?.StartsWith("image", StringComparison.Ordinal) == true;
 
     /// <summary>
-    /// The posts the page is drawn with first, as its blocks take them: how far each channel's go, for the blocks that have
-    /// the posts of the homepage's channels together, and for those that have a channel's own
+    /// How many posts of each channel the page is drawn with first: for the blocks that have the posts of the homepage's
+    /// channels together, and for those that have a channel's own. None of a channel of which only is asked whether it has any.
     /// </summary>
-    /// <returns>For each channel its last such post, or null for a channel of which only is asked whether it has any</returns>
-    internal (Dictionary<Guid, ChannelPost?>? Together, Dictionary<Guid, ChannelPost?> PerChannel) DrawnFirst(IEnumerable<SiteBlock> blocks)
+    internal (Dictionary<ChannelPosts, int>? Together, Dictionary<ChannelPosts, int> PerChannel) DrawnFirst(IEnumerable<SiteBlock> blocks)
     {
-        Dictionary<Guid, ChannelPost?>? together = null;
-        var perChannel = new Dictionary<Guid, ChannelPost?>();
+        Dictionary<ChannelPosts, int>? together = null;
+        var perChannel = new Dictionary<ChannelPosts, int>();
         foreach (var block in blocks)
         {
-            switch (block.Kind, block.Look)
+            if (block.Kind == "channels")
             {
-                case ("channels", _):
-                    foreach (var channel in ChannelsOf(block)) perChannel.TryAdd(channel.Channel.DriveAlias, null);
-                    break;
+                foreach (var channel in ChannelsOf(block)) perChannel.TryAdd(channel, 0);
+            }
+            else if (block.Kind is "posts" or "pictures")
+            {
+                var (count, draws) = FirstOf(block);
+                if (IsOfOne(block) || block.Look is "rows" or "titles" && block.Kind == "posts")
+                {
+                    foreach (var channel in ChannelsOf(block)) Extend(perChannel, channel, Until(channel.Posts, draws, count));
+                    continue;
+                }
 
-                case ("posts", "rows" or "titles"):
-                    foreach (var channel in ChannelsOf(block))
-                    {
-                        Until(perChannel, channel, channel.Posts, HasContent, Math.Min(block.Limit ?? FirstOfRow, FirstOfRow));
-                    }
-
-                    break;
-
-                case ("posts" or "pictures", _):
-                    var (count, draws) = block switch
-                    {
-                        { Kind: "pictures" } => (block.Limit ?? 12, HasPicture),
-                        { Look: "cards" } => (block.Limit ?? 6, HasContent),
-                        _ => (Math.Min(block.Limit ?? FirstOfList, FirstOfList), (Func<ChannelPost, bool>)HasContent)
-                    };
-                    if (IsOfOne(block))
-                    {
-                        foreach (var channel in ChannelsOf(block)) Until(perChannel, channel, channel.Posts, draws, count);
-                        break;
-                    }
-
-                    together ??= channels.Where(c => c.Channel.ShowOnHomePage).ToDictionary(c => c.Channel.DriveAlias, _ => (ChannelPost?)null);
-                    var newest = Newest(block).ToList();
-                    var until = newest.Where(p => draws(p.Post) && (block.Include == null || block.Includes(p.Channel.Slug)))
-                        .Select(p => p.Post).Take(count).ToList();
-                    var drawn = until.Count < count ? newest : newest.Take(newest.FindIndex(p => p.Post == until[^1]) + 1);
-                    foreach (var posts in drawn.GroupBy(p => p.Channel.DriveAlias))
-                    {
-                        var channel = channels.First(c => c.Channel.DriveAlias == posts.Key);
-                        Extend(together, channel, posts.Select(p => p.Post));
-                    }
-
-                    break;
+                together ??= channels.Where(c => c.Channel.ShowOnHomePage).ToDictionary(c => c, _ => 0);
+                var newest = _ofHomepage.Value;
+                foreach (var posts in newest.Take(Until(newest, p => draws(p.Post) && IsIn(block, p.Channel), count)).GroupBy(p => p.Channel))
+                {
+                    var drawn = posts.Select(p => p.Post).ToHashSet();
+                    // in the channel's own order, which its cursor goes by
+                    Extend(together, posts.Key, Until(posts.Key.Posts, drawn.Contains, drawn.Count));
+                }
             }
         }
 
         return (together, perChannel);
+
+        static void Extend(Dictionary<ChannelPosts, int> counts, ChannelPosts channel, int count) =>
+            counts[channel] = Math.Max(counts.GetValueOrDefault(channel), count);
+    }
+
+    /// <summary>How far to go for the first <paramref name="count"/> that are drawn: to the end when there are fewer</summary>
+    private static int Until<T>(IReadOnlyList<T> posts, Func<T, bool> draws, int count)
+    {
+        var until = 0;
+        while (until < posts.Count && count > 0)
+        {
+            if (draws(posts[until++])) count--;
+        }
+
+        return until;
     }
 
     private static bool IsOfOne(SiteBlock block) => block.Include?.Count == 1;
 
-    private IEnumerable<(ChannelDefinition Channel, ChannelPost Post)> Newest(SiteBlock block) => channels
-        .Where(c => IsOfOne(block) ? block.Includes(c.Channel.Slug) : c.Channel.ShowOnHomePage)
-        .SelectMany(c => c.Posts.Select(post => (c.Channel, Post: post)))
-        .OrderByDescending(p => p.Post.PublishedDate.milliseconds).Take(Loaded);
+    private static bool IsIn(SiteBlock block, ChannelPosts channel) => block.Include == null || block.Includes(channel.Channel.Slug);
 
-    /// <summary>The first <paramref name="count"/> that are drawn, or all there are when there are fewer</summary>
-    private static void Until(Dictionary<Guid, ChannelPost?> last, ChannelPosts channel, IReadOnlyList<ChannelPost> posts,
-        Func<ChannelPost, bool> draws, int count)
-    {
-        var drawn = posts.Where(draws).Take(count).ToList();
-        Extend(last, channel, drawn.Count < count ? posts : drawn);
-    }
-
-    private static void Extend(Dictionary<Guid, ChannelPost?> last, ChannelPosts channel, IEnumerable<ChannelPost> posts)
-    {
-        var drawn = posts.Append(last.GetValueOrDefault(channel.Channel.DriveAlias)).ToHashSet();
-        last[channel.Channel.DriveAlias] = channel.Posts.LastOrDefault(drawn.Contains);
-    }
+    private static IReadOnlyList<(ChannelPosts Channel, ChannelPost Post)> Newest(IEnumerable<ChannelPosts> channels) => channels
+        .SelectMany(channel => channel.Posts.Select(post => (channel, post)))
+        .OrderByDescending(p => p.post.PublishedDate.milliseconds).Take(Loaded).ToList();
 
     /// <summary>The type of the post's picture or video, as odin-js cards/parts/posts.ts postImage</summary>
     private static string? MediaOf(ChannelPost post) =>

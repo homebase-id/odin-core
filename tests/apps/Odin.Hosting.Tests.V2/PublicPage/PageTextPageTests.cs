@@ -67,7 +67,7 @@ public class PageTextPageTests : PublicPageFixture
         }
     };
 
-    internal static object Settings(object site) => new { themeId = PublicSiteTheme.VerticalPosts, site };
+    private static object Settings(object site) => new { themeId = PublicSiteTheme.VerticalPosts, site };
 
     [Test]
     public async Task APageOfASite_HasItsText_IsInTheSitemap_AndMayBeIndexed()
@@ -493,6 +493,14 @@ public class PageTextPageTests : PublicPageFixture
         {
             Assert.That(System.Text.RegularExpressions.Regex.Matches(page, $"https://{kind}[0-9]+\\.example"), Has.Count.EqualTo(500), kind);
         }
+
+        // the app shows the first page of them, and goes on from there
+        var data = PageDataPageTests.DataIn(await visitor.GetStringAsync("/connections"));
+        Assert.That(data["connections"]!["results"]!.AsArray(), Has.Count.EqualTo(30));
+        var asked = System.Text.Json.Nodes.JsonNode.Parse(await visitor.GetStringAsync("/api/v2/followers/identities-i-follow?count=30"))!;
+        Assert.That(data["following"]!["cursor"]!.GetValue<string>(), Is.EqualTo(asked["cursor"]!.GetValue<string>()));
+        Assert.That(data["following"]!["results"]!.AsArray().Select(f => f!["odinId"]!.GetValue<string>()),
+            Is.EqualTo(asked["results"]!.AsArray().Select(f => f!["odinId"]!.GetValue<string>())));
     }
 
     /// <summary>Then any address may be a page of the owner's site, which a noindex would take out of a search engine</summary>
@@ -647,7 +655,7 @@ public class PageTextPageTests : PublicPageFixture
         return Metadata(PostFileType, OdinSystemSerializer.Serialize(new { type = "Tweet", caption, id, slug = id }), visibleTo);
     }
 
-    internal static async Task UploadAsync(OwnerSession owner, TargetDrive drive, int fileType, string content, AccessControlList? visibleTo = null,
+    private static async Task UploadAsync(OwnerSession owner, TargetDrive drive, int fileType, string content, AccessControlList? visibleTo = null,
         Guid? tag = null)
     {
         var response = await owner.V1.Drive.UploadNewMetadata(drive, Metadata(fileType, content, visibleTo, tag));

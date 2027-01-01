@@ -7,6 +7,7 @@ using NUnit.Framework;
 using Odin.Core;
 using Odin.Core.Serialization;
 using Odin.Core.Storage;
+using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Time;
 using Odin.Services.Apps;
 using Odin.Services.Drives;
@@ -76,7 +77,7 @@ public class PageAnswersTests
         {
             SearchResults = files, HasMoreRows = hasMore, IncludeMetadataHeader = true,
             Cursor = new QueryBatchCursor { pagingCursor = new TimeRowCursor(new UnixTimeUtc(4000), 7) },
-            RowIds = new Dictionary<Guid, long> { [files[0].FileId] = 9, [files[1].FileId] = 8, [files[2].FileId] = 7 }
+            Records = files.Select((file, i) => new DriveMainIndexRecord { fileId = file.FileId, userDate = file.FileMetadata.AppData.UserDate!.Value, rowId = 9 - i }).ToList()
         }, posts);
 
         foreach (var (last, count, time, row) in new (ChannelPost?, int, long?, long?)[]
@@ -106,13 +107,13 @@ public class PageAnswersTests
             Content = new PostContent { Caption = i == 1 ? "" : $"Post {i}", UserDate = new UnixTimeUtc(1_000_000 - i) },
             IsWithoutText = i == 4, HasPicture = i == 4
         }).Take(PagePosts.Loaded).ToList();
-        var channel = new ChannelPosts(new ChannelDefinition { Slug = "news", ShowOnHomePage = true, DriveAlias = Guid.NewGuid() }, posts);
+        var channel = new ChannelPosts(new ChannelDefinition { Slug = "news", ShowOnHomePage = true, DriveAlias = Guid.NewGuid() }, PageTextTests.PageOf(posts));
         using var site = JsonDocument.Parse($$"""{"home":"home","pages":[{"address":"home","blocks":[{{block}}]}]}""");
         var page = PageOutline.At(site.RootElement, SiteReader.Read(site.RootElement), "/")!;
 
         var (together, perChannel) = new PagePosts([channel]).DrawnFirst(page.AllBlocks);
 
         Assert.That(perChannel, Is.Empty);
-        Assert.That(posts.IndexOf(together!.Values.Single()!) + 1, Is.EqualTo(expected));
+        Assert.That(together!.Values.Single(), Is.EqualTo(expected));
     }
 }
