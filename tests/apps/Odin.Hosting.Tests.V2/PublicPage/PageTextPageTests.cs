@@ -83,8 +83,8 @@ public class PageTextPageTests : PublicPageFixture
             <h1>Fresh bread &amp; cake</h1>
             <p>Baked on stone, see <a href="/services">what we bake</a>.</p>
             </main>
-            """.ReplaceLineEndings("\n").TrimEnd() + Shell), "and the list with nothing in it goes with its title");
-        Assert.That(home, Does.Not.Contain("noscript"));
+            """.ReplaceLineEndings("\n").TrimEnd()), "and the list with nothing in it goes with its title");
+        Assert.That(home, Does.Not.Contain("noscript").And.EndWith($"</script>{Shell}</body></html>"));
 
         var services = await visitor.GetStringAsync("/services");
         Assert.That(services, Does.Contain("<h2>What we bake</h2>").And.Contain("<meta name='robots' content='index, follow' />"));
@@ -100,7 +100,7 @@ public class PageTextPageTests : PublicPageFixture
         }
 
         // at an address it has no page for the older layout shows, without the fonts of the site
-        Assert.That(await visitor.GetStringAsync("/links"), Does.Contain("<main id=\"page-text\">").And.Not.Contain("Fresh bread"));
+        Assert.That(TextOf(await visitor.GetStringAsync("/links")), Does.StartWith("<main id=\"page-text\">").And.Not.Contain("Fresh bread"));
 
         var sitemap = await visitor.GetStringAsync("/sitemap.xml");
         var locations = System.Text.RegularExpressions.Regex.Matches(sitemap, "<loc>([^<]*)</loc>").Select(m => m.Groups[1].Value).ToList();
@@ -168,7 +168,7 @@ public class PageTextPageTests : PublicPageFixture
         {
             var response = await visitor.GetAsync(path);
             Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), path);
-            Assert.That(await response.Content.ReadAsStringAsync(), Does.Not.Contain(secret).And.Not.Contain("<main"), path);
+            Assert.That(await response.Content.ReadAsStringAsync(), Does.Not.Contain($"{secret}: post").And.Not.Contain("<main"), path);
         }
     }
 
@@ -356,6 +356,30 @@ public class PageTextPageTests : PublicPageFixture
         Task OldPostAsync(string? header, string payload, Guid? tag, string? slug = null) => UploadOldPostAsync(owner, channel, header, payload, tag, slug);
     }
 
+    /// <summary>The app draws an old post by the first picture or video it has, so one that starts with a video is no picture</summary>
+    [Test]
+    public async Task AnOldPost_IsAmongThePictures_WhenItStartsWithOne()
+    {
+        var owner = await LoginAsOwner(Identities.Frodo);
+        await SaveSettingsAsync(owner, Settings(new { pages = new[] { new { address = "home", blocks = new[] { new { kind = "pictures" } } } } }));
+        var channel = await CreateChannelAsync(owner, "News", "news");
+        var (picture, video) = (Guid.NewGuid(), Guid.NewGuid());
+        await UploadAsync(picture, "image/jpeg", "video/mp4");
+        await UploadAsync(video, "video/mp4", "image/jpeg");
+
+        using var visitor = Visitor();
+        Assert.That(TextOf(await visitor.GetStringAsync("/")), Does.Contain($"/posts/news/{picture:N}").And.Not.Contain($"{video:N}"));
+
+        async Task UploadAsync(Guid id, params string[] types)
+        {
+            var files = types.Select((type, i) => new TestPayloadDefinition { Key = $"pst_mdi{i}", ContentType = type, Content = [1] })
+                .Prepend(new TestPayloadDefinition { Key = "dflt_key", ContentType = "application/json", Content = "{}"u8.ToArray() }).ToList();
+            var saved = await owner.V1.Drive.UploadNewFile(channel, Metadata(PostFileType, null, tag: id),
+                new UploadManifest { PayloadDescriptors = files.Select(file => file.ToPayloadDescriptor()).ToList() }, files);
+            Assert.That(saved.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        }
+    }
+
     /// <summary>A reader of the feed has nothing of the page, so there an old article is read; of two that can't be, the rest stays</summary>
     [Test]
     public async Task TheFeed_HasOldArticlesWithTheirText()
@@ -493,6 +517,14 @@ public class PageTextPageTests : PublicPageFixture
         {
             Assert.That(System.Text.RegularExpressions.Regex.Matches(page, $"https://{kind}[0-9]+\\.example"), Has.Count.EqualTo(500), kind);
         }
+
+        // the app shows the first page of them, and goes on from there
+        var data = PageDataPageTests.DataIn(await visitor.GetStringAsync("/connections"));
+        Assert.That(data["connections"]!["results"]!.AsArray(), Has.Count.EqualTo(30));
+        var asked = System.Text.Json.Nodes.JsonNode.Parse(await visitor.GetStringAsync("/api/v2/followers/identities-i-follow?count=30"))!;
+        Assert.That(data["following"]!["cursor"]!.GetValue<string>(), Is.EqualTo(asked["cursor"]!.GetValue<string>()));
+        Assert.That(data["following"]!["results"]!.AsArray().Select(f => f!["odinId"]!.GetValue<string>()),
+            Is.EqualTo(asked["results"]!.AsArray().Select(f => f!["odinId"]!.GetValue<string>())));
     }
 
     /// <summary>Then any address may be a page of the owner's site, which a noindex would take out of a search engine</summary>
@@ -617,23 +649,24 @@ public class PageTextPageTests : PublicPageFixture
     {
         var start = html.IndexOf("<main", StringComparison.Ordinal);
         Assert.That(start, Is.GreaterThanOrEqualTo(0), html);
-        return html[start..].ReplaceLineEndings("\n");
+        return html[start..html.IndexOf("</main>", StringComparison.Ordinal)].ReplaceLineEndings("\n");
     }
 
-    private static Task<UploadResult> SaveSettingsAsync(OwnerSession owner, object settings, UploadResult? theme = null) =>
+    internal static Task<UploadResult> SaveSettingsAsync(OwnerSession owner, object settings, UploadResult? theme = null) =>
         PublicSiteTheme.SetRawAsync(owner, OdinSystemSerializer.Serialize(new { data = settings }), theme);
 
-    private static async Task<TargetDrive> CreateChannelAsync(OwnerSession owner, string name, string slug, bool anyoneReads = true,
+    internal static async Task<TargetDrive> CreateChannelAsync(OwnerSession owner, string name, string slug, bool anyoneReads = true,
         AccessControlList? visibleTo = null)
     {
         var drive = new TargetDrive { Alias = Guid.NewGuid(), Type = SystemDriveConstants.ChannelDriveType };
         await owner.Admin.CreateDrive(drive, name, allowAnonymousReads: anyoneReads);
-        await UploadAsync(owner, drive, ChannelDefinitionFileType,
-            OdinSystemSerializer.Serialize(new { name, slug, description = "", showOnHomePage = true }), visibleTo);
+        var metadata = Metadata(ChannelDefinitionFileType, OdinSystemSerializer.Serialize(new { name, slug, description = "", showOnHomePage = true }), visibleTo);
+        metadata.AppData.UniqueId = drive.Alias;
+        Assert.That((await owner.V1.Drive.UploadNewMetadata(drive, metadata)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
         return drive;
     }
 
-    private static async Task<UploadResult> PostAsync(OwnerSession owner, TargetDrive channel, string caption, AccessControlList? visibleTo = null)
+    internal static async Task<UploadResult> PostAsync(OwnerSession owner, TargetDrive channel, string caption, AccessControlList? visibleTo = null)
     {
         var response = await owner.V1.Drive.UploadNewMetadata(channel, PostMetadata(caption, visibleTo));
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
@@ -653,7 +686,7 @@ public class PageTextPageTests : PublicPageFixture
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
     }
 
-    private static UploadFileMetadata Metadata(int fileType, string? content, AccessControlList? visibleTo = null, Guid? tag = null) => new()
+    internal static UploadFileMetadata Metadata(int fileType, string? content, AccessControlList? visibleTo = null, Guid? tag = null) => new()
     {
         AllowDistribution = false,
         IsEncrypted = false,

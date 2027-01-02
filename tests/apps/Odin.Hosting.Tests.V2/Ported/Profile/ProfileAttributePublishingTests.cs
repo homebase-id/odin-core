@@ -224,7 +224,8 @@ public class ProfileAttributePublishingTests : V2Fixture
             var html = await PublicPageCall.GetAsync(Host, Identities.Frodo, "/about");
             Assert.That(html, Does.Contain("<p>Born in Bag End.</p>\n<p>Fond of mushrooms.</p>"));
             Assert.That(html, Does.Contain("\"description\":\"Born in Bag End. Fond of mushrooms.\""));
-            Assert.That(html, Does.Not.Contain("children"));
+            // the data the app draws the page from has it as it is stored
+            Assert.That(html[..html.IndexOf("id=\"page-data\"", StringComparison.Ordinal)], Does.Not.Contain("children"));
         }
     }
 

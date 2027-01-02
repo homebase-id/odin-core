@@ -1477,6 +1477,203 @@
       ]
     }
   },
+  "sites": {
+    "lists": {
+      "home": "list",
+      "top": [
+        {
+          "kind": "menu"
+        }
+      ],
+      "pages": [
+        {
+          "address": "list",
+          "blocks": [
+            {
+              "kind": "posts",
+              "look": "list"
+            }
+          ]
+        },
+        {
+          "address": "few",
+          "blocks": [
+            {
+              "kind": "posts",
+              "look": "list",
+              "limit": 3
+            }
+          ]
+        },
+        {
+          "address": "titled",
+          "blocks": [
+            {
+              "kind": "posts",
+              "look": "list",
+              "title": "From the kitchen",
+              "include": [
+                "kitchen",
+                "sketches",
+                "nothing-yet"
+              ]
+            }
+          ]
+        },
+        {
+          "address": "kitchen",
+          "blocks": [
+            {
+              "kind": "posts",
+              "look": "list",
+              "include": [
+                "kitchen"
+              ]
+            }
+          ]
+        },
+        {
+          "address": "rows",
+          "blocks": [
+            {
+              "kind": "posts",
+              "look": "rows"
+            }
+          ]
+        },
+        {
+          "address": "some-rows",
+          "blocks": [
+            {
+              "kind": "posts",
+              "look": "rows",
+              "title": "Two rows",
+              "include": [
+                "kitchen",
+                "sketches"
+              ]
+            }
+          ]
+        },
+        {
+          "address": "newest",
+          "blocks": [
+            {
+              "kind": "posts",
+              "look": "cards",
+              "limit": 12
+            }
+          ]
+        },
+        {
+          "address": "some-cards",
+          "blocks": [
+            {
+              "kind": "posts",
+              "look": "cards",
+              "title": "Read",
+              "include": [
+                "kitchen",
+                "nothing-yet"
+              ]
+            }
+          ]
+        },
+        {
+          "address": "pictures",
+          "blocks": [
+            {
+              "kind": "pictures",
+              "look": "rows"
+            }
+          ]
+        },
+        {
+          "address": "tiles",
+          "blocks": [
+            {
+              "kind": "pictures",
+              "look": "cards",
+              "title": "Seen",
+              "include": [
+                "mountains"
+              ]
+            }
+          ]
+        },
+        {
+          "address": "channels",
+          "blocks": [
+            {
+              "kind": "channels",
+              "look": "cards"
+            }
+          ]
+        },
+        {
+          "address": "about",
+          "blocks": [
+            {
+              "kind": "text",
+              "markdown": "Nothing of posts here"
+            }
+          ]
+        },
+        {
+          "address": "sketch",
+          "blocks": [
+            {
+              "kind": "posts",
+              "look": "list",
+              "limit": 1,
+              "include": [
+                "sketches"
+              ]
+            }
+          ]
+        },
+        {
+          "address": "sketch-cards",
+          "blocks": [
+            {
+              "kind": "posts",
+              "look": "cards",
+              "limit": 1,
+              "include": [
+                "sketches"
+              ]
+            }
+          ]
+        },
+        {
+          "address": "sketch-rows",
+          "blocks": [
+            {
+              "kind": "posts",
+              "look": "rows",
+              "limit": 1,
+              "include": [
+                "sketches"
+              ]
+            }
+          ]
+        },
+        {
+          "address": "sketch-pictures",
+          "blocks": [
+            {
+              "kind": "pictures",
+              "look": "cards",
+              "limit": 1,
+              "include": [
+                "sketches"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
   "siteData": {
     "name": [
       {
@@ -1796,7 +1993,11 @@
             "channelId": "a1000000000040008000000000000001",
             "type": "Tweet",
             "caption": "Walk number 12 & counting",
-            "slug": "b000000c000040008000000000000000"
+            "slug": "b000000c000040008000000000000000",
+            "primaryMediaFile": {
+              "fileKey": "pst_mdi0",
+              "type": "image/jpeg"
+            }
           }
         },
         {
@@ -2186,6 +2387,20 @@
       },
       "posts": [
         {
+          "fileId": "c0000020-0000-4000-8000-000000000000",
+          "userDate": 1798003600000,
+          "content": {
+            "id": "b0000020000040008000000000000000",
+            "channelId": "a1000000000040008000000000000003",
+            "type": "Tweet",
+            "primaryMediaFile": {
+              "fileKey": "pst_mdi0",
+              "type": "image/jpeg"
+            },
+            "slug": "b0000020000040008000000000000000"
+          }
+        },
+        {
           "fileId": "c0000000-0000-4000-8000-000000000000",
           "userDate": 1798000000000,
           "content": {
@@ -2241,9 +2456,21 @@
         "<article><h2><a href=\"/posts/mountains/b0000007000040008000000000000000\">Walk number 7 &amp; counting</a></h2></article>",
         "<article><h2><a href=\"/posts/mountains/b0000008000040008000000000000000\">Walk number 8 &amp; counting</a></h2></article>",
         "<article><h2><a href=\"/posts/mountains/b0000009000040008000000000000000\">Walk number 9 &amp; counting</a></h2></article>",
-        "<article><h2><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h2></article>",
-        "<article><h2><a href=\"/posts/mountains/b000000b000040008000000000000000\">Walk number 11 &amp; counting</a></h2></article>"
-      ]
+        "<article><h2><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h2></article>"
+      ],
+      "first": {
+        "posts": {
+          "a1000000-0000-4000-8000-000000000001": 10,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        },
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Latest posts: About",
@@ -2311,14 +2538,20 @@
         "<article><h3><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h3></article>",
         "<article><h3><a href=\"/posts/mountains/b0000005000040008000000000000000\">Walk number 5 &amp; counting</a></h3></article>",
         "<article><h3><a href=\"/posts/mountains/b0000006000040008000000000000000\">Walk number 6 &amp; counting</a></h3></article>",
-        "<article><h3><a href=\"/posts/mountains/b0000007000040008000000000000000\">Walk number 7 &amp; counting</a></h3></article>",
-        "<article><h3><a href=\"/posts/mountains/b0000008000040008000000000000000\">Walk number 8 &amp; counting</a></h3></article>",
-        "<article><h3><a href=\"/posts/mountains/b0000009000040008000000000000000\">Walk number 9 &amp; counting</a></h3></article>",
-        "<article><h3><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h3></article>",
         "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<article><h3><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></h3><p>Flour, water, salt and time.</p></article>",
+        "<article><h3><a href=\"/posts/kitchen/soup\">Soup for a week</a></h3><p>One pot.</p></article>",
         "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
         "<article><h3><a href=\"/posts/sketches/b0000000000040008000000000000000\">A sketch from the hidden channel</a></h3></article>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 6,
+          "a1000000-0000-4000-8000-000000000002": 2,
+          "a1000000-0000-4000-8000-000000000003": 2,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "By topic: About",
@@ -2392,7 +2625,20 @@
         "<h3><a href=\"/posts/kitchen\">Kitchen</a></h3>",
         "<h3><a href=\"/posts/sketches\">Sketches</a></h3>",
         "<p>Not on the homepage</p>"
-      ]
+      ],
+      "first": {
+        "posts": {
+          "a1000000-0000-4000-8000-000000000001": 3,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        },
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Links: Home",
@@ -2420,10 +2666,17 @@
         "<p>A few favourites from the road. Prints are made in small numbers, on heavy cotton paper.</p>",
         "<p>02 Open water</p>",
         "<h2>Latest pictures</h2>",
-        "<ul><li><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></li></ul>",
+        "<ul><li><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></li><li><a href=\"/posts/mountains/b000000c000040008000000000000000\">Walk number 12 &amp; counting</a></li></ul>",
         "<h2>Come along.</h2>",
         "<ul><li><a href=\"https://twitter.com/samrivers\">twitter</a></li><li><a href=\"https://tiktok.com/@samrivers.walks\">tiktok</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "posts": {
+          "a1000000-0000-4000-8000-000000000001": 13,
+          "a1000000-0000-4000-8000-000000000002": 2,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Photographer: About",
@@ -2475,7 +2728,14 @@
         "<article><h3><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h3></article>",
         "<h2>See you at the counter</h2>",
         "<p>Follow along to hear what comes out of the oven.</p>"
-      ]
+      ],
+      "first": {
+        "posts": {
+          "a1000000-0000-4000-8000-000000000001": 3,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Small business: Services",
@@ -2738,13 +2998,26 @@
         "<h3><a href=\"/posts/mountains\">Mountains</a></h3>",
         "<p>Up and down again</p>",
         "<h2>Pictures</h2>",
-        "<ul><li><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></li></ul>",
+        "<ul><li><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></li><li><a href=\"/posts/mountains/b000000c000040008000000000000000\">Walk number 12 &amp; counting</a></li></ul>",
         "<h2>People</h2>",
         "<h2>Connections</h2>",
         "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li></ul>",
         "<h2>Following</h2>",
         "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "posts": {
+          "a1000000-0000-4000-8000-000000000001": 13,
+          "a1000000-0000-4000-8000-000000000002": 2,
+          "a1000000-0000-4000-8000-000000000004": 0
+        },
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 2,
+          "a1000000-0000-4000-8000-000000000002": 2,
+          "a1000000-0000-4000-8000-000000000003": 2,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Every block: the other page",
@@ -2905,6 +3178,285 @@
       ]
     },
     {
+      "name": "A page of each list: list",
+      "path": "/",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
+        "<article><h2><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h2><p>Two hours of rain, and then this.</p></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000005000040008000000000000000\">Walk number 5 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000006000040008000000000000000\">Walk number 6 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000007000040008000000000000000\">Walk number 7 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000008000040008000000000000000\">Walk number 8 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000009000040008000000000000000\">Walk number 9 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h2></article>"
+      ],
+      "first": {
+        "posts": {
+          "a1000000-0000-4000-8000-000000000001": 10,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
+    },
+    {
+      "name": "A page of each list: few",
+      "path": "/few",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
+        "<article><h2><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h2><p>Two hours of rain, and then this.</p></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h2></article>"
+      ],
+      "first": {
+        "posts": {
+          "a1000000-0000-4000-8000-000000000001": 3,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
+    },
+    {
+      "name": "A page of each list: titled",
+      "path": "/titled",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
+        "<h2>From the kitchen</h2>",
+        "<article><h3><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></h3><p>Flour, water, salt and time.</p></article>",
+        "<article><h3><a href=\"/posts/kitchen/soup\">Soup for a week</a></h3><p>One pot.</p></article>"
+      ],
+      "first": {
+        "posts": {
+          "a1000000-0000-4000-8000-000000000001": 13,
+          "a1000000-0000-4000-8000-000000000002": 2,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
+    },
+    {
+      "name": "A page of each list: kitchen",
+      "path": "/kitchen",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
+        "<article><h2><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></h2><p>Flour, water, salt and time.</p></article>",
+        "<article><h2><a href=\"/posts/kitchen/soup\">Soup for a week</a></h2><p>One pot.</p></article>"
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000002": 2
+        }
+      }
+    },
+    {
+      "name": "A page of each list: rows",
+      "path": "/rows",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<article><h3><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h3><p>Two hours of rain, and then this.</p></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000005000040008000000000000000\">Walk number 5 &amp; counting</a></h3></article>",
+        "<article><h3><a href=\"/posts/mountains/b0000006000040008000000000000000\">Walk number 6 &amp; counting</a></h3></article>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<article><h3><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></h3><p>Flour, water, salt and time.</p></article>",
+        "<article><h3><a href=\"/posts/kitchen/soup\">Soup for a week</a></h3><p>One pot.</p></article>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<article><h3><a href=\"/posts/sketches/b0000000000040008000000000000000\">A sketch from the hidden channel</a></h3></article>"
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 6,
+          "a1000000-0000-4000-8000-000000000002": 2,
+          "a1000000-0000-4000-8000-000000000003": 2,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
+    },
+    {
+      "name": "A page of each list: some-rows",
+      "path": "/some-rows",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
+        "<h2>Two rows</h2>",
+        "<h3><a href=\"/posts/kitchen\">Kitchen</a></h3>",
+        "<article><h4><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></h4><p>Flour, water, salt and time.</p></article>",
+        "<article><h4><a href=\"/posts/kitchen/soup\">Soup for a week</a></h4><p>One pot.</p></article>",
+        "<h3><a href=\"/posts/sketches\">Sketches</a></h3>",
+        "<article><h4><a href=\"/posts/sketches/b0000000000040008000000000000000\">A sketch from the hidden channel</a></h4></article>"
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000002": 2,
+          "a1000000-0000-4000-8000-000000000003": 2
+        }
+      }
+    },
+    {
+      "name": "A page of each list: newest",
+      "path": "/newest",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
+        "<article><h2><a href=\"/posts/mountains/evening-at-the-lake\">Evening at the lake</a></h2><p>Two hours of rain, and then this.</p></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000005000040008000000000000000\">Walk number 5 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000006000040008000000000000000\">Walk number 6 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000007000040008000000000000000\">Walk number 7 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000008000040008000000000000000\">Walk number 8 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b0000009000040008000000000000000\">Walk number 9 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h2></article>",
+        "<article><h2><a href=\"/posts/mountains/b000000b000040008000000000000000\">Walk number 11 &amp; counting</a></h2></article>"
+      ],
+      "first": {
+        "posts": {
+          "a1000000-0000-4000-8000-000000000001": 12,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
+    },
+    {
+      "name": "A page of each list: some-cards",
+      "path": "/some-cards",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
+        "<h2>Read</h2>",
+        "<article><h3><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></h3><p>Flour, water, salt and time.</p></article>",
+        "<article><h3><a href=\"/posts/kitchen/soup\">Soup for a week</a></h3><p>One pot.</p></article>"
+      ],
+      "first": {
+        "posts": {
+          "a1000000-0000-4000-8000-000000000001": 13,
+          "a1000000-0000-4000-8000-000000000002": 2,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
+    },
+    {
+      "name": "A page of each list: pictures",
+      "path": "/pictures",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
+        "<ul><li><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></li><li><a href=\"/posts/mountains/b000000c000040008000000000000000\">Walk number 12 &amp; counting</a></li></ul>"
+      ],
+      "first": {
+        "posts": {
+          "a1000000-0000-4000-8000-000000000001": 13,
+          "a1000000-0000-4000-8000-000000000002": 2,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
+    },
+    {
+      "name": "A page of each list: tiles",
+      "path": "/tiles",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
+        "<h2>Seen</h2>",
+        "<ul><li><a href=\"/posts/mountains/b0000002000040008000000000000000\">Found the path again</a></li><li><a href=\"/posts/mountains/b000000c000040008000000000000000\">Walk number 12 &amp; counting</a></li></ul>"
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 13
+        }
+      }
+    },
+    {
+      "name": "A page of each list: channels",
+      "path": "/channels",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
+        "<h2><a href=\"/posts/mountains\">Mountains</a></h2>",
+        "<p>Up and down again</p>",
+        "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
+        "<p>Not on the homepage</p>"
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
+    },
+    {
+      "name": "A page of each list: about",
+      "path": "/about",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
+        "<p>Nothing of posts here</p>"
+      ]
+    },
+    {
+      "name": "A page of each list: sketch",
+      "path": "/sketch",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
+        "<article><h2><a href=\"/posts/sketches/b0000000000040008000000000000000\">A sketch from the hidden channel</a></h2></article>"
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000003": 2
+        }
+      }
+    },
+    {
+      "name": "A page of each list: sketch-cards",
+      "path": "/sketch-cards",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>"
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000003": 1
+        }
+      }
+    },
+    {
+      "name": "A page of each list: sketch-rows",
+      "path": "/sketch-rows",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>",
+        "<h2><a href=\"/posts/sketches\">Sketches</a></h2>"
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000003": 1
+        }
+      }
+    },
+    {
+      "name": "A page of each list: sketch-pictures",
+      "path": "/sketch-pictures",
+      "template": "lists",
+      "text": [
+        "<nav><a href=\"/\">list</a> <a href=\"/few\">few</a> <a href=\"/titled\">titled</a> <a href=\"/kitchen\">kitchen</a> <a href=\"/rows\">rows</a> <a href=\"/some-rows\">some-rows</a> <a href=\"/newest\">newest</a> <a href=\"/some-cards\">some-cards</a> <a href=\"/pictures\">pictures</a> <a href=\"/tiles\">tiles</a> <a href=\"/channels\">channels</a> <a href=\"/about\">about</a> <a href=\"/sketch\">sketch</a> <a href=\"/sketch-cards\">sketch-cards</a> <a href=\"/sketch-rows\">sketch-rows</a> <a href=\"/sketch-pictures\">sketch-pictures</a></nav>"
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000003": 1
+        }
+      }
+    },
+    {
       "name": "Cover: /",
       "settings": {
         "themeId": "111",
@@ -2931,7 +3483,15 @@
         "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
         "<p>Not on the homepage</p>",
         "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Cover: /about",
@@ -2960,7 +3520,15 @@
         "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
         "<p>Not on the homepage</p>",
         "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Cover: /links",
@@ -2989,7 +3557,15 @@
         "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
         "<p>Not on the homepage</p>",
         "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Cover: /posts",
@@ -3018,7 +3594,15 @@
         "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
         "<p>Not on the homepage</p>",
         "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Cover: /connections",
@@ -3047,7 +3631,15 @@
         "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
         "<p>Not on the homepage</p>",
         "<ul><li><a href=\"mailto:sam@example.com\">Write to me</a></li><li><a href=\"https://shop.example/?a=1&amp;b=2\">My garden shop</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Vertical posts: /",
@@ -3072,9 +3664,21 @@
         "<article><h2><a href=\"/posts/mountains/b0000007000040008000000000000000\">Walk number 7 &amp; counting</a></h2></article>",
         "<article><h2><a href=\"/posts/mountains/b0000008000040008000000000000000\">Walk number 8 &amp; counting</a></h2></article>",
         "<article><h2><a href=\"/posts/mountains/b0000009000040008000000000000000\">Walk number 9 &amp; counting</a></h2></article>",
-        "<article><h2><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h2></article>",
-        "<article><h2><a href=\"/posts/mountains/b000000b000040008000000000000000\">Walk number 11 &amp; counting</a></h2></article>"
-      ]
+        "<article><h2><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h2></article>"
+      ],
+      "first": {
+        "posts": {
+          "a1000000-0000-4000-8000-000000000001": 10,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        },
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Vertical posts: /about",
@@ -3134,9 +3738,21 @@
         "<article><h2><a href=\"/posts/mountains/b0000007000040008000000000000000\">Walk number 7 &amp; counting</a></h2></article>",
         "<article><h2><a href=\"/posts/mountains/b0000008000040008000000000000000\">Walk number 8 &amp; counting</a></h2></article>",
         "<article><h2><a href=\"/posts/mountains/b0000009000040008000000000000000\">Walk number 9 &amp; counting</a></h2></article>",
-        "<article><h2><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h2></article>",
-        "<article><h2><a href=\"/posts/mountains/b000000b000040008000000000000000\">Walk number 11 &amp; counting</a></h2></article>"
-      ]
+        "<article><h2><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h2></article>"
+      ],
+      "first": {
+        "posts": {
+          "a1000000-0000-4000-8000-000000000001": 10,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        },
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Vertical posts: /connections",
@@ -3184,7 +3800,15 @@
         "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
         "<h2>Following</h2>",
         "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Vertical posts without tabs: /about",
@@ -3216,7 +3840,15 @@
         "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
         "<h2>Following</h2>",
         "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Vertical posts without tabs: /links",
@@ -3248,7 +3880,15 @@
         "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
         "<h2>Following</h2>",
         "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Vertical posts without tabs: /posts",
@@ -3280,7 +3920,15 @@
         "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
         "<h2>Following</h2>",
         "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Vertical posts without tabs: /connections",
@@ -3312,7 +3960,15 @@
         "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
         "<h2>Following</h2>",
         "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Horizontal posts: /",
@@ -3337,14 +3993,20 @@
         "<article><h3><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h3></article>",
         "<article><h3><a href=\"/posts/mountains/b0000005000040008000000000000000\">Walk number 5 &amp; counting</a></h3></article>",
         "<article><h3><a href=\"/posts/mountains/b0000006000040008000000000000000\">Walk number 6 &amp; counting</a></h3></article>",
-        "<article><h3><a href=\"/posts/mountains/b0000007000040008000000000000000\">Walk number 7 &amp; counting</a></h3></article>",
-        "<article><h3><a href=\"/posts/mountains/b0000008000040008000000000000000\">Walk number 8 &amp; counting</a></h3></article>",
-        "<article><h3><a href=\"/posts/mountains/b0000009000040008000000000000000\">Walk number 9 &amp; counting</a></h3></article>",
-        "<article><h3><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h3></article>",
         "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<article><h3><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></h3></article>",
+        "<article><h3><a href=\"/posts/kitchen/soup\">Soup for a week</a></h3></article>",
         "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
         "<article><h3><a href=\"/posts/sketches/b0000000000040008000000000000000\">A sketch from the hidden channel</a></h3></article>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 6,
+          "a1000000-0000-4000-8000-000000000002": 2,
+          "a1000000-0000-4000-8000-000000000003": 2,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Horizontal posts: /about",
@@ -3418,14 +4080,20 @@
         "<article><h3><a href=\"/posts/mountains/b0000004000040008000000000000000\">Walk number 4 &amp; counting</a></h3></article>",
         "<article><h3><a href=\"/posts/mountains/b0000005000040008000000000000000\">Walk number 5 &amp; counting</a></h3></article>",
         "<article><h3><a href=\"/posts/mountains/b0000006000040008000000000000000\">Walk number 6 &amp; counting</a></h3></article>",
-        "<article><h3><a href=\"/posts/mountains/b0000007000040008000000000000000\">Walk number 7 &amp; counting</a></h3></article>",
-        "<article><h3><a href=\"/posts/mountains/b0000008000040008000000000000000\">Walk number 8 &amp; counting</a></h3></article>",
-        "<article><h3><a href=\"/posts/mountains/b0000009000040008000000000000000\">Walk number 9 &amp; counting</a></h3></article>",
-        "<article><h3><a href=\"/posts/mountains/b000000a000040008000000000000000\">Walk number 10 &amp; counting</a></h3></article>",
         "<h2><a href=\"/posts/kitchen\">Kitchen</a></h2>",
+        "<article><h3><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></h3></article>",
+        "<article><h3><a href=\"/posts/kitchen/soup\">Soup for a week</a></h3></article>",
         "<h2><a href=\"/posts/sketches\">Sketches</a></h2>",
         "<article><h3><a href=\"/posts/sketches/b0000000000040008000000000000000\">A sketch from the hidden channel</a></h3></article>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 6,
+          "a1000000-0000-4000-8000-000000000002": 2,
+          "a1000000-0000-4000-8000-000000000003": 2,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Horizontal posts: /connections",
@@ -3481,7 +4149,15 @@
         "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
         "<h2>Following</h2>",
         "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Horizontal posts without tabs: /about",
@@ -3514,7 +4190,15 @@
         "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
         "<h2>Following</h2>",
         "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Horizontal posts without tabs: /links",
@@ -3547,7 +4231,15 @@
         "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
         "<h2>Following</h2>",
         "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Horizontal posts without tabs: /posts",
@@ -3580,7 +4272,15 @@
         "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
         "<h2>Following</h2>",
         "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Horizontal posts without tabs: /connections",
@@ -3613,7 +4313,15 @@
         "<ul><li><a href=\"https://frodo.example/\">frodo.example</a></li><li><a href=\"https://merry.example/\">merry.example</a></li><li><a href=\"https://pippin.example/\">pippin.example</a></li></ul>",
         "<h2>Following</h2>",
         "<ul><li><a href=\"https://gandalf.example/\">gandalf.example</a></li></ul>"
-      ]
+      ],
+      "first": {
+        "channelPosts": {
+          "a1000000-0000-4000-8000-000000000001": 0,
+          "a1000000-0000-4000-8000-000000000002": 0,
+          "a1000000-0000-4000-8000-000000000003": 0,
+          "a1000000-0000-4000-8000-000000000004": 0
+        }
+      }
     },
     {
       "name": "Links: /",
@@ -3951,6 +4659,100 @@
         "<nav><a href=\"/posts/kitchen\">Kitchen</a></nav>",
         "<h2>Latest posts</h2>",
         "<ul><li><a href=\"/posts/kitchen/bread\">Bread, the slow way</a></li><li><a href=\"/posts/kitchen/soup\">Soup for a week</a></li></ul>"
+      ]
+    },
+    {
+      "name": "Shared post",
+      "path": "/posts/kitchen/shared",
+      "settings": {
+        "themeId": "222"
+      },
+      "post": {
+        "fileId": "c0000030-0000-4000-8000-000000000000",
+        "userDate": 1797841600000,
+        "content": {
+          "id": "b0000030000040008000000000000000",
+          "channelId": "a1000000000040008000000000000002",
+          "type": "Tweet",
+          "slug": "shared",
+          "caption": "Look at this",
+          "embeddedPost": {
+            "id": "b0000099000040008000000000000000",
+            "channelId": "a1000000000040008000000000000099",
+            "type": "Media",
+            "slug": "theirs",
+            "caption": "What Kim saw",
+            "authorOdinId": "kim.example",
+            "fileId": "c0000099-0000-4000-8000-000000000000",
+            "globalTransitId": "d0000099-0000-4000-8000-000000000000",
+            "lastModified": 1797800000000,
+            "userDate": 1797800000000,
+            "permalink": "https://kim.example/posts/walks/theirs",
+            "primaryMediaFile": {
+              "fileKey": "pst_mdi0",
+              "type": "image/jpeg"
+            },
+            "previewThumbnail": {
+              "pixelWidth": 720,
+              "pixelHeight": 405,
+              "contentType": "image/webp",
+              "content": "AAAA"
+            },
+            "payloads": [
+              {
+                "key": "pst_mdi0",
+                "contentType": "image/jpeg",
+                "bytesWritten": 1,
+                "previewThumbnail": {
+                  "pixelWidth": 720,
+                  "pixelHeight": 405,
+                  "contentType": "image/webp",
+                  "content": "AAAA"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "text": [
+        "<h1>Look at this</h1>",
+        "<p><time datetime='2026-12-21T08:26:40Z'>2026-12-21</time></p>",
+        "<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a> <a href=\"/posts/kitchen\">Kitchen</a></nav>"
+      ]
+    },
+    {
+      "name": "Video",
+      "path": "/posts/kitchen/video",
+      "settings": {
+        "themeId": "222"
+      },
+      "post": {
+        "fileId": "c0000031-0000-4000-8000-000000000000",
+        "userDate": 1797841600000,
+        "content": {
+          "id": "b0000031000040008000000000000000",
+          "channelId": "a1000000000040008000000000000002",
+          "type": "Tweet",
+          "slug": "video",
+          "caption": "The river",
+          "primaryMediaFile": {
+            "fileKey": "pst_mdi0",
+            "type": "video/mp4"
+          }
+        },
+        "files": [
+          {
+            "key": "pst_mdi0",
+            "contentType": "video/mp4",
+            "bytesWritten": 1,
+            "descriptorContent": "{\"isSegmented\":false,\"mimeType\":\"video/mp4\"}"
+          }
+        ]
+      },
+      "text": [
+        "<h1>The river</h1>",
+        "<p><time datetime='2026-12-21T08:26:40Z'>2026-12-21</time></p>",
+        "<nav><a href=\"/\">Home</a> <a href=\"/posts\">Posts</a> <a href=\"/posts/kitchen\">Kitchen</a></nav>"
       ]
     }
   ]

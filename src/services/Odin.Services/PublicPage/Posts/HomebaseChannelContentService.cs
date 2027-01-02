@@ -55,7 +55,7 @@ public class HomebaseChannelContentService(
         IOdinContext odinContext,
         CancellationToken cancellationToken)
     {
-        var targetDrive = await GetChannelDrive(channelKey, odinContext);
+        var (targetDrive, channel) = await GetChannelDrive(channelKey, odinContext);
         var postFile = await FindPostFile(postKey, odinContext, targetDrive);
         if (null == postFile)
         {
@@ -65,9 +65,7 @@ public class HomebaseChannelContentService(
         var post = await ParsePostFile(postFile, targetDrive, odinContext, cancellationToken, readsPayload: true);
         try
         {
-            var channel = await ReadDefinition(targetDrive, odinContext);
-            post.ChannelName = channel?.Name;
-            post.ChannelSlug = channel?.Slug;
+            post.Channel = channel ?? await ReadDefinition(targetDrive, odinContext);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -80,7 +78,8 @@ public class HomebaseChannelContentService(
     /// <summary>The channels this caller may read; one whose definition can't be read is left out</summary>
     public async Task<List<ChannelDefinition>> GetChannels(IOdinContext odinContext) => (await ReadChannels(odinContext)).Channels;
 
-    private async Task<(List<ChannelDefinition> Channels, bool AreAll)> ReadChannels(IOdinContext odinContext)
+    /// <returns>As <see cref="GetChannels"/>, and whether none was left out</returns>
+    public async Task<(List<ChannelDefinition> Channels, bool AreAll)> ReadChannels(IOdinContext odinContext)
     {
         var channels = new List<ChannelDefinition>();
         var areAll = true;
@@ -115,10 +114,17 @@ public class HomebaseChannelContentService(
             return null;
         }
 
-        var definition = file.FileMetadata.Payloads?.Any(p => p.KeyEquals(DefaultPayloadKey)) == true
-            ? await LoadPayload<ChannelDefinition>(targetDrive, file.FileId, DefaultPayloadKey, odinContext)
-            : OdinSystemSerializer.DeserializeOrThrow<ChannelDefinition>(file.FileMetadata.AppData.Content);
+        var payloads = new Dictionary<string, JsonElement>();
+        var content = file.FileMetadata.AppData.Content;
+        if (file.FileMetadata.Payloads?.Any(p => p.KeyEquals(DefaultPayloadKey)) == true)
+        {
+            payloads[DefaultPayloadKey] = await LoadPayload<JsonElement>(targetDrive, file.FileId, DefaultPayloadKey, odinContext);
+            content = payloads[DefaultPayloadKey].GetRawText();
+        }
+
+        var definition = OdinSystemSerializer.DeserializeOrThrow<ChannelDefinition>(content);
         definition.DriveAlias = targetDrive.Alias;
+        definition.File = new PublicFile(file, payloads);
         return definition;
     }
 
@@ -145,7 +151,7 @@ public class HomebaseChannelContentService(
     /// </summary>
     /// <param name="dataType">Only posts with this appData.dataType, e.g. <see cref="ArticleDataType"/>; null for all</param>
     /// <param name="readsOldPosts">Reads the payload of an old post after all, for a list that can't do without its text</param>
-    public async Task<List<ChannelPost>> GetChannelPosts(
+    public async Task<ChannelPage> GetChannelPosts(
         Guid driveAlias,
         IOdinContext odinContext,
         int maxPosts = 10,
@@ -156,7 +162,8 @@ public class HomebaseChannelContentService(
         var targetDrive = GetReadableChannelDrive(driveAlias, odinContext);
 
         var channelPosts = new List<ChannelPost>();
-        foreach (var sr in await QueryNewestPosts(targetDrive, maxPosts, dataType, odinContext))
+        var result = await QueryNewestPosts(targetDrive, maxPosts, dataType, odinContext);
+        foreach (var sr in result.SearchResults)
         {
             try
             {
@@ -172,6 +179,7 @@ public class HomebaseChannelContentService(
                         FileId = sr.FileId,
                         DriveAlias = driveAlias,
                         IsWithoutText = true,
+                        HasPicture = IsPictureFirst(sr.FileMetadata.Payloads),
                         Content = new PostContent { Id = key, UserDate = sr.FileMetadata.AppData.UserDate },
                         Created = sr.FileMetadata.Created,
                         Modified = sr.FileMetadata.Updated
@@ -184,8 +192,14 @@ public class HomebaseChannelContentService(
             }
         }
 
-        return channelPosts;
+        return new ChannelPage(driveAlias, result, channelPosts);
     }
+
+    /// <summary>Whether a picture comes before any video, as js-lib dsrToListedPostFile takes the first of them</summary>
+    private static bool IsPictureFirst(IEnumerable<PayloadDescriptor> payloads) => payloads
+        .Select(p => p.ContentType ?? "")
+        .FirstOrDefault(type => type.StartsWith("image/", StringComparison.Ordinal) || type.StartsWith("video/", StringComparison.Ordinal))
+        ?.StartsWith("image/", StringComparison.Ordinal) == true;
 
     public async Task<List<(string id, UnixTimeUtc modified)>> GetChannelPostIds(Guid driveAlias, IOdinContext odinContext, int maxPosts)
     {
@@ -194,7 +208,7 @@ public class HomebaseChannelContentService(
         logger.LogDebug("Processing posts for channel: [{ck}]", driveAlias);
 
         var list = new List<(string, UnixTimeUtc Updated)>();
-        foreach (var postHeader in await QueryNewestPosts(targetDrive, maxPosts, dataType: null, odinContext))
+        foreach (var postHeader in (await QueryNewestPosts(targetDrive, maxPosts, dataType: null, odinContext)).SearchResults)
         {
             // logger.LogDebug("Raw post content for fileId:{fid} [{pc}]", postHeader.FileId, content);
             string id;
@@ -256,7 +270,7 @@ public class HomebaseChannelContentService(
         return true;
     }
 
-    private async Task<IEnumerable<SharedSecretEncryptedFileHeader>> QueryNewestPosts(TargetDrive targetDrive, int maxPosts, int? dataType,
+    private async Task<QueryBatchResult> QueryNewestPosts(TargetDrive targetDrive, int maxPosts, int? dataType,
         IOdinContext odinContext)
     {
         var qp = new FileQueryParamsV1
@@ -272,14 +286,14 @@ public class HomebaseChannelContentService(
         {
             MaxRecords = maxPosts,
             IncludeHeaderContent = true,
-            ExcludePreviewThumbnail = true,
+            ExcludePreviewThumbnail = false,
             ExcludeServerMetaData = true,
             IncludeTransferHistory = false,
             Sorting = QueryBatchSortField.UserDate,
             Ordering = QueryBatchSortOrder.NewestFirst
         };
 
-        return (await fileSystem.Query.GetBatch(driveId: targetDrive.Alias, qp, options, odinContext)).SearchResults;
+        return await fileSystem.Query.GetBatch(driveId: targetDrive.Alias, qp, options, odinContext);
     }
 
     private async Task<SharedSecretEncryptedFileHeader> QueryBatchFirstFile(TargetDrive targetDrive, IOdinContext odinContext,
@@ -297,7 +311,7 @@ public class HomebaseChannelContentService(
         {
             MaxRecords = 1,
             IncludeHeaderContent = true,
-            ExcludePreviewThumbnail = true,
+            ExcludePreviewThumbnail = false,
             ExcludeServerMetaData = true,
             IncludeTransferHistory = false,
         };
@@ -326,7 +340,7 @@ public class HomebaseChannelContentService(
             {
                 MaxRecords = 1,
                 IncludeHeaderContent = true,
-                ExcludePreviewThumbnail = true,
+                ExcludePreviewThumbnail = false,
                 ExcludeServerMetaData = true,
                 IncludeTransferHistory = false
             };
@@ -337,16 +351,17 @@ public class HomebaseChannelContentService(
         return postFile;
     }
 
-    private async Task<TargetDrive> GetChannelDrive(string channelKey, IOdinContext odinContext)
+    /// <returns>With the channel's definition, when the drive was found by it</returns>
+    private async Task<(TargetDrive, ChannelDefinition)> GetChannelDrive(string channelKey, IOdinContext odinContext)
     {
         if (Guid.TryParse(channelKey, out var channelId))
         {
-            return GetReadableChannelDrive(channelId, odinContext);
+            return (GetReadableChannelDrive(channelId, odinContext), null);
         }
 
         var channel = await GetChannel(channelKey, odinContext) ??
                       throw new OdinClientException($"Could not find drive by channel key ({channelKey})");
-        return GetReadableChannelDrive(channel.DriveAlias, odinContext);
+        return (GetReadableChannelDrive(channel.DriveAlias, odinContext), channel);
     }
 
     private static TargetDrive GetReadableChannelDrive(Guid driveAlias, IOdinContext odinContext)
@@ -385,6 +400,7 @@ public class HomebaseChannelContentService(
             logger.LogError(e, "Failed deserializing post content from header. json: [{json}]", header);
         }
 
+        var payloadsRead = new Dictionary<string, JsonElement>();
         foreach (var key in readsPayload ? [DefaultPayloadKey, PostFullTextPayloadKey] : Array.Empty<string>())
         {
             if (!payloads.Any(p => p.KeyEquals(key)))
@@ -396,8 +412,9 @@ public class HomebaseChannelContentService(
             var isLostWithout = content == null || (key == DefaultPayloadKey && string.IsNullOrWhiteSpace(content.Caption));
             try
             {
-                var payload = await LoadPayload<Dictionary<string, JsonElement>>(channelDrive, postFile.FileId, key, odinContext, cancellationToken);
+                var payload = await LoadPayload<JsonElement>(channelDrive, postFile.FileId, key, odinContext, cancellationToken);
                 (header, content) = Merge(content == null ? null : header, payload);
+                payloadsRead[key] = payload;
             }
             catch (Exception e) when (e is not OperationCanceledException && !isLostWithout)
             {
@@ -467,6 +484,7 @@ public class HomebaseChannelContentService(
             ImageHeight = imageUrl == null ? null : theThumbnail.PixelHeight,
             Created = postFile.FileMetadata.Created,
             Modified = postFile.FileMetadata.Updated,
+            File = new PublicFile(postFile, payloadsRead),
             ReactionSummary = postFile.FileMetadata.ReactionPreview
         };
 
@@ -477,12 +495,12 @@ public class HomebaseChannelContentService(
     /// A post with what one of its payloads has, in the place of what its header has: as odin-js
     /// getPostFileFromHeaderOrPayload, and then hydratePostWithFullTextIfAvailable
     /// </summary>
-    internal static (string Json, PostContent Content) Merge(string post, Dictionary<string, JsonElement> payload)
+    internal static (string Json, PostContent Content) Merge(string post, JsonElement payload)
     {
         var merged = post == null ? [] : OdinSystemSerializer.DeserializeOrThrow<Dictionary<string, JsonElement>>(post);
-        foreach (var (name, value) in payload)
+        foreach (var property in payload.EnumerateObject())
         {
-            merged[name] = value;
+            merged[property.Name] = property.Value;
         }
 
         // each value as it was written: the hash of a bodyDoc is of the very characters of its body

@@ -31,6 +31,10 @@ public class ChannelDefinition
     /// <summary>Alias of the channel's drive; set when the channel is loaded, not part of the stored definition</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public System.Guid DriveAlias { get; set; }
+
+    /// <summary>The file it is read from, as <see cref="DriveAlias"/></summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public PublicFile File { get; set; }
     
     // [JsonIgnore]
     // [JsonProperty("templateId")]

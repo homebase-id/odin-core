@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using Odin.Core.Storage;
+using Odin.Core.Storage.Database.Identity.Table;
 using Odin.Core.Time;
 using Odin.Services.Apps;
 
@@ -34,4 +35,10 @@ public class QueryBatchResult
     public IEnumerable<FileRef> FileRefs { get; set; }
 
     public bool HasMoreRows { get; set; }
+
+    /// <summary>
+    /// What the query read, for a <see cref="Cursor"/> that goes on after another file of
+    /// <see cref="SearchResults"/> than the last
+    /// </summary>
+    internal IReadOnlyList<DriveMainIndexRecord> Records { get; init; }
 }

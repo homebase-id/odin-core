@@ -617,7 +617,8 @@ namespace Odin.Services.Drives.FileSystem.Base
                 QueryTime = UnixTimeUtc.Now().milliseconds,
                 IncludeMetadataHeader = options.IncludeHeaderContent,
                 Cursor = cursor,
-                HasMoreRows = hasMoreRows
+                HasMoreRows = hasMoreRows,
+                Records = records
             };
 
             if (options.ResultShape == FileResultShape.Minimal)

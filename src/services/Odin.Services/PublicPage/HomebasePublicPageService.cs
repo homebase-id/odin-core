@@ -15,6 +15,8 @@ using Microsoft.Net.Http.Headers;
 using Odin.Core.Exceptions;
 using Odin.Core.Serialization;
 using Odin.Core.Storage.Cache;
+using Odin.Services.Authentication.Owner;
+using Odin.Services.Authentication.YouAuth;
 using Odin.Services.Base;
 using Odin.Services.PublicPage.FreePage;
 using Odin.Services.PublicPage.PersonMetadata.SchemaDotOrg;
@@ -170,7 +172,7 @@ public class HomebasePublicPageService(
     {
         try
         {
-            var (success, thisChannel, text) = await TryGetChannelData(odinContext);
+            var (success, thisChannel, page, text) = await TryGetChannelData(odinContext);
 
             if (!success)
             {
@@ -178,6 +180,9 @@ public class HomebasePublicPageService(
             }
 
             var person = await GeneratePersonSchema();
+            var answers = await pageTextService.GetAnswersAsync();
+            answers.Channel = thisChannel.File;
+            answers.ChannelPosts = PageAnswers.CollectionOf([page.Answer()]);
 
             var title = thisChannel.Name;
             var description = thisChannel.Description ?? LinkPreviewDefaults.DefaultDescription;
@@ -190,7 +195,8 @@ public class HomebasePublicPageService(
                 siteType: "website",
                 robotsTag: "index, follow",
                 PageTextLook.Main(text),
-                site);
+                site,
+                answers);
 
             await WriteAsync(content);
             return true;
@@ -229,7 +235,7 @@ public class HomebasePublicPageService(
 
             if (string.IsNullOrEmpty(title))
             {
-                title = $"{person?.Name ?? odinId} | {DataOrNull(postContent.ChannelName) ?? "Posts"}";
+                title = $"{person?.Name ?? odinId} | {DataOrNull(postContent.Channel?.Name) ?? "Posts"}";
             }
 
             var image = string.IsNullOrEmpty(imageUrl)
@@ -245,7 +251,12 @@ public class HomebasePublicPageService(
             var segments = context.Request.Path.Value!.TrimEnd('/').Split('/');
             // one more segment is the page of one of its pictures
             var isPicture = segments.Length > 4;
-            await ssrService.WritePostBodyContent(channelKey, postContent, text, odinContext, isPicture, context.RequestAborted);
+            var latest = await ssrService.WritePostBodyContent(channelKey, postContent, text, odinContext, isPicture, context.RequestAborted);
+
+            var answers = await pageTextService.GetAnswersAsync();
+            answers.Channel = postContent.Channel?.File;
+            answers.Post = postContent.File;
+            answers.LatestArticles = latest?.Answer();
 
             var content = await PrepareIndexHtml(indexFilePath, title, image,
                 description,
@@ -254,9 +265,10 @@ public class HomebasePublicPageService(
                 robotsTag: "index, follow",
                 PageTextLook.Main(text.ToString()),
                 site,
+                answers,
                 ArticleSeo.From(postContent, person, odinId),
                 // one address for a post that opens at several: by its id, by its channel's
-                canonicalPath: HomebaseSsrService.PostLink(postContent.ChannelSlug ?? channelKey, postContent.Content.UrlKey ?? segments[3]) +
+                canonicalPath: HomebaseSsrService.PostLink(postContent.Channel?.Slug ?? channelKey, postContent.Content.UrlKey ?? segments[3]) +
                                string.Concat(segments.Skip(4).Select(segment => "/" + Uri.EscapeDataString(segment))));
 
             await WriteAsync(content);
@@ -283,12 +295,12 @@ public class HomebasePublicPageService(
         }
     }
 
-    private async Task<(bool, ChannelDefinition thisChannel, string text)>
+    private async Task<(bool, ChannelDefinition thisChannel, ChannelPage page, string text)>
         TryGetChannelData(IOdinContext odinContext)
     {
         if (!IsPostPath())
         {
-            return (false, null, null);
+            return (false, null, null, null);
         }
 
         var context = httpContextAccessor.HttpContext;
@@ -303,16 +315,17 @@ public class HomebasePublicPageService(
                 // as an unknown post: the app shell is still served
                 logger.LogDebug("No channel [{ChannelKey}]", channelKey);
                 context.Response.StatusCode = StatusCodes.Status404NotFound;
-                return (false, null, null);
+                return (false, null, null, null);
             }
 
             var text = new StringBuilder();
-            ssrService.WriteChannelPostListBody(thisChannel, text, await channelContentService.GetChannelPosts(thisChannel.DriveAlias, odinContext));
+            var page = await channelContentService.GetChannelPosts(thisChannel.DriveAlias, odinContext, PagePosts.FirstOfList);
+            ssrService.WriteChannelPostListBody(thisChannel, text, page.Posts);
 
-            return (true, thisChannel, text.ToString());
+            return (true, thisChannel, page, text.ToString());
         }
 
-        return (false, null, null);
+        return (false, null, null, null);
     }
 
     private async Task<(bool success, string description, string imageUrl, string title, string channelKey, ChannelPost content)>
@@ -462,19 +475,22 @@ public class HomebasePublicPageService(
 
         var title = $"{person?.Name ?? odinId} | {suffix}";
 
+        // a card, and a profile as another site shows it, aren't pages of this one: they ask for what they need
+        var answers = page == null && (IsPath("/card") || IsPath("/preview")) ? null : await pageTextService.GetAnswersAsync();
         return await PrepareIndexHtml(indexFilePath, title, ProfileImage(person), description, person, siteType,
             robotsTag,
-            PageTextLook.Main(await TryWriteTextAsync(site, path, odinContext), page == null ? null : site.Site),
+            PageTextLook.Main(await TryWriteTextAsync(site, path, answers, odinContext), page == null ? null : site.Site),
             site,
+            answers,
             canonicalPath: isHome ? "/" : null);
     }
 
     /// <summary>Without its text the page is still the browser app's</summary>
-    private async Task<string> TryWriteTextAsync(PublishedSite site, string path, IOdinContext odinContext)
+    private async Task<string> TryWriteTextAsync(PublishedSite site, string path, PageAnswers answers, IOdinContext odinContext)
     {
         try
         {
-            return site == null ? null : await pageTextService.WriteAsync(site, path, odinContext);
+            return site == null ? null : await pageTextService.WriteAsync(site, path, answers, odinContext);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -492,8 +508,8 @@ public class HomebasePublicPageService(
     private PageImage ProfileImage(PersonSchema person) => new(profileContentService.GetPublicImageUrl(), Alt: person?.Name);
 
     private async Task<string> PrepareIndexHtml(string indexFilePath, string title, PageImage image, string description,
-        PersonSchema person, string siteType, string robotsTag, string main, PublishedSite site, ArticleSeo article = null,
-        string canonicalPath = null)
+        PersonSchema person, string siteType, string robotsTag, string main, PublishedSite site, PageAnswers answers,
+        ArticleSeo article = null, string canonicalPath = null)
     {
         var canonicalUrl = SsrUrlHelper.CanonicalUrl(httpContextAccessor.HttpContext.Request, canonicalPath);
         var siteName = DataOrNull(person?.Name) ?? httpContextAccessor.HttpContext.Request.Host.Host;
@@ -515,8 +531,14 @@ public class HomebasePublicPageService(
             _ => LoadIndexFileTemplate(indexFilePath),
             TimeSpan.FromSeconds(30));
 
+        if (answers != null)
+        {
+            var cookies = httpContextAccessor.HttpContext.Request.Cookies;
+            answers.IsSignedOut = !cookies.ContainsKey(YouAuthDefaults.XTokenCookieName) && !cookies.ContainsKey(OwnerAuthConstants.CookieName);
+        }
+
         var updatedContent = indexTemplate.Replace(IndexPlaceholder, builder.ToString())
-            .Replace(TextPlaceholder, main);
+            .Replace(TextPlaceholder, main + answers?.ToScript());
 
         return updatedContent;
     }
@@ -563,7 +585,8 @@ public class HomebasePublicPageService(
         context.Response.ContentType = MediaTypeNames.Text.Html;
         try
         {
-            await context.Response.WriteAsync(content);
+            // in one piece: a string is written in small ones, which compress to twice the size
+            await context.Response.Body.WriteAsync(Encoding.UTF8.GetBytes(content));
         }
         catch (IOException)
         {

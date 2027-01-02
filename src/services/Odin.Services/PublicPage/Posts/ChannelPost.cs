@@ -10,10 +10,8 @@ public class ChannelPost
     public string ImageUrl { get; init; }
     public int? ImageWidth { get; init; }
     public int? ImageHeight { get; init; }
-    /// <summary>The name of the post's channel; set only where the post is loaded alone</summary>
-    public string ChannelName { get; set; }
-    /// <summary>As <see cref="ChannelName"/></summary>
-    public string ChannelSlug { get; set; }
+    /// <summary>Set only where the post is loaded alone</summary>
+    public ChannelDefinition Channel { get; set; }
     /// <summary>The drive of the post's channel</summary>
     public Guid DriveAlias { get; init; }
     public PostContent Content { get; init; }
@@ -23,6 +21,12 @@ public class ChannelPost
     /// it has the address alone. Loaded alone a post always has its text.
     /// </summary>
     public bool IsWithoutText { get; init; }
+
+    /// <summary>Known only of a post that <see cref="IsWithoutText"/>: another says so itself (<see cref="PostContent.PrimaryMediaFile"/>)</summary>
+    public bool HasPicture { get; init; }
+
+    /// <summary>The file the post is read from; of one <see cref="IsWithoutText"/> it is null</summary>
+    public PublicFile File { get; init; }
 
     public UnixTimeUtc Created { get; init; }
     public UnixTimeUtc Modified { get; set; }

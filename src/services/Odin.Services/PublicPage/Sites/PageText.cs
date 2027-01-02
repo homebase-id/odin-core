@@ -13,7 +13,10 @@ using static Odin.Services.PublicPage.Posts.HtmlSafe;
 namespace Odin.Services.PublicPage.Sites;
 
 /// <summary>A channel with its newest posts, newest first</summary>
-internal sealed record ChannelPosts(ChannelDefinition Channel, IReadOnlyList<ChannelPost> Posts);
+internal sealed record ChannelPosts(ChannelDefinition Channel, ChannelPage Page)
+{
+    public IReadOnlyList<ChannelPost> Posts => Page.Posts;
+}
 
 /// <summary>What a page's text is made of, all of it for anyone to see</summary>
 internal sealed record PageData
@@ -26,7 +29,7 @@ internal sealed record PageData
     /// <summary>The About text of the homepage settings: formatted, or a plain one that was saved as such</summary>
     public JsonElement? LeadText { get; init; }
 
-    public IReadOnlyList<ChannelPosts> Channels { get; init; } = [];
+    public PagePosts Posts { get; init; } = new([]);
 
     /// <summary>Empty too when the owner doesn't let anyone see them</summary>
     public IReadOnlyList<string> Connections { get; init; } = [];
@@ -43,9 +46,6 @@ internal sealed record PageData
 internal sealed class PageText
 {
     internal const int MaxPosts = 10;
-
-    /// <summary>As many as the browser has before it asks for more</summary>
-    internal const int LoadedPosts = 30;
 
     private const string WithoutText = "This old post needs to be updated. Open it to read it.";
 
@@ -299,8 +299,9 @@ internal sealed class PageText
         switch (block.Look)
         {
             case "rows" or "titles":
-                // a row for each channel; of their posts only the newest, wherever they are
-                var rows = ChannelsOf(block).Select(c => (c.Channel, Posts: Limited(c.Posts.Where(HasContent), block).ToList()))
+                // a row for each channel, with what it shows first; of those posts only the newest, wherever they are
+                var (count, draws) = PagePosts.FirstOf(block);
+                var rows = _data.Posts.ChannelsOf(block).Select(c => (c.Channel, Posts: c.Posts.Where(draws).Take(count).ToList()))
                     .Where(row => row.Posts.Count > 0).ToList();
                 var newest = rows.SelectMany(row => row.Posts).Where(HasText).OrderByDescending(DateOf).Take(MaxPosts).ToHashSet();
                 foreach (var (channel, posts) in rows)
@@ -314,8 +315,7 @@ internal sealed class PageText
 
                 break;
             default:
-                foreach (var (channel, post) in PostsOf(block).Take(block.Limit ?? (block.Look == "cards" ? 6 : LoadedPosts))
-                             .Where(p => HasText(p.Post)).Take(MaxPosts))
+                foreach (var (channel, post) in _data.Posts.Of(block).Where(p => HasText(p.Post)).Take(MaxPosts))
                 {
                     WriteListedPost(_html, channel.Slug, post, rank);
                 }
@@ -324,36 +324,14 @@ internal sealed class PageText
         }
     }
 
-    /// <summary>The posts of the block's channels, newest first: of those on the homepage, or of the one it names</summary>
-    private IEnumerable<(ChannelDefinition Channel, ChannelPost Post)> PostsOf(SiteBlock block)
-    {
-        var isOne = block.Include?.Count == 1;
-        return _data.Channels.Where(c => isOne ? block.Includes(c.Channel.Slug) : c.Channel.ShowOnHomePage)
-            .SelectMany(c => c.Posts.Select(post => (c.Channel, Post: post)))
-            .OrderByDescending(p => DateOf(p.Post)).Take(LoadedPosts)
-            .Where(p => HasContent(p.Post) && (block.Include == null || block.Includes(p.Channel.Slug)));
-    }
-
-    private IEnumerable<ChannelPosts> ChannelsOf(SiteBlock block) =>
-        _data.Channels.Where(c => block.Include == null || block.Includes(c.Channel.Slug));
-
     private static long DateOf(ChannelPost post) => post.PublishedDate.milliseconds;
-
-    private static bool HasContent(ChannelPost post) => post.IsWithoutText || !string.IsNullOrWhiteSpace(post.Content.Caption) || MediaOf(post) != null;
 
     /// <summary>A post without any is only a picture, and there is none in a list's text</summary>
     private static bool HasText(ChannelPost post) => post.IsWithoutText || MarkdownText.ToTitle(post.Content.Caption).Length > 0;
 
-    /// <summary>The type of the post's picture or video, as odin-js cards/parts/posts.ts postImage</summary>
-    private static string? MediaOf(ChannelPost post) =>
-        post.Content.PrimaryMediaFile is { Type: { } type } media && media.FileKey != "pst_links" &&
-        (type is "image" or "video" || type.StartsWith("image/", StringComparison.Ordinal) || type.StartsWith("video/", StringComparison.Ordinal))
-            ? type
-            : null;
-
     private void Channels(SiteBlock block, int rank)
     {
-        var shown = Limited(ChannelsOf(block).Where(c => c.Posts.Count > 0).Select(c => c.Channel), block).ToList();
+        var shown = Limited(_data.Posts.ChannelsOf(block).Where(c => c.Posts.Count > 0).Select(c => c.Channel), block).ToList();
 
         // every channel as a list is to choose from, next to posts; with one channel there is no choice
         if (block is { Look: "list", Include: null, Limit: null } && shown.Count < 2) return;
@@ -373,9 +351,9 @@ internal sealed class PageText
     }
 
     private void Pictures(SiteBlock block) =>
-        Items(PostsOf(block).Where(p => MediaOf(p.Post)?.StartsWith("image", StringComparison.Ordinal) == true)
-            .Take(block.Limit ?? 12).Where(p => HasText(p.Post)).Take(MaxPosts)
-            .Select(p => Anchor(HomebaseSsrService.PostLink(p.Channel.Slug, p.Post.Content.UrlKey), MarkdownText.ToTitle(p.Post.Content.Caption))));
+        Items(_data.Posts.Of(block).Where(p => HasText(p.Post)).Take(MaxPosts)
+            .Select(p => Anchor(HomebaseSsrService.PostLink(p.Channel.Slug, p.Post.Content.UrlKey),
+                p.Post.IsWithoutText ? WithoutText : MarkdownText.ToTitle(p.Post.Content.Caption))));
 
     private void Connections(SiteBlock block)
     {
