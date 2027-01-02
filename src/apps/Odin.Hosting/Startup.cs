@@ -10,7 +10,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Odin.Core.Exceptions;
@@ -258,19 +257,9 @@ public class Startup(IConfiguration configuration, IEnumerable<string> args)
                     // anything is built into it.
                     if (File.Exists(chatIndexPath))
                     {
-                        chatApp.UseStaticFiles(new StaticFileOptions()
-                        {
-                            OnPrepareResponse = SpaFallback.NoCacheIndexHtml,
-                            FileProvider = new PhysicalFileProvider(chatPath),
-                            RequestPath = "/apps/chat",
-                            // Compose Multiplatform resource files (e.g. strings.commonMain.cvr — the
-                            // string table) have extensions Kestrel's content-type map doesn't know.
-                            // Without this, UseStaticFiles 404s them and the SPA fallback below returns
-                            // index.html instead, so Compose loads HTML as its string table and ALL text
-                            // renders blank. Serve unknown types as octet-stream (Compose reads raw bytes).
-                            ServeUnknownFileTypes = true,
-                            DefaultContentType = "application/octet-stream"
-                        });
+                        // Compose Multiplatform resource files (e.g. strings.commonMain.cvr — the string table) have
+                        // extensions that aren't known. Without them the fallback below answers, and ALL text renders blank.
+                        chatApp.UseWebAppFiles(chatPath, "/apps/chat", hasUnknownTypes: true);
 
                         chatApp.Run(context => SpaFallback.ServeShellOrNotFound(context, chatIndexPath));
                     }
@@ -301,12 +290,7 @@ public class Startup(IConfiguration configuration, IEnumerable<string> args)
                 ownerApp =>
                 {
                     var ownerPath = Path.Combine(env.ContentRootPath, "client", "owner-app");
-                    ownerApp.UseStaticFiles(new StaticFileOptions()
-                    {
-                        OnPrepareResponse = SpaFallback.NoCacheIndexHtml,
-                        FileProvider = new PhysicalFileProvider(ownerPath),
-                        RequestPath = "/owner"
-                    });
+                    ownerApp.UseWebAppFiles(ownerPath, "/owner");
 
                     ownerApp.Run(async context =>
                     {
@@ -321,12 +305,7 @@ public class Startup(IConfiguration configuration, IEnumerable<string> args)
                 feedApp =>
                 {
                     var feedPath = Path.Combine(env.ContentRootPath, "client", "apps", "feed");
-                    feedApp.UseStaticFiles(new StaticFileOptions()
-                    {
-                        OnPrepareResponse = SpaFallback.NoCacheIndexHtml,
-                        FileProvider = new PhysicalFileProvider(feedPath),
-                        RequestPath = "/apps/feed"
-                    });
+                    feedApp.UseWebAppFiles(feedPath, "/apps/feed");
                     feedApp.Run(async context =>
                     {
                         SpaFallback.ApplyShellNoCache(context.Response);
@@ -349,19 +328,9 @@ public class Startup(IConfiguration configuration, IEnumerable<string> args)
                 app.MapWhen(ctx => ctx.Request.Path.StartsWithSegments("/apps/chat"),
                     chatApp =>
                     {
-                        chatApp.UseStaticFiles(new StaticFileOptions()
-                        {
-                            OnPrepareResponse = SpaFallback.NoCacheIndexHtml,
-                            FileProvider = new PhysicalFileProvider(chatPath),
-                            RequestPath = "/apps/chat",
-                            // Compose Multiplatform resource files (e.g. strings.commonMain.cvr — the
-                            // string table) have extensions Kestrel's content-type map doesn't know.
-                            // Without this, UseStaticFiles 404s them and the SPA fallback below returns
-                            // index.html instead, so Compose loads HTML as its string table and ALL text
-                            // renders blank. Serve unknown types as octet-stream (Compose reads raw bytes).
-                            ServeUnknownFileTypes = true,
-                            DefaultContentType = "application/octet-stream"
-                        });
+                        // Compose Multiplatform resource files (e.g. strings.commonMain.cvr — the string table) have
+                        // extensions that aren't known. Without them the fallback below answers, and ALL text renders blank.
+                        chatApp.UseWebAppFiles(chatPath, "/apps/chat", hasUnknownTypes: true);
 
                         chatApp.Run(context => SpaFallback.ServeShellOrNotFound(context, chatIndexPath));
                     });
@@ -376,12 +345,7 @@ public class Startup(IConfiguration configuration, IEnumerable<string> args)
                 communityApp =>
                 {
                     var communityPath = Path.Combine(env.ContentRootPath, "client", "apps", "community");
-                    communityApp.UseStaticFiles(new StaticFileOptions()
-                    {
-                        OnPrepareResponse = SpaFallback.NoCacheIndexHtml,
-                        FileProvider = new PhysicalFileProvider(communityPath),
-                        RequestPath = "/apps/community"
-                    });
+                    communityApp.UseWebAppFiles(communityPath, "/apps/community");
 
                     communityApp.Run(async context =>
                     {
@@ -397,12 +361,7 @@ public class Startup(IConfiguration configuration, IEnumerable<string> args)
                 {
                     var webDropPath = Path.Combine(env.ContentRootPath, "client", "apps", "web-drop");
                     var webDropIndexPath = Path.Combine(webDropPath, "index.html");
-                    webDropApp.UseStaticFiles(new StaticFileOptions()
-                    {
-                        OnPrepareResponse = SpaFallback.NoCacheIndexHtml,
-                        FileProvider = new PhysicalFileProvider(webDropPath),
-                        RequestPath = "/apps/web-drop"
-                    });
+                    webDropApp.UseWebAppFiles(webDropPath, "/apps/web-drop");
 
                     // The viewer is opened by strangers from emailed links; a missing asset must 404
                     // rather than masquerade as the shell (see SpaFallback's class comment).
@@ -414,12 +373,7 @@ public class Startup(IConfiguration configuration, IEnumerable<string> args)
                 {
                     var publicPath = Path.Combine(env.ContentRootPath, "client", "public-app");
 
-                    homeApp.UseStaticFiles(new StaticFileOptions()
-                    {
-                        OnPrepareResponse = SpaFallback.NoCacheIndexHtml,
-                        FileProvider = new PhysicalFileProvider(publicPath),
-                        // RequestPath = "/"
-                    });
+                    homeApp.UseWebAppFiles(publicPath, "");
 
                     homeApp.Run(async context =>
                     {
