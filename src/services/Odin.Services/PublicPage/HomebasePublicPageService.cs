@@ -67,7 +67,17 @@ public class HomebasePublicPageService(
     {
         try
         {
+            var request = httpContextAccessor.HttpContext.Request;
             var (state, site) = await publicSiteSwitch.GetStateAsync();
+
+            // While the settings can't be read, any address may be a page of the site
+            var mayBePage = state == PublicSiteState.Shown && (site == null || site.Site?.PageAt(request.Path.Value!) != null);
+            if (!mayBePage && !AppRoutes.Has(request.Path))
+            {
+                // what is written is the same: the browser app shows its own not-found page
+                httpContextAccessor.HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+            }
+
             switch (state)
             {
                 case PublicSiteState.NotAllowed:
@@ -82,7 +92,6 @@ public class HomebasePublicPageService(
                     return;
             }
 
-            var request = httpContextAccessor.HttpContext.Request;
             if (site?.FreePageFileId is { } freePageFileId && request.Path == "/" && !request.Query.ContainsKey(SignInQuery) &&
                 await TryWriteFreePageAsync(freePageFileId))
             {
@@ -159,7 +168,7 @@ public class HomebasePublicPageService(
 
     private bool IsPostPath()
     {
-        return IsPath("/posts");
+        return IsPath("/posts") && AppRoutes.Has(httpContextAccessor.HttpContext.Request.Path);
     }
 
     private bool IsPath(string path)

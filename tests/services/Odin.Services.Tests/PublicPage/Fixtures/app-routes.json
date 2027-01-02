@@ -1,0 +1,35 @@
+{
+  "routes": [
+    "/",
+    "/about",
+    "/action",
+    "/authorization-code-callback",
+    "/card",
+    "/connections",
+    "/home-preview",
+    "/linked",
+    "/links",
+    "/ping",
+    "/posts",
+    "/posts/:channelKey",
+    "/posts/:channelKey/:postKey",
+    "/posts/:channelKey/:postKey/:attachmentKey",
+    "/preview"
+  ],
+  "addresses": {
+    "/": true,
+    "/about/": true,
+    "/HOME-PREVIEW": true,
+    "/posts/release.notes": true,
+    "/posts/a/b.txt": true,
+    "/posts/a/b/c/": true,
+    "/posts/rugbrød & more": true,
+    "/posts/a/b/c/d": false,
+    "/posts//b": false,
+    "/preview/more": false,
+    "/card.json": false,
+    "/postst": false,
+    "/nothing-here": false,
+    "/.well-known/nothing.json": false
+  }
+}
