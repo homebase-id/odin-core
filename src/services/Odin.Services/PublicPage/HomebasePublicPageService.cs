@@ -442,7 +442,6 @@ public class HomebasePublicPageService(
 
         var person = await GeneratePersonSchema();
 
-        string suffix = LinkPreviewDefaults.DefaultTitle;
         string siteType = "profile";
         // the browser app owns every other path, so it is served there too, but it isn't a page to index
         var path = SsrUrlHelper.CanonicalPath(context.Request.Path.Value);
@@ -455,25 +454,14 @@ public class HomebasePublicPageService(
             : site == null ? null : "noindex, nofollow";
         var description = DataOrNull(person?.BioSummary) ?? DataOrNull(person?.Bio) ?? LinkPreviewDefaults.DefaultDescription;
 
-        if (IsPath("/links"))
+        var suffix = path.ToLowerInvariant() switch
         {
-            suffix = "Links";
-        }
-
-        if (IsPath("/about"))
-        {
-            suffix = "About";
-        }
-
-        if (IsPath("/connections"))
-        {
-            suffix = "Connections";
-        }
-
-        if (path.Equals("/posts", StringComparison.OrdinalIgnoreCase))
-        {
-            suffix = "Posts";
-        }
+            "/links" => "Links",
+            "/about" => "About",
+            "/connections" => "Connections",
+            "/posts" => "Posts",
+            _ => LinkPreviewDefaults.DefaultTitle
+        };
 
         var isHome = page != null && page.Address == site.Site.Home;
         if (page != null)

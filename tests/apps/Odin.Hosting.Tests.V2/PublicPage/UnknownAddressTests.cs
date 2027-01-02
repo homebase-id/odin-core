@@ -60,11 +60,9 @@ public class UnknownAddressTests : PublicPageFixture
                  })
         {
             var page = await AssertAppAsync(await visitor.GetAsync(address), address, HttpStatusCode.NotFound);
-            Assert.That(page, Does.Contain("<meta name='robots' content='noindex, nofollow' />").And.Not.Contain("<main"), address);
+            Assert.That(page, Does.Contain("<meta name='robots' content='noindex, nofollow' />")
+                .And.Contain($"<title>{Identities.Frodo} | Homebase.id</title>").And.Not.Contain("<main"), address);
         }
-
-        var unknown = await (await visitor.GetAsync("/nothing-here")).Content.ReadAsStringAsync();
-        Assert.That(unknown, Does.Contain($"<title>{Identities.Frodo} | Homebase.id</title>"));
     }
 
     [Test]
@@ -226,6 +224,7 @@ public class UnknownAddressTests : PublicPageFixture
             Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), $"{address}: {body}");
             Assert.That(body, Is.Empty, address);
             Assert.That(response.Content.Headers.ContentType, Is.Null, address);
+            Assert.That(response.Headers.CacheControl?.ToString(), Is.EqualTo("no-cache"), $"{address}: the next version may have it");
         }
     }
 }
