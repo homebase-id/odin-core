@@ -257,8 +257,6 @@ public class Startup(IConfiguration configuration, IEnumerable<string> args)
                     // anything is built into it.
                     if (File.Exists(chatIndexPath))
                     {
-                        // Compose Multiplatform resource files (e.g. strings.commonMain.cvr — the string table) have
-                        // extensions that aren't known. Without them the fallback below answers, and ALL text renders blank.
                         chatApp.UseWebAppFiles(chatPath, "/apps/chat", hasUnknownTypes: true);
 
                         chatApp.Run(context => SpaFallback.ServeShellOrNotFound(context, chatIndexPath));
@@ -328,8 +326,6 @@ public class Startup(IConfiguration configuration, IEnumerable<string> args)
                 app.MapWhen(ctx => ctx.Request.Path.StartsWithSegments("/apps/chat"),
                     chatApp =>
                     {
-                        // Compose Multiplatform resource files (e.g. strings.commonMain.cvr — the string table) have
-                        // extensions that aren't known. Without them the fallback below answers, and ALL text renders blank.
                         chatApp.UseWebAppFiles(chatPath, "/apps/chat", hasUnknownTypes: true);
 
                         chatApp.Run(context => SpaFallback.ServeShellOrNotFound(context, chatIndexPath));

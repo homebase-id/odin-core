@@ -43,12 +43,14 @@ RUN sed -i "s/-\.-\.-/$VERSION_TEXT/g" src/services/Odin.Services/Version.cs
 RUN dotnet publish --no-restore --warnaserror -a $TARGETARCH --self-contained false src/apps/Odin.Hosting/Odin.Hosting.csproj -c Release -o out/web
 RUN dotnet publish --no-restore --warnaserror -a $TARGETARCH --self-contained false src/apps/Odin.Cli/Odin.Cli.csproj -c Release -o out/cli
 
-# The web apps' files are compressed here, once and as small as it gets; the host sends these (WebAppFiles.cs). Not the
-# html, which it writes into.
+# The web apps' files, compressed once and as small as it gets; the host sends these (WebAppFiles.cs). In a stage of its own,
+# as they are the same for each architecture. Not the html, which the host writes into.
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS web-apps
 RUN apt-get update -q && apt-get install -yq brotli
-RUN find out/web/client -type f -size +1k \
-        \( -name '*.js' -o -name '*.mjs' -o -name '*.css' -o -name '*.wasm' -o -name '*.json' -o -name '*.svg' -o -name '*.ttf' -o -name '*.otf' \) \
-        -print0 | xargs -0 -r -P "$(nproc)" -n 1 brotli --best --lgwin=24 --keep
+COPY src/apps/Odin.Hosting/client/ /client/
+RUN find /client -regextype posix-extended -type f -size +1k -regex '.*\.(js|mjs|css|wasm|json|svg|ttf|otf)' -print0 \
+        | xargs -0 -r -P "$(nproc)" -n 1 brotli --best --lgwin=24 \
+    && find /client -type f ! -name '*.br' -delete
 
 # Create runtime image
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
@@ -70,6 +72,7 @@ COPY --from=build /build/out/cli .
 
 WORKDIR /app/web
 COPY --from=build /build/out/web .
+COPY --from=web-apps /client ./client
 
 EXPOSE 80
 EXPOSE 443

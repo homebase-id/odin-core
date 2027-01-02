@@ -1,7 +1,6 @@
 #nullable enable
 using System;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -20,6 +19,7 @@ namespace Odin.Hosting.Tests.V2.PublicPage;
 public class WebAppFilesTests
 {
     private static readonly byte[] Script = Enumerable.Repeat((byte)'a', 10_000).ToArray();
+    private static readonly byte[] Compressed = "the same, compressed"u8.ToArray();
 
     private string _folder = null!;
     private IHost _host = null!;
@@ -32,8 +32,7 @@ public class WebAppFilesTests
         foreach (var name in new[] { "app.js", "app.wasm", "font.ttf", "strings.cvr" })
         {
             await File.WriteAllBytesAsync(Path.Combine(_folder, name), Script);
-            await using var compressed = new BrotliStream(File.Create(Path.Combine(_folder, $"{name}.br")), CompressionLevel.SmallestSize);
-            await compressed.WriteAsync(Script);
+            await File.WriteAllBytesAsync(Path.Combine(_folder, $"{name}.br"), Compressed);
         }
 
         await File.WriteAllBytesAsync(Path.Combine(_folder, "only.js"), Script);
@@ -66,8 +65,7 @@ public class WebAppFilesTests
         Assert.That(response.Content.Headers.ContentEncoding, Is.EqualTo(new[] { "br" }));
         Assert.That(response.Headers.Vary, Does.Contain("Accept-Encoding"));
 
-        var sent = await response.Content.ReadAsByteArrayAsync();
-        Assert.That(sent, Is.EqualTo(await File.ReadAllBytesAsync(Path.Combine(_folder, $"{name}.br"))));
+        Assert.That(await response.Content.ReadAsByteArrayAsync(), Is.EqualTo(Compressed));
 
         var again = await GetAsync(name, "br", request => request.Headers.IfNoneMatch.Add(response.Headers.ETag!));
         Assert.That(again.StatusCode, Is.EqualTo(HttpStatusCode.NotModified));

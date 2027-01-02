@@ -18,10 +18,10 @@ public static class WebAppFiles
 {
     private const string Brotli = ".br";
 
-    /// <param name="app">What answers for the web app</param>
-    /// <param name="folder">Where its files are</param>
-    /// <param name="address">Where the app is, such as /owner; empty for the root</param>
-    /// <param name="hasUnknownTypes">Whether files of a type that isn't known are sent too, as bytes, instead of not found</param>
+    /// <summary>
+    /// Sends the files in the folder at the address, which is empty for the root. An app can have files of a type that isn't
+    /// known, as the chat app's string table (.cvr) is: they are sent as bytes. Else the app's fallback answers for them.
+    /// </summary>
     public static void UseWebAppFiles(this IApplicationBuilder app, string folder, string address, bool hasUnknownTypes = false)
     {
         var files = new PhysicalFileProvider(folder);
@@ -48,7 +48,7 @@ public static class WebAppFiles
             RequestPath = address,
             ContentTypeProvider = new TypeOfTheFileItself(),
             ServeUnknownFileTypes = hasUnknownTypes,
-            DefaultContentType = hasUnknownTypes ? "application/octet-stream" : null,
+            DefaultContentType = "application/octet-stream",
             OnPrepareResponse = context =>
             {
                 if (context.File.Name.EndsWith(Brotli, StringComparison.Ordinal))
