@@ -200,15 +200,14 @@ public class QuickPostPageTests : V2Fixture
     [TestCase("/links", true)]
     [TestCase("/posts", true)]
     [TestCase("/connections", true)]
-    [TestCase("/about/nope", false)]
-    [TestCase("/nope-not-real", false)]
-    [TestCase("/llms.txt", false)]
-    [TestCase("/home", false)]
+    [TestCase("/about/nope", false, 404)]
+    [TestCase("/nope-not-real", false, 404)]
+    [TestCase("/home", false, 404)]
     [TestCase("/card", false)]
     [TestCase("/preview", false)]
-    public async Task OnlyKnownPages_AreIndexed(string path, bool indexed)
+    public async Task OnlyKnownPages_AreIndexed(string path, bool indexed, int status = 200)
     {
-        var page = await PublicPage(path);
+        var page = await PublicPage(path, status);
         Assert.That(page, Does.Contain($"<meta name='robots' content='{(indexed ? "index, follow" : "noindex, nofollow")}' />"));
     }
 

@@ -67,7 +67,17 @@ public class HomebasePublicPageService(
     {
         try
         {
+            var request = httpContextAccessor.HttpContext.Request;
             var (state, site) = await publicSiteSwitch.GetStateAsync();
+
+            // While the settings can't be read, any address may be a page of the site
+            var mayBePage = state == PublicSiteState.Shown && (site == null || site.Site?.PageAt(request.Path.Value!) != null);
+            if (!mayBePage && !AppRoutes.Has(request.Path))
+            {
+                // what is written is the same: the browser app shows its own not-found page
+                httpContextAccessor.HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+            }
+
             switch (state)
             {
                 case PublicSiteState.NotAllowed:
@@ -82,7 +92,6 @@ public class HomebasePublicPageService(
                     return;
             }
 
-            var request = httpContextAccessor.HttpContext.Request;
             if (site?.FreePageFileId is { } freePageFileId && request.Path == "/" && !request.Query.ContainsKey(SignInQuery) &&
                 await TryWriteFreePageAsync(freePageFileId))
             {
@@ -159,7 +168,7 @@ public class HomebasePublicPageService(
 
     private bool IsPostPath()
     {
-        return IsPath("/posts");
+        return IsPath("/posts") && AppRoutes.Has(httpContextAccessor.HttpContext.Request.Path);
     }
 
     private bool IsPath(string path)
@@ -433,38 +442,26 @@ public class HomebasePublicPageService(
 
         var person = await GeneratePersonSchema();
 
-        string suffix = LinkPreviewDefaults.DefaultTitle;
         string siteType = "profile";
         // the browser app owns every other path, so it is served there too, but it isn't a page to index
         var path = SsrUrlHelper.CanonicalPath(context.Request.Path.Value);
         var page = site?.Site?.PageAt(path);
         // a post or channel that isn't a 404 is a real page that failed to render: noindex would drop it from the index
-        var isFailedPost = IsPostPath() && context.Response.StatusCode != StatusCodes.Status404NotFound;
+        var isPage = context.Response.StatusCode != StatusCodes.Status404NotFound && (page != null || AppRoutes.IsPage(path));
         string robotsTag = !isKnown ? null
-            : isFailedPost || page != null || PageOutline.IndexedPaths(site?.Site).Contains(path, StringComparer.OrdinalIgnoreCase) ? "index, follow"
+            : isPage ? "index, follow"
             // without the settings it may be a page of the owner's site
             : site == null ? null : "noindex, nofollow";
         var description = DataOrNull(person?.BioSummary) ?? DataOrNull(person?.Bio) ?? LinkPreviewDefaults.DefaultDescription;
 
-        if (IsPath("/links"))
+        var suffix = path.ToLowerInvariant() switch
         {
-            suffix = "Links";
-        }
-
-        if (IsPath("/about"))
-        {
-            suffix = "About";
-        }
-
-        if (IsPath("/connections"))
-        {
-            suffix = "Connections";
-        }
-
-        if (path.Equals("/posts", StringComparison.OrdinalIgnoreCase))
-        {
-            suffix = "Posts";
-        }
+            "/links" => "Links",
+            "/about" => "About",
+            "/connections" => "Connections",
+            "/posts" => "Posts",
+            _ => LinkPreviewDefaults.DefaultTitle
+        };
 
         var isHome = page != null && page.Address == site.Site.Home;
         if (page != null)

@@ -424,6 +424,15 @@ public class Startup(IConfiguration configuration, IEnumerable<string> args)
                     homeApp.Run(async context =>
                     {
                         SpaFallback.ApplyShellNoCache(context.Response);
+
+                        // By its address, and not by what is accepted as SpaFallback does: a program that looks for a
+                        // file, and a crawler, accept anything
+                        if (AppRoutes.IsFile(context.Request.Path))
+                        {
+                            context.Response.StatusCode = StatusCodes.Status404NotFound;
+                            return;
+                        }
+
                         context.Response.Headers.ContentType = MediaTypeNames.Text.Html;
 
                         var svc = context.RequestServices.GetRequiredService<HomebasePublicPageService>();

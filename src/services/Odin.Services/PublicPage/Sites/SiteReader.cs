@@ -22,11 +22,12 @@ internal static class SiteReader
     private static readonly Regex MailLink = new(@"^mailto:[^\s]+\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
     private static readonly Regex WebLink = new(@"^https?://[^\s/]", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
-    private static readonly HashSet<string> Reserved =
+    /// <summary>What the browser app, the server, an app or a file has, and so isn't an address for a page</summary>
+    internal static readonly HashSet<string> Reserved =
     [
-        "action", "api", "apps", "assets", "authorization-code-callback", "capi", "card", "cards", "cdn", "config", "emoji",
-        "ffmpeg-wasm", "fonts", "healthz", "home-preview", "homepage-templates", "icons", "linked", "owner", "ping", "preview",
-        "pub", "ssr", "swagger", "test-shutdown"
+        .. AppRoutes.Working,
+        "api", "apps", "assets", "capi", "cards", "cdn", "config", "emoji", "ffmpeg-wasm", "fonts", "healthz",
+        "homepage-templates", "icons", "owner", "pub", "ssr", "swagger", "test-shutdown"
     ];
 
     internal static readonly string[] Fonts = ["montserrat", "montserrat-alt", "newsreader", "caveat", "archivo-black", "space-mono"];

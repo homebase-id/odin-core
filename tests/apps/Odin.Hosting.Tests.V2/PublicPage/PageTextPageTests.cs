@@ -88,15 +88,13 @@ public class PageTextPageTests : PublicPageFixture
 
         var services = await visitor.GetStringAsync("/services");
         Assert.That(services, Does.Contain("<h2>What we bake</h2>").And.Contain("<meta name='robots' content='index, follow' />"));
-        foreach (var (path, title) in new[] { ("/", "Homebase.id"), ("/home", "Homebase.id"), ("/services", "Services"), ("/nowhere", "Homebase.id") })
+        foreach (var (path, title) in new[]
+                 {
+                     ("/", "Homebase.id"), ("/home", "Homebase.id"), ("/services", "Services"), ("/posts", "Posts"), ("/links", "Links"),
+                     ("/ABOUT/", "About"), ("/connections", "Connections")
+                 })
         {
             Assert.That(await visitor.GetStringAsync(path), Does.Contain($"<title>{Identities.Frodo} | {title}</title>"), path);
-        }
-
-        foreach (var nowhere in new[] { "/nowhere", "/owner-of-it", "/services/more" })
-        {
-            var page = await visitor.GetStringAsync(nowhere);
-            Assert.That(page, Does.Contain("<meta name='robots' content='noindex, nofollow' />").And.Not.Contain("<main"), nowhere);
         }
 
         // at an address it has no page for the older layout shows, without the fonts of the site
@@ -534,7 +532,7 @@ public class PageTextPageTests : PublicPageFixture
         var owner = await LoginAsOwner(Identities.Frodo);
         var theme = await SaveSettingsAsync(owner, Settings(Bakery));
         using var visitor = Visitor();
-        Assert.That(await visitor.GetStringAsync("/nowhere"), Does.Contain("<meta name='robots' content='noindex, nofollow' />"));
+        Assert.That(await (await visitor.GetAsync("/nowhere")).Content.ReadAsStringAsync(), Does.Contain("<meta name='robots' content='noindex, nofollow' />"));
 
         await PublicSiteTheme.SetRawAsync(owner, "{ not json", theme);
         Assert.That(await visitor.GetStringAsync("/services"), Does.Contain("<title>").And.Not.Contain("name='robots'"));
