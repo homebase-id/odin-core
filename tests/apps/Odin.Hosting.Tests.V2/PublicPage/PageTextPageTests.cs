@@ -88,7 +88,11 @@ public class PageTextPageTests : PublicPageFixture
 
         var services = await visitor.GetStringAsync("/services");
         Assert.That(services, Does.Contain("<h2>What we bake</h2>").And.Contain("<meta name='robots' content='index, follow' />"));
-        foreach (var (path, title) in new[] { ("/", "Homebase.id"), ("/home", "Homebase.id"), ("/services", "Services") })
+        foreach (var (path, title) in new[]
+                 {
+                     ("/", "Homebase.id"), ("/home", "Homebase.id"), ("/services", "Services"), ("/posts", "Posts"), ("/links", "Links"),
+                     ("/ABOUT/", "About"), ("/connections", "Connections")
+                 })
         {
             Assert.That(await visitor.GetStringAsync(path), Does.Contain($"<title>{Identities.Frodo} | {title}</title>"), path);
         }
