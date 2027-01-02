@@ -47,13 +47,9 @@ For anything more than one part of the code uses or changes: a connection, a lis
 1. **One fact, one place.** Whoever else needs it asks for it. Nobody keeps a copy: copies drift apart.
 2. **One owner.** Only the owner changes it. Everyone else tells the owner that something changed.
 3. **The lock lives inside the owner.** Callers never see it, so nobody can forget it or take it in another order.
-4. **Nothing slow under a lock:** no network, no database read, no second lock.
 
-A design that touches shared state names its owner. When a second code review round is needed, stop and ask why first,
-and whether it comes from breaking one of these: then the fix is the owner, not one more patch.
-
-Example: chat-kmp's socket (chat-kmp#1479). Six places opened or closed it, four of them without the lock, and a
-forgotten socket kept reconnecting in the background. Now one function does, by one rule, and the code got shorter.
+A design that touches shared state names its owner; a repo's own `ARCHITECT.md` lists the ones it has. When a second
+code review round is needed, stop and ask why first, and whether it comes from breaking one of these.
 
 ## Agreed
 
