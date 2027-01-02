@@ -47,6 +47,20 @@ public class HomebaseSitemapController(HomebaseSsrService ssrService, PublicSite
         await Response.WriteAsync(await ssrService.BuildFeed(WebOdinContext, HttpContext.RequestAborted));
     }
 
+    [HttpGet("llms.txt")]
+    public async Task RenderLlmsTxt()
+    {
+        if (!await publicSiteSwitch.IsShownAsync())
+        {
+            Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        Response.ContentType = "text/plain; charset=utf-8";
+        Response.Headers.TryAdd("Cache-Control", $"max-age={TimeSpan.FromHours(1).TotalSeconds}");
+        await Response.WriteAsync(await ssrService.BuildLlmsTxt(WebOdinContext));
+    }
+
     [HttpGet("robots.txt")]
     public async Task<IActionResult> RenderRobots()
     {

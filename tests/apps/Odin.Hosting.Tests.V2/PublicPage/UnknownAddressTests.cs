@@ -72,7 +72,7 @@ public class UnknownAddressTests : PublicPageFixture
         using var visitor = Visitor();
         foreach (var address in new[]
                  {
-                     "/nothing.txt", "/NOTHING.TXT?a=b", "/assets/index-0ld8a5h.js", "/llms.txt", "/.well-known/ai-catalog.json",
+                     "/nothing.txt", "/NOTHING.TXT?a=b", "/assets/index-0ld8a5h.js", "/.well-known/ai-catalog.json",
                      "/.well-known/ard.json", "/.well-known/nothing", "/posts/news/a-post/0/nothing.txt"
                  })
         {
@@ -85,7 +85,7 @@ public class UnknownAddressTests : PublicPageFixture
     {
         await SaveSiteAsync(await LoginAsOwner(Identities.Frodo));
         using var visitor = Visitor();
-        foreach (var address in new[] { "/index.html", "/robots.txt", "/sitemap.xml", "/feed.xml", "/.well-known/did.json", "/.well-known/webfinger" })
+        foreach (var address in new[] { "/index.html", "/robots.txt", "/sitemap.xml", "/feed.xml", "/llms.txt", "/.well-known/did.json", "/.well-known/webfinger" })
         {
             Assert.That((await visitor.GetAsync(address)).StatusCode, Is.EqualTo(HttpStatusCode.OK), address);
         }
@@ -169,7 +169,7 @@ public class UnknownAddressTests : PublicPageFixture
             await AssertAppAsync(await visitor.GetAsync(address), address, HttpStatusCode.NotFound);
         }
 
-        await AssertNothingAsync(visitor, "/llms.txt");
+        await AssertNothingAsync(visitor, "/nothing.txt");
     }
 
     [Test]
@@ -192,7 +192,7 @@ public class UnknownAddressTests : PublicPageFixture
                 Assert.That(await response.Content.ReadAsStringAsync(), Is.EqualTo(HomebasePublicPageService.NoWebPresenceHtml), address);
             }
 
-            await AssertNothingAsync(visitor, "/llms.txt");
+            await AssertNothingAsync(visitor, "/nothing.txt");
         }
         finally
         {
