@@ -1,8 +1,11 @@
 #nullable enable
 using System;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using Autofac;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using Odin.Core.Serialization;
@@ -11,6 +14,7 @@ using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.YouAuth;
 using Odin.Services.Admin.Tenants;
 using Odin.Services.Contacts;
+using Odin.Services.Optimization.Cdn;
 using Odin.Services.PublicPage;
 
 namespace Odin.Hosting.Tests.V2.PublicPage;
@@ -72,7 +76,7 @@ public class UnknownAddressTests : PublicPageFixture
         using var visitor = Visitor();
         foreach (var address in new[]
                  {
-                     "/nothing.txt", "/NOTHING.TXT?a=b", "/assets/index-0ld8a5h.js", "/llms.txt", "/.well-known/ai-catalog.json",
+                     "/nothing.txt", "/NOTHING.TXT?a=b", "/assets/index-0ld8a5h.js", "/.well-known/ai-catalog.json",
                      "/.well-known/ard.json", "/.well-known/nothing", "/posts/news/a-post/0/nothing.txt"
                  })
         {
@@ -85,12 +89,27 @@ public class UnknownAddressTests : PublicPageFixture
     {
         await SaveSiteAsync(await LoginAsOwner(Identities.Frodo));
         using var visitor = Visitor();
-        foreach (var address in new[] { "/index.html", "/robots.txt", "/sitemap.xml", "/feed.xml", "/.well-known/did.json", "/.well-known/webfinger" })
+        foreach (var address in new[] { "/index.html", "/robots.txt", "/sitemap.xml", "/feed.xml", "/llms.txt", "/.well-known/did.json", "/.well-known/webfinger" })
         {
             Assert.That((await visitor.GetAsync(address)).StatusCode, Is.EqualTo(HttpStatusCode.OK), address);
         }
 
         Assert.That(await visitor.GetStringAsync("/.well-known/acme-challenge/ping"), Is.EqualTo("pong"));
+    }
+
+    /// <summary>It tells an AI what the website is, as a sentence in the page's data does (#2452)</summary>
+    [Test]
+    public async Task LlmsTxt_IsOfThisIdentity_AndAnyoneCanOpenWhatItNames()
+    {
+        await SaveSiteAsync(await LoginAsOwner(Identities.Frodo));
+        using var visitor = Visitor();
+        await AssertLlmsTxtAsync(visitor, Identities.Frodo, links: 5);
+
+        await Host.GetTenantScope(Identities.Frodo).Resolve<StaticFileContentService>().PublishProfileCardAsync("""{"name":"Frodo Baggins"}""");
+        await AssertLlmsTxtAsync(visitor, "Frodo Baggins", links: 6);
+
+        Assert.That(await visitor.GetStringAsync("/"),
+            Does.Contain($"\"disambiguatingDescription\":\"The domain {Identities.Frodo} is a Homebase.id identity:"));
     }
 
     [Test]
@@ -108,6 +127,9 @@ public class UnknownAddressTests : PublicPageFixture
             Assert.That(response.StatusCode, Is.EqualTo(status), address);
             Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo(address == "/nothing.txt" ? null : "text/html"), address);
         }
+
+        var llmsTxt = await visitor.SendAsync(new HttpRequestMessage(HttpMethod.Head, "/llms.txt"));
+        Assert.That((llmsTxt.StatusCode, llmsTxt.Content.Headers.ContentType?.MediaType), Is.EqualTo((HttpStatusCode.OK, "text/plain")));
     }
 
     /// <summary>A name there can be anything, so a dot in it doesn't make a file of it</summary>
@@ -169,7 +191,7 @@ public class UnknownAddressTests : PublicPageFixture
             await AssertAppAsync(await visitor.GetAsync(address), address, HttpStatusCode.NotFound);
         }
 
-        await AssertNothingAsync(visitor, "/llms.txt");
+        await AssertNothingAsync(visitor, "/nothing.txt");
     }
 
     [Test]
@@ -192,7 +214,7 @@ public class UnknownAddressTests : PublicPageFixture
                 Assert.That(await response.Content.ReadAsStringAsync(), Is.EqualTo(HomebasePublicPageService.NoWebPresenceHtml), address);
             }
 
-            await AssertNothingAsync(visitor, "/llms.txt");
+            await AssertNothingAsync(visitor, "/nothing.txt");
         }
         finally
         {
@@ -210,6 +232,23 @@ public class UnknownAddressTests : PublicPageFixture
         Assert.That(body, Does.Contain(Shell), address);
         Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("text/html"), address);
         return body;
+    }
+
+    private static async Task AssertLlmsTxtAsync(HttpClient visitor, string title, int links)
+    {
+        var response = await visitor.GetAsync("/llms.txt");
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), text);
+        Assert.That(response.Content.Headers.ContentType?.ToString(), Is.EqualTo("text/plain; charset=utf-8"));
+        Assert.That(text, Does.StartWith($"# {title}\n\n> The website of {Identities.Frodo}, a Homebase.id identity:"));
+
+        var addresses = Regex.Matches(text, @"\]\(([^)]*)\)").Select(link => link.Groups[1].Value).ToList();
+        Assert.That(addresses, Has.Count.EqualTo(links), text);
+        foreach (var link in addresses)
+        {
+            Assert.That(link, Does.StartWith($"https://{Identities.Frodo}/"));
+            Assert.That((await visitor.GetAsync(link)).StatusCode, Is.EqualTo(HttpStatusCode.OK), link);
+        }
     }
 
     /// <summary>To a browser too, which asks for a page</summary>
