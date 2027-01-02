@@ -93,14 +93,6 @@ public class PageTextPageTests : PublicPageFixture
             Assert.That(await visitor.GetStringAsync(path), Does.Contain($"<title>{Identities.Frodo} | {title}</title>"), path);
         }
 
-        foreach (var nowhere in new[] { "/nowhere", "/owner-of-it", "/services/more" })
-        {
-            var response = await visitor.GetAsync(nowhere);
-            Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NotFound), nowhere);
-            Assert.That(await response.Content.ReadAsStringAsync(), Does.Contain("<meta name='robots' content='noindex, nofollow' />")
-                .And.Contain($"<title>{Identities.Frodo} | Homebase.id</title>").And.Not.Contain("<main"), nowhere);
-        }
-
         // at an address it has no page for the older layout shows, without the fonts of the site
         Assert.That(TextOf(await visitor.GetStringAsync("/links")), Does.StartWith("<main id=\"page-text\">").And.Not.Contain("Fresh bread"));
 

@@ -448,9 +448,9 @@ public class HomebasePublicPageService(
         var path = SsrUrlHelper.CanonicalPath(context.Request.Path.Value);
         var page = site?.Site?.PageAt(path);
         // a post or channel that isn't a 404 is a real page that failed to render: noindex would drop it from the index
-        var isFailedPost = IsPostPath() && context.Response.StatusCode != StatusCodes.Status404NotFound;
+        var isPage = context.Response.StatusCode != StatusCodes.Status404NotFound && (page != null || AppRoutes.IsPage(path));
         string robotsTag = !isKnown ? null
-            : isFailedPost || page != null || PageOutline.IndexedPaths(site?.Site).Contains(path, StringComparer.OrdinalIgnoreCase) ? "index, follow"
+            : isPage ? "index, follow"
             // without the settings it may be a page of the owner's site
             : site == null ? null : "noindex, nofollow";
         var description = DataOrNull(person?.BioSummary) ?? DataOrNull(person?.Bio) ?? LinkPreviewDefaults.DefaultDescription;

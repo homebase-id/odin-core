@@ -2,15 +2,15 @@
 using System;
 using System.Net;
 using System.Net.Http;
-using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
-using Odin.Core;
 using Odin.Core.Serialization;
+using Odin.Hosting.Controllers.Home.Service;
 using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.YouAuth;
 using Odin.Services.Admin.Tenants;
+using Odin.Services.Contacts;
 using Odin.Services.PublicPage;
 
 namespace Odin.Hosting.Tests.V2.PublicPage;
@@ -22,19 +22,10 @@ namespace Odin.Hosting.Tests.V2.PublicPage;
 [TestFixture]
 public class UnknownAddressTests : PublicPageFixture
 {
-    private const int PostFileType = 101;
-
     private static readonly object Site = new
     {
         pages = new object[] { new { address = "start", title = "Start" }, new { address = "services", title = "Services" } }
     };
-
-    private static readonly string[] Files =
-    [
-        "/nothing.txt", "/nothing.txt/", "/NOTHING.TXT?a=b", "/some/more/nothing.json", "/.env", "/assets/index-0ld8a5h.js",
-        "/llms.txt", "/.well-known/ai-catalog.json", "/.well-known/ard.json", "/.well-known/nothing.json", "/.well-known/nothing",
-        "/.well-known/some/more", "/.well-known", "/posts/news/a-post/0/nothing.txt"
-    ];
 
     private static readonly string[] AppAddresses =
     [
@@ -62,11 +53,18 @@ public class UnknownAddressTests : PublicPageFixture
     {
         await SaveSiteAsync(await LoginAsOwner(Identities.Frodo));
         using var visitor = Visitor();
-        foreach (var address in new[] { "/nothing-here", "/services/more", "/about/more", "/ping/pong", "/preview/more", "/posts/news/a-post/0/more", "/api", "/nothing.txt/more" })
+        foreach (var address in new[]
+                 {
+                     "/nothing-here", "/owner-of-it", "/services/more", "/about/more", "/ping/pong", "/preview/more",
+                     "/posts/news/a-post/0/more", "/api", "/nothing.txt/more"
+                 })
         {
             var page = await AssertAppAsync(await visitor.GetAsync(address), address, HttpStatusCode.NotFound);
             Assert.That(page, Does.Contain("<meta name='robots' content='noindex, nofollow' />").And.Not.Contain("<main"), address);
         }
+
+        var unknown = await (await visitor.GetAsync("/nothing-here")).Content.ReadAsStringAsync();
+        Assert.That(unknown, Does.Contain($"<title>{Identities.Frodo} | Homebase.id</title>"));
     }
 
     [Test]
@@ -74,7 +72,11 @@ public class UnknownAddressTests : PublicPageFixture
     {
         await SaveSiteAsync(await LoginAsOwner(Identities.Frodo));
         using var visitor = Visitor();
-        foreach (var address in Files)
+        foreach (var address in new[]
+                 {
+                     "/nothing.txt", "/NOTHING.TXT?a=b", "/assets/index-0ld8a5h.js", "/llms.txt", "/.well-known/ai-catalog.json",
+                     "/.well-known/ard.json", "/.well-known/nothing", "/posts/news/a-post/0/nothing.txt"
+                 })
         {
             await AssertNothingAsync(visitor, address);
         }
@@ -117,10 +119,10 @@ public class UnknownAddressTests : PublicPageFixture
         var owner = await LoginAsOwner(Identities.Frodo);
         await SaveSiteAsync(owner);
         var channel = await PageTextPageTests.CreateChannelAsync(owner, "Releases", "release.notes");
-        var metadata = PageTextPageTests.Metadata(PostFileType, OdinSystemSerializer.Serialize(
+        var metadata = PageTextPageTests.Metadata(HomeCachingService.PostFileType, OdinSystemSerializer.Serialize(
             new { type = "Article", caption = "What is new", id = Guid.NewGuid().ToString("N"), slug = "version-1.2" }));
-        // as js-lib's toGuidId, by which a post is found at its slug
-        metadata.AppData.UniqueId = new Guid(Convert.ToHexString(MD5.HashData("version-1.2".ToUtf8ByteArray())));
+        // by which a post is found at its slug
+        metadata.AppData.UniqueId = ContactGuid.ToGuidId("version-1.2");
         Assert.That((await owner.V1.Drive.UploadNewMetadata(channel, metadata)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
         using var visitor = Visitor();

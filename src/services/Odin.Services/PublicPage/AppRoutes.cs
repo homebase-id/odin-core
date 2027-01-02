@@ -34,10 +34,14 @@ public static class AppRoutes
             pair.First.StartsWith(':') ? pair.Second.Length > 0 : pair.First.Equals(pair.Second, StringComparison.OrdinalIgnoreCase)));
     }
 
+    /// <summary>Whether one of them is, and it is a page of the website and not a working address of the app</summary>
+    internal static bool IsPage(PathString path) =>
+        Has(path) && !Working.Contains(SsrUrlHelper.CanonicalPath(path.Value).TrimStart('/'), StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Whether this is the address of a file, and not of a page: it has an extension, or is under /.well-known. A channel or
     /// a post can have a dot in its name, and a page of a site can't.
     /// </summary>
-    public static bool IsFile(PathString path) => !Has(path) &&
-        (path.StartsWithSegments("/.well-known") || Path.HasExtension(SsrUrlHelper.CanonicalPath(path.Value)));
+    public static bool IsFile(PathString path) =>
+        (path.StartsWithSegments("/.well-known") || Path.HasExtension(SsrUrlHelper.CanonicalPath(path.Value))) && !Has(path);
 }
