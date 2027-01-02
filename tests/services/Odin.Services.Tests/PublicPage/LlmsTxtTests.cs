@@ -18,7 +18,7 @@ public class LlmsTxtTests
         var text = LlmsTxt.Build("frodo.dotyou.cloud", name);
         Assert.That(text.Split('\n')[0], Is.EqualTo(title));
         Assert.That(text.Split('\n').Count(line => line.StartsWith('#')), Is.EqualTo(3), text);
-        Assert.That(text.Contains("/pub/profile"), Is.EqualTo(name != null), "without a profile it isn't there");
+        Assert.That(text, name == null ? Does.Not.Contain("/pub/profile") : Does.Contain("/pub/profile"));
         Assert.That(text, Does.Not.Contain("\r").And.EndWith("/sitemap.xml)\n"));
     }
 }

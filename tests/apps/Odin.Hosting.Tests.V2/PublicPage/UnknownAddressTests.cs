@@ -1,8 +1,11 @@
 #nullable enable
 using System;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using Autofac;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using Odin.Core.Serialization;
@@ -11,6 +14,7 @@ using Odin.Hosting.Tests.V2.Api;
 using Odin.Hosting.Tests.V2.YouAuth;
 using Odin.Services.Admin.Tenants;
 using Odin.Services.Contacts;
+using Odin.Services.Optimization.Cdn;
 using Odin.Services.PublicPage;
 
 namespace Odin.Hosting.Tests.V2.PublicPage;
@@ -91,6 +95,21 @@ public class UnknownAddressTests : PublicPageFixture
         }
 
         Assert.That(await visitor.GetStringAsync("/.well-known/acme-challenge/ping"), Is.EqualTo("pong"));
+    }
+
+    /// <summary>It tells an AI what the website is, as a sentence in the page's data does (#2452)</summary>
+    [Test]
+    public async Task LlmsTxt_IsOfThisIdentity_AndAnyoneCanOpenWhatItNames()
+    {
+        await SaveSiteAsync(await LoginAsOwner(Identities.Frodo));
+        using var visitor = Visitor();
+        await AssertLlmsTxtAsync(visitor, Identities.Frodo, links: 5);
+
+        await Host.GetTenantScope(Identities.Frodo).Resolve<StaticFileContentService>().PublishProfileCardAsync("""{"name":"Frodo Baggins"}""");
+        await AssertLlmsTxtAsync(visitor, "Frodo Baggins", links: 6);
+
+        Assert.That(await visitor.GetStringAsync("/"),
+            Does.Contain($"\"disambiguatingDescription\":\"The domain {Identities.Frodo} is a Homebase.id identity:"));
     }
 
     [Test]
@@ -210,6 +229,23 @@ public class UnknownAddressTests : PublicPageFixture
         Assert.That(body, Does.Contain(Shell), address);
         Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("text/html"), address);
         return body;
+    }
+
+    private static async Task AssertLlmsTxtAsync(HttpClient visitor, string title, int links)
+    {
+        var response = await visitor.GetAsync("/llms.txt");
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), text);
+        Assert.That(response.Content.Headers.ContentType?.ToString(), Is.EqualTo("text/plain; charset=utf-8"));
+        Assert.That(text, Does.StartWith($"# {title}\n\n> The website of {Identities.Frodo}, a Homebase.id identity:"));
+
+        var addresses = Regex.Matches(text, @"\]\(([^)]*)\)").Select(link => link.Groups[1].Value).ToList();
+        Assert.That(addresses, Has.Count.EqualTo(links), text);
+        foreach (var link in addresses)
+        {
+            Assert.That(link, Does.StartWith($"https://{Identities.Frodo}/"));
+            Assert.That((await visitor.GetAsync(link)).StatusCode, Is.EqualTo(HttpStatusCode.OK), link);
+        }
     }
 
     /// <summary>To a browser too, which asks for a page</summary>

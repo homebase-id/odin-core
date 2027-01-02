@@ -12,7 +12,7 @@ internal static partial class LlmsTxt
     /// <param name="name">Of the published profile, or null when there is none</param>
     internal static string Build(string domain, string? name)
     {
-        var profile = name == null ? "" : $"\n- [Profile](https://{domain}/pub/profile): name, biography and links, as JSON";
+        var profile = name == null ? "" : $"- [Profile](https://{domain}/pub/profile): name, biography and links, as JSON\n";
         return $"""
             # {Plain(string.IsNullOrWhiteSpace(name) ? domain : name)}
 
@@ -21,8 +21,8 @@ internal static partial class LlmsTxt
             What is here is what they share with everyone. Most of what an identity has is private, and only for people they connect with.
 
             ## Who this is
-            {profile}
-            - [DID document](https://{domain}/.well-known/did.json): public keys, to check a signature or to encrypt something for them
+
+            {profile}- [DID document](https://{domain}/.well-known/did.json): public keys, to check a signature or to encrypt something for them
             - [WebFinger](https://{domain}/.well-known/webfinger?resource=acct:@{domain}): the same identity for other services
 
             ## What they write
