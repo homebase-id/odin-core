@@ -3,7 +3,6 @@ using System.Net.Mime;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -37,11 +36,7 @@ public static class Provisioning
                 {
                     var path = Path.Combine(env.ContentRootPath, "client", "provisioning-app");
 
-                    app.UseStaticFiles(new StaticFileOptions()
-                    {
-                        FileProvider = new PhysicalFileProvider(path),
-                        RequestPath = ""
-                    });
+                    app.UseWebAppFiles(path, "");
 
                     app.Run(async context =>
                     {
