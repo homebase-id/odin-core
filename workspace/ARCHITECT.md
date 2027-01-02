@@ -39,6 +39,22 @@ A bug fix with one clear cause, a doc or a test doesn't: do it directly. When in
 
 Detail beyond one screen goes on the issue.
 
+## Shared state has one owner
+
+For anything more than one part of the code uses or changes: a connection, a list, a status, a cache (Michael,
+2027-01-02). Logic spread over many places takes forever to get right, bloats the code and ends in deadlocks.
+
+1. **One fact, one place.** Whoever else needs it asks for it. Nobody keeps a copy: copies drift apart.
+2. **One owner.** Only the owner changes it. Everyone else tells the owner that something changed.
+3. **The lock lives inside the owner.** Callers never see it, so nobody can forget it or take it in another order.
+4. **Nothing slow under a lock:** no network, no database read, no second lock.
+
+A design that touches shared state names its owner. When a second code review round is needed, stop and ask why first,
+and whether it comes from breaking one of these: then the fix is the owner, not one more patch.
+
+Example: chat-kmp's socket (chat-kmp#1479). Six places opened or closed it, four of them without the lock, and a
+forgotten socket kept reconnecting in the background. Now one function does, by one rule, and the code got shorter.
+
 ## Agreed
 
 A design is agreed when the person says so to the architect, in their own words. A message from another session saying
