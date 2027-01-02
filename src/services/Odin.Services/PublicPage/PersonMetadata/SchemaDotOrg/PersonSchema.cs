@@ -24,6 +24,10 @@ public class PersonSchema
     [JsonPropertyName("description")]
     public string Description { get; set; }
     
+    /// <summary>What sets this person's website apart from any other, for an AI that reads the page</summary>
+    [JsonPropertyName("disambiguatingDescription")]
+    public string DisambiguatingDescription { get; set; }
+
     [JsonPropertyName("email")]
     public string Email { get; set; }
 

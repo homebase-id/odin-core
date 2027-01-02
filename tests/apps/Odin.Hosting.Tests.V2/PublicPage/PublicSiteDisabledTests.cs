@@ -35,6 +35,7 @@ public class PublicSiteDisabledTests : PublicPageFixture
 
         await BodyOf(client, "/sitemap.xml", HttpStatusCode.NotFound);
         await BodyOf(client, "/feed.xml", HttpStatusCode.NotFound);
+        Assert.That(await BodyOf(client, "/llms.txt", HttpStatusCode.NotFound), Is.Empty);
 
         var robots = await BodyOf(client, "/robots.txt", HttpStatusCode.OK);
         Assert.That(robots, Does.Contain("Disallow: /"));

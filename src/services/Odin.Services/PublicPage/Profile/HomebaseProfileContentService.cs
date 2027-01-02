@@ -52,6 +52,8 @@ public class HomebaseProfileContentService(
             FamilyName = profile?.FamilyName,
             Email = null,
             Description = string.IsNullOrEmpty(profile?.BioSummary) ? bio : profile.BioSummary,
+            DisambiguatingDescription = $"The domain {odinId} is a Homebase.id identity: this person's own. The addresses under " +
+                                        "identifier are for checking it: WebFinger, and a DID document with the public keys.",
             Bio = bio,
             BioSummary = profile?.BioSummary,
             BirthDate = null,
