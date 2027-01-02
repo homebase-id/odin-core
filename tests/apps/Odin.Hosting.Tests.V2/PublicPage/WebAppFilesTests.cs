@@ -29,7 +29,7 @@ public class WebAppFilesTests
     public async Task Start()
     {
         _folder = Directory.CreateTempSubdirectory("odin-web-app-files").FullName;
-        foreach (var name in new[] { "app.js", "app.wasm", "font.ttf", "strings.cvr" })
+        foreach (var name in new[] { "app.js", "app.wasm", "font.ttf", "strings.cvr", "en skrift (æøå) 100%20.ttf" })
         {
             await File.WriteAllBytesAsync(Path.Combine(_folder, name), Script);
             await File.WriteAllBytesAsync(Path.Combine(_folder, $"{name}.br"), Compressed);
@@ -58,6 +58,7 @@ public class WebAppFilesTests
     [TestCase("app.wasm", "application/wasm")]
     [TestCase("font.ttf", "application/x-font-ttf")]
     [TestCase("strings.cvr", "application/octet-stream")]
+    [TestCase("en skrift (æøå) 100%20.ttf", "application/x-font-ttf")]
     public async Task ABrowserGetsTheCompressedOne_AsTheFileItIs(string name, string type)
     {
         var response = await GetAsync(name, "gzip, deflate, br, zstd");
@@ -100,7 +101,7 @@ public class WebAppFilesTests
 
     private Task<HttpResponseMessage> GetAsync(string name, string accepts, Action<HttpRequestMessage>? change = null)
     {
-        var request = new HttpRequestMessage(HttpMethod.Get, $"/apps/chat/{name}");
+        var request = new HttpRequestMessage(HttpMethod.Get, $"/apps/chat/{Uri.EscapeDataString(name)}");
         if (accepts != "") request.Headers.Add("Accept-Encoding", accepts);
         change?.Invoke(request);
         return _browser.SendAsync(request);

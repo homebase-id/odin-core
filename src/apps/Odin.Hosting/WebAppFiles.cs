@@ -29,13 +29,14 @@ public static class WebAppFiles
         {
             var request = context.Request;
             if ((HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)) &&
-                request.Path.StartsWithSegments(address, out var file) && files.GetFileInfo(file + Brotli).Exists)
+                request.Path.StartsWithSegments(address, out var file) && files.GetFileInfo(file.Value + Brotli).Exists)
             {
                 context.Response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptEncoding);
                 // a part that is asked for is one of the file itself
                 if (AcceptsBrotli(request) && !request.Headers.ContainsKey(HeaderNames.Range))
                 {
-                    request.Path = request.Path.Value + Brotli;
+                    // not from the text, which would be unescaped once more
+                    request.Path = new PathString(request.Path.Value + Brotli);
                 }
             }
 

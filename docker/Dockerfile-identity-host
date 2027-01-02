@@ -49,7 +49,7 @@ FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS web-apps
 RUN apt-get update -q && apt-get install -yq brotli
 COPY src/apps/Odin.Hosting/client/ /client/
 RUN find /client -regextype posix-extended -type f -size +1k -regex '.*\.(js|mjs|css|wasm|json|svg|ttf|otf)' -print0 \
-        | xargs -0 -r -P "$(nproc)" -n 1 brotli --best --lgwin=24 \
+        | xargs -0 -r -P "$(nproc)" -n 1 brotli --best --lgwin=24 --force \
     && find /client -type f ! -name '*.br' -delete
 
 # Create runtime image
