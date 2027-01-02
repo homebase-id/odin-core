@@ -69,6 +69,10 @@ public class HomebaseSsrService(
             items.OrderByDescending(i => i.Published).Take(MaxFeedItems));
     }
 
+    /// <summary>What the website is, for an AI (<see cref="LlmsTxt"/>)</summary>
+    public async Task<string> BuildLlmsTxt(IOdinContext odinContext) =>
+        LlmsTxt.Build(odinContext.Tenant.DomainName, (await profileContentService.LoadPersonSchema()).Name);
+
     /// <param name="site">The active site when it is one in the block format, or null</param>
     public async Task WriteSitemap(StringBuilder contentBuilder, Site site, IOdinContext odinContext)
     {

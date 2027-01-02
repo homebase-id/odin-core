@@ -34,18 +34,11 @@ public class HomebaseSitemapController(HomebaseSsrService ssrService, PublicSite
     }
 
     [HttpGet("feed.xml")]
-    public async Task RenderFeed()
-    {
-        if (!await publicSiteSwitch.IsShownAsync())
-        {
-            Response.StatusCode = StatusCodes.Status404NotFound;
-            return;
-        }
+    public Task RenderFeed() => WriteWhenShownAsync("application/rss+xml; charset=utf-8",
+        () => ssrService.BuildFeed(WebOdinContext, HttpContext.RequestAborted));
 
-        Response.ContentType = "application/rss+xml; charset=utf-8";
-        Response.Headers.TryAdd("Cache-Control", $"max-age={TimeSpan.FromHours(1).TotalSeconds}");
-        await Response.WriteAsync(await ssrService.BuildFeed(WebOdinContext, HttpContext.RequestAborted));
-    }
+    [HttpGet("llms.txt"), HttpHead("llms.txt")]
+    public Task RenderLlmsTxt() => WriteWhenShownAsync("text/plain; charset=utf-8", () => ssrService.BuildLlmsTxt(WebOdinContext));
 
     [HttpGet("robots.txt")]
     public async Task<IActionResult> RenderRobots()
@@ -67,5 +60,18 @@ public class HomebaseSitemapController(HomebaseSsrService ssrService, PublicSite
                        """;
 
         return Content(content, "text/plain");
+    }
+
+    private async Task WriteWhenShownAsync(string contentType, Func<Task<string>> build)
+    {
+        if (!await publicSiteSwitch.IsShownAsync())
+        {
+            Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        Response.ContentType = contentType;
+        Response.Headers.TryAdd("Cache-Control", $"max-age={TimeSpan.FromHours(1).TotalSeconds}");
+        await Response.WriteAsync(await build());
     }
 }
