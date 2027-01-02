@@ -127,6 +127,9 @@ public class UnknownAddressTests : PublicPageFixture
             Assert.That(response.StatusCode, Is.EqualTo(status), address);
             Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo(address == "/nothing.txt" ? null : "text/html"), address);
         }
+
+        var llmsTxt = await visitor.SendAsync(new HttpRequestMessage(HttpMethod.Head, "/llms.txt"));
+        Assert.That((llmsTxt.StatusCode, llmsTxt.Content.Headers.ContentType?.MediaType), Is.EqualTo((HttpStatusCode.OK, "text/plain")));
     }
 
     /// <summary>A name there can be anything, so a dot in it doesn't make a file of it</summary>

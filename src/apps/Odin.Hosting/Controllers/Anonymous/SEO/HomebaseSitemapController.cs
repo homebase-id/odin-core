@@ -37,7 +37,7 @@ public class HomebaseSitemapController(HomebaseSsrService ssrService, PublicSite
     public Task RenderFeed() => WriteWhenShownAsync("application/rss+xml; charset=utf-8",
         () => ssrService.BuildFeed(WebOdinContext, HttpContext.RequestAborted));
 
-    [HttpGet("llms.txt")]
+    [HttpGet("llms.txt"), HttpHead("llms.txt")]
     public Task RenderLlmsTxt() => WriteWhenShownAsync("text/plain; charset=utf-8", () => ssrService.BuildLlmsTxt(WebOdinContext));
 
     [HttpGet("robots.txt")]
