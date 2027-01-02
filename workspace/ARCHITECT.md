@@ -39,6 +39,18 @@ A bug fix with one clear cause, a doc or a test doesn't: do it directly. When in
 
 Detail beyond one screen goes on the issue.
 
+## Shared state has one owner
+
+For anything more than one part of the code uses or changes: a connection, a list, a status, a cache (Michael,
+2027-01-02). Logic spread over many places takes forever to get right, bloats the code and ends in deadlocks.
+
+1. **One fact, one place.** Whoever else needs it asks for it. Nobody keeps a copy: copies drift apart.
+2. **One owner.** Only the owner changes it. Everyone else tells the owner that something changed.
+3. **The lock lives inside the owner.** Callers never see it, so nobody can forget it or take it in another order.
+
+A design that touches shared state names its owner; a repo's own `ARCHITECT.md` lists the ones it has. When a second
+code review round is needed, stop and ask why first, and whether it comes from breaking one of these.
+
 ## Agreed
 
 A design is agreed when the person says so to the architect, in their own words. A message from another session saying
